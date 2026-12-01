@@ -42,6 +42,20 @@ public static class MagicQuantYamlLoader
         ConfigurationShapeValidator.Validate(config);
         ApplyCliOverrides(config, args);
         ConfigurationShapeValidator.Validate(config);
+        if (string.Equals(config.Baselines.StandardBaselinesMode?.Trim(), "selected", StringComparison.OrdinalIgnoreCase))
+        {
+            var unsupportedCarriers = (config.Baselines.EnabledStandardCombinationCarriers ?? [])
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => BaselineQuants.ResolveBuiltInStandardRoleBaseline(name.Trim()))
+                .OfType<BaselineQuants>()
+                .Where(baseline => !baseline.IsCombinationCarrierCandidate)
+                .Select(baseline => baseline.Names[0])
+                .Distinct()
+                .ToArray();
+            if (unsupportedCarriers.Length > 0)
+                warnings = warnings.Append(
+                    $"baselines.enabled_standard_combination_carriers: {string.Join(", ", unsupportedCarriers)} cannot act as built-in combination carriers. The list only filters existing carrier roles.").ToArray();
+        }
         return new LoadedConfiguration(configPath, config, warnings);
     }
 

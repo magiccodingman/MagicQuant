@@ -408,8 +408,9 @@ baselines:
   # enabled_standard_learning_baselines: [Q8_0, Q6_K, Q5_K, Q4_K_M]
   enabled_standard_learning_baselines: []
 
-  # Example:
-  # enabled_standard_combination_carriers: [Q8_0, Q6_K, Q5_K]
+  # This list filters existing built-in carrier roles. Q8_0 is currently
+  # the built-in carrier. Custom repositories configure their roles below.
+  # enabled_standard_combination_carriers: [Q8_0]
   enabled_standard_combination_carriers: []
 
   # Example:
