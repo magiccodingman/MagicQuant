@@ -144,12 +144,12 @@ Without an output directory, it is written in the selector's GGUF diagnostics di
 The JSON contains:
 
 - `schemaVersion`, `generatedAtUtc`, `modelId`, `imatrixIdentity`, and `comparisonPolicy`.
-- `measuredCount` and `unspacedFrontierCount`.
-- `measurements`: each entry contains `observation`, `slots`, `onUnspacedFrontier`, and `inCuratedSelection`.
+- `measuredCount`, `unspacedFrontierCount`, `preSpacingCount`, and `curatedCount`.
+- `measurements`: each entry contains `observation`, `slots`, `onUnspacedFrontier`, `inPreSpacingSelection`, `inCuratedSelection`, and `recordedEliminations`.
 - `contextualReconciliation`: observation ID, side (`reference` or `probe`), configuration key, recorded KLD, and resolution status.
 - `isolatedRescueEnabled`, `isolatedRescueQueue`, and `isolatedRescueAttempts`.
 
-An `observation` includes its configuration key, display/provider/family metadata, bytes, KLD, PPL, and `evidenceIdentityHash`. `slots` stores the carrier and nine encoded group choices. Reconciliation statuses are `included`, `missing_configuration`, `observation_configuration_mismatch`, `current_measurement_unavailable_or_incompatible`, and `observation_kld_mismatch`.
+An `observation` includes its configuration key, display/provider/family metadata, bytes, KLD, PPL, and `evidenceIdentityHash`. `slots` stores the carrier and nine encoded group choices. `inPreSpacingSelection` records membership after measurement reconciliation and immediately before release spacing. Each recorded elimination identifies its reason and the winner's configuration key, measured bytes, and KLD. A measured recipe may have no recorded elimination if it was never admitted to release selection. Reconciliation statuses are `included`, `missing_configuration`, `observation_configuration_mismatch`, `current_measurement_unavailable_or_incompatible`, and `observation_kld_mismatch`.
 
 A rescue attempt records the candidate configuration, incumbent context key, isolation evidence, whether a valid current measurement was available, and its result when available. These entries describe requests and outcomes; they do not assert that the request produced a fresh physical build.
 

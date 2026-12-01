@@ -104,6 +104,7 @@ public sealed class PredictionGuidedHybridSelectionService
             .Concat(rescue.Snapshots));
         var unspacedFrontier = MeasuredFrontierArchive.Frontier(measuredSnapshots);
 
+        var preSpacing = current.ToArray();
         current = ApplyMeaningfulSpacing(current, eliminationRecords);
 
         var finalDominance = _finalEliminator.Eliminate(current);
@@ -124,8 +125,8 @@ public sealed class PredictionGuidedHybridSelectionService
         }
 
         await WriteAnomalySelectionReconciliationAsync(finalDominance.Survivors, bestConfirmedAnomaly, ct);
-        await WriteMeasuredFrontierArchiveAsync(measuredSnapshots, unspacedFrontier, finalDominance.Survivors,
-            contextualMeasurements, rescueQueue, rescue.Attempts, ct);
+        await WriteMeasuredFrontierArchiveAsync(measuredSnapshots, unspacedFrontier, preSpacing,
+            finalDominance.Survivors, eliminationRecords, contextualMeasurements, rescueQueue, rescue.Attempts, ct);
         await WriteSelectionPhaseDiagnosticsAsync(phaseDiagnostics, validationFailures, validationAttempts, ct);
 
         return new PredictionGuidedSelectionResult
@@ -523,7 +524,9 @@ public sealed class PredictionGuidedHybridSelectionService
     private static async Task WriteMeasuredFrontierArchiveAsync(
         IReadOnlyList<BenchmarkSnapshotRecord> measured,
         IReadOnlyList<BenchmarkSnapshotRecord> unspaced,
+        IReadOnlyList<BenchmarkSnapshotRecord> preSpacing,
         IReadOnlyList<BenchmarkSnapshotRecord> curated,
+        IReadOnlyList<BaselineEliminationRecord> eliminations,
         ContextualMeasurementSet contextual,
         IReadOnlyList<IsolationRescueCandidate> rescueQueue,
         IReadOnlyList<object> rescueAttempts,
@@ -533,7 +536,9 @@ public sealed class PredictionGuidedHybridSelectionService
             ? ResolveGgufDirectory() : Path.Combine(Cache.OutputDirectory!, "magicquant-manifest");
         Directory.CreateDirectory(directory);
         var frontierKeys = unspaced.Select(x => TensorConfigIdentity.ToKey(x.Config)).ToHashSet(StringComparer.Ordinal);
+        var preSpacingKeys = preSpacing.Select(x => TensorConfigIdentity.ToKey(x.Config)).ToHashSet(StringComparer.Ordinal);
         var curatedKeys = curated.Select(x => TensorConfigIdentity.ToKey(x.Config)).ToHashSet(StringComparer.Ordinal);
+        var decisions = eliminations.ToLookup(x => TensorConfigIdentity.ToKey(x.Eliminated.Config), StringComparer.Ordinal);
         var payload = new
         {
             schemaVersion = 1,
@@ -543,13 +548,23 @@ public sealed class PredictionGuidedHybridSelectionService
             comparisonPolicy = "current compatible General measurements; existing final KLD/size dominance and equivalent-truth policy; no release spacing",
             measuredCount = measured.Count,
             unspacedFrontierCount = unspaced.Count,
+            preSpacingCount = preSpacingKeys.Count,
+            curatedCount = curatedKeys.Count,
             measurements = measured.Select(x => new
             {
                 observation = ToAnchorLog(x),
                 slots = new { x.Config.BaseQuant, x.Config.Embeddings, x.Config.LmHead, x.Config.AttnQ, x.Config.AttnKV,
                     x.Config.AttnOutput, x.Config.FfnUpGate, x.Config.FfnDown, x.Config.MoeExperts, x.Config.MoeRouter },
                 onUnspacedFrontier = frontierKeys.Contains(TensorConfigIdentity.ToKey(x.Config)),
-                inCuratedSelection = curatedKeys.Contains(TensorConfigIdentity.ToKey(x.Config))
+                inPreSpacingSelection = preSpacingKeys.Contains(TensorConfigIdentity.ToKey(x.Config)),
+                inCuratedSelection = curatedKeys.Contains(TensorConfigIdentity.ToKey(x.Config)),
+                recordedEliminations = decisions[TensorConfigIdentity.ToKey(x.Config)].Select(decision => new
+                {
+                    reason = decision.Reason,
+                    winnerKey = TensorConfigIdentity.ToKey(decision.Eliminator.Config),
+                    winnerBytes = decision.Eliminator.SizeBytes,
+                    winnerKld = decision.Eliminator.Kld
+                }).Distinct().ToList()
             }).ToList(),
             contextualReconciliation = contextual.Resolutions.Select(x => new
                 { x.ObservationId, x.Role, x.ConfigKey, x.RecordedKld, x.Status }).ToList(),
