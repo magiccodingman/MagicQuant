@@ -1,0 +1,433 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using MagicQuant.Helpers;
+using Microsoft.EntityFrameworkCore;
+using MQ.DB;
+using MQ.DB.Data;
+using MQ.DB.Models;
+using MQ.DB.Models.DbModels;
+
+namespace MagicQuant.Services;
+
+/// <summary>
+/// Fail-closed, content-based benchmark reuse. File hashes are memoized only in this process,
+/// by path/length/write/creation time, after reading the complete contents once. Artifacts
+/// must not be modified in place while a campaign is running.
+/// </summary>
+public static class BenchmarkEvidenceService
+{
+    public const int SchemaVersion = 1;
+    public const int DefaultTokenTarget = 32768;
+    // Bump when tensor resolution, quantizer arguments or materialization semantics change.
+    // Predictor/CLI-only rebuilds must not invalidate expensive inference evidence.
+    private const string QuantizationRecipeContract = "mq-quantization-recipe-v1";
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private static readonly ConcurrentDictionary<string, Lazy<Task<string>>> FileHashes = new(StringComparer.Ordinal);
+    private static readonly AsyncLocal<bool> RecordedDiagnosticRead = new();
+
+    /// <summary>Explicit offline diagnostics may select an already measured imatrix bucket
+    /// by hash. Live search still checks the active quantizer's imatrix application policy.</summary>
+    public static IDisposable BeginRecordedDiagnosticRead()
+    {
+        bool previous = RecordedDiagnosticRead.Value;
+        RecordedDiagnosticRead.Value = true;
+        return new RecordedReadScope(() => RecordedDiagnosticRead.Value = previous);
+    }
+
+    private sealed class RecordedReadScope(Action restore) : IDisposable
+    {
+        private bool _disposed;
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            restore();
+        }
+    }
+
+    public static async Task<string> HashFileAsync(string path, CancellationToken ct = default)
+    {
+        string fullPath = Path.GetFullPath(path);
+        var before = new FileInfo(fullPath);
+        if (!before.Exists || before.Length == 0)
+            throw new FileNotFoundException("Evidence input is absent or empty.", fullPath);
+        string stamp = $"{fullPath}|{before.Length}|{before.LastWriteTimeUtc.Ticks}|{before.CreationTimeUtc.Ticks}";
+        var task = FileHashes.GetOrAdd(stamp, _ => new Lazy<Task<string>>(async () =>
+        {
+            await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            var hash = await SHA256.HashDataAsync(stream, ct);
+            var after = new FileInfo(fullPath);
+            if (!after.Exists || after.Length != before.Length || after.LastWriteTimeUtc != before.LastWriteTimeUtc)
+                throw new IOException($"Evidence input changed while hashing: {fullPath}");
+            return Convert.ToHexString(hash).ToLowerInvariant();
+        })).Value;
+        try { return await task.WaitAsync(ct); }
+        catch { FileHashes.TryRemove(stamp, out _); throw; }
+    }
+
+    internal static string HashJson<T>(T value) => Convert.ToHexString(
+        SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value)))).ToLowerInvariant();
+
+    public static string ComputeIdentityHash(BenchmarkEvidenceManifest manifest) => HashJson(new
+    {
+        manifest.SchemaVersion, manifest.RecipeHash, manifest.NativeSourceSha256,
+        manifest.EvaluatorHash, manifest.ExecutionPolicyHash, manifest.ModelSha256, manifest.TokenTarget, manifest.SaveLogits, manifest.CompareLogits,
+        manifest.QuantizerThreadCount, manifest.ScratchWriterCapacity, manifest.ImatrixApplied,
+        manifest.AllowIndependentGpuTopology, manifest.EquivalentSourceEvidenceHash,
+        Domains = manifest.Domains.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new
+        {
+            Domain = x.Key, x.Value.CorpusSha256, x.Value.ReferenceDefinitionHash, x.Value.ReferenceLogitsSha256
+        }).ToArray()
+    });
+
+    /// <summary>Subset domains may reuse a completed superset; an output digest is checked whenever
+    /// the output exists. Missing identity, changed budget or changed contents always miss.</summary>
+    public static bool IsCompatible(BenchmarkEvidenceManifest? stored, BenchmarkEvidenceManifest expected)
+    {
+        if (stored == null || stored.Domains == null || stored.Domains.Values.Any(x => x == null) || stored.SchemaVersion != SchemaVersion ||
+            !IsSha256(stored.ModelSha256) || !IsSha256(stored.RecipeHash) ||
+            stored.IdentityHash != ComputeIdentityHash(stored) ||
+            stored.RecipeHash != expected.RecipeHash || stored.NativeSourceSha256 != expected.NativeSourceSha256 ||
+            stored.EvaluatorHash != expected.EvaluatorHash || stored.TokenTarget != expected.TokenTarget ||
+            stored.ExecutionPolicyHash != expected.ExecutionPolicyHash ||
+            stored.SaveLogits != expected.SaveLogits ||
+            stored.CompareLogits != expected.CompareLogits ||
+            stored.AllowIndependentGpuTopology != expected.AllowIndependentGpuTopology ||
+            (!string.IsNullOrEmpty(expected.ModelSha256) && stored.ModelSha256 != expected.ModelSha256))
+            return false;
+        return expected.Domains.All(x => stored.Domains.TryGetValue(x.Key, out var actual) &&
+            actual.CorpusSha256 == x.Value.CorpusSha256 &&
+            actual.ReferenceDefinitionHash == x.Value.ReferenceDefinitionHash &&
+            actual.ReferenceLogitsSha256 == x.Value.ReferenceLogitsSha256);
+    }
+
+    public static bool HasValidMetrics(BenchmarkResult result, IEnumerable<string> domains, bool requireKld) =>
+        result.ModelSizeBytes > 0 && result.Perplexity != null && domains.All(domain => result.Perplexity.TryGetValue(domain, out var p) && p != null &&
+            double.IsFinite(p.Ppl) && p.Ppl > 0 && double.IsFinite(p.PplError) && p.PplError >= 0 &&
+            (!requireKld || p.Kld is { } kld && double.IsFinite(kld) && kld >= 0));
+
+    public static bool RequiresComparison(HybridQuant quant, string? logitsDir, bool saveLogits)
+        => !saveLogits && (quant.BaseQuant.UniqueId != BaselineQuants.NativeSourceUniqueId ||
+                          quant.Tensors.Count > 0 ||
+                          !string.IsNullOrWhiteSpace(logitsDir));
+
+    public static async Task<BenchmarkResult?> TryReadCompatibleResultAsync(
+        HybridQuant quant, string modelPath, string benchDir, string? klLogitsDir,
+        IReadOnlyCollection<string> domains, int tokenTarget = DefaultTokenTarget,
+        bool saveLogits = false, bool allowIndependentGpuTopology = true, CancellationToken ct = default,
+        IReadOnlyDictionary<string, string>? corpusOverrides = null)
+    {
+        try
+        {
+            string metricsPath = Path.Combine(benchDir, "bench_metrics.json");
+            if (!File.Exists(metricsPath)) return null;
+            var result = JsonSerializer.Deserialize<BenchmarkResult>(await File.ReadAllTextAsync(metricsPath, ct));
+            if (result?.Evidence == null || !HasValidMetrics(result, domains,
+                    RequiresComparison(quant, klLogitsDir, saveLogits))) return null;
+            var expected = await CreateAsync(quant, modelPath, benchDir, klLogitsDir, domains,
+                tokenTarget, saveLogits, allowIndependentGpuTopology, ct, corpusOverrides);
+            if (!IsCompatible(result.Evidence, expected)) return null;
+            if (saveLogits && !await ReferencesAreCompatibleAsync(expected, klLogitsDir, ct)) return null;
+            return result;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Gate for DB snapshots/training. The DB hash must point at an independently compatible
+    /// disk envelope; nullable legacy hashes and missing artifacts never become current evidence.</summary>
+    public static async Task<bool> IsCurrentAsync(HybridQuant quant, string? evidenceIdentityHash,
+        CancellationToken ct = default, IReadOnlyCollection<string>? domains = null)
+    {
+        if (!IsSha256(evidenceIdentityHash)) return false;
+        var requestedDomains = domains ?? new[] { "general" };
+        var paths = new ModelArtifactPathService();
+        bool native = quant.BaseQuant.UniqueId == BaselineQuants.NativeSourceUniqueId && quant.Tensors.Count == 0;
+        string benchDir = native
+            ? Path.Combine(paths.BenchDir, (Cache.TorchType ?? Cache.MainTorchType.BF16).ToString())
+            : paths.GetBenchmarkDir(QuantizationService.GetHybridName(quant));
+        try
+        {
+            string metricsPath = Path.Combine(benchDir, "bench_metrics.json");
+            if (!File.Exists(metricsPath)) return false;
+            var stored = JsonSerializer.Deserialize<BenchmarkResult>(await File.ReadAllTextAsync(metricsPath, ct));
+            if (stored?.Evidence is not { } recorded || recorded.IdentityHash != evidenceIdentityHash ||
+                !HasValidMetrics(stored, requestedDomains, requireKld: !native)) return false;
+            // Reading known evidence does not require rediscovering hardware or recreating
+            // the quantizer's old CPU allocation. Re-execution reuse still checks today's policy.
+            var expected = await CreateCoreAsync(quant, string.Empty, benchDir, paths.GetBaseLogitsDirectory(),
+                requestedDomains, DefaultTokenTarget, native, recorded.AllowIndependentGpuTopology, ct, null, recorded);
+            return IsCompatible(recorded, expected) &&
+                   (!native || await ReferencesAreCompatibleAsync(expected, paths.GetBaseLogitsDirectory(), ct));
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException) { return false; }
+    }
+
+    public static Task<BenchmarkEvidenceManifest> CreateAsync(HybridQuant quant, string modelPath,
+        string benchDir, string? klLogitsDir, IReadOnlyCollection<string> domains,
+        int tokenTarget = DefaultTokenTarget, bool saveLogits = false,
+        bool allowIndependentGpuTopology = true, CancellationToken ct = default,
+        IReadOnlyDictionary<string, string>? corpusOverrides = null)
+        => CreateCoreAsync(quant, modelPath, benchDir, klLogitsDir, domains, tokenTarget,
+            saveLogits, allowIndependentGpuTopology, ct, corpusOverrides, recordedPolicy: null);
+
+    private static async Task<BenchmarkEvidenceManifest> CreateCoreAsync(HybridQuant quant, string modelPath,
+        string benchDir, string? klLogitsDir, IReadOnlyCollection<string> domains, int tokenTarget, bool saveLogits,
+        bool allowIndependentGpuTopology, CancellationToken ct, IReadOnlyDictionary<string, string>? corpusOverrides,
+        BenchmarkEvidenceManifest? recordedPolicy)
+    {
+        if (tokenTarget <= 0) throw new ArgumentOutOfRangeException(nameof(tokenTarget));
+        var paths = new ModelArtifactPathService();
+        string nativeHash = await HashFileAsync(paths.GetNativeBaseGgufPath(), ct);
+        string evaluatorHash = await ToolchainHashAsync("llama-perplexity", ct);
+        string executionPolicyHash = recordedPolicy?.ExecutionPolicyHash ?? HashJson(new
+        {
+            Platform = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
+            Architecture = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString(),
+            Hardware = Cache.SysInfo,
+            GpuMemoryLimits = Cache.GpuMemoryLimitsGb.OrderBy(x => x.Key).ToArray(),
+            Plan = BenchmarkService.CurrentExecutionPlanFingerprint()
+        });
+        string? imatrixHash = null;
+        if (Cache.IsImatrixAvailable)
+            imatrixHash = recordedPolicy != null
+                ? await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync(ct)
+                : await HashFileAsync(Cache.ActiveImatrixPath ?? throw new InvalidOperationException(
+                    "New measurements need --imatrix-path (actual calibration bytes); a hash-only context is read-only."), ct);
+        if (Cache.IsImatrixAvailable && string.IsNullOrWhiteSpace(imatrixHash))
+            throw new InvalidOperationException("Active imatrix context has no proven artifact or explicit identity.");
+        // Keep the DB's imatrix identity in agreement with actual bytes, including an in-process replacement.
+        Cache.ActiveImatrixIdentityHash = imatrixHash;
+        bool native = quant.BaseQuant.UniqueId == BaselineQuants.NativeSourceUniqueId;
+        bool compareLogits = RequiresComparison(quant, klLogitsDir, saveLogits);
+        if (saveLogits && (!native || quant.Tensors.Count > 0))
+            throw new InvalidOperationException("Native reference logits must be generated from the unmodified native source.");
+        int threadCount = recordedPolicy?.QuantizerThreadCount ?? (Cache.SysInfo?.ThreadCount ?? Environment.ProcessorCount);
+        int writerCapacity = recordedPolicy?.ScratchWriterCapacity ?? Math.Max(1, Cache.ScratchRoots?.Count ?? 0);
+        bool imatrixApplied = recordedPolicy != null && RecordedDiagnosticRead.Value
+            ? recordedPolicy.ImatrixApplied
+            : new ImatrixService().ShouldUseImatrixForQuant(quant);
+        var recipe = new
+        {
+            NativeSource = nativeHash,
+            Imatrix = imatrixHash ?? "off",
+            ImatrixApplied = imatrixApplied,
+            Quantizer = native && saveLogits ? "native-source" : await ToolchainHashAsync("llama-quantize", ct),
+            CpuThreads = threadCount,
+            ScratchWriterCapacity = writerCapacity,
+            RecipeContract = QuantizationRecipeContract,
+            Base = new { quant.BaseQuant.CanonicalKey, quant.BaseQuant.QuantizeBaseArgumentName,
+                quant.BaseQuant.SourceRepository, quant.BaseQuant.SourceFileName },
+            Groups = quant.Tensors.OrderBy(x => x.TGroup.UniqueId).Select(x => new
+            {
+                Group = x.TGroup.Name, Mode = x.OverrideMode.ToString(),
+                Candidate = x.CandidateBaseline?.CanonicalKey,
+                Exact = x.ExactTensorScheme?.Names.FirstOrDefault()
+            }).ToArray(),
+            Rules = TReg.All.Select(x => new { x.Name, Patterns = x.Tensors.ToArray() }).ToArray(),
+            Exceptions = TReg.GetBaseQuantExceptionPatterns().ToArray(),
+            Learned = await LearnedRecipeInputsAsync(quant, ct)
+        };
+        var manifest = new BenchmarkEvidenceManifest
+        {
+            RecipeHash = HashJson(recipe), NativeSourceSha256 = nativeHash,
+            EvaluatorHash = evaluatorHash, TokenTarget = tokenTarget, SaveLogits = saveLogits,
+            CompareLogits = compareLogits,
+            ExecutionPolicyHash = executionPolicyHash,
+            QuantizerThreadCount = threadCount, ScratchWriterCapacity = writerCapacity, ImatrixApplied = imatrixApplied,
+            AllowIndependentGpuTopology = allowIndependentGpuTopology,
+            ModelSha256 = string.IsNullOrWhiteSpace(modelPath) ? string.Empty : await HashFileAsync(modelPath, ct)
+        };
+        if (saveLogits && !string.IsNullOrEmpty(manifest.ModelSha256) && manifest.ModelSha256 != nativeHash)
+            throw new InvalidOperationException("Native reference generation was given an artifact different from the native source GGUF.");
+        foreach (var domain in domains.OrderBy(x => x, StringComparer.Ordinal))
+        {
+            string corpus = ResolveCorpusPath(benchDir, domain, corpusOverrides);
+            string corpusHash = await HashFileAsync(corpus, ct);
+            var evidence = new BenchmarkDomainEvidence
+            {
+                CorpusSha256 = corpusHash,
+                ReferenceDefinitionHash = HashJson(new { SchemaVersion, NativeSource = nativeHash,
+                    Corpus = corpusHash, Evaluator = evaluatorHash, Execution = executionPolicyHash, Context = 2048, Threads = 4,
+                    Policy = "llama-perplexity-stored-logits-v1" })
+            };
+            if (compareLogits)
+            {
+                if (string.IsNullOrWhiteSpace(klLogitsDir))
+                    throw new InvalidOperationException("Non-native measurements require identified native reference logits.");
+                evidence.ReferenceLogitsSha256 = await ReadCompatibleReferenceAsync(klLogitsDir, domain, evidence, ct)
+                    ?? throw new InvalidOperationException($"Native logits for '{domain}' have missing or incompatible evidence. Regenerate native benchmarks first.");
+            }
+            manifest.Domains.Add(domain, evidence);
+        }
+        manifest.IdentityHash = ComputeIdentityHash(manifest);
+        return manifest;
+    }
+
+    private static async Task<object[]> LearnedRecipeInputsAsync(HybridQuant quant, CancellationToken ct)
+    {
+        if (quant.Tensors.Count == 0 && !quant.BaseQuant.IsExternalRepositoryBaseline) return [];
+        var keys = quant.Tensors.Where(x => x.CandidateBaseline != null).Select(x => x.CandidateBaseline!.CanonicalKey)
+            .Append(quant.BaseQuant.CanonicalKey).Distinct(StringComparer.Ordinal).ToArray();
+        await using var db = new MagicQuantContext();
+        int family = TensorGroupProfileService.RequireCurrentArchitectureFamilyId();
+        int profile = TensorGroupProfileService.RequireCurrentProfileId();
+        var rows = await db.LearnedBaselineTensorQuants.AsNoTracking()
+            .Where(x => x.ArchitectureFamilyId == family && x.TensorGroupProfileId == profile &&
+                keys.Contains(x.BaselineCanonicalKey)).ToListAsync(ct);
+        return rows.OrderBy(x => x.BaselineCanonicalKey, StringComparer.Ordinal).ThenBy(x => x.TensorWeightSchemeId)
+            .ThenBy(x => x.TensorGroupId).ThenBy(x => x.TensorName, StringComparer.Ordinal)
+            .Select(x => (object)new { x.BaselineCanonicalKey, x.TensorWeightSchemeId,
+                x.TensorGroupId, x.TensorName, x.FinalQuantType }).ToArray();
+    }
+
+    public static async Task<string> ToolchainHashAsync(string executable, CancellationToken ct = default)
+    {
+        string bin = Cache.LlamaBin ?? Path.Combine(Cache.LlamaRoot ?? throw new InvalidOperationException("llama.cpp path is unset."), "build", "bin");
+        string exe = Path.Combine(bin, executable + (OperatingSystem.IsWindows() ? ".exe" : ""));
+        var files = new SortedDictionary<string, string>(StringComparer.Ordinal)
+        {
+            [Path.GetFileName(exe)] = await HashFileAsync(exe, ct)
+        };
+        foreach (string path in Directory.EnumerateFiles(bin).Where(p =>
+                     Path.GetFileName(p).Contains("ggml", StringComparison.OrdinalIgnoreCase) ||
+                     Path.GetFileName(p).StartsWith("libllama", StringComparison.OrdinalIgnoreCase) ||
+                     Path.GetFileName(p).Equals("llama.dll", StringComparison.OrdinalIgnoreCase)))
+            if (new FileInfo(path).Length > 0) files[Path.GetFileName(path)] = await HashFileAsync(path, ct);
+        return HashJson(files);
+    }
+
+    public static string ResolveCorpusPath(string benchDir, string domain,
+        IReadOnlyDictionary<string, string>? overrides = null)
+    {
+        if (overrides != null)
+        {
+            foreach (var key in overrides.Keys)
+                if (key is not ("general" or "code" or "math"))
+                    throw new ArgumentException($"Unknown frozen corpus domain '{key}'.", nameof(overrides));
+            if (overrides.TryGetValue(domain, out var path))
+            {
+                if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException($"Frozen corpus path for '{domain}' is empty.");
+                return Path.GetFullPath(path);
+            }
+        }
+        return Path.Combine(Path.GetDirectoryName(benchDir)!, "_ppl_corpora", $"ppl_corpus_{domain}.txt");
+    }
+
+    public static async Task WriteReferenceEvidenceAsync(BenchmarkEvidenceManifest manifest,
+        string logitsDir, string domain, CancellationToken ct = default)
+    {
+        var reference = new NativeReferenceEvidence
+        {
+            DefinitionHash = manifest.Domains[domain].ReferenceDefinitionHash,
+            LogitsSha256 = await HashFileAsync(Path.Combine(logitsDir, $"kld_logits_{domain}.bin"), ct)
+        };
+        await AtomicWriteAsync(Path.Combine(logitsDir, $"kld_logits_{domain}.evidence.json"), reference, ct);
+    }
+
+    internal static async Task ValidateExecutionInputsAsync(BenchmarkEvidenceManifest started,
+        HybridQuant quant, string modelPath, string benchDir, string? logitsDir,
+        IReadOnlyCollection<string> domains, IReadOnlyDictionary<string, string>? corpusOverrides,
+        CancellationToken ct)
+    {
+        var completed = await CreateAsync(quant, modelPath, benchDir, logitsDir, domains,
+            started.TokenTarget, started.SaveLogits, started.AllowIndependentGpuTopology, ct, corpusOverrides);
+        if (!IsCompatible(started, completed))
+            throw new InvalidOperationException("Artifact or evaluation inputs changed during measurement. No current evidence was saved.");
+    }
+
+    private static async Task<string?> ReadCompatibleReferenceAsync(string logitsDir, string domain,
+        BenchmarkDomainEvidence expected, CancellationToken ct)
+    {
+        string path = Path.Combine(logitsDir, $"kld_logits_{domain}.evidence.json");
+        if (!File.Exists(path)) return null;
+        var reference = JsonSerializer.Deserialize<NativeReferenceEvidence>(await File.ReadAllTextAsync(path, ct));
+        if (reference?.DefinitionHash != expected.ReferenceDefinitionHash || !IsSha256(reference.LogitsSha256)) return null;
+        string actual = await HashFileAsync(Path.Combine(logitsDir, $"kld_logits_{domain}.bin"), ct);
+        return actual == reference.LogitsSha256 ? actual : null;
+    }
+
+    private static async Task<bool> ReferencesAreCompatibleAsync(BenchmarkEvidenceManifest expected,
+        string? logitsDir, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(logitsDir)) return false;
+        foreach (var (domain, evidence) in expected.Domains)
+            if (await ReadCompatibleReferenceAsync(logitsDir, domain, evidence, ct) == null) return false;
+        return true;
+    }
+
+    public static async Task ArchiveExistingMetricsAsync(string benchDir, CancellationToken ct = default,
+        string? archiveRootOverride = null)
+    {
+        string path = Path.Combine(benchDir, "bench_metrics.json");
+        if (!Directory.Exists(benchDir)) return;
+        string? contents = File.Exists(path) ? await File.ReadAllTextAsync(path, ct) : null;
+        var logs = Directory.GetFiles(benchDir, "perplexity_*.log");
+        string logitsDir = Path.Combine(benchDir, "logits");
+        var sidecars = Directory.Exists(logitsDir) ? Directory.GetFiles(logitsDir, "kld_logits_*.evidence.json") : [];
+        if (contents == null && logs.Length == 0 && sidecars.Length == 0) return;
+        string archive = Path.Combine(archiveRootOverride ?? Path.Combine(benchDir, "history"),
+            contents == null ? "partial-" + Guid.NewGuid().ToString("N") : HashJson(contents));
+        Directory.CreateDirectory(archive);
+        string destination = Path.Combine(archive, "bench_metrics.json");
+        if (contents != null && !File.Exists(destination)) await File.WriteAllTextAsync(destination, contents, ct);
+        foreach (string log in logs.Concat(sidecars))
+        {
+            string archivedLog = Path.Combine(archive, Path.GetFileName(log));
+            if (!File.Exists(archivedLog)) File.Copy(log, archivedLog);
+        }
+    }
+
+    public static async Task ArchiveForNativeRepairAsync(string benchDir, CancellationToken ct = default)
+    {
+        string archiveRoot = Path.Combine(Path.GetDirectoryName(benchDir)!, "_evidence_history", "native-repair",
+            Path.GetFileName(benchDir));
+        await ArchiveExistingMetricsAsync(benchDir, ct, archiveRoot);
+        string priorHistory = Path.Combine(benchDir, "history");
+        if (Directory.Exists(priorHistory))
+        {
+            Directory.CreateDirectory(archiveRoot);
+            Directory.Move(priorHistory, Path.Combine(archiveRoot, "prior-history-" + Guid.NewGuid().ToString("N")));
+        }
+    }
+
+    internal static async Task ArchiveDbEvidenceAsync(AiBenchmark benchmark, CancellationToken ct = default)
+    {
+        var archived = new
+        {
+            SchemaVersion, Kind = "historical-database-evidence", benchmark.Id,
+            benchmark.ArchitectureFamilyId, benchmark.TensorGroupProfileId, benchmark.AiModelHashId,
+            benchmark.ImatrixDefinitionId, benchmark.TensorComboId, benchmark.EvidenceIdentityHash,
+            benchmark.SizeBytes, benchmark.Ngl, benchmark.TokensPerSecond,
+            Categories = benchmark.CategorBenchmarks.OrderBy(x => x.Category)
+                .Select(x => new { x.Category, x.Kld, x.Ppl, x.PplError }).ToArray()
+        };
+        string path = Path.Combine(new ModelArtifactPathService().BenchDir, "_evidence_history", "database",
+            benchmark.Id.ToString("N"), HashJson(archived) + ".json");
+        if (!File.Exists(path)) await AtomicWriteAsync(path, archived, ct);
+    }
+
+    public static async Task AtomicWriteAsync<T>(string path, T value, CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(value, JsonOptions), ct);
+            File.Move(temp, path, overwrite: true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+
+    private static bool IsSha256(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
+    private sealed class NativeReferenceEvidence
+    {
+        public string DefinitionHash { get; set; } = string.Empty;
+        public string LogitsSha256 { get; set; } = string.Empty;
+    }
+}

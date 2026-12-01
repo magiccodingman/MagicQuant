@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MagicQuant.Helpers;
 using MagicQuant.Models;
 using MagicQuant.Services.Progress;
 using Microsoft.EntityFrameworkCore;
@@ -51,7 +52,8 @@ public sealed class PredictionGuidedHybridSelectionService
 
     public async Task<PredictionGuidedSelectionResult> RunAsync(
         IReadOnlyList<BenchmarkSnapshotRecord> pureBaselineSnapshots,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IReadOnlyList<IsolationRescueCandidate>? isolationRescueCandidates = null)
     {
         var eliminationRecords = new List<BaselineEliminationRecord>();
         var validationFailures = new List<CandidateValidationResult>();
@@ -78,12 +80,29 @@ public sealed class PredictionGuidedHybridSelectionService
         var interior = await RunInteriorSubspaceDiscoveryAsync(current, predictedAnchors, validationFailures, validationAttempts, phaseDiagnostics, ct);
         current = MergeAndDominanceFilter(current, interior.AcceptedSnapshots, eliminationRecords, "interior subspace discovery dominated by real benchmark truth");
 
-        var bestConfirmedAnomaly = await LoadBestConfirmedBeneficialAnomalySnapshotAsync(ct);
-        if (bestConfirmedAnomaly != null && current.All(x => TensorConfigIdentity.ToKey(x.Config) != TensorConfigIdentity.ToKey(bestConfirmedAnomaly.Config)))
+        var contextualMeasurements = await LoadContextualMeasurementsAsync(ct);
+        var bestConfirmedAnomaly = contextualMeasurements.BestBeneficialProbe;
+        if (contextualMeasurements.Snapshots.Count > 0)
         {
-            AnsiConsole.MarkupLine($"[yellow]Best confirmed anomaly reconciliation:[/] adding probe-confirmed anomaly to final frontier consideration: [cyan]{Markup.Escape(bestConfirmedAnomaly.DisplayName)}[/]");
-            current = MergeAndDominanceFilter(current, new[] { bestConfirmedAnomaly }, eliminationRecords, "best confirmed beneficial anomaly included for final reconciliation");
+            AnsiConsole.MarkupLine($"[yellow]Contextual measurement reconciliation:[/] considering [cyan]{contextualMeasurements.Snapshots.Count:N0}[/] compatible measured probes/references, including rejected hypotheses and harmful references.");
+            current = MergeAndDominanceFilter(current, contextualMeasurements.Snapshots, eliminationRecords,
+                "compatible measured contextual probe/reference included for final reconciliation");
         }
+
+        var rescueQueue = isolationRescueCandidates ?? Array.Empty<IsolationRescueCandidate>();
+        var rescue = await RunIsolationRescueAsync(current, rescueQueue, ct);
+        current = MergeAndDominanceFilter(current, rescue.Snapshots, eliminationRecords,
+            "opt-in isolated size/KLD rescue evaluated in a measured context");
+
+        // The scientific archive is independent of selection gates and release spacing.
+        // The repository enforces current artifact/evaluation identity for every row.
+        var allCurrentMeasurements = await _repository.LoadAllBenchmarkSnapshotsForCurrentContextAsync(ct: ct);
+        var measuredSnapshots = MeasuredFrontierArchive.Measurements(allCurrentMeasurements
+            .Concat(pureBaselineSnapshots)
+            .Concat(validationAttempts.Select(x => x.Snapshot).OfType<BenchmarkSnapshotRecord>())
+            .Concat(contextualMeasurements.Snapshots)
+            .Concat(rescue.Snapshots));
+        var unspacedFrontier = MeasuredFrontierArchive.Frontier(measuredSnapshots);
 
         current = ApplyMeaningfulSpacing(current, eliminationRecords);
 
@@ -105,11 +124,15 @@ public sealed class PredictionGuidedHybridSelectionService
         }
 
         await WriteAnomalySelectionReconciliationAsync(finalDominance.Survivors, bestConfirmedAnomaly, ct);
+        await WriteMeasuredFrontierArchiveAsync(measuredSnapshots, unspacedFrontier, finalDominance.Survivors,
+            contextualMeasurements, rescueQueue, rescue.Attempts, ct);
         await WriteSelectionPhaseDiagnosticsAsync(phaseDiagnostics, validationFailures, validationAttempts, ct);
 
         return new PredictionGuidedSelectionResult
         {
             Survivors = finalDominance.Survivors.ToList(),
+            MeasuredSnapshots = measuredSnapshots,
+            UnspacedFrontier = unspacedFrontier,
             Eliminations = eliminationRecords
                 .DistinctBy(x => $"{TensorConfigIdentity.ToKey(x.Eliminated.Config)}::{TensorConfigIdentity.ToKey(x.Eliminator.Config)}::{NormalizePublicEliminationReason(x.Reason)}")
                 .ToList(),
@@ -282,7 +305,7 @@ public sealed class PredictionGuidedHybridSelectionService
             PrintSelectionLadderNotes(selection.Notes);
 
             if (deterministicEligibleCount == 0)
-                AnsiConsole.MarkupLine($"[yellow]Strict dominance skipped builds for {Markup.Escape(anchor.DisplayName)}:[/] no physically eligible predicted candidates remained after deterministic size/KLD filters.");
+                AnsiConsole.MarkupLine($"[yellow]Strict dominance skipped builds for {Markup.Escape(anchor.DisplayName)}:[/] no predicted candidates met the deterministic size/KLD filters.");
 
             if (candidates.Count == 0)
             {
@@ -423,50 +446,119 @@ public sealed class PredictionGuidedHybridSelectionService
 
 
 
-    private async Task<BenchmarkSnapshotRecord?> LoadBestConfirmedBeneficialAnomalySnapshotAsync(CancellationToken ct)
+    private async Task<ContextualMeasurementSet> LoadContextualMeasurementsAsync(CancellationToken ct)
     {
-        if (!Config.AnomalyDetection.Enabled)
-            return null;
-
         await using var db = new MagicQuantContext();
         var modelHashId = await ArchitectureFamilyService.ResolveScopedAiModelHashIdOrNullAsync(db, ct);
         if (modelHashId == null)
-            return null;
+            return new ContextualMeasurementSet([], [], null);
 
         int architectureFamilyId = TensorGroupProfileService.RequireCurrentArchitectureFamilyId();
         int tensorGroupProfileId = TensorGroupProfileService.RequireCurrentProfileId();
         int? imatrixId = await ImatrixIdentityService.ResolveCurrentImatrixDefinitionIdAsync(db, modelHashId.Value, createIfMissing: false, ct);
+        if (Cache.IsImatrixAvailable && imatrixId == null)
+            return new ContextualMeasurementSet([], [], null);
 
-        // SQLite cannot translate ulong ordering expressions. Keep the database query
-        // to filtering/include only, then rank the tiny scoped anomaly observation set
-        // in LINQ-to-Objects. This preserves the intended ordering without tripping
-        // Microsoft.Data.Sqlite on SizeSavingsBytes.
         var observations = await db.AnomalyProbeObservations
             .AsNoTracking()
+            .Include(x => x.ReferenceTensorCombo)
             .Include(x => x.ProbeTensorCombo)
             .Where(x => x.ArchitectureFamilyId == architectureFamilyId)
             .Where(x => x.TensorGroupProfileId == tensorGroupProfileId)
             .Where(x => x.AiModelHashId == modelHashId.Value)
             .Where(x => x.ImatrixDefinitionId == imatrixId)
             .Where(x => x.BenchmarkCategory == (byte)BenchmarkCategory.General)
-            .Where(x => x.RuleDirection == AnomalyRuleDirection.Beneficial.ToString())
-            .Where(x => x.Accepted)
             .Where(x => x.IsContextualAnomalyProbe && !x.OldBf16Isolation && x.AllActiveGroupsExplicit)
-            .Where(x => x.ProbeTensorCombo != null)
             .ToListAsync(ct);
 
-        var observation = observations
-            .OrderByDescending(x => x.ActualGainVsTwin)
-            .ThenBy(x => x.ActualKld)
-            .ThenByDescending(x => x.SizeSavingsBytes)
-            .FirstOrDefault();
+        return await ContextualMeasurementReconciler.ResolveAsync(observations,
+            _repository.LoadBenchmarkSnapshotAsync, ct);
+    }
 
-        if (observation?.ProbeTensorCombo == null)
-            return null;
+    private async Task<(IReadOnlyList<BenchmarkSnapshotRecord> Snapshots, IReadOnlyList<object> Attempts)> RunIsolationRescueAsync(
+        IReadOnlyList<BenchmarkSnapshotRecord> incumbents,
+        IReadOnlyList<IsolationRescueCandidate> queue,
+        CancellationToken ct)
+    {
+        var options = Config.Current.IsolationPruning;
+        if (!options.KldSizeRescueEnabled || options.KldSizeRescueMaxContextProbesPerRun <= 0)
+            return (Array.Empty<BenchmarkSnapshotRecord>(), Array.Empty<object>());
 
-        var combo = observation.ProbeTensorCombo;
-        var config = new TensorConfig(combo.BaseQuant, combo.Embeddings, combo.LmHead, combo.AttnQ, combo.AttnKV, combo.AttnOutput, combo.FfnUpGate, combo.FfnDown, combo.MoeExperts, combo.MoeRouter);
-        return await _repository.LoadBenchmarkSnapshotAsync(config, ct);
+        var activeGroups = TReg.All.Where(g => !Cache.UnusedTensorGroups.Any(u => u.UniqueId == g.UniqueId)).ToList();
+        var plans = IsolationRescuePlanner.BuildPlans(queue, incumbents,
+            options.KldSizeRescueMaxContextProbesPerRun, activeGroups);
+        if (plans.Count == 0)
+            return (Array.Empty<BenchmarkSnapshotRecord>(), Array.Empty<object>());
+
+        AnsiConsole.MarkupLine($"[yellow]Isolated size/KLD rescue:[/] testing [cyan]{plans.Count}[/] scoped swaps; global bans remain unchanged.");
+        await _quantizationService.ProcessHybridBatchAsync(plans.Select(x => x.Quant).ToList(),
+            new StageProgressOptions
+            {
+                StageName = "Isolated size/KLD contextual rescue",
+                Total = plans.Count,
+                MinimumNonSkippedSamplesBeforeEta = 2,
+                ShowEta = true,
+                CountSkippedForEta = false
+            }, ct);
+
+        var snapshots = new List<BenchmarkSnapshotRecord>();
+        var attempts = new List<object>();
+        foreach (var plan in plans)
+        {
+            var snapshot = await _repository.LoadBenchmarkSnapshotAsync((TensorConfig)plan.Quant, ct);
+            if (snapshot != null && MeasuredFrontierArchive.HasValidMetrics(snapshot))
+                snapshots.Add(snapshot);
+            attempts.Add(new
+            {
+                configKey = TensorConfigIdentity.ToKey((TensorConfig)plan.Quant),
+                contextKey = TensorConfigIdentity.ToKey(plan.Incumbent.Config),
+                evidence = plan.Evidence,
+                measured = snapshot != null && MeasuredFrontierArchive.HasValidMetrics(snapshot),
+                result = snapshot != null && MeasuredFrontierArchive.HasValidMetrics(snapshot) ? ToAnchorLog(snapshot) : null
+            });
+        }
+        return (snapshots, attempts);
+    }
+
+    private static async Task WriteMeasuredFrontierArchiveAsync(
+        IReadOnlyList<BenchmarkSnapshotRecord> measured,
+        IReadOnlyList<BenchmarkSnapshotRecord> unspaced,
+        IReadOnlyList<BenchmarkSnapshotRecord> curated,
+        ContextualMeasurementSet contextual,
+        IReadOnlyList<IsolationRescueCandidate> rescueQueue,
+        IReadOnlyList<object> rescueAttempts,
+        CancellationToken ct)
+    {
+        string directory = string.IsNullOrWhiteSpace(Cache.OutputDirectory)
+            ? ResolveGgufDirectory() : Path.Combine(Cache.OutputDirectory!, "magicquant-manifest");
+        Directory.CreateDirectory(directory);
+        var frontierKeys = unspaced.Select(x => TensorConfigIdentity.ToKey(x.Config)).ToHashSet(StringComparer.Ordinal);
+        var curatedKeys = curated.Select(x => TensorConfigIdentity.ToKey(x.Config)).ToHashSet(StringComparer.Ordinal);
+        var payload = new
+        {
+            schemaVersion = 1,
+            generatedAtUtc = DateTime.UtcNow,
+            modelId = Cache.CurrentModelId,
+            imatrixIdentity = Cache.IsImatrixAvailable ? Cache.ActiveImatrixIdentityHash : null,
+            comparisonPolicy = "current compatible General measurements; existing final KLD/size dominance and equivalent-truth policy; no release spacing",
+            measuredCount = measured.Count,
+            unspacedFrontierCount = unspaced.Count,
+            measurements = measured.Select(x => new
+            {
+                observation = ToAnchorLog(x),
+                slots = new { x.Config.BaseQuant, x.Config.Embeddings, x.Config.LmHead, x.Config.AttnQ, x.Config.AttnKV,
+                    x.Config.AttnOutput, x.Config.FfnUpGate, x.Config.FfnDown, x.Config.MoeExperts, x.Config.MoeRouter },
+                onUnspacedFrontier = frontierKeys.Contains(TensorConfigIdentity.ToKey(x.Config)),
+                inCuratedSelection = curatedKeys.Contains(TensorConfigIdentity.ToKey(x.Config))
+            }).ToList(),
+            contextualReconciliation = contextual.Resolutions.Select(x => new
+                { x.ObservationId, x.Role, x.ConfigKey, x.RecordedKld, x.Status }).ToList(),
+            isolatedRescueEnabled = Config.Current.IsolationPruning.KldSizeRescueEnabled,
+            isolatedRescueQueue = rescueQueue,
+            isolatedRescueAttempts = rescueAttempts
+        };
+        await File.WriteAllTextAsync(Path.Combine(directory, "magicquant.measured-frontier.json"),
+            JsonSerializer.Serialize(payload, JsonOptions), ct);
     }
 
     private async Task WriteAnomalySelectionReconciliationAsync(
@@ -777,8 +869,12 @@ public sealed class PredictionGuidedHybridSelectionService
                 realMax,
                 ct);
             long rejectedByRealSizeWindow = Math.Max(0, predictedPoolCount - phaseSizeEligiblePool);
+            long deterministicEligibleCount = await _predictedStore.CountBetterThanLinearCandidatesAsync(
+                predictedLowerSizeHigherDamage, predictedUpperSizeLowerDamage,
+                predictionMin, predictionMax, realMin, realMax, ct,
+                applyNearAnchorRequirement: true);
             bool diversityEligible = ShouldUseDiversityForWindow(lowerSizeHigherDamage, upperSizeLowerDamage, predictedLowerSizeHigherDamage, predictedUpperSizeLowerDamage);
-            fetchLimit = ResolveValidationScanLimit(attemptLimit, phaseSizeEligiblePool, diversityEligible);
+            fetchLimit = ResolveValidationScanLimit(attemptLimit, deterministicEligibleCount, diversityEligible);
             var rawCandidates = (await _predictedStore.QueryBetterThanLinearCandidatesAsync(
                 lowerSizeHigherDamage,
                 upperSizeLowerDamage,
@@ -798,8 +894,7 @@ public sealed class PredictionGuidedHybridSelectionService
                 .ToList();
 
             int afterBrutalityCount = brutalityAnalyses.Count(y => y.Brutality.Passed);
-            long deterministicEligibleCount = afterBrutalityCount;
-            long rejectedByOtherPhaseDeterministicRules = Math.Max(0, rawCandidates.Count - afterBrutalityCount);
+            long rejectedByOtherPhaseDeterministicRules = Math.Max(0, phaseSizeEligiblePool - deterministicEligibleCount);
             var rankedCandidates = brutalityAnalyses
                 .Where(x => x.Brutality.Passed)
                 .Select(x => AttachSelectionDiagnostics(
@@ -889,7 +984,7 @@ public sealed class PredictionGuidedHybridSelectionService
             PrintSelectionLadderNotes(selection.Notes);
 
             if (deterministicEligibleCount == 0)
-                AnsiConsole.MarkupLine($"[yellow]Near-baseline window skipped builds:[/] no physically eligible candidates remained after predicted line, real size window, and deterministic brutality filters.");
+                AnsiConsole.MarkupLine($"[yellow]Near-baseline window skipped builds:[/] no predicted candidates met the line, size-window, and near-anchor gain requirements.");
 
             if (rejectedByBrutality.Count > 0)
                 AnsiConsole.MarkupLine($"[grey]  rejected by near-lower-anchor brutality preview:[/] [cyan]{rejectedByBrutality.Count:N0}[/] (see magicquant-selection-phase-diagnostics.json)");
@@ -1023,7 +1118,7 @@ public sealed class PredictionGuidedHybridSelectionService
         int interiorAttemptLimit = Math.Max(1, Math.Max(Config.SelectionMaxCandidatesPerInteriorWindow, Config.SelectionMaxFallbackAttemptsPerAnchor));
         int interiorFetchLimit = ResolveValidationScanLimit(interiorAttemptLimit, long.MaxValue, diversityEligible: Config.SelectionDiversifyValidationCandidates);
 
-        AnsiConsole.MarkupLine($"[grey]Interior neighbor pairs:[/] [cyan]{pairs.Count:N0}[/] | window fractions=[cyan]{Markup.Escape(string.Join(", ", fractions.Select(x => x.ToString("0.###"))))}[/] | candidates/window=[cyan]{Config.SelectionMaxCandidatesPerInteriorWindow:N0}[/] | fallback attempts/window=[cyan]{Config.SelectionMaxFallbackAttemptsPerAnchor:N0}[/] | validation attempts/window=[cyan]{interiorAttemptLimit:N0}[/] | max scan/window=[cyan]{interiorFetchLimit:N0}[/]");
+        AnsiConsole.MarkupLine($"[grey]Interior neighbor pairs:[/] [cyan]{pairs.Count:N0}[/] | window fractions=[cyan]{Markup.Escape(string.Join(", ", fractions.Select(x => x.ToString("0.###"))))}[/] | complete coverage=[cyan]{Config.SelectionCompleteInteriorCoverage}[/] | candidates/window=[cyan]{Config.SelectionMaxCandidatesPerInteriorWindow:N0}[/] | fallback attempts/window=[cyan]{Config.SelectionMaxFallbackAttemptsPerAnchor:N0}[/] | validation attempts/window=[cyan]{interiorAttemptLimit:N0}[/] | max scan/window=[cyan]{interiorFetchLimit:N0}[/]");
 
         var allCandidates = new List<HybridSelectionCandidate>();
         int globalWindowIndex = 0;
@@ -1050,8 +1145,6 @@ public sealed class PredictionGuidedHybridSelectionService
 
             LogPredictionAndRealPairLines(pair.HigherDamageSmaller, pair.LowerDamageLarger, predictedHigherDamageSmaller, predictedLowerDamageLarger, "Interior pair");
 
-            ulong realSpan = realHighSize - realLowSize;
-            ulong predictionSpan = predictionHighSize - predictionLowSize;
             ulong realCursor = realLowSize;
             ulong predictionCursor = predictionLowSize;
 
@@ -1061,15 +1154,12 @@ public sealed class PredictionGuidedHybridSelectionService
                 if (fraction <= 0d)
                     continue;
 
-                ulong realWidth = (ulong)Math.Round(realSpan * fraction, MidpointRounding.AwayFromZero);
-                ulong predictionWidth = (ulong)Math.Round(predictionSpan * fraction, MidpointRounding.AwayFromZero);
-                if (realWidth == 0 || predictionWidth == 0)
-                    continue;
-
                 ulong realMin = realCursor;
-                ulong realMax = Math.Min(realHighSize, realCursor + realWidth);
+                ulong realMax = InteriorWindowPlanner.End(realLowSize, realHighSize, realCursor,
+                    fraction, i == fractions.Count - 1, Config.SelectionCompleteInteriorCoverage);
                 ulong predictionMin = predictionCursor;
-                ulong predictionMax = Math.Min(predictionHighSize, predictionCursor + predictionWidth);
+                ulong predictionMax = InteriorWindowPlanner.End(predictionLowSize, predictionHighSize, predictionCursor,
+                    fraction, i == fractions.Count - 1, Config.SelectionCompleteInteriorCoverage);
 
                 if (realMax <= realMin || predictionMax <= predictionMin)
                     continue;
@@ -1088,8 +1178,12 @@ public sealed class PredictionGuidedHybridSelectionService
                     realMax,
                     ct);
                 long rejectedByRealSizeWindow = Math.Max(0, predictedPoolCount - phaseSizeEligiblePool);
+                long deterministicEligibleCount = await _predictedStore.CountBetterThanLinearCandidatesAsync(
+                    predictedHigherDamageSmaller, predictedLowerDamageLarger,
+                    predictionMin, predictionMax, realMin, realMax, ct,
+                    applyNearAnchorRequirement: true);
                 bool diversityEligible = ShouldUseDiversityForWindow(pair.HigherDamageSmaller, pair.LowerDamageLarger, predictedHigherDamageSmaller, predictedLowerDamageLarger);
-                interiorFetchLimit = ResolveValidationScanLimit(interiorAttemptLimit, phaseSizeEligiblePool, diversityEligible);
+                interiorFetchLimit = ResolveValidationScanLimit(interiorAttemptLimit, deterministicEligibleCount, diversityEligible);
 
                 var rawCandidates = (await _predictedStore.QueryBetterThanLinearCandidatesAsync(
                     pair.HigherDamageSmaller,
@@ -1110,8 +1204,7 @@ public sealed class PredictionGuidedHybridSelectionService
                     .ToList();
 
                 int afterBrutalityCount = brutalityAnalyses.Count(y => y.Brutality.Passed);
-                long deterministicEligibleCount = afterBrutalityCount;
-                long rejectedByOtherPhaseDeterministicRules = Math.Max(0, rawCandidates.Count - afterBrutalityCount);
+                long rejectedByOtherPhaseDeterministicRules = Math.Max(0, phaseSizeEligiblePool - deterministicEligibleCount);
 
                 var rankedCandidates = brutalityAnalyses
                     .Where(x => x.Brutality.Passed)
@@ -1202,7 +1295,7 @@ public sealed class PredictionGuidedHybridSelectionService
                 PrintSelectionLadderNotes(selection.Notes);
 
                 if (deterministicEligibleCount == 0)
-                    AnsiConsole.MarkupLine($"[yellow]Interior window skipped builds:[/] no physically eligible candidates remained after predicted nonlinear line, real size slice, and deterministic brutality filters.");
+                    AnsiConsole.MarkupLine($"[yellow]Interior window skipped builds:[/] no predicted candidates met the line, size-window, and near-anchor gain requirements.");
 
                 realCursor = realMax;
                 predictionCursor = predictionMax;
@@ -2143,11 +2236,9 @@ public sealed class PredictionGuidedHybridSelectionService
             };
         }
 
-        ulong span = lowerDamagePredictionAnchor.PredictedSizeBytes > higherDamagePredictionAnchor.PredictedSizeBytes
-            ? lowerDamagePredictionAnchor.PredictedSizeBytes - higherDamagePredictionAnchor.PredictedSizeBytes
-            : 0;
+        var requirement = NearAnchorGainRequirement.Create(higherDamagePredictionAnchor, lowerDamagePredictionAnchor);
 
-        if (span == 0)
+        if (requirement.Span == 0)
         {
             return new BrutalityAnalysis
             {
@@ -2158,18 +2249,9 @@ public sealed class PredictionGuidedHybridSelectionService
             };
         }
 
-        ulong distanceFromSmall = candidate.Prediction.PredictedSizeBytes > higherDamagePredictionAnchor.PredictedSizeBytes
-            ? candidate.Prediction.PredictedSizeBytes - higherDamagePredictionAnchor.PredictedSizeBytes
-            : 0;
-
-        double fraction = distanceFromSmall / (double)span;
-        double requiredGain = Math.Max(
-            Config.SelectionMinimumKldImprovementEpsilon,
-            Math.Abs(higherDamagePredictionAnchor.PredictedKld - lowerDamagePredictionAnchor.PredictedKld) *
-            Config.SelectionNearAnchorRequiredKldGainFractionOfPairGap);
-
-        bool passed = fraction > Config.SelectionNearLowerAnchorBrutalZoneFractionOfPairSpan ||
-                      candidate.PredictedGainOverLine >= requiredGain;
+        double fraction = requirement.FractionFromSmallAnchor(candidate.Prediction.PredictedSizeBytes);
+        double requiredGain = requirement.RequiredGain;
+        bool passed = requirement.Passes(candidate.Prediction.PredictedSizeBytes, candidate.PredictedGainOverLine);
 
         string explanation = passed
             ? fraction > Config.SelectionNearLowerAnchorBrutalZoneFractionOfPairSpan
@@ -2335,7 +2417,6 @@ public sealed class PredictionGuidedHybridSelectionService
         if (pair.LowerDamageLarger.SizeBytes <= pair.HigherDamageSmaller.SizeBytes)
             return 0;
 
-        ulong span = pair.LowerDamageLarger.SizeBytes - pair.HigherDamageSmaller.SizeBytes;
         ulong cursor = pair.HigherDamageSmaller.SizeBytes;
         int count = 0;
 
@@ -2345,11 +2426,8 @@ public sealed class PredictionGuidedHybridSelectionService
             if (fraction <= 0d)
                 continue;
 
-            ulong width = (ulong)Math.Round(span * fraction, MidpointRounding.AwayFromZero);
-            if (width == 0)
-                continue;
-
-            ulong max = Math.Min(pair.LowerDamageLarger.SizeBytes, cursor + width);
+            ulong max = InteriorWindowPlanner.End(pair.HigherDamageSmaller.SizeBytes, pair.LowerDamageLarger.SizeBytes,
+                cursor, fraction, i == fractions.Count - 1, Config.SelectionCompleteInteriorCoverage);
             if (max <= cursor)
                 continue;
 
@@ -2670,6 +2748,7 @@ public sealed class PredictionGuidedHybridSelectionService
             sizeGiB = ToGiB(anchor.SizeBytes),
             kld = anchor.Kld,
             ppl = anchor.Ppl,
+            evidenceIdentityHash = anchor.EvidenceIdentityHash,
             bitRange = anchor.Quant.BaseQuant.BitRange,
             quantizeBase = anchor.Quant.BaseQuant.QuantizeBaseArgumentName
         };
@@ -2715,6 +2794,7 @@ public sealed class PredictionGuidedHybridSelectionService
             {
                 nearBaselineMaxSizeGrowthPercent = Config.SelectionNearBaselineMaxSizeGrowthPercent,
                 interiorWindowFractions = Config.SelectionInteriorWindowFractions,
+                completeInteriorCoverage = Config.SelectionCompleteInteriorCoverage,
                 maxCandidatesPerInteriorWindow = Config.SelectionMaxCandidatesPerInteriorWindow,
                 maxFallbackAttemptsPerAnchor = Config.SelectionMaxFallbackAttemptsPerAnchor,
                 minimumKldImprovementEpsilon = Config.SelectionMinimumKldImprovementEpsilon,

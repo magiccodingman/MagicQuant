@@ -153,6 +153,9 @@ public static class MagicQuantYamlLoader
         config.CandidateSelection.DiversityScanMinCandidates = Math.Max(1, config.CandidateSelection.DiversityScanMinCandidates);
         config.CandidateSelection.DiversityScanMaxCandidates = Math.Max(config.CandidateSelection.DiversityScanMinCandidates, config.CandidateSelection.DiversityScanMaxCandidates);
 
+        config.IsolationPruning.KldSizeRescueMaxCandidatesPerGroup = Math.Clamp(config.IsolationPruning.KldSizeRescueMaxCandidatesPerGroup, 0, 16);
+        config.IsolationPruning.KldSizeRescueMaxContextProbesPerRun = Math.Clamp(config.IsolationPruning.KldSizeRescueMaxContextProbesPerRun, 0, 128);
+
         config.AnomalyDetection ??= new RuntimeAnomalyDetectionConfig();
         config.SynergyDetection ??= new RuntimeSynergyDetectionConfig();
         NormalizeSynergyDetection(config);

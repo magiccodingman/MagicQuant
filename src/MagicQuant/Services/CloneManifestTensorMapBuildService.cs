@@ -268,14 +268,13 @@ public sealed class CloneManifestTensorMapBuildService
                     .ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
             }
         }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            AnsiConsole.MarkupLine($"[yellow]Could not capture resolved tensor map from clone GGUF; preserving manifest tensor map:[/] {Markup.Escape(ex.Message)}");
+            throw new InvalidOperationException("Cannot verify the clone's emitted tensor map. Requested types must not be published as observed types.", ex);
         }
 
-        return fallbackTensorTypes
-            .OrderBy(x => x.Key, StringComparer.Ordinal)
-            .ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
+        throw new InvalidOperationException("The clone GGUF contained no readable tensor types; its exact recipe is unverified.");
     }
 
     private static async Task PersistResolvedTensorTypesToOutputManifestAsync(

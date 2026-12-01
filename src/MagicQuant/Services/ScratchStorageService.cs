@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Diagnostics;
 using MagicQuant.Helpers;
 using MQ.DB;
 
@@ -19,6 +20,7 @@ public sealed class ScratchArtifactLease : IAsyncDisposable
 {
     private readonly Func<ScratchArtifactLease, ValueTask> _dispose;
     private int _disposed;
+    private readonly Stopwatch _lifetime = Stopwatch.StartNew();
 
     internal ScratchArtifactLease(
         Guid leaseId,
@@ -27,7 +29,8 @@ public sealed class ScratchArtifactLease : IAsyncDisposable
         string leaseDirectory,
         string ggufPath,
         string primaryLogPath,
-        Func<ScratchArtifactLease, ValueTask> dispose)
+        Func<ScratchArtifactLease, ValueTask> dispose,
+        double waitMilliseconds = 0)
     {
         LeaseId = leaseId;
         Kind = kind;
@@ -37,6 +40,7 @@ public sealed class ScratchArtifactLease : IAsyncDisposable
         PrimaryLogPath = primaryLogPath;
         OwnsGgufLifecycle = true;
         _dispose = dispose;
+        WaitMilliseconds = waitMilliseconds;
     }
 
     public Guid LeaseId { get; }
@@ -46,6 +50,7 @@ public sealed class ScratchArtifactLease : IAsyncDisposable
     public string GgufPath { get; }
     public string PrimaryLogPath { get; }
     public bool OwnsGgufLifecycle { get; private set; }
+    public double WaitMilliseconds { get; }
 
     public void PreserveOutput() => OwnsGgufLifecycle = false;
 
@@ -54,7 +59,28 @@ public sealed class ScratchArtifactLease : IAsyncDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
 
-        await _dispose(this);
+        _lifetime.Stop();
+        var cleanup = Stopwatch.StartNew();
+        try { await _dispose(this); }
+        finally
+        {
+            cleanup.Stop();
+            // Observability only: root ownership and cleanup ordering are unchanged.
+            try
+            {
+                await BenchmarkEvidenceService.AtomicWriteAsync(PrimaryLogPath + ".scratch-timing.json", new
+                {
+                    LeaseId, Kind = Kind.ToString(), ScratchRoot, WaitMilliseconds,
+                    ArtifactLifetimeMilliseconds = _lifetime.Elapsed.TotalMilliseconds,
+                    CleanupMilliseconds = cleanup.Elapsed.TotalMilliseconds,
+                    Preserved = !OwnsGgufLifecycle
+                });
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A timing write must not hide the real processing/cleanup outcome.
+            }
+        }
     }
 }
 
@@ -97,6 +123,7 @@ public sealed class ScratchStorageService
         string extension = ".gguf",
         CancellationToken ct = default)
     {
+        var acquisition = Stopwatch.StartNew();
         await _availableRoots.WaitAsync(ct);
 
         int rootIndex = -1;
@@ -163,7 +190,7 @@ public sealed class ScratchStorageService
                         _rootLocks[rootIndex].Release();
                         _availableRoots.Release();
                     }
-                });
+                }, acquisition.Elapsed.TotalMilliseconds);
         }
         catch
         {

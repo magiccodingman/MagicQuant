@@ -48,6 +48,8 @@ public static class Config
     public static int SelectionMaxCandidatesPerInteriorWindow =>
         Math.Max(1, Current.CandidateSelection.MaxCandidatesPerInteriorWindow);
 
+    public static bool SelectionCompleteInteriorCoverage => Current.CandidateSelection.CompleteInteriorCoverage;
+
     public static int SelectionMaxFallbackAttemptsPerAnchor =>
         Math.Max(1, Current.CandidateSelection.MaxFallbackAttemptsPerAnchor);
 

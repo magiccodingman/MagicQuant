@@ -12,6 +12,8 @@ Repeat with `-c Debug` when changing startup or compilation-dependent behavior. 
 
 The suite covers CLI startup/preflight, YAML contracts, managed/output path containment, symlinks on Linux, SQLite/DuckDB identity, native argument construction, log parsing, conversion success markers, concurrency policy, and existing research-policy regressions. It does not establish numerical equivalence for every model or hardware topology. Tests remain serial because the legacy runtime registries are shared.
 
+Discovery regression coverage also exercises content-identified measurements and native references, clone artifact proof, exact imatrix snapshots, SQL eligibility before LIMIT, bounded rescue scope, probe reconciliation, unspaced frontier preservation, prediction target independence, coefficient holdouts, tie-aware diagnostics, and C#/DuckDB projection parity. The standard Python suite includes `test_discovery_lab.py`, covering frozen plans, exact-map factorials, partition/fidelity identity, observed-pool acquisition, screening misses, and paired block statistics. All of these use temporary or synthetic fixtures; follow the [hardware handoff](discovery-handoff.md) to establish model-quality and throughput results.
+
 To update dependencies intentionally, edit package versions, run an unlocked `dotnet restore`, review `packages.lock.json` changes, and rerun the suite. Audit with:
 
 ```sh

@@ -137,6 +137,7 @@ public sealed class SurvivalStageReport
 
 public sealed class BenchmarkSnapshotRecord
 {
+    public string? EvidenceIdentityHash { get; init; }
     public TensorConfig Config { get; init; }
     public HybridQuant Quant { get; init; } = default!;
     public string DisplayName { get; init; } = string.Empty;

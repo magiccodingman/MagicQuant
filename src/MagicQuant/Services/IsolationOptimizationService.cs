@@ -54,6 +54,7 @@ public sealed class IsolationOptimizationResult
     public List<IsolationGroupDecision> GroupDetails { get; set; } = new();
     public List<IsolationBadTradeRecord> BadTradeDetails { get; set; } = new();
     public List<IsolationSynergySecondChanceRecord> SynergySecondChanceDetails { get; set; } = new();
+    public IReadOnlyList<IsolationRescueCandidate> KldSizeRescueCandidates { get; set; } = Array.Empty<IsolationRescueCandidate>();
 }
 
 public sealed class IsolationBadTradeRecord
@@ -366,6 +367,33 @@ public class IsolationOptimizationService
 
             result.GroupDetails.Add(decision);
         }
+
+        // Retain the bounded, favorable size/KLD exclusions as evidence. No runtime
+        // bans are changed; only the opt-in selection stage may test local swaps.
+        result.KldSizeRescueCandidates = IsolationRescuePlanner.Select(
+            retainedBadTradeEliminations
+                .Where(x => RuntimeSearchSpace.IsCombinationCandidateRuntimeBannedForGroup(x.Group, x.Removed.CandidateBaseline))
+                .Where(x => !groupWorkItems.First(w => w.Group.UniqueId == x.Group.UniqueId).Candidates.Any(other =>
+                    other.CandidateBaseline.UniqueId != x.Removed.CandidateBaseline.UniqueId &&
+                    IsolationRescuePlanner.IsSizeKldImprovement(other.SizeBytes, other.Kld,
+                        x.Removed.SizeBytes, x.Removed.Kld, IsolationPruningConfig.FloatingPointEpsilon)))
+                .Select(x => new IsolationRescueCandidate
+                {
+                    GroupId = x.Group.UniqueId,
+                    GroupName = x.Group.Name,
+                    CandidateBaselineId = x.Removed.CandidateBaseline.UniqueId,
+                    CandidateName = x.Removed.CandidateBaseline.Names[0],
+                    AnchorBaselineId = x.Anchor.CandidateBaseline.UniqueId,
+                    AnchorName = x.Anchor.CandidateBaseline.Names[0],
+                    CandidateSizeBytes = x.Removed.SizeBytes,
+                    CandidateKld = x.Removed.Kld,
+                    AnchorSizeBytes = x.Anchor.SizeBytes,
+                    AnchorKld = x.Anchor.Kld,
+                    OriginalRemovalReason = x.Reason
+                }),
+            Config.Current.IsolationPruning.KldSizeRescueMaxCandidatesPerGroup,
+            IsolationPruningConfig.FloatingPointEpsilon);
+        result.Notes.Add($"Retained {result.KldSizeRescueCandidates.Count} isolated size/KLD rescue candidate(s); global bans unchanged; contextual testing enabled={Config.Current.IsolationPruning.KldSizeRescueEnabled}.");
 
         var baseOnlyPlans = fullPlan.Plans
             .Where(x => x.Kind == RequiredSampleKind.BaseOnlyIsolation)
@@ -1041,6 +1069,8 @@ public class IsolationOptimizationService
             return null;
 
         var imatrixDefinitionId = await ImatrixIdentityService.ResolveCurrentImatrixDefinitionIdAsync(db, exactAiModelHashId.Value, createIfMissing: false, ct);
+        if (Cache.IsImatrixAvailable && imatrixDefinitionId == null)
+            return null;
         int architectureFamilyId = TensorGroupProfileService.RequireCurrentArchitectureFamilyId();
         int tensorGroupProfileId = TensorGroupProfileService.RequireCurrentProfileId();
         var lookup = (TensorConfig)quant;
@@ -1068,7 +1098,7 @@ public class IsolationOptimizationService
                     x.c.MoeRouter == lookup.MoeRouter,
                 ct);
 
-        if (row == null)
+        if (row == null || !await BenchmarkEvidenceService.IsCurrentAsync(quant, row.b.EvidenceIdentityHash, ct))
             return null;
 
         return new BenchmarkSnapshot

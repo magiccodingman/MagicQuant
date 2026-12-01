@@ -84,7 +84,8 @@ public sealed class CombinationSurvivalPipelineService
 
         var selection = await _selectionEngine.RunAsync(
             pureBaselines,
-            ct);
+            ct,
+            isolationRescueCandidates: isolationOptimizationResult?.KldSizeRescueCandidates);
 
         report.EndingCount = selection.Survivors.Count;
         report.AddRemoval("prediction-guided-non-selected", Math.Max(0L, report.StartingCount - report.EndingCount));
@@ -106,7 +107,8 @@ public sealed class CombinationSurvivalPipelineService
             ? "model"
             : new DirectoryInfo(Cache.ModelDirectory!).Name;
 
-        var benchmarkOverview = selection.Survivors
+        var benchmarkOverview = selection.MeasuredSnapshots
+            .Concat(selection.Survivors)
             .Concat(pureBaselines)
             .Concat(selection.ValidationFailures.Select(x => x.Snapshot).OfType<BenchmarkSnapshotRecord>())
             .DistinctBy(x => TensorConfigIdentity.ToKey(x.Config))

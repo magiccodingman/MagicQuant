@@ -49,4 +49,8 @@ public sealed class CloneArtifactBuildRecord
     public double? Kld { get; set; }
     public double? Ppl { get; set; }
     public double? PplDeltaPercent { get; set; }
+    public string? ArtifactSha256 { get; set; }
+    public string? EvidenceIdentityHash { get; set; }
+    public double BuildSeconds { get; set; }
+    public double EvaluationSeconds { get; set; }
 }

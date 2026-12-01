@@ -1,8 +1,12 @@
 using System.Globalization;
 using System.Numerics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using DuckDB.NET.Data;
 using MagicQuant.Helpers;
 using MagicQuant.Models;
+using MQ.DB;
 using MQ.DB.Models;
 using Spectre.Console;
 
@@ -57,7 +61,11 @@ SET PredictedKld = NULL,
     PredictionRank = NULL,
     BaseRankSafeKld = NULL,
     AnomalyAdjustmentKld = 0.0,
-    FinalPredictedKld = NULL;", ct);
+    FinalPredictedKld = NULL,
+    AdditiveKld = NULL,
+    CrossTerm = NULL,
+    RawInteractionKld = NULL,
+    ProjectedKld = NULL;", ct);
 
         await BuildLookupTablesAsync(c, model, ct);
         await PrintLookupDiagnosticsAsync(c, model, ct);
@@ -65,6 +73,8 @@ SET PredictedKld = NULL,
         await PrintPredictionWorkDiagnosticsAsync(c, ct);
         await BuildPavaBlocksAsync(c, ct);
         await PersistProjectedPredictionsAsync(c, model, ct);
+        if (Config.Current.Prediction.ExportCandidateScores)
+            await ExportCandidateScoresAsync(c, model, ct);
 
         var status = await _store.GetPredictionStatusAsync(ct);
         await PrintFinalMaterializationDiagnosticsAsync(c, status, ct);
@@ -81,6 +91,104 @@ SET PredictedKld = NULL,
         }
 
         return status;
+    }
+
+    private static async Task ExportCandidateScoresAsync(
+        DuckDBConnection c,
+        RankSafeKldPredictionService.RankSafePredictionModel model,
+        CancellationToken ct)
+    {
+        string directory = Path.Combine(Cache.ModelMagicQuantDirectory
+            ?? throw new InvalidOperationException("Prediction export requires an initialized model work directory."), "PredictionDiagnostics");
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, "prediction_candidates_pre_anomaly.jsonl");
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        long count = 0;
+        long covered = 0;
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        try
+        {
+            using (var cmd = c.CreateCommand())
+            {
+                cmd.CommandText = $@"
+SELECT {CombinationDuckDbSchema.SlotColumnList},
+       AdditiveKld, CrossTerm, RawInteractionKld, ProjectedKld,
+       PredictedKld, PredictedSizeBytes, PredictionRank, PredictionConfidence,
+       COALESCE(IsProtectedAnchor, FALSE), COALESCE(IsVirtualPredictionAnchor, FALSE)
+FROM {CombinationDuckDbSchema.TableName}
+ORDER BY {CombinationDuckDbSchema.SlotColumnList};";
+                using var reader = await cmd.ExecuteReaderAsync(ct);
+                await using var writer = new StreamWriter(temporary, false, new UTF8Encoding(false)) { NewLine = "\n" };
+                while (await reader.ReadAsync(ct))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    double? Metric(int index)
+                    {
+                        if (reader.IsDBNull(index)) return null;
+                        double value = ToDouble(reader.GetValue(index));
+                        return double.IsFinite(value) ? value : null;
+                    }
+                    var raw = Metric(12);
+                    var projected = Metric(13);
+                    bool isCovered = Metric(14).HasValue && !reader.IsDBNull(15);
+                    string json = JsonSerializer.Serialize(new
+                    {
+                        config_key = string.Join(":", Enumerable.Range(0, 10).Select(i => ToByte(reader.GetValue(i)))),
+                        additive_kld = Metric(10),
+                        cross_term = Metric(11),
+                        raw_interaction_kld = raw,
+                        projected_kld = projected,
+                        predicted_kld = Metric(14),
+                        projection_adjustment_kld = projected - raw,
+                        projection_changed_score = projected.HasValue && raw.HasValue && projected.Value != raw.Value,
+                        predicted_size_bytes = reader.IsDBNull(15) ? (ulong?)null : ToUInt64(reader.GetValue(15)),
+                        predicted_rank = reader.IsDBNull(16) ? (ulong?)null : ToUInt64(reader.GetValue(16)),
+                        prediction_support_score = Metric(17),
+                        is_protected_anchor = ToBool(reader.GetValue(18)),
+                        is_virtual_prediction_anchor = ToBool(reader.GetValue(19)),
+                        prediction_coverage = isCovered ? "covered" : "incomplete",
+                        selection_eligible = (bool?)null
+                    });
+                    await writer.WriteLineAsync(json.AsMemory(), ct);
+                    digest.AppendData(Encoding.UTF8.GetBytes(json + "\n"));
+                    count++;
+                    if (isCovered) covered++;
+                }
+            }
+            File.Move(temporary, path, overwrite: true);
+            var metadata = new
+            {
+                schema_version = 1,
+                generated_at_utc = DateTime.UtcNow,
+                mode = "production_materialization_pre_anomaly",
+                projection_mode = "rank_safe",
+                records_file = Path.GetFileName(path),
+                records_sha256 = Convert.ToHexString(digest.GetHashAndReset()).ToLowerInvariant(),
+                row_count = count,
+                covered_count = covered,
+                production_replay = false,
+                eligibility_scope = "prediction_coverage_only",
+                note = "Frozen whole-population scores before anomaly rules or selector gates. Actual artifact/label and final decision provenance must be joined separately; support score is not calibrated uncertainty.",
+                model_id = Cache.CurrentModelId,
+                architecture_family_id = Cache.CurrentArchitectureFamilyId,
+                tensor_group_profile_id = Cache.CurrentTensorGroupProfileId,
+                tensor_group_profile_fingerprint = Cache.CurrentTensorGroupProfileFingerprintHash,
+                imatrix_identity = Cache.IsImatrixAvailable ? Cache.ActiveImatrixIdentityHash : "off",
+                fit = model.Fit,
+                fit_training_config_key_scope = "canonical_prediction_coordinates",
+                fit_training_config_keys = model.FitTrainingConfigKeys,
+                active_groups = model.ActiveGroups.Select(x => new { id = x.UniqueId, name = x.Name }),
+                carrier_baseonly_kld = model.Q8BaseOnly.Kld,
+                notes = model.Notes
+            };
+            await File.WriteAllTextAsync(Path.ChangeExtension(path, ".metadata.json"),
+                JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower }), ct);
+            AnsiConsole.MarkupLine($"[green]Frozen pre-anomaly candidate scores:[/] {Markup.Escape(path)} ({count:N0} rows)");
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
     }
 
     private static async Task BuildLookupTablesAsync(
@@ -381,7 +489,7 @@ SELECT
 FROM temp_projection;", ct);
     }
 
-    private static async Task BuildPavaBlocksAsync(DuckDBConnection c, CancellationToken ct)
+    internal static async Task BuildPavaBlocksAsync(DuckDBConnection c, CancellationToken ct)
     {
         await ExecuteAsync(c, @"
 DROP TABLE IF EXISTS temp_pava_blocks;
@@ -455,7 +563,7 @@ ORDER BY PredictionOrdinal ASC;";
         tx.Commit();
     }
 
-    private static async Task PersistProjectedPredictionsAsync(
+    internal static async Task PersistProjectedPredictionsAsync(
         DuckDBConnection c,
         RankSafeKldPredictionService.RankSafePredictionModel model,
         CancellationToken ct)
@@ -469,13 +577,15 @@ SELECT
     o.PredictionWorkId,
     b.ProjectedKld AS PredictedKld,
     o.InteractionKld,
+    COALESCE(x.CrossTerm, 0.0) AS CrossTerm,
     o.PredictedSizeBytes,
     b.BlockCount,
     ABS(b.ProjectedKld - o.InteractionKld) / GREATEST(b.ProjectedKld, 1e-9) AS AdjustmentRatio,
     GREATEST(0.25, 1.0 / SQRT(GREATEST(CAST(b.BlockCount AS DOUBLE), 1.0))) AS PlateauPenalty
 FROM temp_prediction_order o
 JOIN temp_pava_blocks b
-  ON o.PredictionOrdinal BETWEEN b.StartOrdinal AND b.EndOrdinal;", ct);
+  ON o.PredictionOrdinal BETWEEN b.StartOrdinal AND b.EndOrdinal
+LEFT JOIN temp_work_cross_term x ON x.PredictionWorkId = o.PredictionWorkId;", ct);
 
         await ExecuteAsync(c, $@"
 DROP TABLE IF EXISTS temp_ranked_prediction;
@@ -484,6 +594,9 @@ SELECT
     w.{CombinationDuckDbSchema.SlotColumnList.Replace(", ", ", w.")},
     p.PredictedKld,
     p.PredictedSizeBytes,
+    w.AdditiveKld,
+    p.CrossTerm,
+    p.InteractionKld AS RawInteractionKld,
     LEAST(1.0, GREATEST(0.0,
         CASE WHEN NOT {CombinationDuckDbSchema.QualifyHybridPredicate("w")}
              THEN 1.0
@@ -523,7 +636,11 @@ SET PredictedKld = r.PredictedKld,
     PredictionRank = r.PredictionRank,
     BaseRankSafeKld = r.PredictedKld,
     AnomalyAdjustmentKld = 0.0,
-    FinalPredictedKld = r.PredictedKld
+    FinalPredictedKld = r.PredictedKld,
+    AdditiveKld = r.AdditiveKld,
+    CrossTerm = r.CrossTerm,
+    RawInteractionKld = r.RawInteractionKld,
+    ProjectedKld = r.PredictedKld
 FROM temp_ranked_prediction_with_rank r
 WHERE {CombinationDuckDbSchema.BuildSlotEqualityPredicate("t", "r")};", ct);
     }

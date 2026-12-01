@@ -11,6 +11,8 @@
 
 MagicQuant discovers **mixed-precision GGUF quantizations for llama.cpp** that offer better measured tradeoffs between model size and fidelity. It learns tensor configurations from existing quantizations, combines promising choices into new hybrids, and benchmarks the resulting models. The output is a selection of useful GGUFs with the measurements and reproducible recipes behind them.
 
+For controlled search experiments, the [discovery lab](https://github.com/magiccodingman/MagicQuant/blob/main/docs/discovery-lab.md) designs bounded exact-map combinations and analyzes interactions, frontier recovery, short evaluations, and paired measurements. The [implementation and hardware handoff](https://github.com/magiccodingman/MagicQuant/blob/main/docs/discovery-handoff.md) tracks the current review findings, completed groundwork, and next experiments.
+
 **The opportunity is inside the model.** Tensor groups do not all respond to compression in the same way: an attention group may benefit from a higher-precision recipe while a feed-forward group tolerates a smaller one. Their behavior can also change with the surrounding quantization choices. Existing llama.cpp baselines and external quantizations such as Unsloth provide valuable starting recipes; recombining their strengths can uncover choices that a familiar Q4, Q5, or Q6 label alone does not reveal.
 
 MagicQuant investigates those opportunities for your model. It measures group changes, predicts promising combinations, then builds and benchmarks actual GGUFs to find out which improvements hold up. **Predictions guide the search; measured results decide what earns a place.**

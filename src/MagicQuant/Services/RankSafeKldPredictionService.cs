@@ -29,10 +29,13 @@ public sealed class RankSafeKldPredictionService
         _effectiveResolver = effectiveResolver;
     }
 
-    internal async Task<RankSafePredictionModel> BuildModelAsync(CancellationToken ct = default)
+    internal async Task<RankSafePredictionModel> BuildModelAsync(
+        CancellationToken ct = default,
+        IReadOnlyCollection<TensorConfig>? excludedFitConfigs = null)
     {
         var context = await BuildContextAsync(ct);
-        var fitRows = await LoadFitRowsAsync(context, Array.Empty<RankSafePredictionRow>(), ct);
+        var excludedKeys = BuildFitExclusionKeys(context, excludedFitConfigs ?? Array.Empty<TensorConfig>());
+        var fitRows = await LoadFitRowsAsync(context, excludedKeys, ct);
         var fit = FitInteractionModel(fitRows, context);
 
         var notes = new List<string>(context.Notes)
@@ -41,18 +44,21 @@ public sealed class RankSafeKldPredictionService
         };
 
         context.Fit = fit;
+        context.FitTrainingConfigKeys = fitRows.Select(x => TensorConfigIdentity.ToKey(x.Config))
+            .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
         context.Notes = notes;
         return context;
     }
 
     public async Task<RankSafePredictionSet> PredictAsync(
         IReadOnlyCollection<TensorConfig> configs,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IReadOnlyCollection<TensorConfig>? excludedFitConfigs = null)
     {
         if (configs == null)
             throw new ArgumentNullException(nameof(configs));
 
-        var context = await BuildModelAsync(ct);
+        var context = await BuildModelAsync(ct, excludedFitConfigs);
         var uniqueConfigs = configs
             .DistinctBy(TensorConfigIdentity.ToKey)
             .ToList();
@@ -68,7 +74,7 @@ public sealed class RankSafeKldPredictionService
 
         foreach (var row in rows.Where(x => x.IsPredictable))
         {
-            row.CrossTerm = ComputeCrossTerm(row.Config, context, context.Fit.BitStressThreshold);
+            row.CrossTerm = ComputeCrossTerm(row.PredictionConfig, context, context.Fit.BitStressThreshold);
             row.InteractionKld = Math.Max(0d, (context.Fit.Alpha * row.AdditiveKld) + (context.Fit.Beta * row.CrossTerm));
         }
 
@@ -83,6 +89,7 @@ public sealed class RankSafeKldPredictionService
                 .ThenBy(x => x.PredictedSizeBytes)
                 .ToList(),
             Fit = context.Fit,
+            FitTrainingConfigKeys = context.FitTrainingConfigKeys,
             Notes = context.Notes
         };
     }
@@ -92,12 +99,23 @@ public sealed class RankSafeKldPredictionService
         RankSafePredictionModel context,
         CancellationToken ct)
     {
-        var quant = (HybridQuant)config;
         var effective = await _effectiveResolver.ResolveAsync(config, ct);
+        return PredictFromContext(config, context, effective);
+    }
+
+    internal static RankSafePredictionRow PredictFromContext(
+        TensorConfig config,
+        RankSafePredictionModel context,
+        EffectiveStateResolutionResult effective)
+    {
+        var quant = (HybridQuant)config;
+        if (!TryCanonicalizeBenchmarkSnapshotConfigForPrediction(config, context, out var predictionConfig, out var skipReason))
+            throw new InvalidOperationException(skipReason ?? "Configuration cannot be represented in prediction coordinates.");
 
         var row = new RankSafePredictionRow
         {
             Config = config,
+            PredictionConfig = predictionConfig,
             Quant = quant,
             IsPureBaseline = TensorConfigIdentity.IsPureBaseline(config),
             EffectiveStateKey = effective.EffectiveStateKey,
@@ -105,30 +123,35 @@ public sealed class RankSafeKldPredictionService
             Notes = effective.Warnings.ToList()
         };
 
-        if (row.IsPureBaseline)
+        if (row.IsPureBaseline && BaselineQuants.IsNativeExactAlias(config.BaseQuant))
         {
             if (context.PureSnapshotsByBaselineId.TryGetValue(config.BaseQuant, out var pureDirect))
             {
                 row.PredictedSizeBytes = pureDirect.SizeBytes;
-                row.AdditiveKld = pureDirect.Kld;
-                row.InteractionKld = pureDirect.Kld;
-                row.PredictedKld = pureDirect.Kld;
+                // Native precision defines the zero-damage origin. Never feed the
+                // measured KLD target of a quantized pure baseline into its features.
+                row.AdditiveKld = 0d;
+                row.InteractionKld = 0d;
+                row.ProjectedKld = 0d;
+                row.PredictedKld = 0d;
                 row.PredictedPpl = pureDirect.Ppl;
                 return row;
             }
-
-            GuardAgainstDisabledPureBaselineSurrogateFallback(config.BaseQuant, context, row.Notes);
         }
 
-        row.PredictedSizeBytes = PredictSize(config, context, row.Notes, out bool canPredictSize);
+        if (TensorConfigIdentity.ToKey(config) != TensorConfigIdentity.ToKey(predictionConfig))
+            row.Notes.Add("Scored as a virtual Q8-carrier configuration; parity of uncovered tensor assignments with the real artifact is not established by this diagnostic.");
+
+        row.PredictedSizeBytes = PredictSize(predictionConfig, context, row.Notes, out bool canPredictSize);
         row.IsSizePredictable = canPredictSize;
-        row.AdditiveKld = PredictAdditiveKld(config, context, row.Notes, out bool canPredict);
-        row.PredictedPpl = PredictPpl(config, context, row.Notes);
+        row.AdditiveKld = PredictAdditiveKld(predictionConfig, context, row.Notes, out bool canPredict);
+        row.PredictedPpl = PredictPpl(predictionConfig, context, row.Notes);
 
         if (!canPredict)
         {
             row.IsPredictable = false;
             row.InteractionKld = double.PositiveInfinity;
+            row.ProjectedKld = double.PositiveInfinity;
             row.PredictedKld = double.PositiveInfinity;
             return row;
         }
@@ -287,7 +310,7 @@ public sealed class RankSafeKldPredictionService
 
     private async Task<List<FitObservation>> LoadFitRowsAsync(
         RankSafePredictionModel context,
-        IReadOnlyList<RankSafePredictionRow> alreadyPredicted,
+        IReadOnlySet<string> excludedKeys,
         CancellationToken ct)
     {
         var allBenchmarkRows = await _repository.LoadAllBenchmarkSnapshotsForCurrentContextAsync(
@@ -295,13 +318,25 @@ public sealed class RankSafeKldPredictionService
             strictImatrixContext: true,
             ct: ct);
 
-        var alreadyByKey = alreadyPredicted.ToDictionary(x => TensorConfigIdentity.ToKey(x.Config), StringComparer.Ordinal);
+        return BuildFitRows(context, allBenchmarkRows, excludedKeys, ct);
+    }
+
+    // Fitting uses the same frozen numeric context as scoring. Resolving display
+    // mappings has no effect on these features and must not read held-out outcomes.
+    internal static List<FitObservation> BuildFitRows(
+        RankSafePredictionModel context,
+        IReadOnlyList<BenchmarkSnapshotRecord> allBenchmarkRows,
+        IReadOnlySet<string> excludedKeys,
+        CancellationToken ct = default)
+    {
         var fitRows = new List<FitObservation>();
         var skippedFitReasons = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var snapshot in allBenchmarkRows)
         {
             ct.ThrowIfCancellationRequested();
+            if (!double.IsFinite(snapshot.Kld) || snapshot.Kld < 0d)
+                continue;
 
             /*
              * Keep the rank-safe predictor entirely in prediction space.
@@ -340,12 +375,10 @@ public sealed class RankSafeKldPredictionService
             }
 
             var predictionKey = TensorConfigIdentity.ToKey(predictionConfig);
+            if (excludedKeys.Contains(TensorConfigIdentity.ToKey(snapshot.Config)) || excludedKeys.Contains(predictionKey))
+                continue;
 
-            RankSafePredictionRow predicted;
-            if (!alreadyByKey.TryGetValue(predictionKey, out predicted!))
-            {
-                predicted = await PredictSingleAsync(predictionConfig, context, ct);
-            }
+            var predicted = PredictFromContext(predictionConfig, context, new EffectiveStateResolutionResult());
 
             if (!predicted.IsPredictable || double.IsInfinity(predicted.AdditiveKld) || double.IsNaN(predicted.AdditiveKld))
                 continue;
@@ -364,7 +397,7 @@ public sealed class RankSafeKldPredictionService
         return fitRows;
     }
 
-    private static bool TryCanonicalizeBenchmarkSnapshotConfigForPrediction(
+    internal static bool TryCanonicalizeBenchmarkSnapshotConfigForPrediction(
         TensorConfig config,
         RankSafePredictionModel context,
         out TensorConfig predictionConfig,
@@ -373,7 +406,7 @@ public sealed class RankSafeKldPredictionService
         predictionConfig = config;
         skipReason = null;
 
-        if (config.BaseQuant == BaselineQuants.Q8_0.UniqueId)
+        if (config.BaseQuant == BaselineQuants.Q8_0.UniqueId && !TensorConfigIdentity.IsPureBaseline(config))
             return true;
 
         var baseline = BaselineQuants.FromId(config.BaseQuant);
@@ -405,6 +438,38 @@ public sealed class RankSafeKldPredictionService
         return true;
     }
 
+    internal static HashSet<string> BuildFitExclusionKeys(
+        RankSafePredictionModel context,
+        IReadOnlyCollection<TensorConfig> excludedConfigs)
+    {
+        var excluded = new HashSet<string>(StringComparer.Ordinal);
+        if (excludedConfigs.Count == 0)
+            return excluded;
+        foreach (var config in excludedConfigs)
+        {
+            excluded.Add(TensorConfigIdentity.ToKey(config));
+            if (TryCanonicalizeBenchmarkSnapshotConfigForPrediction(config, context, out var canonical, out _))
+                excluded.Add(TensorConfigIdentity.ToKey(canonical));
+        }
+
+        // These observations are also input features, so excluding them only from
+        // coefficient fitting would still leak their outcomes through the context.
+        var required = context.PureSnapshotsByBaselineId.Values
+            .Concat(context.BaseOnlySnapshotsByBaselineId.Values)
+            .Concat(context.IsolationByGroupAndBaseline.Values);
+        foreach (var snapshot in required)
+        {
+            bool collision = excluded.Contains(TensorConfigIdentity.ToKey(snapshot.Config));
+            if (TryCanonicalizeBenchmarkSnapshotConfigForPrediction(snapshot.Config, context, out var canonical, out _))
+                collision |= excluded.Contains(TensorConfigIdentity.ToKey(canonical));
+            if (collision)
+                throw new InvalidOperationException(
+                    $"Cannot hold out configuration {TensorConfigIdentity.ToKey(snapshot.Config)}: it is a pure/base-only/isolation input to prediction. Choose hybrid outcomes not reused as prediction features.");
+        }
+
+        return excluded;
+    }
+
     private static byte CanonicalizePredictionSlot(
         TensorGroup group,
         byte storedValue,
@@ -419,12 +484,12 @@ public sealed class RankSafeKldPredictionService
             : storedValue;
     }
 
-    private RankSafePredictionFit FitInteractionModel(
+    internal static RankSafePredictionFit FitInteractionModel(
         IReadOnlyList<FitObservation> observations,
         RankSafePredictionModel context)
     {
         var usable = observations
-            .Where(x => x.ActualKld >= 0d)
+            .Where(x => double.IsFinite(x.ActualKld) && x.ActualKld >= 0d)
             .Where(x => !double.IsNaN(x.AdditiveKld) && !double.IsInfinity(x.AdditiveKld))
             .ToList();
 
@@ -524,7 +589,7 @@ public sealed class RankSafeKldPredictionService
         };
     }
 
-    private static void ApplyRankSafeProjection(IReadOnlyList<RankSafePredictionRow> rows)
+    internal static void ApplyRankSafeProjection(IReadOnlyList<RankSafePredictionRow> rows)
     {
         var predictable = rows
             .Where(x => x.IsPredictable)
@@ -539,7 +604,10 @@ public sealed class RankSafeKldPredictionService
         double[] projected = Pava(predictable.Select(x => x.InteractionKld).ToArray());
 
         for (int i = 0; i < predictable.Count; i++)
-            predictable[i].PredictedKld = Math.Max(0d, projected[i]);
+        {
+            predictable[i].ProjectedKld = Math.Max(0d, projected[i]);
+            predictable[i].PredictedKld = predictable[i].ProjectedKld;
+        }
 
         ulong rank = 1;
         foreach (var row in rows
@@ -551,7 +619,7 @@ public sealed class RankSafeKldPredictionService
         }
     }
 
-    private static double[] Pava(double[] values)
+    internal static double[] Pava(double[] values)
     {
         var blocks = new List<PavaBlock>();
 
@@ -587,7 +655,7 @@ public sealed class RankSafeKldPredictionService
         return result;
     }
 
-    private double PredictAdditiveKld(
+    private static double PredictAdditiveKld(
         TensorConfig config,
         RankSafePredictionModel context,
         List<string> notes,
@@ -614,7 +682,7 @@ public sealed class RankSafeKldPredictionService
         return Math.Max(0d, total);
     }
 
-    private double PredictPpl(
+    private static double PredictPpl(
         TensorConfig config,
         RankSafePredictionModel context,
         List<string> notes)
@@ -635,7 +703,7 @@ public sealed class RankSafeKldPredictionService
         return total;
     }
 
-    private ulong PredictSize(
+    private static ulong PredictSize(
         TensorConfig config,
         RankSafePredictionModel context,
         List<string> notes,
@@ -774,7 +842,7 @@ public sealed class RankSafeKldPredictionService
             : declared;
     }
 
-    private double ComputeCrossTerm(TensorConfig config, RankSafePredictionModel context, double threshold)
+    private static double ComputeCrossTerm(TensorConfig config, RankSafePredictionModel context, double threshold)
     {
         var contributions = new List<(double Kld, double Bits)>();
 
@@ -1140,9 +1208,10 @@ public sealed class RankSafeKldPredictionService
         public Dictionary<(byte GroupId, byte BaselineId), double> IsolationDominanceBitTruthByGroupAndBaseline { get; }
         public IReadOnlyList<string> Notes { get; set; }
         public RankSafePredictionFit Fit { get; set; } = new();
+        public IReadOnlyList<string> FitTrainingConfigKeys { get; set; } = Array.Empty<string>();
     }
 
-    private sealed class FitObservation
+    internal sealed class FitObservation
     {
         public TensorConfig Config { get; init; }
         public double ActualKld { get; init; }

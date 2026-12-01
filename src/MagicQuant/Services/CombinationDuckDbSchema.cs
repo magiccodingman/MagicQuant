@@ -6,7 +6,7 @@ internal static class CombinationDuckDbSchema
 {
     public const string TableName = "tensor_configs";
     public const string SlotColumnList = "BaseQuant, Embeddings, LmHead, AttnQ, AttnKV, AttnOutput, FfnUpGate, FfnDown, MoeExperts, MoeRouter";
-    public const string PredictionColumnList = "PredictedKld, PredictedSizeBytes, PredictionConfidence, PredictionRank, BaseRankSafeKld, AnomalyAdjustmentKld, FinalPredictedKld, IsProtectedAnchor, IsVirtualPredictionAnchor, AnchorBaselineRuntimeId, AnchorBaselineCanonicalKey, AnchorDisplayName";
+    public const string PredictionColumnList = "PredictedKld, PredictedSizeBytes, PredictionConfidence, PredictionRank, BaseRankSafeKld, AnomalyAdjustmentKld, FinalPredictedKld, IsProtectedAnchor, IsVirtualPredictionAnchor, AnchorBaselineRuntimeId, AnchorBaselineCanonicalKey, AnchorDisplayName, AdditiveKld, CrossTerm, RawInteractionKld, ProjectedKld";
     public const string ActiveCandidatePredicateSql = "COALESCE(IsProtectedAnchor, FALSE) = FALSE";
     public const string VirtualPredictionAnchorPredicateSql = "COALESCE(IsVirtualPredictionAnchor, FALSE) = TRUE";
     public const string EffectivePredictedKldSql = "COALESCE(FinalPredictedKld, PredictedKld)";
@@ -31,7 +31,8 @@ internal static class CombinationDuckDbSchema
         "utinyint","utinyint","utinyint","utinyint","utinyint","utinyint","utinyint","utinyint","utinyint","utinyint",
         "double","ubigint","double","ubigint",
         "double","double","double","boolean",
-        "boolean","utinyint","varchar","varchar"
+        "boolean","utinyint","varchar","varchar",
+        "double","double","double","double"
     ];
 
     public static string CreateTableSql => $@"
@@ -73,7 +74,14 @@ CREATE TABLE {TableName} (
     IsVirtualPredictionAnchor BOOLEAN DEFAULT FALSE,
     AnchorBaselineRuntimeId UTINYINT,
     AnchorBaselineCanonicalKey VARCHAR,
-    AnchorDisplayName VARCHAR
+    AnchorDisplayName VARCHAR,
+
+    -- Unmodified scoring components for replay and challenger experiments.
+    -- ProjectedKld stays pre-anomaly; FinalPredictedKld may later change.
+    AdditiveKld DOUBLE,
+    CrossTerm DOUBLE,
+    RawInteractionKld DOUBLE,
+    ProjectedKld DOUBLE
 );";
 
     public static string BuildSlotEqualityPredicate(string leftAlias, string rightAlias)
