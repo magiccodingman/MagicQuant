@@ -156,12 +156,12 @@ public class InitializeLlamaCpp : ICommand
                 string? version = await pyManager.GetInstalledVersionAsync(name);
                 if (version != null)
                 {
-                    AnsiConsole.MarkupLine($"[green]✔ {name} is already installed (v{version}).[/]");
+                    AnsiConsole.MarkupLine($"[green]✔ {Markup.Escape(name)} is already installed (v{Markup.Escape(version)}).[/]");
                     return;
                 }
             }
 
-            AnsiConsole.MarkupLine($"[cyan]Installing {name}...[/]");
+            AnsiConsole.MarkupLine($"[cyan]Installing {Markup.Escape(name)}...[/]");
             await pyManager.RunPipInstallAsync(installCmd, env);
         }
 
@@ -179,7 +179,7 @@ public class InitializeLlamaCpp : ICommand
         if (isNvidia)
         {
             double cudaVer = HardwareHelper.GetCudaVersion();
-            AnsiConsole.MarkupLine($"[grey]Detected CUDA Version: {cudaVer}[/]");
+            AnsiConsole.MarkupLine($"[grey]Detected CUDA Version: {Markup.Escape(cudaVer.ToString())}[/]");
 
             if (cudaVer >= 12.0)
             {
@@ -234,21 +234,28 @@ public class InitializeLlamaCpp : ICommand
             llamaEnv);
 
         AnsiConsole.MarkupLine("[bold green]Initialization Complete![/]");
-        AnsiConsole.MarkupLine($"Llama Binaries: [grey]{builder.GetLlamaBinPath()}[/]");
+        AnsiConsole.MarkupLine($"Llama Binaries: [grey]{Markup.Escape(builder.GetLlamaBinPath())}[/]");
     }
 
     private static SystemInfo DetectAndCacheSystemInfo()
     {
         var sysInfo = HardwareHelper.GetSystemInfo();
         Cache.SysInfo = sysInfo;
-
-        AnsiConsole.Write(new Rule("[yellow]System Detection[/]") { Justification = Justify.Left });
-        AnsiConsole.MarkupLine(
-            $"Detected GPU: [green]{sysInfo.GpuInfo.FirstOrDefault()?.GpuVendor}[/] " +
-            $"([blue]{sysInfo.GpuInfo.FirstOrDefault()?.GpuName}[/] - {sysInfo.GpuInfo.Sum(x => x.VramGb):F1} GB)");
-        AnsiConsole.MarkupLine($"Detected RAM: [blue]{sysInfo.RamGb:F1} GB[/]");
-
+        WriteSystemInfo(AnsiConsole.Console, sysInfo);
         return sysInfo;
+    }
+
+    internal static void WriteSystemInfo(IAnsiConsole console, SystemInfo sysInfo)
+    {
+        var gpu = sysInfo.GpuInfo.FirstOrDefault();
+        string vendor = Markup.Escape(gpu?.GpuVendor.ToString() ?? string.Empty);
+        string name = Markup.Escape(gpu?.GpuName ?? string.Empty);
+        string vram = Markup.Escape(sysInfo.GpuInfo.Sum(x => x.VramGb).ToString("F1"));
+        string ram = Markup.Escape(sysInfo.RamGb.ToString("F1"));
+
+        console.Write(new Rule("[yellow]System Detection[/]") { Justification = Justify.Left });
+        console.MarkupLine($"Detected GPU: [green]{vendor}[/] ([blue]{name}[/] - {vram} GB)");
+        console.MarkupLine($"Detected RAM: [blue]{ram} GB[/]");
     }
 
     // --- Helpers ---
