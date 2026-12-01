@@ -126,6 +126,10 @@ readme:
       - magicquant
 
 hardware:
+  # Optional physical GPU index for benchmark slots. Set the backend's
+  # device visibility in the launch environment for calibration and tools too.
+  benchmark_gpu_index:
+
   # Optional per-GPU usable VRAM limits in GB.
   # Leave empty for automatic/default llama.cpp placement.
   # When provided and a benchmark slot uses multiple GPUs, MagicQuant will pass

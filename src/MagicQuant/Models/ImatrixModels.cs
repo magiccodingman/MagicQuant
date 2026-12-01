@@ -58,5 +58,6 @@ public sealed class ImatrixMetadataSidecar
     public string? DatasetConfig { get; init; }
     public string? DatasetSplit { get; init; }
     public string? LocalDatasetFile { get; init; }
+    public string? LocalDatasetSha256 { get; init; }
     public string Notes { get; init; } = "Renamed to canonical imatrix.dat after acquisition/build";
 }

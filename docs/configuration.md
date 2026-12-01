@@ -29,7 +29,7 @@ Confirmed-anomaly expansion defaults to built-in Q6_K/Q5_K candidates. Add exact
 | `flags` | Imatrix, hardware reprobe, high-precision hybrid policy |
 | `learning` | Tensor review, safe profile rebucketing, targeted relearn requests |
 | `baselines` | Built-in roles and external repository definitions, including optional revision pins |
-| `hardware` | Per-GPU usable VRAM limits |
+| `hardware` | Optional benchmark GPU index and per-GPU usable VRAM limits |
 | `imatrix` | Local/remote matrix or dataset source |
 | `isolation_pruning` | Isolation gating and damage/tradeoff thresholds |
 | `prediction` | Rank-safe KLD fitting and combination memory limits |
@@ -39,6 +39,10 @@ Confirmed-anomaly expansion defaults to built-in Q6_K/Q5_K candidates. Add exact
 | `readme` | Generated model card title and frontmatter |
 
 Built-in `standard_baselines_mode` is `all`, `selected`, or `none`. `selected` uses the explicit role lists; an empty list enables none for that role. In `all`, those lists do not restrict built-ins. Custom repositories are configured independently. Native anchors may still be required by the runtime. Historical `standard_only`/`custom_only` comments did not describe implemented filtering modes.
+
+`hardware.benchmark_gpu_index` restricts measured benchmark slots to one backend device ordinal. For a GPU-0-only ROCm campaign, set it to `0` and also launch with `ROCR_VISIBLE_DEVICES=0 HIP_VISIBLE_DEVICES=0` to cover calibration and other native tools. Omit the setting to let MagicQuant discover shared and independent GPU slots.
+
+Local imatrix datasets are identified by their contents as well as their path and split. Editing a JSON or JSONL dataset in place rebuilds its imatrix. A cached local imatrix created before dataset hashes were recorded also rebuilds once.
 
 ## Path contracts
 

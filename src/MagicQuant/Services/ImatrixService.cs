@@ -35,6 +35,9 @@ public sealed class ImatrixService
         }
 
         ValidateRequest(request, out var sourceKind, out var sourceIdentity);
+        string? localDatasetHash = sourceKind == ImatrixSourceKind.LocalDatasetFile
+            ? await ComputeSha256Async(request.LocalDatasetFile!, ct)
+            : null;
         AnsiConsole.MarkupLine(
             $"[grey]Imatrix: validated source mode:[/] [cyan]{Markup.Escape(ToSidecarSourceKind(sourceKind))}[/]");
 
@@ -53,13 +56,13 @@ public sealed class ImatrixService
             await CleanupArtifactsAsync(datPath, successPath, metadataPath, buildLogPath);
         }
 
-        bool shouldRebuild = await ShouldRebuildAsync(request, sourceKind, datPath, successPath, metadataPath);
+        bool shouldRebuild = await ShouldRebuildAsync(request, sourceKind, localDatasetHash, datPath, successPath, metadataPath);
 
         if (shouldRebuild)
         {
             AnsiConsole.MarkupLine("[grey]Imatrix: canonical artifacts missing/stale/mismatched; rebuilding now...[/]");
             await CleanupArtifactsAsync(datPath, successPath, metadataPath, buildLogPath);
-            await AcquireImatrixAsync(request, sourceKind, sourceIdentity, datPath, metadataPath, successPath, buildLogPath, ct);
+            await AcquireImatrixAsync(request, sourceKind, sourceIdentity, localDatasetHash, datPath, metadataPath, successPath, buildLogPath, ct);
 
             Cache.IsImatrixAvailable = true;
             Cache.ActiveImatrixPath = datPath;
@@ -174,6 +177,7 @@ public sealed class ImatrixService
     private async Task<bool> ShouldRebuildAsync(
         ImatrixRequest request,
         ImatrixSourceKind sourceKind,
+        string? localDatasetHash,
         string datPath,
         string successPath,
         string metadataPath)
@@ -194,10 +198,11 @@ public sealed class ImatrixService
         if (metadata == null)
             return true;
 
-        return !MetadataMatchesRequest(metadata, request, sourceKind);
+        return !MetadataMatchesRequest(metadata, request, sourceKind, localDatasetHash);
     }
 
-    private static bool MetadataMatchesRequest(ImatrixMetadataSidecar metadata, ImatrixRequest request, ImatrixSourceKind sourceKind)
+    internal static bool MetadataMatchesRequest(ImatrixMetadataSidecar metadata, ImatrixRequest request,
+        ImatrixSourceKind sourceKind, string? localDatasetHash)
     {
         if (!string.Equals(metadata.SourceKind, ToSidecarSourceKind(sourceKind), StringComparison.OrdinalIgnoreCase))
             return false;
@@ -213,7 +218,9 @@ public sealed class ImatrixService
                 string.Equals(metadata.DatasetSplit, effectiveSplit, StringComparison.Ordinal),
             ImatrixSourceKind.LocalDatasetFile =>
                 string.Equals(metadata.LocalDatasetFile, Path.GetFullPath(request.LocalDatasetFile!), StringComparison.Ordinal) &&
-                string.Equals(metadata.DatasetSplit, effectiveSplit, StringComparison.Ordinal),
+                string.Equals(metadata.DatasetSplit, effectiveSplit, StringComparison.Ordinal) &&
+                localDatasetHash != null &&
+                string.Equals(metadata.LocalDatasetSha256, localDatasetHash, StringComparison.Ordinal),
             _ => false
         };
     }
@@ -222,6 +229,7 @@ public sealed class ImatrixService
         ImatrixRequest request,
         ImatrixSourceKind sourceKind,
         string sourceIdentity,
+        string? localDatasetHash,
         string datPath,
         string metadataPath,
         string successPath,
@@ -239,6 +247,8 @@ public sealed class ImatrixService
                 break;
             case ImatrixSourceKind.LocalDatasetFile:
                 await BuildFromLocalDatasetAsync(request, datPath, buildLogPath, ct);
+                if (await ComputeSha256Async(request.LocalDatasetFile!, ct) != localDatasetHash)
+                    throw new IOException("The local calibration dataset changed during imatrix generation. Retry with a stable input file.");
                 break;
             case ImatrixSourceKind.HfDataset:
                 await BuildFromHfDatasetAsync(request, datPath, buildLogPath, ct);
@@ -255,7 +265,8 @@ public sealed class ImatrixService
             DatasetRepo = request.DatasetRepo,
             DatasetConfig = request.DatasetConfig,
             DatasetSplit = effectiveSplit,
-            LocalDatasetFile = string.IsNullOrWhiteSpace(request.LocalDatasetFile) ? null : Path.GetFullPath(request.LocalDatasetFile)
+            LocalDatasetFile = string.IsNullOrWhiteSpace(request.LocalDatasetFile) ? null : Path.GetFullPath(request.LocalDatasetFile),
+            LocalDatasetSha256 = localDatasetHash
         };
 
         await File.WriteAllTextAsync(metadataPath, JsonSerializer.Serialize(metadata, _json), ct);
@@ -469,31 +480,13 @@ with open(args.out, 'w', encoding='utf-8') as f:
         if (!File.Exists(baseModelPath))
             throw new InvalidOperationException($"Base model GGUF is required before dataset-based imatrix build. Missing: {baseModelPath}");
 
-        /*var psi = new System.Diagnostics.ProcessStartInfo
-        {
-            FileName = imatrixBin,
-            Arguments =
-                $"--no-mmap " +
-                $"-m \"{baseModelPath}\" " +
-                $"-f \"{datasetPath}\" " +
-                $"-o \"{datPath}\" ",
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false
-        };*/
-
         var psi = new System.Diagnostics.ProcessStartInfo
         {
             FileName = imatrixBin,
             Arguments =
-                $"--no-mmap " +
-                //$"-ngl 45 " +
-                //$"--tensor-split 19,22 " +
                 $"-m \"{baseModelPath}\" " +
                 $"-f \"{datasetPath}\" " +
                 $"-o \"{datPath}\" " +
-                // $"-b 128 " +
-                // $"-ub 64 " +
                 $"-fa off",
             RedirectStandardOutput = true,
             RedirectStandardError = true,

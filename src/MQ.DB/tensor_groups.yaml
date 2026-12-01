@@ -90,7 +90,7 @@ groups:
       - "^blk\\..*\\.attn_output\\.weight$"
 
       # LLaMA / Qwen / Mistral / modern HF forms.
-      - ".*out_proj.*weight$"
+      - "^(?!blk\\.[0-9]+\\.shortconv\\.).*out_proj.*weight$"
       - ".*o_proj.*weight$"
       - ".*self_attn\\.out_proj\\.weight$"
 
@@ -334,6 +334,10 @@ groups:
 base_quant_exceptions:
   description: "Tensor patterns that are allowed to fall back to the artifact BaseQuant instead of belonging to a semantic tensor group. These should only be checked after zero semantic groups match."
   patterns:
+    # LFM short convolutions use the artifact's base recipe until they have
+    # dedicated search dimensions. llama.cpp preserves the convolution kernel.
+    - "^blk\\.[0-9]+\\.shortconv\\.(?:conv|in_proj|out_proj)\\.weight$"
+
     # Small scale / calibration / architecture-helper tensors.
     # Keep this intentionally conservative. If any scale tensor becomes large or
     # materially impacts KLD/PPL/TPS, promote it to a real tensor group instead.
@@ -389,4 +393,3 @@ base_quant_exceptions:
     - ".*shared_head.*"
     - ".*shared_head_norm.*"
     - ".*pre_fc_norm.*"
-  

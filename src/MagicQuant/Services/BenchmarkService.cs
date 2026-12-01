@@ -498,8 +498,11 @@ public class BenchmarkService
     {
         int gpuCount = Cache.SysInfo?.GpuInfo?
             .Count(x => x.GpuVendor != GpuVendor.Cpu && x.GpuVendor != GpuVendor.Unknown) ?? 0;
+        int[] allGpuIndices = Config.Current.Hardware.BenchmarkGpuIndex is int selectedIndex
+            ? [selectedIndex]
+            : Enumerable.Range(0, gpuCount).ToArray();
 
-        if (gpuCount <= 0)
+        if (allGpuIndices.Length == 0)
         {
             return BenchmarkExecutionPlan.CreateCpuPlan(q8ModelPath);
         }
@@ -519,7 +522,6 @@ public class BenchmarkService
         string corpusPath = Path.Combine(probeCorpusDir, "ppl_corpus_general.txt");
         await PreparePplCorpusAsync("general", corpusPath, discoveryTokenTarget);
 
-        var allGpuIndices = Enumerable.Range(0, gpuCount).ToArray();
         var sharedSeed = new BenchmarkSlot(0, "shared", allGpuIndices, 0, []);
         _ = BuildTensorSplitArgs(sharedSeed, LlamaGpuTool.CommonCli);
 
@@ -539,9 +541,9 @@ public class BenchmarkService
         }
 
         var independentSlots = new List<BenchmarkSlot>();
-        if (gpuCount > 1)
+        if (allGpuIndices.Length > 1)
         {
-            for (int gpuIndex = 0; gpuIndex < gpuCount; gpuIndex++)
+            foreach (int gpuIndex in allGpuIndices)
             {
                 var seed = new BenchmarkSlot(gpuIndex, "independent", [gpuIndex], 0, []);
                 BenchmarkSlot? discovered = await ProbeSlotCapacityAsync(
@@ -599,7 +601,7 @@ public class BenchmarkService
             PlanModelPath: q8ModelPath,
             StaticNgl: sharedSlot.Q8StableNgl,
             UsesGpu: true,
-            GroupSize: gpuCount,
+            GroupSize: allGpuIndices.Length,
             Slots: sharedProfile.Slots,
             MaxCandidateNgl: maxOffloadNgl,
             IndependentSlots: independentProfile.Slots,
@@ -995,7 +997,9 @@ public class BenchmarkService
             });
 
         return new ExecutionPlanCacheKey(
-            hardwareFingerprint,
+            Config.Current.Hardware.BenchmarkGpuIndex is int selectedIndex
+                ? $"{hardwareFingerprint}|benchmark-gpu:{selectedIndex}"
+                : hardwareFingerprint,
             quantizedModelFingerprint,
             quantizationKey,
             discoveryTokenTarget,
