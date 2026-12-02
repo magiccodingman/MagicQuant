@@ -389,6 +389,10 @@ public class IsolationOptimizationService
                     CandidateKld = x.Removed.Kld,
                     AnchorSizeBytes = x.Anchor.SizeBytes,
                     AnchorKld = x.Anchor.Kld,
+                    CandidatePplDeltaPercent = x.Removed.PplDeltaPercent,
+                    AnchorPplDeltaPercent = x.Anchor.PplDeltaPercent,
+                    AbsolutePplDeltaRatio = DiagnosticRatio(Math.Abs(x.Removed.PplDeltaPercent),
+                        Math.Abs(x.Anchor.PplDeltaPercent)),
                     OriginalRemovalReason = x.Reason
                 }),
             Config.Current.IsolationPruning.KldSizeRescueMaxCandidatesPerGroup,

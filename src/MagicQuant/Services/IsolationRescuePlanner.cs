@@ -16,6 +16,9 @@ public sealed record IsolationRescueCandidate
     public double CandidateKld { get; init; }
     public ulong AnchorSizeBytes { get; init; }
     public double AnchorKld { get; init; }
+    public double? CandidatePplDeltaPercent { get; init; }
+    public double? AnchorPplDeltaPercent { get; init; }
+    public double? AbsolutePplDeltaRatio { get; init; }
     public string OriginalRemovalReason { get; init; } = string.Empty;
 }
 
