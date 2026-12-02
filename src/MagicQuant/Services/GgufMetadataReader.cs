@@ -17,7 +17,8 @@ internal sealed class GgufMetadataReader
         string workingDirectory,
         CancellationToken ct = default,
         IReadOnlyCollection<string>? freezeFormats = null,
-        IReadOnlyCollection<string>? protectedNames = null)
+        IReadOnlyCollection<string>? protectedNames = null,
+        bool fingerprintProtectedPayloads = true)
     {
         if (string.IsNullOrWhiteSpace(ggufPath) || !File.Exists(ggufPath))
             throw new FileNotFoundException("GGUF metadata source was not found.", ggufPath);
@@ -33,7 +34,7 @@ internal sealed class GgufMetadataReader
         {
             await File.WriteAllTextAsync(
                 payloadPath,
-                JsonSerializer.Serialize(new { gguf_path = ggufPath, output_path = resultPath, freeze_formats = freezeFormats, protected_names = protectedNames }),
+                JsonSerializer.Serialize(new { gguf_path = ggufPath, output_path = resultPath, freeze_formats = freezeFormats, protected_names = protectedNames, fingerprint_payloads = fingerprintProtectedPayloads }),
                 ct);
 
             const string py = """
@@ -77,6 +78,7 @@ internal sealed class GgufMetadataReader
                                           dep for suffix in (".scale", ".input_scale")
                                           if (dep := prefix + suffix) in tensor_types
                                       )
+                                  fingerprint_payloads = payload["fingerprint_payloads"]
                                   fingerprints = {}
                                   for t in reader.tensors:
                                       if t.name in selected:
@@ -84,7 +86,7 @@ internal sealed class GgufMetadataReader
                                               "Scheme": tensor_types[t.name],
                                               "Shape": ",".join(map(str, t.shape)),
                                               "ByteCount": int(t.n_bytes),
-                                              "Sha256": hashlib.sha256(memoryview(t.data).cast("B")).hexdigest()
+                                              "Sha256": hashlib.sha256(memoryview(t.data).cast("B")).hexdigest() if fingerprint_payloads else ""
                                           }
 
                                   def read_scalar(key):
@@ -95,14 +97,18 @@ internal sealed class GgufMetadataReader
                                       return value.item() if hasattr(value, "item") else value
 
                                   protected_options = {}
-                                  if selected:
+                                  if selected and fingerprint_payloads:
                                       names = read_scalar("general.tensor_extra.name")
                                       if names is None:
                                           names = read_scalar("general.tensor_extra.names")
+                                      option_keys = [
+                                          key for key in reader.fields
+                                          if key.startswith("general.tensor_extra.") and not key.endswith((".name", ".names"))
+                                      ]
+                                      if option_keys and (not isinstance(names, list) or len(names) != len(set(names))):
+                                          raise ValueError("Malformed GGUF tensor option names")
                                       if names is not None:
-                                          for key in reader.fields:
-                                              if not key.startswith("general.tensor_extra.") or key.endswith((".name", ".names")):
-                                                  continue
+                                          for key in option_keys:
                                               values = read_scalar(key)
                                               if len(values) != len(names):
                                                   raise ValueError(f"Malformed GGUF tensor options: {key}")

@@ -19,6 +19,57 @@ public sealed class PackedSourceFactAttribute : FactAttribute
 public sealed class PackedSourceSmokeTests
 {
     [PackedSourceFact]
+    public async Task Mixed_packed_formats_protect_companions_and_reject_ambiguous_metadata()
+    {
+        var python = new PythonManager(Environment.GetEnvironmentVariable("MQ_SMOKE_RUNTIME_ROOT")!);
+        string root = Path.Combine(Environment.GetEnvironmentVariable("MQ_SMOKE_OUTPUT")!, $"packed-fixture-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        string script = Path.Combine(root, "fixture.py");
+        await File.WriteAllTextAsync(script, """
+            import sys
+            from pathlib import Path
+            import gguf
+            import numpy as np
+
+            root = Path(sys.argv[1])
+            first = "blk.0.attn_q.weight"
+            second = "blk.1.attn_q.weight"
+            for name, scalar, flags, names in [
+                ("source", 1., [True, False], [first, second]),
+                ("scale", 2., [True, False], [first, second]),
+                ("options", 1., [False, False], [first, second]),
+                ("ambiguous", 1., [True, False], [first, first]),
+            ]:
+                writer = gguf.GGUFWriter(root / (name + ".gguf"), "llama")
+                writer.add_tensor(first, np.arange(17, dtype=np.uint8).reshape(1, 17),
+                                  raw_dtype=gguf.GGMLQuantizationType.MXFP4)
+                writer.add_tensor(second, np.arange(36, dtype=np.uint8).reshape(1, 36),
+                                  raw_dtype=gguf.GGMLQuantizationType.NVFP4)
+                writer.add_tensor("blk.1.attn_q.input_scale", np.array([scalar], dtype=np.float32))
+                writer.add_tensor("blk.2.attn_q.weight", np.ones((1, 64), dtype=np.float16))
+                writer.add_tensor_extra_prec_a4(names, flags)
+                writer.write_header_to_file()
+                writer.write_kv_data_to_file()
+                writer.write_tensors_to_file()
+                writer.close()
+            """);
+        await python.RunPythonScriptAsync(script, [root]);
+        var reader = new GgufMetadataReader(python);
+        Task<GgufTensorReadResult> Read(string name, params string[] formats) =>
+            reader.ReadAsync(Path.Combine(root, name + ".gguf"), root, freezeFormats: formats);
+        var expected = await Read("source", "NVFP4", "MXFP4");
+        Assert.Equal(3, expected.ProtectedTensors.Count);
+        Assert.True(expected.HasUnprotectedMultidimensionalTensors);
+        Assert.Empty((await Read("source", "Q8_0")).ProtectedTensors);
+        Assert.False((await Read("source", "NVFP4", "MXFP4", "F16")).HasUnprotectedMultidimensionalTensors);
+        var modifiedScale = await Read("scale", "NVFP4", "MXFP4");
+        var modifiedOptions = await Read("options", "NVFP4", "MXFP4");
+        Assert.Throws<InvalidOperationException>(() => QuantizationService.EnsureProtectedOutputMatches(expected, modifiedScale));
+        Assert.Throws<InvalidOperationException>(() => QuantizationService.EnsureProtectedOutputMatches(expected, modifiedOptions));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Read("ambiguous", "NVFP4", "MXFP4"));
+    }
+
+    [PackedSourceFact]
     public async Task Protected_packed_payload_survives_export_and_exact_clone()
     {
         string Required(string name) => Environment.GetEnvironmentVariable(name)
@@ -45,6 +96,12 @@ public sealed class PackedSourceSmokeTests
             var source = await reader.ReadAsync(config.Source.GgufPath, root, freezeFormats: Config.FreezeFormats);
             Assert.Contains(source.ProtectedTensors.Values, tensor => tensor.Scheme == "NVFP4");
             Assert.True(source.HasUnprotectedMultidimensionalTensors);
+            var inventory = await reader.ReadAsync(config.Source.GgufPath, root,
+                freezeFormats: Config.FreezeFormats, fingerprintProtectedPayloads: false);
+            Assert.Equal(source.ProtectedTensors.Keys.Order(), inventory.ProtectedTensors.Keys.Order());
+            Assert.All(inventory.ProtectedTensors.Values, tensor => Assert.Empty(tensor.Sha256));
+            Assert.Throws<InvalidOperationException>(() =>
+                QuantizationService.EnsureProtectedOutputMatches(inventory, inventory));
             var allWeights = await reader.ReadAsync(config.Source.GgufPath, root, freezeFormats: ["NVFP4", "BF16"]);
             Assert.True(allWeights.ProtectedTensors.Count < allWeights.TensorNames.Count);
             Assert.False(allWeights.HasUnprotectedMultidimensionalTensors);

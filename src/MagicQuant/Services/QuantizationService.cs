@@ -1800,7 +1800,8 @@ public class QuantizationService
     {
         foreach (var (name, tensor) in source.ProtectedTensors)
         {
-            if (!output.ProtectedTensors.TryGetValue(name, out var match) || tensor != match)
+            if (string.IsNullOrEmpty(tensor.Sha256) ||
+                !output.ProtectedTensors.TryGetValue(name, out var match) || tensor != match)
                 throw new InvalidOperationException($"Quantizer failed to preserve protected tensor '{name}' ({tensor.Scheme}).");
         }
 
@@ -2914,7 +2915,7 @@ public class QuantizationService
         ct.ThrowIfCancellationRequested();
         string nativePath = await EnsureBaseModelFileAsync();
         var metadata = await _ggufMetadataReader.ReadAsync(nativePath, _paths.GgufDir, ct,
-            freezeFormats: Config.FreezeFormats);
+            freezeFormats: Config.FreezeFormats, fingerprintProtectedPayloads: false);
         var overrides = ResolveConcreteTensorOverrides(metadata.TensorNames,
             BuildRequestedTensorOverrides(quant, metadata.TensorNames));
         ApplyProtectedOverrides(metadata.ProtectedTensors, overrides, exact: false);
@@ -2956,7 +2957,7 @@ public class QuantizationService
         // command would apply the same concrete types to the same native tensors.
         string nativePath = await EnsureBaseModelFileAsync();
         var nativeMetadata = await _ggufMetadataReader.ReadAsync(nativePath, _paths.GgufDir, ct,
-            freezeFormats: Config.FreezeFormats);
+            freezeFormats: Config.FreezeFormats, fingerprintProtectedPayloads: false);
         var sourceOverrides = ResolveConcreteTensorOverrides(nativeMetadata.TensorNames,
             BuildRequestedTensorOverrides(sourcePlan.Quant, nativeMetadata.TensorNames));
         var duplicateOverrides = ResolveConcreteTensorOverrides(nativeMetadata.TensorNames,
