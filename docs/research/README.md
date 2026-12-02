@@ -5,8 +5,10 @@ MagicQuant looks for useful size and fidelity trade-offs. Model and architecture
 Start with the [application guides](../index.md) for usage and the [research wiki](../../wiki/index.md) for methodology and published examples.
 
 - [Consolidated ledger](ledger.md) tracks findings, implementation status, negative outcomes, and open questions.
+- [Phase 3 campaign](phase3.md) documents scheduler and exact-map quality experiments.
 - [Mechanism rationale](mechanisms.md) links current code, historical safeguards, evidence, and unresolved questions.
 - [Research record template](record-template.md) defines the evidence needed to continue a campaign.
+- [Compact machine-readable observations](evidence/README.md) preserve campaign context and outcomes.
 - [Measurement evidence](../measurement-evidence.md) defines reusable artifact and evaluation identity.
 - [Discovery search](../discovery-search.md) documents pruning, contextual rescue, and measured versus curated frontiers.
 - [Discovery lab](../discovery-lab.md) documents exact maps, factorial probes, and replay.

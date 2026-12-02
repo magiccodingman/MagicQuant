@@ -2,7 +2,8 @@
   "scope": "Phase 2 stored combinations and recorded removals only. No forward pruning or GPU inference.",
   "source_sha256": {
     "MagicQuant_Combinations_mq-blake3:68ff7deb93bf0a4f6ef6b01d6a42d851d7ee67e9559a17f7e7e59ae1eced2ffc_47f1201a4690fa377254cd50badcd748a4517597a25b5d68b8969e59c27b4d93_hp-off.duckdb": "72dfeb312071b9aaa80d4cbcc98f677eacfb68dd1a183710e8ce71310bfd0482",
-    "magicquant.bad-trades.json": "8d396df18a38c0227b8a21612e5d97e8e7435743dffe3c18fcc8901aed97610b"
+    "magicquant.bad-trades.json": "8d396df18a38c0227b8a21612e5d97e8e7435743dffe3c18fcc8901aed97610b",
+    "references/qwen35b/magicquant.bad-trades.json": "286d639ae822d2b432298f0b0dc6683cecd5f50667d84142374c92cc57ca3f7e"
   },
   "carrier_rows": [
     {
@@ -150,12 +151,24 @@
     }
   ],
   "historical_witness": {
+    "Scope": "group",
     "GroupName": "attn_kv",
-    "RemovedCandidate": "Qwen3.6-35B-A3B Q6_K",
-    "SizeDeltaPercent": 0.007372980082232019,
-    "AnchorPplDeltaPercent": -0.02275365,
-    "RemovedPplDeltaPercent": -0.12621769,
+    "RemovedCandidate": "Q6_K",
+    "AcceptedAnchor": "Q8_0",
+    "Reason": "Reason: small size gain (0.01%) but disproportionate damage (KLD x0.98, |PPL| x5.55).",
+    "RemovedSizeBytes": 68882127264,
+    "RemovedSizeGB": 68.88212726399999,
+    "RemovedSizeGiB": 64.15148010849953,
+    "RemovedKld": 0.004395,
+    "RemovedPplDeltaPercent": -0.12621768946721598,
+    "AnchorSizeBytes": 68887206304,
+    "AnchorSizeGB": 68.887206304,
+    "AnchorSizeGiB": 64.1562103331089,
     "AnchorKld": 0.004491,
-    "RemovedKld": 0.004395
-  }
+    "AnchorPplDeltaPercent": -0.02275364867242083,
+    "SizeDeltaPercent": 0.00737298008223202,
+    "KldRatio": 0.9786239144956579,
+    "PplAbsRatio": 5.547140649147911
+  },
+  "historical_revision": "6e1771746ee4c9194fe4e5c8bbe9f301efcfd2d5"
 }
