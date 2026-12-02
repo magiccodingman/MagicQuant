@@ -42,6 +42,7 @@ public static class MagicQuantYamlLoader
         ConfigurationShapeValidator.Validate(config);
         ApplyCliOverrides(config, args);
         ConfigurationShapeValidator.Validate(config);
+        BaselineQuants.ResolveDiscoveryAnchor(config.Discovery.AnchorBitRange, config.Discovery.AnchorBaseline, config.Flags.UseImatrix);
         if (string.Equals(config.Baselines.StandardBaselinesMode?.Trim(), "selected", StringComparison.OrdinalIgnoreCase))
         {
             var unsupportedCarriers = (config.Baselines.EnabledStandardCombinationCarriers ?? [])

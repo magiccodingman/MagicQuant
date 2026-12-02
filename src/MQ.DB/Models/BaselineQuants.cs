@@ -188,8 +188,13 @@ public record BaselineQuants(
 
     public static void ConfigureDiscoveryAnchor(int? family, string? baseline, bool imatrixRequested)
     {
+        DiscoveryAnchor = ResolveDiscoveryAnchor(family, baseline, imatrixRequested);
+        HasConfiguredDiscoveryAnchor = family.HasValue || !string.IsNullOrWhiteSpace(baseline);
+    }
+
+    public static BaselineQuants ResolveDiscoveryAnchor(int? family, string? baseline, bool imatrixRequested)
+    {
         var selected = Q8_0;
-        bool configured = family.HasValue || !string.IsNullOrWhiteSpace(baseline);
         if (!string.IsNullOrWhiteSpace(baseline))
         {
             selected = StandardBaselines.FirstOrDefault(x =>
@@ -212,8 +217,7 @@ public record BaselineQuants(
         if (selected.RequiresImatrix && !imatrixRequested)
             throw new InvalidOperationException($"Discovery anchor {selected.Names[0]} requires imatrix.");
 
-        DiscoveryAnchor = selected;
-        HasConfiguredDiscoveryAnchor = configured;
+        return selected;
     }
 
     private static IEnumerable<BaselineQuants> ApplyDiscoveryFamily(IEnumerable<BaselineQuants> candidates)
