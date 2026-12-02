@@ -1320,7 +1320,8 @@ public class QuantizationService
         string outputPath,
         string baseQuantName,
         bool forceRebuild = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool allowMissingTensors = false)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -1341,7 +1342,7 @@ public class QuantizationService
         if (!forceRebuild && Config.FreezeFormats.Length == 0 && Config.Current.Source.GgufPath == null && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
             return outputPath;
 
-        if (forceRebuild && File.Exists(outputPath))
+        if (File.Exists(outputPath) && (forceRebuild || Config.Current.Source.GgufPath != null || Config.FreezeFormats.Length > 0))
             await HardDeleteHelper.DeleteFileIfExistsAsync(outputPath);
 
         await _cpuQuantLock.WaitAsync(ct);
@@ -1353,7 +1354,8 @@ public class QuantizationService
                 outputFile: outputPath,
                 tensorTypes: tensorTypes,
                 baseQuant: baseQuant,
-                ct: ct);
+                ct: ct,
+                allowMissingTensors: allowMissingTensors);
 
             await File.WriteAllTextAsync(outputPath + ".success.json", "{\"status\":\"success\"}", ct);
             return outputPath;
@@ -1391,7 +1393,7 @@ public class QuantizationService
         if (!forceRebuild && Config.FreezeFormats.Length == 0 && Config.Current.Source.GgufPath == null && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
             return outputPath;
 
-        if (forceRebuild && File.Exists(outputPath))
+        if (File.Exists(outputPath) && (forceRebuild || Config.Current.Source.GgufPath != null || Config.FreezeFormats.Length > 0))
             await HardDeleteHelper.DeleteFileIfExistsAsync(outputPath);
 
         HybridQuant quantToExecute = quant.BaseQuant.IsExternalRepositoryBaseline
@@ -1504,7 +1506,8 @@ public class QuantizationService
         BaselineQuants baseQuant,
         string? logPath = null,
         string? metadataWorkingDirectory = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool allowMissingTensors = false)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -1543,8 +1546,8 @@ public class QuantizationService
             .Take(20)
             .ToList();
 
-        if (missingInManifest.Count > 0 || unexpectedInManifest.Count > 0 ||
-            inputTensorMetadata.TensorNames.Count != tensorTypes.Count)
+        if (unexpectedInManifest.Count > 0 ||
+            (!allowMissingTensors && inputTensorMetadata.TensorNames.Count != tensorTypes.Count))
         {
             throw new InvalidOperationException(
                 $"Clone tensor manifest does not exactly match this model architecture. " +

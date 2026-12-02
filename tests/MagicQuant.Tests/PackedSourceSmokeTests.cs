@@ -54,6 +54,15 @@ public sealed class PackedSourceSmokeTests
             var cloned = await reader.ReadAsync(clone, root, protectedNames: source.ProtectedTensors.Keys);
             Assert.Equal(source.ProtectedTensors.OrderBy(x => x.Key), cloned.ProtectedTensors.OrderBy(x => x.Key));
 
+            var cloneBuilder = new CloneManifestTensorMapBuildService(quantizer, new ImatrixService());
+            string subset = Path.Combine(root, "subset.gguf");
+            var inherited = await cloneBuilder.BuildAsync(
+                new Dictionary<string, string> { ["token_embd.weight"] = exported.TensorTypes["token_embd.weight"] },
+                subset, "Q4_0", allowMissingManifestTensors: true);
+            Assert.True(inherited.UsedManifestSubset);
+            var subsetMetadata = await reader.ReadAsync(subset, root, protectedNames: source.ProtectedTensors.Keys);
+            Assert.Equal(source.ProtectedTensors.OrderBy(x => x.Key), subsetMetadata.ProtectedTensors.OrderBy(x => x.Key));
+
             string packedName = source.ProtectedTensors.First(x => x.Value.Scheme == "NVFP4").Key;
             foreach (string forbidden in new[] { "Q8_0", "IQ3_S" })
             {
