@@ -240,7 +240,7 @@ public static class BenchmarkEvidenceService
         };
         var manifest = new BenchmarkEvidenceManifest
         {
-            RecipeHash = HashJson(recipe), NativeSourceSha256 = nativeHash,
+            RecipeHash = Config.FreezeFormats.Length == 0 ? HashJson(recipe) : HashJson(new { Recipe = recipe, PreserveSourceFormats = Config.FreezeFormats }), NativeSourceSha256 = nativeHash,
             EvaluatorHash = evaluatorHash, TokenTarget = tokenTarget, SaveLogits = saveLogits,
             CompareLogits = compareLogits,
             ExecutionPolicyHash = executionPolicyHash,

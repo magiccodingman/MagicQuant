@@ -10,6 +10,7 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Phase 5 championship](phase5.md) records LFM3 release qualification and the bounded structural campaign.
 - [Phase 5 pre-merge audit](phase5-audit.md) records evidence, discovery, scheduling, and compatibility findings.
 - [Native representation preservation](native-representation.md) preserves the follow-up proposal and roadmap.
+- [Discovery anchors and immutable tensor preservation](anchors-preservation.md) records the follow-up campaign, configuration, and qualification.
 - [Historical research questionnaire](owner-questions.md) collects gaps that the repository and public manifests could not resolve.
 - [Mechanism rationale](mechanisms.md) links current code, historical safeguards, evidence, and unresolved questions.
 - [Research record template](record-template.md) defines the evidence needed to continue a campaign.

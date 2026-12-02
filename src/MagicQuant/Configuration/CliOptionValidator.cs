@@ -39,6 +39,10 @@ public static class CliOptionValidator
     };
     private static readonly HashSet<string> Values = new(StringComparer.OrdinalIgnoreCase)
     {
+        "anchor-bit-range",
+        "anchor-baseline",
+        "freeze-formats",
+        "source-gguf",
         "architecture-family",
         "benchmark-corpus",
         "clone-json",

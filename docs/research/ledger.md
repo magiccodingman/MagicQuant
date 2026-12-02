@@ -42,3 +42,7 @@ Composition probes did not justify a generic synergy gain. A context-derived poi
 ## Phase 5 release qualification
 
 The fifth phase qualified 36 unique LFM3 artifacts on one frozen three-domain protocol and retained older evaluation panels as historical results. Prospective low-bit structural proposals produced an intermediate 924 MB Q3 point and 965 MB IQ4 point. The matched calibration pilot found smaller but positive General gains on fresh data, with a Code regression on one recipe. Raw external and rebuilt donor artifacts remain separate comparators. See [Phase 5](phase5.md) for hard-cap winners, domain conditions and practical results, and [the pre-merge audit](phase5-audit.md) for dispositions and boundaries.
+
+## Configurable discovery anchors and source preservation
+
+See the [follow-up campaign](anchors-preservation.md) for the independent anchor and preservation controls, the packed Qwen payload verification, and the gated Gemma QAT inputs.

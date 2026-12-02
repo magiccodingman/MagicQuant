@@ -110,7 +110,7 @@ public sealed class CloneRepositoryQuants : ICommand
             : "Missing-manifest base quant override: [grey]none[/]");
 
         AnsiConsole.MarkupLine("Getting safetensors hash. This may take a bit, please wait...");
-        Cache.CurrentModelId = MagicQuantModelId.GetOrCreateModelId(Cache.ModelDirectory);
+        Cache.CurrentModelId = await MagicQuantModelId.GetRunModelIdAsync(Cache.ModelDirectory);
         AnsiConsole.MarkupLine($"[green]Model ID Created/Found:[/] [cyan]{Markup.Escape(Cache.CurrentModelId)}[/]");
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();

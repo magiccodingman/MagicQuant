@@ -15,7 +15,9 @@ internal sealed class GgufMetadataReader
     public async Task<GgufTensorReadResult> ReadAsync(
         string ggufPath,
         string workingDirectory,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IReadOnlyCollection<string>? freezeFormats = null,
+        IReadOnlyCollection<string>? protectedNames = null)
     {
         if (string.IsNullOrWhiteSpace(ggufPath) || !File.Exists(ggufPath))
             throw new FileNotFoundException("GGUF metadata source was not found.", ggufPath);
@@ -31,10 +33,11 @@ internal sealed class GgufMetadataReader
         {
             await File.WriteAllTextAsync(
                 payloadPath,
-                JsonSerializer.Serialize(new { gguf_path = ggufPath, output_path = resultPath }),
+                JsonSerializer.Serialize(new { gguf_path = ggufPath, output_path = resultPath, freeze_formats = freezeFormats, protected_names = protectedNames }),
                 ct);
 
             const string py = """
+                              import hashlib
                               import json
                               import sys
 
@@ -60,12 +63,54 @@ internal sealed class GgufMetadataReader
                                   tensor_names = [t.name for t in reader.tensors]
                                   tensor_types = {t.name: resolve_type_name(t) for t in reader.tensors}
 
+                                  formats = set(payload.get("freeze_formats") or [])
+                                  unknown_formats = formats - set(gguf.GGMLQuantizationType.__members__)
+                                  if unknown_formats:
+                                      raise ValueError(f"Unknown freeze formats: {sorted(unknown_formats)}")
+                                  selected = set(payload.get("protected_names") or [])
+                                  for name, scheme in tensor_types.items():
+                                      if scheme not in formats:
+                                          continue
+                                      selected.add(name)
+                                      prefix = name.removesuffix(".weight")
+                                      selected.update(
+                                          dep for suffix in (".scale", ".input_scale")
+                                          if (dep := prefix + suffix) in tensor_types
+                                      )
+                                  fingerprints = {}
+                                  for t in reader.tensors:
+                                      if t.name in selected:
+                                          fingerprints[t.name] = {
+                                              "Scheme": tensor_types[t.name],
+                                              "Shape": ",".join(map(str, t.shape)),
+                                              "ByteCount": int(t.n_bytes),
+                                              "Sha256": hashlib.sha256(memoryview(t.data).cast("B")).hexdigest()
+                                          }
+
                                   def read_scalar(key):
                                       field = reader.fields.get(key)
                                       if field is None:
                                           return None
                                       value = field.contents()
                                       return value.item() if hasattr(value, "item") else value
+
+                                  protected_options = {}
+                                  if selected:
+                                      names = read_scalar("general.tensor_extra.name")
+                                      if names is None:
+                                          names = read_scalar("general.tensor_extra.names")
+                                      if names is not None:
+                                          for key in reader.fields:
+                                              if not key.startswith("general.tensor_extra.") or key.endswith((".name", ".names")):
+                                                  continue
+                                              values = read_scalar(key)
+                                              if len(values) != len(names):
+                                                  raise ValueError(f"Malformed GGUF tensor options: {key}")
+                                              protected_options[key] = {
+                                                  name: value for name, value in zip(names, values) if name in selected
+                                              }
+                                              if not protected_options[key]:
+                                                  del protected_options[key]
 
                                   architecture = read_scalar("general.architecture")
                                   architecture_key = str(architecture) if architecture is not None else None
@@ -76,7 +121,9 @@ internal sealed class GgufMetadataReader
                                       "BlockCount": int(block_count) if block_count is not None else None,
                                       "NextnPredictLayers": int(nextn_layers) if nextn_layers is not None else None,
                                       "TensorNames": tensor_names,
-                                      "TensorTypes": tensor_types
+                                      "TensorTypes": tensor_types,
+                                      "ProtectedTensors": fingerprints,
+                                      "ProtectedOptions": protected_options
                                   }
                               except Exception as e:
                                   result = {"Error": str(e), "TensorNames": [], "TensorTypes": {}}

@@ -121,6 +121,8 @@ public sealed class TensorWeightScheme
             32,
             isEligibleForBaseline: false);*/
 
+    public static readonly TensorWeightScheme Q4_0 = new(22, false, ["Q4_0"], 32);
+
     public static readonly TensorWeightScheme Q8_0 =
         new(3, false, ["Q8_0"], null);
 
@@ -270,6 +272,7 @@ public sealed class TensorWeightScheme
     // This is the true registry of everything known.
     public static readonly ImmutableArray<TensorWeightScheme> All =
     [
+        Q4_0,
         NULL,
         BF16,
         F16,

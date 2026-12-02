@@ -98,7 +98,7 @@ public class QuantizationPipeline : ICommand
             AnsiConsole.MarkupLine("[yellow]Warning:[/] Llama binaries path not set in Cache. (Did Initialization run?)");
 
         AnsiConsole.MarkupLine("[grey]Acquiring unique model ID...[/]");
-        Cache.CurrentModelId = MagicQuantModelId.GetOrCreateModelId(Cache.ModelDirectory);
+        Cache.CurrentModelId = await MagicQuantModelId.GetRunModelIdAsync(Cache.ModelDirectory);
         AnsiConsole.MarkupLine($"[green]Model ID Created/Found:[/] [cyan]{Markup.Escape(Cache.CurrentModelId)}[/]");
 
         var pyManager = new PythonManager(Cache.MagicQuantDirectory!);
@@ -110,7 +110,7 @@ public class QuantizationPipeline : ICommand
         var quantizationService = new QuantizationService(benchmarkService);
         var imatrixService = new ImatrixService();
 
-        string q8QuantizationKey = BaselineQuants.Q8_0.Names[0];
+        string q8QuantizationKey = BaselineQuants.DiscoveryAnchor.Names[0];
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         var bf16ModelGgufPath = await quantizationService.EnsureBaseModelFileAsync(true);
 
@@ -178,6 +178,12 @@ public class QuantizationPipeline : ICommand
 
         // Re-assert the live runtime flag from the imatrix resolution result so later phases
         // cannot accidentally inherit a stale default.
+        if (BaselineQuants.DiscoveryAnchor.RequiresImatrix && !imatrixEnsureResult.Enabled)
+            throw new InvalidOperationException($"Discovery anchor {BaselineQuants.DiscoveryAnchor.Names[0]} requires a usable imatrix.");
+
+        if (BaselineQuants.HasConfiguredDiscoveryAnchor)
+            AnsiConsole.MarkupLine($"[cyan]Discovery anchor:[/] {BaselineQuants.DiscoveryAnchor.Names[0]} (nominal family {BaselineQuants.DiscoveryAnchor.BitRange})");
+
         RuntimeSearchSpace.SetImatrixAvailability(imatrixEnsureResult.Enabled);
 
         if (Cache.RebucketLearnedTensorGroupsFromExistingTruth)
@@ -194,8 +200,8 @@ public class QuantizationPipeline : ICommand
 
         if (!loadedPlanFromCache)
         {
-            AnsiConsole.MarkupLine("[grey]Dynamic execution-plan cache not usable; probing Q8 + native anchors...[/]");
-            await using var q8Lease = await quantizationService.BuildPureQ8ProbeLeaseAsync();
+            AnsiConsole.MarkupLine($"[grey]Dynamic execution-plan cache not usable; probing {q8QuantizationKey} and the evaluation reference...[/]");
+            await using var q8Lease = await quantizationService.BuildPureProbeLeaseAsync(BaselineQuants.DiscoveryAnchor);
             await benchmarkService.EnsureDynamicExecutionPlanAsync(
                 q8ModelPath: q8Lease.GgufPath,
                 nativeModelPath: bf16ModelGgufPath,

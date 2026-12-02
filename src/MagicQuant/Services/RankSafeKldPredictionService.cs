@@ -179,12 +179,12 @@ public sealed class RankSafeKldPredictionService
                 g => g.Key,
                 g => g.OrderBy(x => x.Kld).ThenBy(x => x.SizeBytes).First());
 
-        if (!pureByBaselineId.TryGetValue(BaselineQuants.Q8_0.UniqueId, out var pureQ8))
-            throw new InvalidOperationException("Rank-safe prediction requires a pure Q8_0 benchmark snapshot.");
+        if (!pureByBaselineId.TryGetValue(BaselineQuants.DiscoveryAnchor.UniqueId, out var pureQ8))
+            throw new InvalidOperationException($"Rank-safe prediction requires a pure {BaselineQuants.DiscoveryAnchor.Names[0]} benchmark snapshot.");
 
         var nativeExactScheme = TensorWeightScheme.GetCurrentNativePrecisionScheme();
         var q8BaseOnlyQuant = HybridQuant.CreateExactBlanket(
-            baseQuant: BaselineQuants.Q8_0,
+            baseQuant: BaselineQuants.DiscoveryAnchor,
             groups: activeGroups,
             exactScheme: nativeExactScheme);
 
@@ -201,13 +201,13 @@ public sealed class RankSafeKldPredictionService
              * Q8 model hides missing isolation truth and can flatten external/custom size geometry.
              */
             throw new InvalidOperationException(
-                "Rank-safe prediction requires the Q8_0 native-exact base-only anchor. " +
+                $"Rank-safe prediction requires the {BaselineQuants.DiscoveryAnchor.Names[0]} native-exact base-only anchor. " +
                 "The old pure-Q8 fallback is intentionally disabled; generate the missing base-only isolation sample instead.");
         }
 
         var baseOnlyByBaselineId = new Dictionary<byte, BenchmarkSnapshotRecord>
         {
-            [BaselineQuants.Q8_0.UniqueId] = q8BaseOnly
+            [BaselineQuants.DiscoveryAnchor.UniqueId] = q8BaseOnly
         };
 
         foreach (var baseline in BaselineQuants.GetAllRecognizedBaselines()
@@ -250,7 +250,7 @@ public sealed class RankSafeKldPredictionService
                     continue;
 
                 var isolationQuant = HybridQuant.CreateExactBlanket(
-                    baseQuant: BaselineQuants.Q8_0,
+                    baseQuant: BaselineQuants.DiscoveryAnchor,
                     groups: activeGroups,
                     exactScheme: nativeExactScheme);
 
@@ -274,7 +274,7 @@ public sealed class RankSafeKldPredictionService
         }
 
         var missingQ8IsolationGroups = activeGroups
-            .Where(group => !isolationByGroupAndBaseline.ContainsKey((group.UniqueId, BaselineQuants.Q8_0.UniqueId)))
+            .Where(group => !isolationByGroupAndBaseline.ContainsKey((group.UniqueId, BaselineQuants.DiscoveryAnchor.UniqueId)))
             .Select(group => group.Name)
             .ToList();
 
@@ -282,12 +282,12 @@ public sealed class RankSafeKldPredictionService
         {
             foreach (var groupName in missingQ8IsolationGroups)
             {
-                notes.Add($"Missing KLD isolation snapshot for group '{groupName}' and baseline Q8_0. Q8_0 is a quantized state, not native truth; prediction will not silently fall back to zero for this group.");
+                notes.Add($"Missing KLD isolation snapshot for group '{groupName}' and baseline {BaselineQuants.DiscoveryAnchor.Names[0]}. {BaselineQuants.DiscoveryAnchor.Names[0]} is a quantized state, not native truth; prediction will not silently fall back to zero for this group.");
             }
         }
         else
         {
-            notes.Add($"Q8_0 isolation snapshots loaded for {activeGroups.Count:N0} active tensor groups. Q8_0 will contribute measured prediction-space KLD, not zero/native damage.");
+            notes.Add($"{BaselineQuants.DiscoveryAnchor.Names[0]} isolation snapshots loaded for {activeGroups.Count:N0} active tensor groups. {BaselineQuants.DiscoveryAnchor.Names[0]} will contribute measured prediction-space KLD, not zero/native damage.");
         }
 
         var isolationDominanceBitTruthByGroupAndBaseline = BuildIsolationDominanceBitTruthOverrides(
@@ -406,7 +406,7 @@ public sealed class RankSafeKldPredictionService
         predictionConfig = config;
         skipReason = null;
 
-        if (config.BaseQuant == BaselineQuants.Q8_0.UniqueId && !TensorConfigIdentity.IsPureBaseline(config))
+        if (config.BaseQuant == BaselineQuants.DiscoveryAnchor.UniqueId && !TensorConfigIdentity.IsPureBaseline(config))
             return true;
 
         var baseline = BaselineQuants.FromId(config.BaseQuant);
@@ -424,7 +424,7 @@ public sealed class RankSafeKldPredictionService
         byte inheritedBaseSlot = BaselineQuants.EncodeTensorConfigGroupSlot(baseline);
 
         predictionConfig = new TensorConfig(
-            baseQuant: BaselineQuants.Q8_0.UniqueId,
+            baseQuant: BaselineQuants.DiscoveryAnchor.UniqueId,
             embeddings: CanonicalizePredictionSlot(TReg.Embeddings, config.Embeddings, inheritedBaseSlot, context),
             lmHead: CanonicalizePredictionSlot(TReg.LmHead, config.LmHead, inheritedBaseSlot, context),
             attnQ: CanonicalizePredictionSlot(TReg.AttnQ, config.AttnQ, inheritedBaseSlot, context),
@@ -988,7 +988,7 @@ public sealed class RankSafeKldPredictionService
             throw new InvalidOperationException(
                 $"Missing exact synthetic base-only anchor for external baseline {FormatBaselineForNote(baselineId)} (id '{baselineId}'). " +
                 "The rank-safe predictor must not use real pure baseline snapshots as base-only prediction anchors. " +
-                "Pure baselines are canonicalized to Q8_0-carrier virtual blankets before prediction; reaching size prediction with an external/custom BaseQuant means a non-canonical config escaped normalization.");
+                $"Pure baselines are canonicalized to {BaselineQuants.DiscoveryAnchor.Names[0]}-carrier virtual blankets before prediction; reaching size prediction with an external/custom BaseQuant means a non-canonical config escaped normalization.");
 
         snapshot = default!;
         return false;
@@ -1132,9 +1132,9 @@ public sealed class RankSafeKldPredictionService
     private static string BuildMissingIsolationNote(TensorGroup group, byte baselineId)
     {
         var baselineName = FormatBaselineForNote(baselineId);
-        if (baselineId == BaselineQuants.Q8_0.UniqueId)
+        if (baselineId == BaselineQuants.DiscoveryAnchor.UniqueId)
         {
-            return $"Missing KLD isolation snapshot for group '{group.Name}' and baseline Q8_0. Q8_0 is quantized damage, not native truth; this row is marked incomplete instead of silently receiving zero KLD.";
+            return $"Missing KLD isolation snapshot for group '{group.Name}' and baseline {BaselineQuants.DiscoveryAnchor.Names[0]}. {BaselineQuants.DiscoveryAnchor.Names[0]} is quantized damage, not native truth; this row is marked incomplete instead of silently receiving zero KLD.";
         }
 
         return $"Missing KLD isolation snapshot for group '{group.Name}' and baseline {baselineName} (id '{baselineId}').";

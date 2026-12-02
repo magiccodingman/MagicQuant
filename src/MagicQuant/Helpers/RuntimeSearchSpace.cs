@@ -260,7 +260,7 @@ public static class RuntimeSearchSpace
             .ToList();
 
         if (active.Count == 0)
-            return new[] { BaselineQuants.Q8_0 };
+            return new[] { BaselineQuants.DiscoveryAnchor };
 
         return active;
     }

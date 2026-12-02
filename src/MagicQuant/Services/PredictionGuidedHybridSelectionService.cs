@@ -899,14 +899,14 @@ public sealed class PredictionGuidedHybridSelectionService
 
     private static TensorConfig CanonicalizeSelectionConfigForPredictionSpace(TensorConfig config)
     {
-        if (config.BaseQuant == BaselineQuants.Q8_0.UniqueId)
+        if (config.BaseQuant == BaselineQuants.DiscoveryAnchor.UniqueId)
             return config;
 
         var baseBaseline = BaselineQuants.FromId(config.BaseQuant);
         byte inheritedBaseSlot = BaselineQuants.EncodeTensorConfigGroupSlot(baseBaseline);
 
         return new TensorConfig(
-            baseQuant: BaselineQuants.Q8_0.UniqueId,
+            baseQuant: BaselineQuants.DiscoveryAnchor.UniqueId,
             embeddings: CanonicalizeSelectionPredictionSlot(TReg.Embeddings, config.Embeddings, inheritedBaseSlot),
             lmHead: CanonicalizeSelectionPredictionSlot(TReg.LmHead, config.LmHead, inheritedBaseSlot),
             attnQ: CanonicalizeSelectionPredictionSlot(TReg.AttnQ, config.AttnQ, inheritedBaseSlot),

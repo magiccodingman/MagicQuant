@@ -6,9 +6,13 @@ internal sealed class GgufTensorReadResult
     public string? Architecture { get; set; }
     public int? BlockCount { get; set; }
     public int? NextnPredictLayers { get; set; }
+    public System.Text.Json.JsonElement ProtectedOptions { get; set; }
+    public Dictionary<string, ProtectedTensor> ProtectedTensors { get; set; } = new(StringComparer.Ordinal);
     public List<string> TensorNames { get; set; } = new();
     public Dictionary<string, string> TensorTypes { get; set; } = new(StringComparer.Ordinal);
 }
+
+internal sealed record ProtectedTensor(string Scheme, string Shape, long ByteCount, string Sha256);
 
 internal sealed class ExternalBaselineTensorParityResult
 {

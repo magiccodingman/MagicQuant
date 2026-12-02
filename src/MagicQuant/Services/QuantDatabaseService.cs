@@ -486,12 +486,12 @@ ALTER TABLE tensor_configs_pruned RENAME TO {TableName};";
             .ToList();
 
         if (activeCarriers.Count == 0)
-            return BaselineQuants.Q8_0;
+            return BaselineQuants.DiscoveryAnchor;
 
         if (activeCarriers.Count == 1)
             return activeCarriers[0];
 
-        var q8 = activeCarriers.FirstOrDefault(x => x.UniqueId == BaselineQuants.Q8_0.UniqueId);
+        var q8 = activeCarriers.FirstOrDefault(x => x.UniqueId == BaselineQuants.DiscoveryAnchor.UniqueId);
         if (q8 != null)
             return q8;
 
@@ -634,7 +634,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
             db,
             model.Id,
             imatrixDefinitionId,
-            HybridQuant.CreatePureBaseline(BaselineQuants.Q8_0),
+            HybridQuant.CreatePureBaseline(BaselineQuants.DiscoveryAnchor),
             ct);
 
         if (pureQ8 == null)
@@ -694,13 +694,13 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
                 pureBaselineSizes[baseline.UniqueId] = snap.SizeBytes;
         }
 
-        pureBaselineSizes[BaselineQuants.Q8_0.UniqueId] = pureQ8.SizeBytes;
+        pureBaselineSizes[BaselineQuants.DiscoveryAnchor.UniqueId] = pureQ8.SizeBytes;
 
         var sizeByGroupAndCandidate = new Dictionary<(byte GroupId, byte CandidateId), ulong>();
 
         var groupPlans = fullPlan.Plans
             .Where(x => x.Kind == RequiredSampleKind.GroupIsolationProbe || x.Kind == RequiredSampleKind.GroupIsolationContinuation)
-            .Where(x => x.TestedBaselineId == BaselineQuants.Q8_0.UniqueId)
+            .Where(x => x.TestedBaselineId == BaselineQuants.DiscoveryAnchor.UniqueId)
             .ToList();
 
         foreach (var plan in groupPlans)

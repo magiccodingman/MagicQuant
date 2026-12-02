@@ -308,6 +308,17 @@ public static class MagicQuantYamlLoader
         config.Paths.LlamaBin = Prefer(Get("llama-bin"), config.Paths.LlamaBin);
         config.Paths.ConvertScript = Prefer(Get("convert-script"), config.Paths.ConvertScript);
 
+        config.Discovery ??= new RuntimeDiscoveryConfig();
+        config.Source ??= new RuntimeSourceConfig();
+        config.Source.GgufPath = NormalizeNullOrFullPath(Prefer(Get("source-gguf"), config.Source.GgufPath));
+        if (Get("anchor-bit-range") is string anchorBitRange)
+            config.Discovery.AnchorBitRange = int.TryParse(anchorBitRange, out int family)
+                ? family
+                : throw new InvalidOperationException("--anchor-bit-range must be an integer.");
+        config.Discovery.AnchorBaseline = Prefer(Get("anchor-baseline"), config.Discovery.AnchorBaseline);
+        if (Get("freeze-formats") is string formats)
+            config.Source.FreezeFormats = formats.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
+
         if (Has("use-imatrix")) config.Flags.UseImatrix = true;
         if (Has("imatrix-force-rebuild")) config.Flags.ForceImatrixRebuild = true;
         if (Has("relearn-baseline-mappings") || Has("force-relearn-baseline-tensor-mappings"))

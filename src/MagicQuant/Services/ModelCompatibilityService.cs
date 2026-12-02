@@ -219,10 +219,10 @@ public class ModelCompatibilityService
             var allowed = RuntimeSearchSpace.GetAllowedRealExplicitCombinationCandidatesForGroup(group);
             var restricted = raw.Where(x => RuntimeSearchSpace.IsCombinationCandidateRuntimeBannedForGroup(group, x)).ToList();
             MagicQuantDiagnostics.Log("compat:group-result", $"group={group.Name}(id={group.UniqueId}) before={raw.Count} after={allowed.Count} allowed={string.Join(", ", allowed.Select(MagicQuantDiagnostics.CandidateLabel))} restricted={string.Join(", ", restricted.Select(MagicQuantDiagnostics.CandidateLabel))}");
-            if (raw.Count > 5 && allowed.Count == 1 && allowed[0].UniqueId == BaselineQuants.Q8_0.UniqueId)
+            if (raw.Count > 5 && allowed.Count == 1 && allowed[0].UniqueId == BaselineQuants.DiscoveryAnchor.UniqueId)
             {
                 var focusRestricted = restricted.Where(x => x.Names.Any(n => focusCandidates.Contains(n)) || x.Names[0] is "Q6_K" or "Q5_K" or "Q4_K_M").Select(x => x.Names[0]);
-                MagicQuantDiagnostics.Log("compat:collapse-warning", $"group={group.Name} collapsed to Q8_0 only restrictions={restricted.Count} topReason=Block Alignment focusCandidatesRestricted={string.Join(",", focusRestricted)}");
+                MagicQuantDiagnostics.Log($"compat:collapse-warning", $"group={group.Name} collapsed to {BaselineQuants.DiscoveryAnchor.Names[0]} only restrictions={restricted.Count} topReason=Block Alignment focusCandidatesRestricted={string.Join(",", focusRestricted)}");
             }
         }
     }

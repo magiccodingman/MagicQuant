@@ -39,8 +39,10 @@ public static class CloneArtifactEvidenceService
             ? await BenchmarkEvidenceService.HashFileAsync(Cache.ActiveImatrixPath
                 ?? throw new InvalidOperationException("Active imatrix has no path."), ct)
             : null;
-        return ComputeRequestHash(native, quantizer, imatrix, baseQuant, tensorTypes,
+        string recipe = ComputeRequestHash(native, quantizer, imatrix, baseQuant, tensorTypes,
             allowMissingTensors, missingBaseQuant, Cache.SysInfo?.ThreadCount ?? Environment.ProcessorCount);
+        var formats = Config.FreezeFormats;
+        return formats.Length == 0 ? recipe : BenchmarkEvidenceService.HashJson(new { Recipe = recipe, PreserveSourceFormats = formats });
     }
 
     public static async Task<bool> CanReuseAsync(string outputPath, string proofPath,

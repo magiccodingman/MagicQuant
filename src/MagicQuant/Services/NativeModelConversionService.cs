@@ -18,6 +18,13 @@ public sealed class NativeModelConversionService(ModelArtifactPathService paths,
 
     public async Task<string> EnsureAsync(bool deleteProcess = false)
     {
+        if (Config.Current.Source.GgufPath is string source)
+        {
+            if (!File.Exists(source))
+                throw new FileNotFoundException("Configured source GGUF was not found.", source);
+            return source;
+        }
+
         await BaseModelLock.WaitAsync(MagicQuant.Runtime.RunCancellation.Token);
         try
         {
