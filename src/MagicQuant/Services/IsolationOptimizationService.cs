@@ -75,8 +75,8 @@ public sealed class IsolationBadTradeRecord
     public double AnchorKld { get; set; }
     public double AnchorPplDeltaPercent { get; set; }
     public double SizeDeltaPercent { get; set; }
-    public double KldRatio { get; set; }
-    public double PplAbsRatio { get; set; }
+    public double? KldRatio { get; set; }
+    public double? PplAbsRatio { get; set; }
 }
 
 public sealed class IsolationSynergySecondChanceRecord
@@ -977,16 +977,6 @@ public class IsolationOptimizationService
             ? ((double)anchorSizeBytes - removedSizeBytes) / anchorSizeBytes * 100.0
             : 0.0;
 
-        double kldRatio = anchorKld <= IsolationPruningConfig.FloatingPointEpsilon
-            ? double.PositiveInfinity
-            : removedKld / anchorKld;
-
-        double anchorPplAbs = Math.Abs(anchorPplDeltaPercent);
-        double removedPplAbs = Math.Abs(removedPplDeltaPercent);
-        double pplRatio = anchorPplAbs <= IsolationPruningConfig.FloatingPointEpsilon
-            ? double.PositiveInfinity
-            : removedPplAbs / anchorPplAbs;
-
         return new IsolationBadTradeRecord
         {
             Scope = scope,
@@ -1005,9 +995,17 @@ public class IsolationOptimizationService
             AnchorKld = anchorKld,
             AnchorPplDeltaPercent = anchorPplDeltaPercent,
             SizeDeltaPercent = sizeDeltaPercent,
-            KldRatio = kldRatio,
-            PplAbsRatio = pplRatio
+            KldRatio = DiagnosticRatio(removedKld, anchorKld),
+            PplAbsRatio = DiagnosticRatio(Math.Abs(removedPplDeltaPercent), Math.Abs(anchorPplDeltaPercent))
         };
+    }
+
+    internal static double? DiagnosticRatio(double candidate, double anchor)
+    {
+        if (!double.IsFinite(anchor) || anchor <= IsolationPruningConfig.FloatingPointEpsilon)
+            return null;
+        double ratio = candidate / anchor;
+        return double.IsFinite(ratio) ? ratio : null;
     }
 
     private static bool ShouldEliminateAsBadTrade(GroupCandidateEvaluation anchor, GroupCandidateEvaluation candidate, out string reason)

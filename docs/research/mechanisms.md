@@ -14,3 +14,5 @@
 ## PPL denominator experiment
 
 [The Phase 3 retrospective](evidence/phase3-retrospective.json) replays the stored 15 LFM3 bad-trade removals and the documented historical Qwen KV witness. The original rule reproduces all 15 removals. A denominator floor of 0.05 percentage points retains the historical KV witness and one LFM3 candidate, Q5_K FFN down. That LFM3 option improves isolated size while raising isolated KLD from 0.002278 to 0.003300. A 0.10 point floor retains three LFM3 candidates and 0.25 retains five. A ratio can amplify a small absolute deviation when its anchor is near zero. A floor also buys measurements for some already weaker options. The retrospective observes removals only, and makes no claim about full-pool false positives, contextual gains, or a universal floor. Production thresholds stay intact.
+
+Undefined diagnostic ratios now serialize as JSON null when the denominator is at or below the existing epsilon or the quotient is nonfinite. Raw KLD and PPL deltas remain available. This prevents a logging-only divide-by-zero from breaking release export and preserves the pruning decisions.

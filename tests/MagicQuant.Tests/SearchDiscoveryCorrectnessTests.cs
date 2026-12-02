@@ -13,6 +13,24 @@ namespace MagicQuant.Tests;
 public sealed class SearchDiscoveryCorrectnessTests
 {
     [Fact]
+    public void Undefined_damage_ratios_serialize_without_losing_raw_measurements()
+    {
+        var witness = new IsolationBadTradeRecord
+        {
+            AnchorPplDeltaPercent = 0,
+            RemovedPplDeltaPercent = .05,
+            PplAbsRatio = IsolationOptimizationService.DiagnosticRatio(.05, 0),
+            KldRatio = IsolationOptimizationService.DiagnosticRatio(6.18, .01)
+        };
+        string json = System.Text.Json.JsonSerializer.Serialize(witness);
+
+        Assert.Null(witness.PplAbsRatio);
+        Assert.Equal(618d, witness.KldRatio!.Value, 10);
+        Assert.Contains("\"PplAbsRatio\":null", json);
+        Assert.Contains("\"RemovedPplDeltaPercent\":0.05", json);
+    }
+
+    [Fact]
     public async Task Sql_filters_near_anchor_requirement_before_limit_and_counts_the_full_eligible_pool()
     {
         using var context = new CandidateDatabaseScope();
