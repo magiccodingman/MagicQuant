@@ -11,6 +11,15 @@ namespace MagicQuant.Tests;
 
 public sealed class BenchmarkEvidenceTests
 {
+    [Theory]
+    [InlineData("discovered", false, null)]
+    [InlineData("undiscovered", false, "prior")]
+    [InlineData("discovered", true, "prior")]
+    public void Live_selection_uses_current_routing_when_available(string plan, bool diagnostic, string? expected)
+    {
+        Assert.Equal(expected, BenchmarkEvidenceService.SelectRecordedExecutionPolicy("prior", plan, diagnostic));
+    }
+
     [Fact]
     public async Task Identical_definition_reuses_after_transient_gguf_is_removed()
     {

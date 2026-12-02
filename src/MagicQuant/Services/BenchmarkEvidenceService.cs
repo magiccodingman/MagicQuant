@@ -158,8 +158,8 @@ public static class BenchmarkEvidenceService
             var stored = JsonSerializer.Deserialize<BenchmarkResult>(await File.ReadAllTextAsync(metricsPath, ct));
             if (stored?.Evidence is not { } recorded || recorded.IdentityHash != evidenceIdentityHash ||
                 !HasValidMetrics(stored, requestedDomains, requireKld: !native)) return false;
-            // Reading known evidence does not require rediscovering hardware or recreating
-            // the quantizer's old CPU allocation. Re-execution reuse still checks today's policy.
+            // Offline queries do not need to discover hardware or recreate the old CPU
+            // allocation. Live selection with a known plan requires current routing.
             var expected = await CreateCoreAsync(quant, string.Empty, benchDir, paths.GetBaseLogitsDirectory(),
                 requestedDomains, DefaultTokenTarget, native, recorded.AllowIndependentGpuTopology, ct, null, recorded);
             return IsCompatible(recorded, expected) &&
@@ -176,6 +176,9 @@ public static class BenchmarkEvidenceService
         => CreateCoreAsync(quant, modelPath, benchDir, klLogitsDir, domains, tokenTarget,
             saveLogits, allowIndependentGpuTopology, ct, corpusOverrides, recordedPolicy: null);
 
+    internal static string? SelectRecordedExecutionPolicy(string? recorded, string plan, bool diagnostic) =>
+        diagnostic || plan == "undiscovered" ? recorded : null;
+
     private static async Task<BenchmarkEvidenceManifest> CreateCoreAsync(HybridQuant quant, string modelPath,
         string benchDir, string? klLogitsDir, IReadOnlyCollection<string> domains, int tokenTarget, bool saveLogits,
         bool allowIndependentGpuTopology, CancellationToken ct, IReadOnlyDictionary<string, string>? corpusOverrides,
@@ -185,13 +188,15 @@ public static class BenchmarkEvidenceService
         var paths = new ModelArtifactPathService();
         string nativeHash = await HashFileAsync(paths.GetNativeBaseGgufPath(), ct);
         string evaluatorHash = await ToolchainHashAsync("llama-perplexity", ct);
-        string executionPolicyHash = recordedPolicy?.ExecutionPolicyHash ?? HashJson(new
+        string plan = BenchmarkService.CurrentExecutionPlanFingerprint();
+        string executionPolicyHash = SelectRecordedExecutionPolicy(
+            recordedPolicy?.ExecutionPolicyHash, plan, RecordedDiagnosticRead.Value) ?? HashJson(new
         {
             Platform = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
             Architecture = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString(),
             Hardware = Cache.SysInfo,
             GpuMemoryLimits = Cache.GpuMemoryLimitsGb.OrderBy(x => x.Key).ToArray(),
-            Plan = BenchmarkService.CurrentExecutionPlanFingerprint()
+            Plan = plan
         });
         string? imatrixHash = null;
         if (Cache.IsImatrixAvailable)
