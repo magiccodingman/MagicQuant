@@ -1,3 +1,4 @@
+using MagicQuant.Models;
 using MagicQuant.Services;
 using MQ.DB;
 using MQ.DB.Data;
@@ -9,6 +10,32 @@ namespace MagicQuant.Tests;
 
 public class ImatrixIdentityServiceTests
 {
+    [Fact]
+    public void LocalImatrixMetadataRequiresTheSameDatasetContent()
+    {
+        string path = Path.GetFullPath("calibration.jsonl");
+        string originalHash = new('a', 64);
+        string updatedHash = new('b', 64);
+        var request = new ImatrixRequest { LocalDatasetFile = path, DatasetSplit = "text" };
+        var metadata = new ImatrixMetadataSidecar
+        {
+            SourceKind = "local_dataset_file",
+            LocalDatasetFile = path,
+            DatasetSplit = "text",
+            LocalDatasetSha256 = originalHash
+        };
+        var legacyMetadata = new ImatrixMetadataSidecar
+        {
+            SourceKind = metadata.SourceKind,
+            LocalDatasetFile = path,
+            DatasetSplit = "text"
+        };
+
+        Assert.True(ImatrixService.MetadataMatchesRequest(metadata, request, ImatrixSourceKind.LocalDatasetFile, originalHash));
+        Assert.False(ImatrixService.MetadataMatchesRequest(metadata, request, ImatrixSourceKind.LocalDatasetFile, updatedHash));
+        Assert.False(ImatrixService.MetadataMatchesRequest(legacyMetadata, request, ImatrixSourceKind.LocalDatasetFile, originalHash));
+    }
+
     [Fact]
     public async Task EnsureActiveImatrixIdentityHash_IsStableForSameArtifact()
     {

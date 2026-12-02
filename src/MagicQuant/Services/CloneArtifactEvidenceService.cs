@@ -1,0 +1,75 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using MagicQuant.Helpers;
+using MQ.DB;
+
+namespace MagicQuant.Services;
+
+/// <summary>Build proof for clone artifacts. A matching file size or release summary
+/// does not prove that the requested source, exact tensor recipe and imatrix were built.</summary>
+public static class CloneArtifactEvidenceService
+{
+    public sealed record Proof(int SchemaVersion, string RequestHash, string ArtifactSha256);
+
+    public static string ComputeRequestHash(string nativeSha256, string quantizerHash,
+        string? imatrixSha256, string baseQuant, IReadOnlyDictionary<string, string> tensorTypes,
+        bool allowMissingTensors, string? missingBaseQuant, int threadCount)
+    {
+        var input = new
+        {
+            SchemaVersion = 1, Native = nativeSha256, Quantizer = quantizerHash,
+            Imatrix = imatrixSha256, BaseQuant = baseQuant.Trim().ToUpperInvariant(),
+            AllowMissingTensors = allowMissingTensors,
+            MissingBaseQuant = missingBaseQuant?.Trim().ToUpperInvariant(), ThreadCount = threadCount,
+            Tensors = tensorTypes.OrderBy(x => x.Key, StringComparer.Ordinal)
+                .Select(x => new { Name = x.Key, Type = x.Value.Trim().ToUpperInvariant() }).ToArray()
+        };
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(input)))).ToLowerInvariant();
+    }
+
+    public static async Task<string> CreateRequestHashAsync(IReadOnlyDictionary<string, string> tensorTypes,
+        string baseQuant, bool allowMissingTensors, string? missingBaseQuant,
+        CancellationToken ct = default)
+    {
+        var paths = new ModelArtifactPathService();
+        var native = await BenchmarkEvidenceService.HashFileAsync(paths.GetNativeBaseGgufPath(), ct);
+        var quantizer = await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct);
+        var imatrix = Cache.IsImatrixAvailable
+            ? await BenchmarkEvidenceService.HashFileAsync(Cache.ActiveImatrixPath
+                ?? throw new InvalidOperationException("Active imatrix has no path."), ct)
+            : null;
+        return ComputeRequestHash(native, quantizer, imatrix, baseQuant, tensorTypes,
+            allowMissingTensors, missingBaseQuant, Cache.SysInfo?.ThreadCount ?? Environment.ProcessorCount);
+    }
+
+    public static async Task<bool> CanReuseAsync(string outputPath, string proofPath,
+        string requestHash, CancellationToken ct = default)
+    {
+        if (!File.Exists(outputPath) || !File.Exists(proofPath)) return false;
+        try
+        {
+            var proof = JsonSerializer.Deserialize<Proof>(await File.ReadAllTextAsync(proofPath, ct));
+            return proof is { SchemaVersion: 1 } && proof.RequestHash == requestHash
+                && proof.ArtifactSha256 == await BenchmarkEvidenceService.HashFileAsync(outputPath, ct);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return false;
+        }
+    }
+
+    public static async Task WriteAsync(string outputPath, string proofPath, string requestHash,
+        CancellationToken ct = default)
+    {
+        var proof = new Proof(1, requestHash, await BenchmarkEvidenceService.HashFileAsync(outputPath, ct));
+        Directory.CreateDirectory(Path.GetDirectoryName(proofPath)!);
+        string temporary = proofPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(proof), ct);
+            File.Move(temporary, proofPath, overwrite: true);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+}

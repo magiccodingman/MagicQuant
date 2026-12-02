@@ -43,4 +43,27 @@ public sealed class ConfigurationReadTests
         }
         finally { File.Delete(file); }
     }
+
+    [Fact]
+    public void Selected_mode_warns_when_built_in_carrier_roles_are_unavailable()
+    {
+        string file = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(file, """
+                baselines:
+                  standard_baselines_mode: selected
+                  enabled_standard_combination_carriers: [Q8_0, Q6_K, IQ4_XS]
+                """);
+            var loaded = MagicQuantYamlLoader.Read([
+                new CliArg { Name = "config", Value = file },
+                new CliArg { Name = "strict-config", Value = "" }
+            ]);
+            string warning = Assert.Single(loaded.Warnings);
+            Assert.Contains("Q6_K, IQ4_XS", warning);
+            Assert.DoesNotContain("Q8_0", warning);
+            Assert.Equal(new[] { "Q8_0", "Q6_K", "IQ4_XS" }, loaded.Settings.Baselines.EnabledStandardCombinationCarriers);
+        }
+        finally { File.Delete(file); }
+    }
 }

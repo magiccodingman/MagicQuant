@@ -43,6 +43,12 @@ public sealed class FinalSurvivorSelectionCliService
             return rows;
         }
 
+        if (Console.IsInputRedirected)
+        {
+            AnsiConsole.MarkupLine("[grey]Input is redirected. Exporting the default survivor selection.[/]");
+            return rows;
+        }
+
         while (true)
         {
             Render(rows, referencePpl);

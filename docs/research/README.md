@@ -1,0 +1,21 @@
+# MagicQuant research
+
+MagicQuant looks for useful size and fidelity trade-offs. Model and architecture can determine whether an opportunity exists. Conditional mechanisms earn their place through bounded probes, confirmation, and measured costs.
+
+Start with the [application guides](../index.md) for usage and the [research wiki](../../wiki/index.md) for methodology and published examples.
+
+- [Consolidated ledger](ledger.md) tracks findings, implementation status, negative outcomes, and open questions.
+- [Phase 3 campaign](phase3.md) documents scheduler and exact-map quality experiments.
+- [Phase 4 campaign](phase4.md) documents autonomous restoration, coordination and scheduler qualification.
+- [Phase 5 championship](phase5.md) records LFM3 release qualification and the bounded structural campaign.
+- [Phase 5 pre-merge audit](phase5-audit.md) records evidence, discovery, scheduling, and compatibility findings.
+- [Native representation preservation](native-representation.md) preserves the follow-up proposal and roadmap.
+- [Historical research questionnaire](owner-questions.md) collects gaps that the repository and public manifests could not resolve.
+- [Mechanism rationale](mechanisms.md) links current code, historical safeguards, evidence, and unresolved questions.
+- [Research record template](record-template.md) defines the evidence needed to continue a campaign.
+- [Compact machine-readable observations](evidence/README.md) preserve campaign context and outcomes.
+- [Measurement evidence](../measurement-evidence.md) defines reusable artifact and evaluation identity.
+- [Discovery search](../discovery-search.md) documents pruning, contextual rescue, and measured versus curated frontiers.
+- [Discovery lab](../discovery-lab.md) documents exact maps, factorial probes, and replay.
+- [Scratch overlap](scratch-overlap.md) records the bounded writer and residency design.
+- [Hardware handoff](../discovery-handoff.md) preserves the original implementation and experiment sequence.

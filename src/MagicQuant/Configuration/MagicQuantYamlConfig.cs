@@ -70,10 +70,25 @@ public sealed class RuntimeIsolationPruningConfig
     public double BadTradePplMultiplier { get; set; } = 3.5d;
     public double FloatingPointEpsilon { get; set; } = 1e-8d;
     public double MinimumMeaningfulBaseOnlyReductionRatio { get; set; } = 0.01d;
+
+    /// <summary>
+    /// Opt-in contextual tests of isolated size/KLD Pareto improvements removed by
+    /// the bad-trade heuristic. Does not unban any global Cartesian choices.
+    /// </summary>
+    public bool KldSizeRescueEnabled { get; set; } = false;
+    public int KldSizeRescueMaxCandidatesPerGroup { get; set; } = 1;
+    public int KldSizeRescueMaxContextProbesPerRun { get; set; } = 3;
 }
 
 public sealed class RuntimePredictionConfig
 {
+    /// <summary>
+    /// Stream the complete materialized candidate population and a fingerprinted
+    /// fit/context manifest for offline experiments. Scores are before anomaly
+    /// rules; this does not change prediction or selection behavior.
+    /// </summary>
+    public bool ExportCandidateScores { get; set; } = false;
+
     /// <summary>
     /// Legacy emergency ceiling. Keep at 0 for the rank-safe isolation predictor.
     /// </summary>
@@ -119,6 +134,11 @@ public sealed class RuntimeOutputConfig
 
 public sealed class RuntimeCandidateSelectionConfig
 {
+    public int? ConditionalDiscoveryMaxNewRequests { get; set; }
+    public bool AdaptiveRestorationEnabled { get; set; }
+    public int AdaptiveRestorationMaxSingles { get; set; } = 3;
+    public int AdaptiveRestorationMaxPairs { get; set; } = 2;
+
     /// <summary>
     /// Phase 2 window. 1.0 means "up to one percent larger than the smaller/higher-damage anchor".
     /// </summary>
@@ -133,6 +153,12 @@ public sealed class RuntimeCandidateSelectionConfig
         0.35d,
         0.35d
     ];
+
+    /// <summary>
+    /// Extend the last ordinary interior window to its larger anchor. Keeps the
+    /// same number of windows and the same configured attempts per window.
+    /// </summary>
+    public bool CompleteInteriorCoverage { get; set; } = false;
 
     public int MaxCandidatesPerInteriorWindow { get; set; } = 1;
     public int MaxFallbackAttemptsPerAnchor { get; set; } = 5;
@@ -399,5 +425,7 @@ public sealed class ResolvedCustomBaselineSpec
 
 public sealed class RuntimeHardwareConfig
 {
+    public int? BenchmarkGpuIndex { get; set; }
+    public bool ExperimentalScratchOverlap { get; set; }
     public Dictionary<int, double> GpuMemoryLimitsGb { get; set; } = new();
 }

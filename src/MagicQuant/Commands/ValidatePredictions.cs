@@ -1,9 +1,8 @@
 using MagicQuant.Helpers;
+using System.Text.Json;
 using MagicQuant.Models;
 using MagicQuant.Services;
-using Microsoft.EntityFrameworkCore;
 using MQ.DB;
-using MQ.DB.Data;
 using Spectre.Console;
 
 namespace MagicQuant.Commands;
@@ -45,7 +44,7 @@ public sealed class ValidatePredictions : ICommand
         JsonHelper.DetectAndSetTorchType(Cache.ModelDirectory);
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        await ResolveArchitectureFamilyFromConfigAsync();
+        await PredictionDiagnosticContextService.InitializeAsync(MagicQuant.Runtime.RunCancellation.Token);
 
         ApplyOptionalImatrixContext(args);
 
@@ -58,31 +57,20 @@ public sealed class ValidatePredictions : ICommand
         var validator = new PredictionValidationService(repository, prediction);
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        await validator.ExportAsync(outputDir);
+        using var evidenceRead = BenchmarkEvidenceService.BeginRecordedDiagnosticRead();
+        await validator.ExportAsync(outputDir, MagicQuant.Runtime.RunCancellation.Token, ReadHoldoutKeys(args));
     }
 
-    private static async Task ResolveArchitectureFamilyFromConfigAsync()
+    internal static IReadOnlyCollection<string>? ReadHoldoutKeys(IReadOnlyList<CliArg> args)
     {
-        Cache.CurrentArchitectureFamilyId = null;
+        string? path = args.FirstOrDefault(a => string.Equals(a.Name, "prediction-holdout-keys", StringComparison.OrdinalIgnoreCase))?.Value;
+        if (string.IsNullOrWhiteSpace(path))
+            return null;
 
-        if (string.IsNullOrWhiteSpace(Cache.CurrentArchitectureFamilyName))
-            return;
-
-        string normalized = Cache.CurrentArchitectureFamilyNormalizedName;
-
-        await using var db = new MagicQuantContext();
-        var family = await db.ArchitectureFamilies
-            .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.NormalizedName == normalized);
-
-        if (family == null)
-        {
-            AnsiConsole.MarkupLine($"[yellow]Warning:[/] Architecture family '{Markup.Escape(Cache.CurrentArchitectureFamilyName)}' was configured but not found in SQLite. Validation will use the raw model hash scope.");
-            return;
-        }
-
-        Cache.CurrentArchitectureFamilyId = family.Id;
-        AnsiConsole.MarkupLine($"[green]Architecture family scope:[/] {Markup.Escape(family.DisplayName)} (Id={family.Id})");
+        var keys = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(Path.GetFullPath(path)));
+        if (keys == null || keys.Count == 0 || keys.Any(string.IsNullOrWhiteSpace))
+            throw new InvalidOperationException("--prediction-holdout-keys requires a nonempty JSON array of existing configuration-key strings.");
+        return keys.Distinct(StringComparer.Ordinal).ToList();
     }
 
     private static void ApplyOptionalImatrixContext(IReadOnlyList<CliArg> args)
@@ -133,17 +121,20 @@ public sealed class ValidatePredictions : ICommand
     private static void ShowHelp()
     {
         AnsiConsole.MarkupLine("[bold]validate-predictions[/]");
-        AnsiConsole.MarkupLine("Validates rank-safe isolation KLD predictions against existing SQLite category=General benchmark truth.");
+        AnsiConsole.MarkupLine("Exports in-sample reconstruction diagnostics for existing SQLite General truth. This is not production discovery replay.");
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine("[yellow]Required:[/]");
         AnsiConsole.MarkupLine("  --model-dir <path>                  HuggingFace source model directory, or set paths.model_dir in YAML");
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine("[yellow]Optional:[/]");
-        AnsiConsole.MarkupLine("  --architecture-family <name>         Uses configured family scope if present in SQLite");
+        AnsiConsole.MarkupLine("  --architecture-family <name>         Must match the model's existing family; uses its matching YAML profile");
         AnsiConsole.MarkupLine("  --imatrix-path <path>                Hash this imatrix and validate that exact bucket");
         AnsiConsole.MarkupLine("  --imatrix-identity-hash <sha256>     Validate an already-known imatrix bucket");
         AnsiConsole.MarkupLine("  --output-dir <path>                  Report output directory");
+        AnsiConsole.MarkupLine("  --prediction-holdout-keys <json>    Exclude listed hybrid config keys from coefficient fitting; score only that measured subset");
         AnsiConsole.WriteLine();
-        AnsiConsole.MarkupLine("[grey]Outputs prediction_validation_general.csv and prediction_validation_general.md.[/]");
+        AnsiConsole.MarkupLine("[grey]Outputs prediction_validation_general.csv, .md and .json, including raw/projected scores and all requested rows.[/]");
+        AnsiConsole.MarkupLine("[grey]Holdout mode cannot exclude pure/base-only/isolation feature inputs. It is a coefficient-holdout diagnostic, with subset PAVA and no anomaly or eligibility replay.[/]");
+        AnsiConsole.MarkupLine("[grey]Requires existing native GGUF, campaign evidence and matching YAML tensor rules. Restores persisted custom IDs and actual active groups without downloading baselines or running benchmarks.[/]");
     }
 }

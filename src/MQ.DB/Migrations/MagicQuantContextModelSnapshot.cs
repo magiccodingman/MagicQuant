@@ -28,6 +28,10 @@ namespace MQ.DB.Migrations
                     b.Property<int>("ArchitectureFamilyId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("EvidenceIdentityHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<int?>("ImatrixDefinitionId")
                         .HasColumnType("INTEGER");
 

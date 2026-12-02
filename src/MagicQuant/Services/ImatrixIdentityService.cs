@@ -10,18 +10,22 @@ public static class ImatrixIdentityService
 {
     public static async Task<string?> EnsureActiveImatrixIdentityHashAsync(CancellationToken ct = default)
     {
-        if (!Cache.IsImatrixAvailable || string.IsNullOrWhiteSpace(Cache.ActiveImatrixPath))
+        if (!Cache.IsImatrixAvailable)
         {
             Cache.ActiveImatrixIdentityHash = null;
             return null;
         }
 
-        if (!string.IsNullOrWhiteSpace(Cache.ActiveImatrixIdentityHash))
-            return Cache.ActiveImatrixIdentityHash;
+        if (string.IsNullOrWhiteSpace(Cache.ActiveImatrixPath))
+        {
+            // An explicit hash selects known historical evidence for read-only diagnostics.
+            // New benchmark creation separately requires the actual calibration bytes.
+            if (Cache.ActiveImatrixIdentityHash is { Length: 64 } hash && hash.All(Uri.IsHexDigit))
+                return Cache.ActiveImatrixIdentityHash = hash.ToLowerInvariant();
+            throw new InvalidOperationException("Active imatrix needs an existing --imatrix-path or a valid SHA-256 --imatrix-identity-hash for recorded evidence reads.");
+        }
 
-        await using var stream = File.OpenRead(Cache.ActiveImatrixPath);
-        var hash = await SHA256.HashDataAsync(stream, ct);
-        Cache.ActiveImatrixIdentityHash = Convert.ToHexString(hash).ToLowerInvariant();
+        Cache.ActiveImatrixIdentityHash = await BenchmarkEvidenceService.HashFileAsync(Cache.ActiveImatrixPath, ct);
         return Cache.ActiveImatrixIdentityHash;
     }
 
@@ -43,6 +47,9 @@ public static class ImatrixIdentityService
 
         if (!createIfMissing)
             return null;
+
+        if (string.IsNullOrWhiteSpace(Cache.ActiveImatrixPath))
+            throw new InvalidOperationException("Cannot create an imatrix definition from a hash-only context. Supply the actual imatrix path.");
 
         var row = new ImatrixDefinition
         {

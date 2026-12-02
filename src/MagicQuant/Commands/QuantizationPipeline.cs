@@ -568,6 +568,7 @@ public class QuantizationPipeline : ICommand
     {
         if (Directory.Exists(baseBenchDir))
         {
+            await BenchmarkEvidenceService.ArchiveForNativeRepairAsync(baseBenchDir, MagicQuant.Runtime.RunCancellation.Token);
             AnsiConsole.MarkupLine(
                 $"[grey]Clearing incomplete/stale native benchmark directory:[/] {Markup.Escape(baseBenchDir)}");
 
@@ -581,14 +582,8 @@ public class QuantizationPipeline : ICommand
 
         try
         {
-            // This is intentional.
-            //
-            // If persisted native BF16 benchmark rows already exist in SQLite, the normal
-            // BenchmarkService path may return DB truth without actually running llama-perplexity,
-            // which means missing KLD logits would stay missing forever.
-            //
-            // Transient mode forces this artifact-repair pass to rely on disk execution instead
-            // of DB benchmark truth. The native tensor truth is learned separately below.
+            // Repair native files without writing learning truth until all required
+            // domains/references have completed and the normal hydration pass verifies them.
             Cache.SuppressBenchmarkPersistence = true;
 
             await benchmarkService.RunAllBenchmarksAsync(

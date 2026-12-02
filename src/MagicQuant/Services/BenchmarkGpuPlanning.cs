@@ -49,6 +49,19 @@ internal sealed record BenchmarkTopologyProfile(
     double MeasuredJobsPerSecond,
     double MeasuredSecondsPerPass);
 
+internal static class BenchmarkMeasurementTopology
+{
+    public static object Describe(BenchmarkTopologyProfile profile) => new
+    {
+        profile.Name,
+        // Preserve dispatch order and the offload limits established by the probe.
+        Slots = profile.Slots.Select(slot => new
+        {
+            slot.SlotId, slot.ProfileName, slot.DeviceIndices, slot.Q8StableNgl
+        }).ToArray()
+    };
+}
+
 internal sealed class BenchmarkTopologyCacheEnvelope
 {
     public int Version { get; set; } = 1;

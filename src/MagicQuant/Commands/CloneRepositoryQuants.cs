@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Diagnostics;
 using MagicQuant.Configuration;
 using MagicQuant.Helpers;
 using MagicQuant.Models;
@@ -50,6 +51,15 @@ public sealed class CloneRepositoryQuants : ICommand
         bool allowMissingManifestTensors = args.Any(a => string.Equals(a.Name, CloneManifestTensorMapBuildService.AllowMissingManifestTensorsFlag, StringComparison.OrdinalIgnoreCase));
         string? missingManifestBaseQuantName = Get(args, CloneManifestTensorMapBuildService.MissingManifestBaseQuantFlag);
         bool hasMissingManifestBaseQuantOverride = !string.IsNullOrWhiteSpace(missingManifestBaseQuantName);
+        string? benchmarkCorpus = Get(args, "benchmark-corpus");
+        if (benchmarkCorpus != null)
+        {
+            benchmarkCorpus = Path.GetFullPath(benchmarkCorpus);
+            if (!File.Exists(benchmarkCorpus) || new FileInfo(benchmarkCorpus).Length == 0)
+                throw new ArgumentException("--benchmark-corpus must name an existing nonempty frozen text file.");
+        }
+        IReadOnlyDictionary<string, string>? corpusOverrides = benchmarkCorpus == null
+            ? null : new Dictionary<string, string> { ["general"] = benchmarkCorpus };
 
         string? modelDirRaw = Get(args, "model-dir");
         if (string.IsNullOrWhiteSpace(modelDirRaw))
@@ -86,6 +96,8 @@ public sealed class CloneRepositoryQuants : ICommand
         Directory.CreateDirectory(Cache.ModelMagicQuantDirectory);
 
         Cache.OutputDirectory = ResolveAndValidateOutputDirectory(args);
+        if (benchmarkCorpus != null && PathSafety.Contains(Cache.OutputDirectory!, benchmarkCorpus))
+            throw new ArgumentException("--benchmark-corpus must be outside the export directory, which clone mode cleans.");
 
         AnsiConsole.Write(new Rule("[yellow]Repository Quant Clone Mode[/]") { Justification = Justify.Left });
         AnsiConsole.MarkupLine($"Model Path:   [blue]{Markup.Escape(Cache.ModelDirectory)}[/]");
@@ -161,16 +173,6 @@ public sealed class CloneRepositoryQuants : ICommand
         var imatrixEnsureResult = await imatrixService.EnsureImatrixAsync(imatrixRequest);
         RuntimeSearchSpace.SetImatrixAvailability(imatrixEnsureResult.Available);
 
-        var preCleanBenchmarkCache = Config.ReuseExistingFinalArtifacts
-            ? LoadReusableCloneBenchmarkRows(Cache.OutputDirectory!)
-            : new Dictionary<string, CloneBenchmarkCacheRow>(StringComparer.OrdinalIgnoreCase);
-
-        bool canReuseEverything = TryLoadFullyReusableCloneRecords(
-            outputDirectory: Cache.OutputDirectory!,
-            manifest: manifest,
-            benchmarkCache: preCleanBenchmarkCache,
-            records: out var reusableRecords);
-
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         await CleanOutputDirectoryAsync(Cache.OutputDirectory!, Config.ReuseExistingFinalArtifacts);
 
@@ -193,19 +195,10 @@ public sealed class CloneRepositoryQuants : ICommand
 
         var cloneBuildResults = new Dictionary<string, CloneManifestTensorMapBuildResult>(StringComparer.OrdinalIgnoreCase);
 
-        var records = canReuseEverything
-            ? reusableRecords
-            : new List<CloneArtifactBuildRecord>();
-
-        if (records.Count == manifest.Artifacts.Count)
+        var records = new List<CloneArtifactBuildRecord>();
+        // Always enter the evidence-aware evaluator. The release summary is an output,
+        // not a cache key; exact build proof and evaluation proof are separate checks.
         {
-            AnsiConsole.MarkupLine($"[green]Reused clone artifacts and benchmark summary:[/] all {records.Count:N0} artifact(s) matched existing GGUF byte sizes and {MagicQuantManifestPathService.CloneBenchmarksFileName}.");
-        }
-        else
-        {
-            records.Clear();
-            var benchmarkCache = preCleanBenchmarkCache;
-
             string q8QuantizationKey = BaselineQuants.Q8_0.Names[0];
             string nativeQuantizationKey = (Cache.TorchType ?? Cache.MainTorchType.BF16).ToString();
             string cloneBenchmarkRootDir = Path.Combine(Cache.ModelMagicQuantDirectory!, "CloneBenchmarks");
@@ -245,7 +238,8 @@ public sealed class CloneRepositoryQuants : ICommand
                 nativeModelPath: baseModelGgufPath,
                 nativeBenchDir: nativeBenchDir,
                 nativeLogitsDir: nativeLogitsDir,
-                pplCorporaDir: pplCorporaDir);
+                pplCorporaDir: pplCorporaDir,
+                corpusOverrides: corpusOverrides);
 
             foreach (var artifact in manifest.Artifacts)
             {
@@ -265,41 +259,54 @@ public sealed class CloneRepositoryQuants : ICommand
 
                 AnsiConsole.Write(new Rule($"[yellow]Clone Artifact: {Markup.Escape(artifact.FileName)}[/]") { Justification = Justify.Left });
 
-                if (TryReuseExistingCloneArtifactAndBenchmark(outputFile, artifact, benchmarkCache, out var cachedRecord))
-                {
-                    AnsiConsole.MarkupLine($"[green]Reused existing clone artifact + benchmark:[/] {Markup.Escape(outputFile)}");
-                    records.Add(cachedRecord);
-                    continue;
-                }
-
-                bool artifactExists = Config.ReuseExistingFinalArtifacts && File.Exists(outputFile) && new FileInfo(outputFile).Length > 0;
+                string artifactBenchDir = Path.Combine(cloneBenchmarkRootDir, Path.GetFileNameWithoutExtension(artifact.FileName));
+                string proofPath = Path.Combine(artifactBenchDir, "clone-artifact-evidence.json");
+                string requestHash = await CloneArtifactEvidenceService.CreateRequestHashAsync(
+                    artifact.TensorTypes, baseQuantName, artifactAllowMissingManifestTensors,
+                    artifactMissingManifestBaseQuantName, MagicQuant.Runtime.RunCancellation.Token);
+                bool artifactExists = Config.ReuseExistingFinalArtifacts && await CloneArtifactEvidenceService.CanReuseAsync(
+                    outputFile, proofPath, requestHash, MagicQuant.Runtime.RunCancellation.Token);
+                double buildSeconds = 0;
                 if (artifactExists)
                 {
-                    AnsiConsole.MarkupLine($"[green]Reused existing clone GGUF:[/] {Markup.Escape(outputFile)} [grey](benchmark cache missing/stale; rebenchmarking only)[/]");
+                    AnsiConsole.MarkupLine($"[green]Verified existing clone GGUF build identity:[/] {Markup.Escape(outputFile)}");
                 }
                 else
                 {
+                    var buildTimer = Stopwatch.StartNew();
                     var cloneBuildResult = await cloneBuildService.BuildAsync(
                         tensorTypes: artifact.TensorTypes,
                         outputPath: outputFile,
                         baseQuantName: baseQuantName,
                         allowMissingManifestTensors: artifactAllowMissingManifestTensors,
                         missingManifestBaseQuantName: artifactMissingManifestBaseQuantName,
-                        forceRebuild: true);
+                        forceRebuild: true,
+                        ct: MagicQuant.Runtime.RunCancellation.Token);
 
                     cloneBuildResults[artifact.FileName] = cloneBuildResult;
+                    buildSeconds = buildTimer.Elapsed.TotalSeconds;
+                    string completedRequestHash = await CloneArtifactEvidenceService.CreateRequestHashAsync(
+                        artifact.TensorTypes, baseQuantName, artifactAllowMissingManifestTensors,
+                        artifactMissingManifestBaseQuantName, MagicQuant.Runtime.RunCancellation.Token);
+                    if (!string.Equals(requestHash, completedRequestHash, StringComparison.Ordinal))
+                        throw new InvalidOperationException("Clone build inputs changed during quantization; no reusable build proof was recorded.");
+                    await CloneArtifactEvidenceService.WriteAsync(outputFile, proofPath, requestHash,
+                        MagicQuant.Runtime.RunCancellation.Token);
                 }
 
                 var benchmarkBaseline = ResolveCloneBenchmarkBaseline(baseQuantName, artifact.QuantFamily);
                 var quantForBenchmark = HybridQuant.CreatePureBaseline(benchmarkBaseline);
-                bool benchmarkRequiresKld = benchmarkBaseline.UniqueId != BaselineQuants.NativeSourceUniqueId;
 
+                var evaluationTimer = Stopwatch.StartNew();
                 var bench = await benchmarkService.RunAllBenchmarksAsync(
                     quantConfig: quantForBenchmark,
                     modelPath: outputFile,
-                    benchDir: Path.Combine(cloneBenchmarkRootDir, Path.GetFileNameWithoutExtension(artifact.FileName)),
-                    klLogitsDir: benchmarkRequiresKld ? nativeLogitsDir : null,
-                    domainsOverride: CloneBenchmarkDomains);
+                    benchDir: artifactBenchDir,
+                    // The carrier name does not identify the actual exact-map artifact.
+                    // Even a float-carrier clone must be compared with the native logits.
+                    klLogitsDir: nativeLogitsDir,
+                    domainsOverride: CloneBenchmarkDomains,
+                    corpusOverrides: corpusOverrides);
 
                 var general = bench.Perplexity.TryGetValue("general", out var ppl) ? ppl : null;
 
@@ -310,7 +317,11 @@ public sealed class CloneRepositoryQuants : ICommand
                     ActualSizeBytes = File.Exists(outputFile) ? (ulong)new FileInfo(outputFile).Length : 0UL,
                     Kld = general?.Kld,
                     Ppl = general?.Ppl,
-                    PplDeltaPercent = null
+                    PplDeltaPercent = null,
+                    ArtifactSha256 = bench.Evidence?.ModelSha256,
+                    EvidenceIdentityHash = bench.Evidence?.IdentityHash,
+                    BuildSeconds = buildSeconds,
+                    EvaluationSeconds = evaluationTimer.Elapsed.TotalSeconds
                 });
             }
         }
@@ -357,12 +368,20 @@ public sealed class CloneRepositoryQuants : ICommand
         string nativeModelPath,
         string nativeBenchDir,
         string nativeLogitsDir,
-        string pplCorporaDir)
+        string pplCorporaDir,
+        IReadOnlyDictionary<string, string>? corpusOverrides = null)
     {
+        // RunAll validates content identity and reference sidecars before any reuse.
+        // A directory containing old logs is not sufficient proof of compatibility.
+        await benchmarkService.RunAllBenchmarksAsync(
+            quantConfig: nativeModelQuant, modelPath: nativeModelPath, benchDir: nativeBenchDir,
+            klLogitsDir: nativeLogitsDir, saveLogits: true, domainsOverride: CloneBenchmarkDomains,
+            corpusOverrides: corpusOverrides);
         var status = ValidateCloneNativeBenchmarkEnvironment(
             nativeBenchDir: nativeBenchDir,
             nativeLogitsDir: nativeLogitsDir,
-            pplCorporaDir: pplCorporaDir);
+            pplCorporaDir: pplCorporaDir,
+            corpusOverrides: corpusOverrides);
 
         if (status.IsValid)
         {
@@ -379,12 +398,14 @@ public sealed class CloneRepositoryQuants : ICommand
             nativeModelQuant: nativeModelQuant,
             nativeModelPath: nativeModelPath,
             nativeBenchDir: nativeBenchDir,
-            nativeLogitsDir: nativeLogitsDir);
+            nativeLogitsDir: nativeLogitsDir,
+            corpusOverrides: corpusOverrides);
 
         status = ValidateCloneNativeBenchmarkEnvironment(
             nativeBenchDir: nativeBenchDir,
             nativeLogitsDir: nativeLogitsDir,
-            pplCorporaDir: pplCorporaDir);
+            pplCorporaDir: pplCorporaDir,
+            corpusOverrides: corpusOverrides);
 
         if (!status.IsValid)
         {
@@ -407,13 +428,16 @@ public sealed class CloneRepositoryQuants : ICommand
         HybridQuant nativeModelQuant,
         string nativeModelPath,
         string nativeBenchDir,
-        string nativeLogitsDir)
+        string nativeLogitsDir,
+        IReadOnlyDictionary<string, string>? corpusOverrides = null)
     {
         if (Directory.Exists(nativeBenchDir))
         {
             AnsiConsole.MarkupLine(
                 $"[grey]Clearing incomplete/stale clone native benchmark directory:[/] {Markup.Escape(nativeBenchDir)}");
 
+            await BenchmarkEvidenceService.ArchiveForNativeRepairAsync(
+                nativeBenchDir, MagicQuant.Runtime.RunCancellation.Token);
             Directory.Delete(nativeBenchDir, recursive: true);
         }
 
@@ -432,7 +456,8 @@ public sealed class CloneRepositoryQuants : ICommand
                 benchDir: nativeBenchDir,
                 klLogitsDir: nativeLogitsDir,
                 saveLogits: true,
-                domainsOverride: CloneBenchmarkDomains);
+                domainsOverride: CloneBenchmarkDomains,
+                corpusOverrides: corpusOverrides);
         }
         finally
         {
@@ -443,7 +468,8 @@ public sealed class CloneRepositoryQuants : ICommand
     private static CloneNativeBenchmarkEnvironmentStatus ValidateCloneNativeBenchmarkEnvironment(
         string nativeBenchDir,
         string nativeLogitsDir,
-        string pplCorporaDir)
+        string pplCorporaDir,
+        IReadOnlyDictionary<string, string>? corpusOverrides = null)
     {
         var issues = new List<string>();
 
@@ -457,12 +483,13 @@ public sealed class CloneRepositoryQuants : ICommand
         else if (!Directory.Exists(nativeLogitsDir))
             issues.Add($"Clone native KLD logits directory does not exist: {nativeLogitsDir}");
 
-        if (string.IsNullOrWhiteSpace(pplCorporaDir))
-            issues.Add("Clone _ppl_corpora directory path is null/empty.");
-        else if (!Directory.Exists(pplCorporaDir))
-            issues.Add($"Clone _ppl_corpora directory does not exist: {pplCorporaDir}");
-        else if (!Directory.EnumerateFiles(pplCorporaDir, "*", SearchOption.AllDirectories).Any())
-            issues.Add($"Clone _ppl_corpora directory exists but contains no files: {pplCorporaDir}");
+        foreach (var domain in CloneBenchmarkDomains)
+        {
+            string corpus = corpusOverrides?.GetValueOrDefault(domain)
+                ?? Path.Combine(pplCorporaDir, $"ppl_corpus_{domain}.txt");
+            if (!File.Exists(corpus) || new FileInfo(corpus).Length == 0)
+                issues.Add($"Missing or empty clone corpus for '{domain}': {corpus}");
+        }
 
         foreach (var domain in CloneBenchmarkDomains.OrderBy(x => x, StringComparer.Ordinal))
         {
@@ -622,92 +649,6 @@ public sealed class CloneRepositoryQuants : ICommand
         }
 
         return false;
-    }
-
-    private static bool TryLoadFullyReusableCloneRecords(
-        string outputDirectory,
-        MagicQuantCloneManifest manifest,
-        IReadOnlyDictionary<string, CloneBenchmarkCacheRow> benchmarkCache,
-        out List<CloneArtifactBuildRecord> records)
-    {
-        records = new List<CloneArtifactBuildRecord>();
-
-        if (!Config.ReuseExistingFinalArtifacts || benchmarkCache.Count == 0)
-            return false;
-
-        foreach (var artifact in manifest.Artifacts)
-        {
-            string outputFile = Path.Combine(outputDirectory, artifact.FileName);
-            if (!TryReuseExistingCloneArtifactAndBenchmark(outputFile, artifact, benchmarkCache, out var record))
-            {
-                records.Clear();
-                return false;
-            }
-
-            records.Add(record);
-        }
-
-        return records.Count == manifest.Artifacts.Count;
-    }
-
-    private static bool TryReuseExistingCloneArtifactAndBenchmark(
-        string outputFile,
-        MagicQuantCloneArtifact artifact,
-        IReadOnlyDictionary<string, CloneBenchmarkCacheRow> benchmarkCache,
-        out CloneArtifactBuildRecord record)
-    {
-        record = default!;
-
-        if (!Config.ReuseExistingFinalArtifacts)
-            return false;
-
-        if (!File.Exists(outputFile))
-            return false;
-
-        var info = new FileInfo(outputFile);
-        if (info.Length <= 0)
-            return false;
-
-        if (!benchmarkCache.TryGetValue(artifact.FileName, out var cached))
-            return false;
-
-        if (cached.SizeBytes != (ulong)info.Length)
-            return false;
-
-        record = new CloneArtifactBuildRecord
-        {
-            ManifestArtifact = artifact,
-            OutputPath = outputFile,
-            ActualSizeBytes = cached.SizeBytes,
-            Kld = cached.Kld,
-            Ppl = cached.Ppl,
-            PplDeltaPercent = cached.PplDeltaPercent
-        };
-
-        return true;
-    }
-
-    private static Dictionary<string, CloneBenchmarkCacheRow> LoadReusableCloneBenchmarkRows(string outputDirectory)
-    {
-        string path = MagicQuantManifestPathService.GetManifestFilePath(outputDirectory, MagicQuantManifestPathService.CloneBenchmarksFileName);
-        if (!File.Exists(path))
-            return new Dictionary<string, CloneBenchmarkCacheRow>(StringComparer.OrdinalIgnoreCase);
-
-        try
-        {
-            var rows = JsonSerializer.Deserialize<List<CloneBenchmarkCacheRow>>(File.ReadAllText(path), JsonOptions)
-                       ?? new List<CloneBenchmarkCacheRow>();
-
-            return rows
-                .Where(x => !string.IsNullOrWhiteSpace(x.FileName) && x.SizeBytes > 0)
-                .GroupBy(x => x.FileName, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-        }
-        catch (Exception ex)
-        {
-            AnsiConsole.MarkupLine($"[yellow]Existing clone benchmark summary could not be reused:[/] {Markup.Escape(ex.Message)}");
-            return new Dictionary<string, CloneBenchmarkCacheRow>(StringComparer.OrdinalIgnoreCase);
-        }
     }
 
     private static Dictionary<string, CloneArtifactPolicy> LoadCloneArtifactPolicies(string manifestPath)
@@ -960,7 +901,11 @@ public sealed class CloneRepositoryQuants : ICommand
                 SizeGiB = x.ActualSizeBytes / 1024d / 1024d / 1024d,
                 SourceKld = x.ManifestArtifact.SourceKld,
                 SourcePpl = x.ManifestArtifact.SourcePpl,
-                SourceSizeBytes = x.ManifestArtifact.SourceSizeBytes
+                SourceSizeBytes = x.ManifestArtifact.SourceSizeBytes,
+                ArtifactSha256 = x.ArtifactSha256,
+                EvidenceIdentityHash = x.EvidenceIdentityHash,
+                BuildSeconds = x.BuildSeconds,
+                EvaluationSeconds = x.EvaluationSeconds
             })
             .ToList();
 
@@ -1069,6 +1014,7 @@ public sealed class CloneRepositoryQuants : ICommand
         AnsiConsole.MarkupLine($"  --source-repo       Hugging Face repo containing {MagicQuantManifestPathService.RelativeManifestPath(MagicQuantManifestPathService.CloneConfigsFileName)} or legacy root {MagicQuantManifestPathService.CloneConfigsFileName}");
         AnsiConsole.MarkupLine("  --source-json       Local or http(s) path to magicquant.clone-configs.json");
         AnsiConsole.MarkupLine("  --use-imatrix       Use configured/provided imatrix for the cloned model");
+        AnsiConsole.MarkupLine("  --benchmark-corpus  Frozen General text corpus; both native references and candidates use these exact bytes");
         AnsiConsole.MarkupLine("  --reuse-existing-final-artifacts  Reuse matching existing GGUFs and matching clone benchmark JSON rows");
         AnsiConsole.MarkupLine("  --allow-missing-manifest-tensors  Allow clone manifests that are strict subsets of the current model tensor list; extra source tensors receive no explicit --tensor-type override and fall through to base quantization");
         AnsiConsole.MarkupLine("  --missing-manifest-base-quant <quant>  Allow strict-subset clone manifests and use this llama.cpp base quant for tensors absent from the manifest, e.g. Q8_0");
@@ -1099,5 +1045,9 @@ public sealed class CloneRepositoryQuants : ICommand
         public double? SourceKld { get; set; }
         public double? SourcePpl { get; set; }
         public ulong? SourceSizeBytes { get; set; }
+        public string? ArtifactSha256 { get; set; }
+        public string? EvidenceIdentityHash { get; set; }
+        public double BuildSeconds { get; set; }
+        public double EvaluationSeconds { get; set; }
     }
 }

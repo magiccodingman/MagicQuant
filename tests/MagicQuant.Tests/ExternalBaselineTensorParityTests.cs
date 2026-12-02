@@ -1,10 +1,34 @@
 using MagicQuant.Services;
+using MagicQuant.Models.Learning;
+using MagicQuant.Services.Learning;
+using MQ.DB.Models;
 using Xunit;
 
 namespace MagicQuant.Tests;
 
 public class ExternalBaselineTensorParityTests
 {
+    [Fact]
+    public void ShortConvolutionUsesBaseRecipeAndAttentionOutputKeepsItsGroup()
+    {
+        string[] shortConvTensors =
+        [
+            "blk.0.shortconv.conv.weight",
+            "blk.0.shortconv.in_proj.weight",
+            "blk.0.shortconv.out_proj.weight"
+        ];
+        string[] attentionTensors = ["blk.2.attn_output.weight", "model.layers.2.self_attn.out_proj.weight"];
+
+        var audit = new TensorGroupingAuditService().Audit(
+            [.. shortConvTensors, .. attentionTensors],
+            new Dictionary<string, LearnedTensorTruth>());
+
+        Assert.False(audit.HasFatalIssues);
+        Assert.Equal(shortConvTensors, audit.BaseQuantExceptions.Select(issue => issue.TensorName));
+        foreach (string tensor in attentionTensors)
+            Assert.Equal(TReg.AttnOutput, audit.GroupedByTensor[tensor].PrimaryGroup);
+    }
+
     [Fact]
     public void ExactTensorSet_IsAccepted()
     {

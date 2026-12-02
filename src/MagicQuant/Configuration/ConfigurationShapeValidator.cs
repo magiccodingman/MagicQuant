@@ -8,7 +8,12 @@ namespace MagicQuant.Configuration;
 /// <summary>Rejects malformed state before normalization or global caches are changed.</summary>
 public static class ConfigurationShapeValidator
 {
-    public static void Validate(MagicQuantYamlConfig config) => ValidateObject(config, "");
+    public static void Validate(MagicQuantYamlConfig config)
+    {
+        ValidateObject(config, "");
+        if (config.Hardware.BenchmarkGpuIndex < 0)
+            throw new InvalidOperationException("Configuration 'hardware.benchmark_gpu_index' must be nonnegative.");
+    }
 
     private static void ValidateObject(object value, string path)
     {

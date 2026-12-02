@@ -8,3 +8,10 @@ condition = "AND"
 paths = ['''(^|/)MagicQuant.Tests/ExternalBaselineTensorParityTests\.cs$''']
 regexTarget = "line"
 regexes = ['''^\s*var (native|external) = Metadata\(nextnLayers: 1, "token_embd\.weight", "blk\.0\.attn_q\.weight", "blk\.64\.nextn\.eh_proj\.weight"\);$''']
+
+[[allowlists]]
+description = "Verified public LFM3 tokenizer file SHA-256 in the Phase 3 research record"
+condition = "AND"
+paths = ['''^docs/research/evidence/phase3-observations\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"tokenizer_sha256": "7e226e34bface23ccf6e495d157bf77186c1c30a7659880e1a8994db528c3701",\s*$''']

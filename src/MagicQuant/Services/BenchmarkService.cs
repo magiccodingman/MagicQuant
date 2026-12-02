@@ -54,6 +54,12 @@ public class BenchmarkService
     private static string _currentPlanQuantizationKey = "Q8_0";
     private static GpuResourceScheduler _resourceScheduler = new();
 
+    internal static string CurrentExecutionPlanFingerprint()
+    {
+        lock (SlotSync)
+            return _currentPlan == null ? "undiscovered" : _currentPlan.MeasurementFingerprint();
+    }
+
     public int CurrentParallelSlotCount
     {
         get
@@ -487,8 +493,11 @@ public class BenchmarkService
     {
         int gpuCount = Cache.SysInfo?.GpuInfo?
             .Count(x => x.GpuVendor != GpuVendor.Cpu && x.GpuVendor != GpuVendor.Unknown) ?? 0;
+        int[] allGpuIndices = Config.Current.Hardware.BenchmarkGpuIndex is int selectedIndex
+            ? [selectedIndex]
+            : Enumerable.Range(0, gpuCount).ToArray();
 
-        if (gpuCount <= 0)
+        if (allGpuIndices.Length == 0)
         {
             return BenchmarkExecutionPlan.CreateCpuPlan(q8ModelPath);
         }
@@ -508,7 +517,6 @@ public class BenchmarkService
         string corpusPath = Path.Combine(probeCorpusDir, "ppl_corpus_general.txt");
         await PreparePplCorpusAsync("general", corpusPath, discoveryTokenTarget);
 
-        var allGpuIndices = Enumerable.Range(0, gpuCount).ToArray();
         var sharedSeed = new BenchmarkSlot(0, "shared", allGpuIndices, 0, []);
         _ = BuildTensorSplitArgs(sharedSeed, LlamaGpuTool.CommonCli);
 
@@ -528,9 +536,9 @@ public class BenchmarkService
         }
 
         var independentSlots = new List<BenchmarkSlot>();
-        if (gpuCount > 1)
+        if (allGpuIndices.Length > 1)
         {
-            for (int gpuIndex = 0; gpuIndex < gpuCount; gpuIndex++)
+            foreach (int gpuIndex in allGpuIndices)
             {
                 var seed = new BenchmarkSlot(gpuIndex, "independent", [gpuIndex], 0, []);
                 BenchmarkSlot? discovered = await ProbeSlotCapacityAsync(
@@ -588,7 +596,7 @@ public class BenchmarkService
             PlanModelPath: q8ModelPath,
             StaticNgl: sharedSlot.Q8StableNgl,
             UsesGpu: true,
-            GroupSize: gpuCount,
+            GroupSize: allGpuIndices.Length,
             Slots: sharedProfile.Slots,
             MaxCandidateNgl: maxOffloadNgl,
             IndependentSlots: independentProfile.Slots,
@@ -984,7 +992,9 @@ public class BenchmarkService
             });
 
         return new ExecutionPlanCacheKey(
-            hardwareFingerprint,
+            Config.Current.Hardware.BenchmarkGpuIndex is int selectedIndex
+                ? $"{hardwareFingerprint}|benchmark-gpu:{selectedIndex}"
+                : hardwareFingerprint,
             quantizedModelFingerprint,
             quantizationKey,
             discoveryTokenTarget,
@@ -1167,7 +1177,7 @@ public class BenchmarkService
 
     private static bool IsNativeBaseModel(HybridQuant quantConfig)
     {
-        return quantConfig.BaseQuant.UniqueId == BaselineQuants.NativeSourceUniqueId;
+        return quantConfig.BaseQuant.UniqueId == BaselineQuants.NativeSourceUniqueId && quantConfig.Tensors.Count == 0;
     }
 
     private static IReadOnlyCollection<string> ResolveRequestedDomains(
@@ -1184,11 +1194,6 @@ public class BenchmarkService
         }
 
         return IsNativeBaseModel(quantConfig) ? BaseDomains : SampleDomains;
-    }
-
-    private static bool RequiresKld(HybridQuant quantConfig)
-    {
-        return !IsNativeBaseModel(quantConfig);
     }
 
     private static ulong TryGetModelSize(string modelPath)
@@ -1253,14 +1258,11 @@ public class BenchmarkService
         return result.Distinct().ToList();
     }
 
-    private const double KldEpsilon = 1e-8;
-
     private static bool HasMeaningfulKld(double? kld)
     {
         return kld.HasValue &&
-               !double.IsNaN(kld.Value) &&
-               !double.IsInfinity(kld.Value) &&
-               Math.Abs(kld.Value) > KldEpsilon;
+               double.IsFinite(kld.Value) &&
+               kld.Value >= 0;
     }
 
     public async Task<bool> TryReuseExistingBenchmarksAsync(
@@ -1268,16 +1270,17 @@ public class BenchmarkService
         string modelPath,
         string benchDir,
         string? klLogitsDir,
-        IReadOnlyCollection<string>? domainsOverride = null)
+        IReadOnlyCollection<string>? domainsOverride = null,
+        bool allowIndependentGpuTopology = true)
     {
         var requestedDomains = ResolveRequestedDomains(quantConfig, domainsOverride);
-        bool requireKld = RequiresKld(quantConfig);
+        bool requireKld = BenchmarkEvidenceService.RequiresComparison(quantConfig, klLogitsDir, saveLogits: false);
 
-        if (!TryReadExistingBenchmarkArtifacts(
-                benchDir: benchDir,
-                requestedDomains: requestedDomains,
-                requireKld: requireKld,
-                result: out var reused))
+        var reused = await BenchmarkEvidenceService.TryReadCompatibleResultAsync(
+            quantConfig, modelPath, benchDir, klLogitsDir, requestedDomains,
+            saveLogits: false, allowIndependentGpuTopology: allowIndependentGpuTopology,
+            ct: MagicQuant.Runtime.RunCancellation.Token);
+        if (reused == null)
         {
             return false;
         }
@@ -1322,12 +1325,16 @@ public class BenchmarkService
         string? klLogitsDir = null,
         bool saveLogits = false,
         IReadOnlyCollection<string>? domainsOverride = null,
-        bool allowIndependentGpuTopology = true)
+        bool allowIndependentGpuTopology = true,
+        bool forceRebenchmark = false,
+        IReadOnlyDictionary<string, string>? corpusOverrides = null)
     {
         Directory.CreateDirectory(benchDir);
 
         var requestedDomains = ResolveRequestedDomains(quantConfig, domainsOverride);
-        bool requireKld = RequiresKld(quantConfig);
+        bool requireKld = BenchmarkEvidenceService.RequiresComparison(quantConfig, klLogitsDir, saveLogits);
+        var evidence = await PrepareBenchmarkEvidenceAsync(quantConfig, modelPath, benchDir,
+            klLogitsDir, requestedDomains, tokenTarget, saveLogits, allowIndependentGpuTopology, corpusOverrides);
 
         if (Cache.SuppressBenchmarkPersistence)
         {
@@ -1340,7 +1347,10 @@ public class BenchmarkService
                 saveLogits: saveLogits,
                 requestedDomains: requestedDomains,
                 requireKld: requireKld,
-                allowIndependentGpuTopology: allowIndependentGpuTopology);
+                allowIndependentGpuTopology: allowIndependentGpuTopology,
+                evidence: evidence,
+                forceRebenchmark: forceRebenchmark,
+                corpusOverrides: corpusOverrides);
         }
 
         using var db = new MagicQuantContext();
@@ -1349,60 +1359,19 @@ public class BenchmarkService
         var aiModelHash = identity.AiModelHash;
         var tensorCombo = identity.TensorCombo;
 
-        var existingBench = await db.AiBenchmarks
-            .Include(x => x.CategorBenchmarks)
-            .AsNoTracking()
-            .FirstOrDefaultAsync(b => b.ArchitectureFamilyId == TensorGroupProfileService.RequireCurrentArchitectureFamilyId() && b.TensorGroupProfileId == TensorGroupProfileService.RequireCurrentProfileId() && b.AiModelHashId == aiModelHash.Id && b.ImatrixDefinitionId == identity.ImatrixDefinitionId && b.TensorComboId == tensorCombo.Id);
-
-        // 1. DB truth first
-        if (existingBench != null && HasRequiredCategories(existingBench, requestedDomains, requireKld))
+        // A DB row alone does not identify a corpus, evaluator or artifact. Only a
+        // compatible content envelope may hydrate the current DB identity.
+        var reused = forceRebenchmark ? null : await BenchmarkEvidenceService.TryReadCompatibleResultAsync(
+            quantConfig, modelPath, benchDir, klLogitsDir, requestedDomains, tokenTarget,
+            saveLogits, allowIndependentGpuTopology, MagicQuant.Runtime.RunCancellation.Token, corpusOverrides);
+        if (reused != null)
         {
-            if (existingBench.SizeBytes == 0)
-            {
-                var repairedSize = TryGetModelSize(modelPath);
-                if (repairedSize > 0)
-                {
-                    var trackedRepair = await db.AiBenchmarks
-                        .FirstOrDefaultAsync(x => x.Id == existingBench.Id);
-
-                    if (trackedRepair != null)
-                    {
-                        trackedRepair.SizeBytes = repairedSize;
-                        await db.SaveChangesAsync();
-                        existingBench.SizeBytes = repairedSize;
-                    }
-                }
-            }
-
-            if (TryReadExistingBenchmarkArtifacts(benchDir, requestedDomains, requireKld, out var diskResult))
-            {
-                if (!diskResult.ModelSizeBytes.HasValue || diskResult.ModelSizeBytes.Value == 0)
-                    diskResult.ModelSizeBytes = existingBench.SizeBytes > 0
-                        ? existingBench.SizeBytes
-                        : TryGetModelSize(modelPath);
-
-                return diskResult;
-            }
-
-            return BuildResultFromDb(existingBench, requestedDomains);
-        }
-
-        // 2. Disk truth second
-        if (TryReadExistingBenchmarkArtifacts(benchDir, requestedDomains, requireKld, out var reused))
-        {
-            reused.ModelSizeBytes ??= TryGetModelSize(modelPath);
-            await SaveBenchmarkToDbAsync(
-                db: db,
-                model: aiModelHash,
-                combo: tensorCombo,
-                imatrixDefinitionId: identity.ImatrixDefinitionId,
-                res: reused,
-                modelPath: modelPath,
-                executedRunTimings: new List<PendingBenchmarkRunTiming>());
-
-            await WriteMetricsJsonAsync(benchDir, reused);
+            await SaveBenchmarkToDbAsync(db, aiModelHash, tensorCombo, identity.ImatrixDefinitionId,
+                reused, modelPath, new List<PendingBenchmarkRunTiming>());
             return reused;
         }
+
+        await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(benchDir, MagicQuant.Runtime.RunCancellation.Token);
 
         // 3. Real execution: fixed slot + fixed ngl
         if (_currentPlan == null)
@@ -1435,9 +1404,11 @@ public class BenchmarkService
         }
 
         ulong modelSizeBytes = TryGetModelSize(modelPath);
+        var gpuQueueClock = Stopwatch.StartNew();
         await using var slotLease = await AcquireBenchmarkSlotAsync(
             modelSizeBytes,
             allowIndependentGpuTopology);
+        gpuQueueClock.Stop();
         var slot = slotLease.Slot;
 
         int initialNgl = ResolveDynamicNglForModel(modelSizeBytes, slot);
@@ -1451,6 +1422,8 @@ public class BenchmarkService
 
         var result = new BenchmarkResult
         {
+            Evidence = evidence,
+            StageMilliseconds = new Dictionary<string, double> { ["gpu_queue_wait"] = gpuQueueClock.Elapsed.TotalMilliseconds },
             ModelSizeBytes = modelSizeBytes
         };
 
@@ -1474,19 +1447,7 @@ public class BenchmarkService
 
         foreach (var domain in requestedDomains)
         {
-            if (TryReadExistingPplLog(
-                    benchDir: benchDir,
-                    domain: domain,
-                    allowMissingKld: !requireKld,
-                    requirePositiveKld: requireKld,
-                    metrics: out var existingPpl))
-            {
-                result.Perplexity[domain] = existingPpl;
-                continue;
-            }
-
-            string corpusPath = Path.Combine(corporaRoot, $"ppl_corpus_{domain}.txt");
-            await PreparePplCorpusAsync(domain, corpusPath, tokenTarget);
+            string corpusPath = BenchmarkEvidenceService.ResolveCorpusPath(benchDir, domain, corpusOverrides);
 
             DateTime startedUtc = DateTime.UtcNow;
             var sw = Stopwatch.StartNew();
@@ -1510,11 +1471,15 @@ public class BenchmarkService
                 {
                     throw new InvalidOperationException(
                         $"Non-base benchmark produced invalid KLD for domain '{domain}'. " +
-                        $"KLD must exist and be > 0. Parsed value: {(metrics.Kld.HasValue ? metrics.Kld.Value.ToString(CultureInfo.InvariantCulture) : "null")}");
+                        $"KLD must be finite and nonnegative. Parsed value: {(metrics.Kld.HasValue ? metrics.Kld.Value.ToString(CultureInfo.InvariantCulture) : "null")}");
                 }
 
                 sw.Stop();
+                result.StageMilliseconds[$"perplexity_{domain}_process_total"] = sw.Elapsed.TotalMilliseconds;
 
+                if (saveLogits && !string.IsNullOrWhiteSpace(klLogitsDir))
+                    await BenchmarkEvidenceService.WriteReferenceEvidenceAsync(evidence, klLogitsDir, domain,
+                        MagicQuant.Runtime.RunCancellation.Token);
                 result.Perplexity[domain] = metrics;
                 result.LlamaBench.Ngl = runtimeNgl.LastSuccessfulNgl;
 
@@ -1550,6 +1515,8 @@ public class BenchmarkService
             }
         }
 
+        await BenchmarkEvidenceService.ValidateExecutionInputsAsync(evidence, quantConfig, modelPath,
+            benchDir, klLogitsDir, requestedDomains, corpusOverrides, MagicQuant.Runtime.RunCancellation.Token);
         await WriteMetricsJsonAsync(benchDir, result);
 
         await SaveBenchmarkToDbAsync(
@@ -1574,14 +1541,16 @@ public class BenchmarkService
         bool saveLogits,
         IReadOnlyCollection<string> requestedDomains,
         bool requireKld,
-        bool allowIndependentGpuTopology)
+        bool allowIndependentGpuTopology,
+        BenchmarkEvidenceManifest evidence,
+        bool forceRebenchmark,
+        IReadOnlyDictionary<string, string>? corpusOverrides)
     {
-        if (TryReadExistingBenchmarkArtifacts(benchDir, requestedDomains, requireKld, out var reused))
-        {
-            reused.ModelSizeBytes ??= TryGetModelSize(modelPath);
-            await WriteMetricsJsonAsync(benchDir, reused);
-            return reused;
-        }
+        var reused = forceRebenchmark ? null : await BenchmarkEvidenceService.TryReadCompatibleResultAsync(
+            quantConfig, modelPath, benchDir, klLogitsDir, requestedDomains, tokenTarget,
+            saveLogits, allowIndependentGpuTopology, MagicQuant.Runtime.RunCancellation.Token, corpusOverrides);
+        if (reused != null) return reused;
+        await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(benchDir, MagicQuant.Runtime.RunCancellation.Token);
 
         if (_currentPlan == null)
         {
@@ -1591,9 +1560,11 @@ public class BenchmarkService
         }
 
         ulong modelSizeBytes = TryGetModelSize(modelPath);
+        var gpuQueueClock = Stopwatch.StartNew();
         await using var slotLease = await AcquireBenchmarkSlotAsync(
             modelSizeBytes,
             allowIndependentGpuTopology);
+        gpuQueueClock.Stop();
         var slot = slotLease.Slot;
 
         int initialNgl = ResolveDynamicNglForModel(modelSizeBytes, slot);
@@ -1607,6 +1578,8 @@ public class BenchmarkService
 
         var result = new BenchmarkResult
         {
+            Evidence = evidence,
+            StageMilliseconds = new Dictionary<string, double> { ["gpu_queue_wait"] = gpuQueueClock.Elapsed.TotalMilliseconds },
             ModelSizeBytes = modelSizeBytes,
             LlamaBench = new LlamaBenchMetrics
             {
@@ -1626,23 +1599,12 @@ public class BenchmarkService
 
         foreach (var domain in requestedDomains)
         {
-            if (TryReadExistingPplLog(
-                    benchDir: benchDir,
-                    domain: domain,
-                    allowMissingKld: !requireKld,
-                    requirePositiveKld: requireKld,
-                    metrics: out var existingPpl))
-            {
-                result.Perplexity[domain] = existingPpl;
-                continue;
-            }
-
-            string corpusPath = Path.Combine(corporaRoot, $"ppl_corpus_{domain}.txt");
-            await PreparePplCorpusAsync(domain, corpusPath, tokenTarget);
+            string corpusPath = BenchmarkEvidenceService.ResolveCorpusPath(benchDir, domain, corpusOverrides);
 
             AnsiConsole.MarkupLine(
                 $"[yellow]Running transient Perplexity ({Markup.Escape(domain)})[/] [grey]({Markup.Escape(slot.DisplayName)}, ngl={runtimeNgl.CurrentNgl})[/]");
 
+            var processClock = Stopwatch.StartNew();
             var metrics = await RunPplBenchmarkWithNglFallbackAsync(
                 modelPath: modelPath,
                 benchDir: benchDir,
@@ -1657,13 +1619,19 @@ public class BenchmarkService
             {
                 throw new InvalidOperationException(
                     $"Non-base transient benchmark produced invalid KLD for domain '{domain}'. " +
-                    $"KLD must exist and be > 0. Parsed value: {(metrics.Kld.HasValue ? metrics.Kld.Value.ToString(CultureInfo.InvariantCulture) : "null")}");
+                    $"KLD must be finite and nonnegative. Parsed value: {(metrics.Kld.HasValue ? metrics.Kld.Value.ToString(CultureInfo.InvariantCulture) : "null")}");
             }
 
+            result.StageMilliseconds[$"perplexity_{domain}_process_total"] = processClock.Elapsed.TotalMilliseconds;
+            if (saveLogits && !string.IsNullOrWhiteSpace(klLogitsDir))
+                await BenchmarkEvidenceService.WriteReferenceEvidenceAsync(evidence, klLogitsDir, domain,
+                    MagicQuant.Runtime.RunCancellation.Token);
             result.Perplexity[domain] = metrics;
             result.LlamaBench.Ngl = runtimeNgl.LastSuccessfulNgl;
         }
 
+        await BenchmarkEvidenceService.ValidateExecutionInputsAsync(evidence, quantConfig, modelPath,
+            benchDir, klLogitsDir, requestedDomains, corpusOverrides, MagicQuant.Runtime.RunCancellation.Token);
         await WriteMetricsJsonAsync(benchDir, result);
         return result;
     }
@@ -1671,6 +1639,27 @@ public class BenchmarkService
     // ----------------------------------------------------------------
     // Database helpers
     // ----------------------------------------------------------------
+
+    /// <summary>Prepared tensor-map learning needs an FK before measurement. This row carries
+    /// no evidence or categories and therefore cannot be consumed as measured truth.</summary>
+    internal async Task EnsureUnmeasuredBenchmarkIdentityAsync(HybridQuant quant, CancellationToken ct)
+    {
+        await using var db = new MagicQuantContext();
+        var identity = await GetOrCreateBenchmarkIdentityAsync(db, quant, ct);
+        int family = TensorGroupProfileService.RequireCurrentArchitectureFamilyId();
+        int profile = TensorGroupProfileService.RequireCurrentProfileId();
+        if (await db.AiBenchmarks.AnyAsync(x => x.ArchitectureFamilyId == family &&
+                x.TensorGroupProfileId == profile && x.AiModelHashId == identity.AiModelHash.Id &&
+                x.ImatrixDefinitionId == identity.ImatrixDefinitionId && x.TensorComboId == identity.TensorCombo.Id, ct)) return;
+        db.AiBenchmarks.Add(new AiBenchmark
+        {
+            ArchitectureFamilyId = family, TensorGroupProfileId = profile,
+            AiModelHashId = identity.AiModelHash.Id, ImatrixDefinitionId = identity.ImatrixDefinitionId,
+            TensorComboId = identity.TensorCombo.Id
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
 
     private async Task<(AiModelHash AiModelHash, TensorCombo TensorCombo, int? ImatrixDefinitionId)> GetOrCreateBenchmarkIdentityAsync(
         MagicQuantContext db,
@@ -1746,6 +1735,8 @@ public class BenchmarkService
         string modelPath,
         IReadOnlyCollection<PendingBenchmarkRunTiming> executedRunTimings)
     {
+        if (res.Evidence == null || res.Evidence.IdentityHash != BenchmarkEvidenceService.ComputeIdentityHash(res.Evidence))
+            throw new InvalidOperationException("Refusing to persist benchmark metrics without a complete evidence identity.");
         using var transaction = await db.Database.BeginTransactionAsync();
 
         try
@@ -1794,8 +1785,15 @@ public class BenchmarkService
                 await db.SaveChangesAsync();
             }
 
+            if (bench.CategorBenchmarks.Count > 0 && bench.EvidenceIdentityHash != res.Evidence.IdentityHash)
+                await BenchmarkEvidenceService.ArchiveDbEvidenceAsync(bench, MagicQuant.Runtime.RunCancellation.Token);
+
+            if (!BenchmarkEvidenceService.HasValidMetrics(res, res.Perplexity.Keys, requireKld: res.Evidence.CompareLogits))
+                throw new InvalidOperationException("Refusing to persist nonfinite, negative or incomplete benchmark metrics.");
+
             bench.TokensPerSecond = res.LlamaBench?.Tps ?? 0;
             bench.Ngl = (byte)(res.LlamaBench?.Ngl ?? 0);
+            bench.EvidenceIdentityHash = res.Evidence.IdentityHash;
 
             if (sizeBytes > 0)
             {
@@ -1824,7 +1822,7 @@ public class BenchmarkService
                 byte category = DomainToCategory(domain);
 
                 double kld;
-                if (isBaseModel)
+                if (isBaseModel && !res.Evidence.CompareLogits)
                 {
                     kld = 0d;
                 }
@@ -2033,91 +2031,27 @@ public class BenchmarkService
     // Artifact reuse helpers
     // ----------------------------------------------------------------
 
-    private async Task WriteMetricsJsonAsync(string benchDir, BenchmarkResult result)
+    private Task WriteMetricsJsonAsync(string benchDir, BenchmarkResult result)
+        => BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(benchDir, "bench_metrics.json"), result,
+            MagicQuant.Runtime.RunCancellation.Token);
+
+    private async Task<BenchmarkEvidenceManifest> PrepareBenchmarkEvidenceAsync(
+        HybridQuant quant, string modelPath, string benchDir, string? logitsDir,
+        IReadOnlyCollection<string> domains, int tokenTarget, bool saveLogits, bool allowIndependentGpuTopology,
+        IReadOnlyDictionary<string, string>? corpusOverrides)
     {
-        Directory.CreateDirectory(benchDir);
-
-        string jsonPath = Path.Combine(benchDir, "bench_metrics.json");
-        await File.WriteAllTextAsync(
-            jsonPath,
-            JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true }));
-    }
-
-    private bool TryReadExistingBenchmarkArtifacts(
-        string benchDir,
-        IReadOnlyCollection<string> requestedDomains,
-        bool requireKld,
-        out BenchmarkResult result)
-    {
-        result = new BenchmarkResult();
-
-        string jsonPath = Path.Combine(benchDir, "bench_metrics.json");
-        if (File.Exists(jsonPath))
+        string corpusRoot = Path.Combine(Path.GetDirectoryName(benchDir)!, "_ppl_corpora");
+        Directory.CreateDirectory(corpusRoot);
+        foreach (string domain in domains)
         {
-            try
-            {
-                var parsed = JsonSerializer.Deserialize<BenchmarkResult>(File.ReadAllText(jsonPath));
-                if (parsed != null && IsReusableBenchmarkResult(parsed, requestedDomains, requireKld))
-                {
-                    result = parsed;
-                    return true;
-                }
-            }
-            catch
-            {
-                // fall through
-            }
+            string corpus = BenchmarkEvidenceService.ResolveCorpusPath(benchDir, domain, corpusOverrides);
+            if (corpusOverrides?.ContainsKey(domain) == true)
+                await BenchmarkEvidenceService.HashFileAsync(corpus, MagicQuant.Runtime.RunCancellation.Token);
+            else
+                await PreparePplCorpusAsync(domain, corpus, tokenTarget);
         }
-
-        var rebuilt = new BenchmarkResult
-        {
-            LlamaBench = new LlamaBenchMetrics
-            {
-                LogPath = null,
-                Backend = "disabled",
-                Ngl = 0,
-                Test = "disabled",
-                Tps = 0
-            }
-        };
-
-        foreach (var domain in requestedDomains)
-        {
-            if (!TryReadExistingPplLog(
-                    benchDir: benchDir,
-                    domain: domain,
-                    allowMissingKld: !requireKld,
-                    requirePositiveKld: requireKld,
-                    metrics: out var ppl))
-            {
-                return false;
-            }
-
-            rebuilt.Perplexity[domain] = ppl;
-        }
-
-        result = rebuilt;
-        return true;
-    }
-
-    private bool IsReusableBenchmarkResult(
-        BenchmarkResult result,
-        IReadOnlyCollection<string> requestedDomains,
-        bool requireKld)
-    {
-        foreach (var domain in requestedDomains)
-        {
-            if (!result.Perplexity.TryGetValue(domain, out var ppl))
-                return false;
-
-            if (ppl.Ppl <= 0 || ppl.PplError < 0)
-                return false;
-
-            if (requireKld && !HasMeaningfulKld(ppl.Kld))
-                return false;
-        }
-
-        return true;
+        return await BenchmarkEvidenceService.CreateAsync(quant, modelPath, benchDir, logitsDir, domains,
+            tokenTarget, saveLogits, allowIndependentGpuTopology, MagicQuant.Runtime.RunCancellation.Token, corpusOverrides);
     }
 
     private bool TryReadExistingLlamaBenchLog(string logPath, out LlamaBenchMetrics metrics)
@@ -2143,111 +2077,6 @@ public class BenchmarkService
 
         return false;
     }
-
-    private bool TryReadExistingPplLog(
-        string benchDir,
-        string domain,
-        bool allowMissingKld,
-        bool requirePositiveKld,
-        out PplMetrics metrics)
-    {
-        metrics = null!;
-
-        string logPath = Path.Combine(benchDir, $"perplexity_{domain}.log");
-        if (!File.Exists(logPath) || new FileInfo(logPath).Length == 0)
-            return false;
-
-        try
-        {
-            var parsed = BenchmarkLogParser.ParsePerplexity(logPath, allowMissingKld);
-
-            if (parsed.Ppl <= 0)
-                return false;
-
-            if (requirePositiveKld && !HasMeaningfulKld(parsed.Kld))
-                return false;
-
-            metrics = parsed;
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static bool HasRequiredCategories(
-        AiBenchmark bench,
-        IReadOnlyCollection<string> requestedDomains,
-        bool requireKld)
-    {
-        if (bench.CategorBenchmarks == null || bench.CategorBenchmarks.Count == 0)
-            return false;
-
-        foreach (var domain in requestedDomains)
-        {
-            byte category = domain switch
-            {
-                "general" => (byte)BenchmarkCategory.General,
-                "math" => (byte)BenchmarkCategory.Math,
-                "code" => (byte)BenchmarkCategory.Code,
-                _ => throw new InvalidOperationException($"Unknown benchmark domain '{domain}'.")
-            };
-
-            var existing = bench.CategorBenchmarks.FirstOrDefault(x => x.Category == category);
-            if (existing == null)
-                return false;
-
-            if (existing.Ppl <= 0)
-                return false;
-
-            if (requireKld && existing.Kld <= 0)
-                return false;
-        }
-
-        return bench.SizeBytes > 0;
-    }
-
-    private BenchmarkResult BuildResultFromDb(
-        AiBenchmark bench,
-        IReadOnlyCollection<string> requestedDomains)
-    {
-        var result = new BenchmarkResult
-        {
-            ModelSizeBytes = bench.SizeBytes,
-            LlamaBench = new LlamaBenchMetrics
-            {
-                Ngl = bench.Ngl,
-                Tps = bench.TokensPerSecond
-            }
-        };
-
-        foreach (var domain in requestedDomains)
-        {
-            byte category = domain switch
-            {
-                "general" => (byte)BenchmarkCategory.General,
-                "math" => (byte)BenchmarkCategory.Math,
-                "code" => (byte)BenchmarkCategory.Code,
-                _ => throw new InvalidOperationException($"Unknown benchmark domain '{domain}'.")
-            };
-
-            var existing = bench.CategorBenchmarks.First(x => x.Category == category);
-
-            result.Perplexity[domain] = new PplMetrics
-            {
-                Ppl = existing.Ppl,
-                PplError = existing.PplError,
-                Kld = existing.Kld
-            };
-        }
-
-        return result;
-    }
-
-    // ----------------------------------------------------------------
-    // Real benchmark execution (fixed slot + fixed ngl)
-    // ----------------------------------------------------------------
 
     private async Task<LlamaBenchMetrics> RunLlamaBenchAsync(
         string modelPath,
@@ -2658,6 +2487,16 @@ with open(out_path, 'w', encoding='utf-8') as f:
             IndependentSlots ?? [],
             IndependentMeasuredJobsPerSecond,
             IndependentMeasuredSecondsPerPass);
+
+        public string MeasurementFingerprint() => BenchmarkEvidenceService.HashJson(new
+        {
+            Version = 2,
+            StaticNgl, UsesGpu, GroupSize, ProbeSchemaVersion, Q8ModelSizeBytes, Q8StableNgl,
+            NativeModelSizeBytes, NativeStableNgl, NativeQuantizationKey, MaxCandidateNgl,
+            GpuMemoryLimitsJson, TensorSplitJson, IndependentMaxModelSizeBytes,
+            Shared = BenchmarkMeasurementTopology.Describe(SharedProfile),
+            Independent = BenchmarkMeasurementTopology.Describe(IndependentProfile)
+        });
 
         public static BenchmarkExecutionPlan CreateCpuPlan(string q8ModelPath)
             => new(

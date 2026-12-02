@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Diagnostics;
 using MagicQuant.Helpers;
 using MQ.DB;
 
@@ -18,7 +19,11 @@ public enum ScratchArtifactKind
 public sealed class ScratchArtifactLease : IAsyncDisposable
 {
     private readonly Func<ScratchArtifactLease, ValueTask> _dispose;
+    private readonly Action? _releaseWriter;
+    private readonly long _reservationBytes;
     private int _disposed;
+    private int _writerReleased;
+    private readonly Stopwatch _lifetime = Stopwatch.StartNew();
 
     internal ScratchArtifactLease(
         Guid leaseId,
@@ -27,7 +32,10 @@ public sealed class ScratchArtifactLease : IAsyncDisposable
         string leaseDirectory,
         string ggufPath,
         string primaryLogPath,
-        Func<ScratchArtifactLease, ValueTask> dispose)
+        Func<ScratchArtifactLease, ValueTask> dispose,
+        double waitMilliseconds = 0,
+        Action? releaseWriter = null,
+        long reservationBytes = 0)
     {
         LeaseId = leaseId;
         Kind = kind;
@@ -37,6 +45,9 @@ public sealed class ScratchArtifactLease : IAsyncDisposable
         PrimaryLogPath = primaryLogPath;
         OwnsGgufLifecycle = true;
         _dispose = dispose;
+        WaitMilliseconds = waitMilliseconds;
+        _releaseWriter = releaseWriter;
+        _reservationBytes = reservationBytes;
     }
 
     public Guid LeaseId { get; }
@@ -46,27 +57,83 @@ public sealed class ScratchArtifactLease : IAsyncDisposable
     public string GgufPath { get; }
     public string PrimaryLogPath { get; }
     public bool OwnsGgufLifecycle { get; private set; }
+    public double WaitMilliseconds { get; }
 
-    public void PreserveOutput() => OwnsGgufLifecycle = false;
+    public void PreserveOutput()
+    {
+        if (_releaseWriter != null)
+            throw new InvalidOperationException("An overlapping scratch lease cannot preserve its output.");
+        OwnsGgufLifecycle = false;
+    }
+
+    internal async Task PublishForEvaluationAsync(CancellationToken ct)
+    {
+        if (_releaseWriter == null)
+            return;
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        await using (var artifact = new FileStream(GgufPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var magic = new byte[4];
+            if (artifact.Length < 24 || artifact.Length > _reservationBytes ||
+                await artifact.ReadAtLeastAsync(magic, magic.Length, false, ct) != magic.Length ||
+                !magic.AsSpan().SequenceEqual("GGUF"u8))
+                throw new InvalidDataException("Scratch artifact is incomplete or exceeds its storage reservation.");
+        }
+        ct.ThrowIfCancellationRequested();
+        ReleaseWriter();
+    }
+
+    internal void ReleaseWriter()
+    {
+        if (Interlocked.Exchange(ref _writerReleased, 1) == 0)
+            _releaseWriter?.Invoke();
+    }
 
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
 
-        await _dispose(this);
+        _lifetime.Stop();
+        var cleanup = Stopwatch.StartNew();
+        try { await _dispose(this); }
+        finally
+        {
+            cleanup.Stop();
+            // Observability only: root ownership and cleanup ordering are unchanged.
+            try
+            {
+                await BenchmarkEvidenceService.AtomicWriteAsync(PrimaryLogPath + ".scratch-timing.json", new
+                {
+                    LeaseId, Kind = Kind.ToString(), ScratchRoot, WaitMilliseconds,
+                    ArtifactLifetimeMilliseconds = _lifetime.Elapsed.TotalMilliseconds,
+                    CleanupMilliseconds = cleanup.Elapsed.TotalMilliseconds,
+                    Preserved = !OwnsGgufLifecycle
+                });
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A timing write must not hide the real processing/cleanup outcome.
+            }
+        }
     }
 }
 
 public sealed class ScratchStorageService
 {
     private const string ScratchFolderName = ".MagicQuant_tmp";
+    // Allow for the precision of process start times across platforms.
+    private static readonly TimeSpan ProcessStartTolerance = TimeSpan.FromSeconds(2);
+    private static readonly DateTime ProcessStartedUtc = GetCurrentProcessStartUtc();
     private readonly ModelArtifactPathService? _paths;
     private readonly string _modelNamespace;
     private readonly string _quantLogDir;
     private readonly IReadOnlyList<string> _roots;
     private readonly SemaphoreSlim[] _rootLocks;
     private readonly SemaphoreSlim _availableRoots;
+    private readonly SemaphoreSlim _overlapResidents = new(2, 2);
+    private readonly object _reservationLock = new();
+    private long _reservedBytes;
     private int _cursor = -1;
 
     public ScratchStorageService(ModelArtifactPathService? paths = null)
@@ -95,13 +162,21 @@ public sealed class ScratchStorageService
         ScratchArtifactKind kind,
         string artifactBaseName,
         string extension = ".gguf",
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        long reservationBytes = 0)
     {
-        await _availableRoots.WaitAsync(ct);
-
+        var acquisition = Stopwatch.StartNew();
+        bool overlap = reservationBytes > 0 && _roots.Count == 1;
+        bool writerPermit = false;
+        bool reserved = false;
+        if (overlap)
+            await _overlapResidents.WaitAsync(ct);
         int rootIndex = -1;
+        string? leaseDir = null;
         try
         {
+            await _availableRoots.WaitAsync(ct);
+            writerPermit = true;
             while (rootIndex < 0)
             {
                 int start = (Interlocked.Increment(ref _cursor) % _roots.Count + _roots.Count) % _roots.Count;
@@ -125,7 +200,19 @@ public sealed class ScratchStorageService
                 ? root
                 : Path.Combine(root, ScratchFolderName);
 
-            string leaseDir = Path.Combine(tmpRoot, _modelNamespace, leaseId.ToString("N"));
+            if (overlap)
+            {
+                Directory.CreateDirectory(root);
+                lock (_reservationLock)
+                {
+                    long free = new DriveInfo(root).AvailableFreeSpace;
+                    if (reservationBytes > free - _reservedBytes)
+                        throw new IOException("Insufficient scratch space for the requested artifact reservation.");
+                    _reservedBytes += reservationBytes;
+                    reserved = true;
+                }
+            }
+            leaseDir = Path.Combine(tmpRoot, _modelNamespace, leaseId.ToString("N"));
             Directory.CreateDirectory(leaseDir);
             Directory.CreateDirectory(_quantLogDir);
 
@@ -137,12 +224,14 @@ public sealed class ScratchStorageService
             {
                 lease_id = leaseId,
                 process_id = Environment.ProcessId,
+                process_started_utc = ProcessStartedUtc,
+                overlap,
                 started_utc = DateTime.UtcNow,
                 kind = kind.ToString(),
                 artifact_name = artifactBaseName,
                 gguf_path = ggufPath
             };
-            await File.WriteAllTextAsync(Path.Combine(leaseDir, "lease.json"), JsonSerializer.Serialize(marker), ct);
+            await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(leaseDir, "lease.json"), marker, ct);
 
             return new ScratchArtifactLease(
                 leaseId,
@@ -160,18 +249,48 @@ public sealed class ScratchStorageService
                     }
                     finally
                     {
-                        _rootLocks[rootIndex].Release();
-                        _availableRoots.Release();
+                        if (overlap)
+                        {
+                            lease.ReleaseWriter();
+                            lock (_reservationLock)
+                                _reservedBytes -= reservationBytes;
+                            _overlapResidents.Release();
+                        }
+                        else
+                            ReleaseRoot(rootIndex);
                     }
-                });
+                }, acquisition.Elapsed.TotalMilliseconds,
+                overlap ? () => ReleaseRoot(rootIndex) : null, reservationBytes);
         }
         catch
         {
-            if (rootIndex >= 0)
-                _rootLocks[rootIndex].Release();
-            _availableRoots.Release();
+            try
+            {
+                if (leaseDir != null && Directory.Exists(leaseDir))
+                    await HardDeleteHelper.DeleteDirectoryIfExistsAsync(leaseDir);
+            }
+            finally
+            {
+                if (rootIndex >= 0)
+                    ReleaseRoot(rootIndex);
+                else if (writerPermit)
+                    _availableRoots.Release();
+                if (reserved)
+                {
+                    lock (_reservationLock)
+                        _reservedBytes -= reservationBytes;
+                }
+                if (overlap)
+                    _overlapResidents.Release();
+            }
             throw;
         }
+    }
+
+    private void ReleaseRoot(int index)
+    {
+        _rootLocks[index].Release();
+        _availableRoots.Release();
     }
 
     public async Task CleanupStaleScratchArtifactsAsync(CancellationToken ct = default)
@@ -192,31 +311,41 @@ public sealed class ScratchStorageService
                 // Legacy single-level lease folder support.
                 if (IsLeaseDirectory(child))
                 {
-                    await HardDeleteHelper.DeleteDirectoryIfExistsAsync(child);
+                    await ReclaimIfAbandonedAsync(child, ct);
                     continue;
                 }
 
-                // Model namespace folder: only remove known lease children.
-                bool containsOnlyLeaseDirs = !Directory.EnumerateFiles(child).Any();
-                foreach (var leaseDir in Directory.EnumerateDirectories(child))
+                // Leave the namespace in place. An acquirer can create a lease there
+                // before publishing its marker, including immediately after enumeration.
+                try
                 {
-                    ct.ThrowIfCancellationRequested();
-                    if (!IsLeaseDirectory(leaseDir))
+                    foreach (var leaseDir in Directory.EnumerateDirectories(child))
                     {
-                        containsOnlyLeaseDirs = false;
-                        continue;
+                        ct.ThrowIfCancellationRequested();
+                        if (IsLeaseDirectory(leaseDir))
+                            await ReclaimIfAbandonedAsync(leaseDir, ct);
                     }
-
-                    await HardDeleteHelper.DeleteDirectoryIfExistsAsync(leaseDir);
                 }
-
-                if (containsOnlyLeaseDirs &&
-                    !Directory.EnumerateDirectories(child).Any() &&
-                    !Directory.EnumerateFiles(child).Any())
+                catch (DirectoryNotFoundException) when (!Directory.Exists(child))
                 {
-                    await HardDeleteHelper.DeleteDirectoryIfExistsAsync(child);
+                    // Another cleaner reclaimed this legacy directory.
                 }
             }
+        }
+    }
+
+    private static async Task ReclaimIfAbandonedAsync(string directoryPath, CancellationToken ct)
+    {
+        if (MayHaveLiveOwner(directoryPath))
+            return;
+
+        try
+        {
+            await HardDeleteHelper.DeleteDirectoryIfExistsAsync(directoryPath, ct);
+        }
+        catch (DirectoryNotFoundException) when (!Directory.Exists(directoryPath))
+        {
+            // Another cleaner already reclaimed this lease.
         }
     }
 
@@ -230,5 +359,48 @@ public sealed class ScratchStorageService
             return false;
 
         return File.Exists(Path.Combine(directoryPath, "lease.json"));
+    }
+
+    private static DateTime GetCurrentProcessStartUtc()
+    {
+        using var process = Process.GetCurrentProcess();
+        return process.StartTime.ToUniversalTime();
+    }
+
+    private static bool MayHaveLiveOwner(string directoryPath)
+    {
+        try
+        {
+            using var marker = JsonDocument.Parse(File.ReadAllText(Path.Combine(directoryPath, "lease.json")));
+            var root = marker.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("process_id", out var id) || id.ValueKind != JsonValueKind.Number ||
+                !id.TryGetInt32(out int pid) || pid <= 0)
+                return true;
+
+            // Legacy markers may have the lease creation time or only the PID.
+            bool hasStart = root.TryGetProperty("process_started_utc", out var start) ||
+                root.TryGetProperty("started_utc", out start);
+            if (hasStart && (start.ValueKind != JsonValueKind.String || !start.TryGetDateTimeOffset(out _)))
+                return true;
+
+            using var process = Process.GetProcessById(pid);
+            if (process.HasExited)
+                return false;
+
+            return !hasStart ||
+                process.StartTime.ToUniversalTime() - start.GetDateTimeOffset().UtcDateTime <= ProcessStartTolerance;
+        }
+        catch (ArgumentException)
+        {
+            // The process no longer exists.
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or
+            InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // An unreadable marker or inaccessible process cannot prove abandonment.
+            return true;
+        }
     }
 }

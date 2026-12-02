@@ -1,0 +1,16 @@
+# Historical research questionnaire
+
+The repository and published manifests provide several checkpoints. Answers can be recorded later as owner reports with dates and supporting artifacts where available.
+
+| Topic | Recovered | Information that would resolve the gap |
+| --- | --- | --- |
+| Early damage and variance | The current path stores PPL uncertainty information and the audited pruning rule uses point estimates. A 35B MoE KV candidate saved 5,079,040 bytes and improved isolated KLD while crossing the PPL ratio gate. | Which earlier thresholds used variance, which runs motivated those thresholds, and which treated PPL variance as a veto or as a retest signal? |
+| Aggressive carrier failures | A Q8-carried Phase 2 staged population did not reach below 1.20 GB. Earlier carrier changes required complete reconstruction of exception tensors. | Which IQ2, IQ3 or mixed carriers failed due to geometry, kernel/backend support, learned-map coverage, or measured quality? Do exact recipe and failure-log snapshots survive? |
+| Cross-regime regressions | The documented 27B Dynamic v2/v3 campaign includes an attention-output sign reversal between Q4 and IQ3. LFM3 low-bit exact-map campaigns also found nontransferable swaps. | Which earlier changes helped one regime while hurting another, and which measured contexts and byte ceilings define that result? |
+| Separate larger-model anomaly | The repository documents the 27B Dynamic campaign and its exact-context suppressions. The separate owner-reported anomaly case remains unidentified. | Which native revision, donor artifacts, calibration and evaluator produced the owner-reported gain, and what exactly changed for the related revision that did not reproduce it? |
+| Retired search methods | Current history records projection, contextual anomalies, and a limited oracle comparison of additive, greedy and residual approaches. | Which earlier beam, evolutionary, ranking or learned approaches were abandoned, on what workloads, and which overhead or fidelity observations drove those decisions? |
+| Architecture-specific behavior | The LFM3 lab can target short convolutions directly. Current ordinary group slots express a smaller vocabulary. | Which architecture exceptions already have reliable evidence, and which are hypotheses tied to a single model or family? |
+| Scheduling bottlenecks | The Phase 3 pilot demonstrated one writer overlapping with evaluation on one storage root. | Which older configurations saturated read/write bandwidth, incurred CPU oversubscription or stalled GPU workers? What device layout and run logs survive? |
+| Undocumented findings | Phase 3 preserves known Q3 restoration, contextual FFN analogues, and a small Qwen transfer panel. | Which decisions depended on other observations that are missing from the research ledger? The original command, config and artifact digests are especially valuable. |
+
+- **Protected native representations.** The owner reports successful manual preservation experiments. Which original source files, encoded scales and deployment runtimes were used, and which recipe or conversion command preserved them? The [future initiative](native-representation.md) records the proposal this history could inform.

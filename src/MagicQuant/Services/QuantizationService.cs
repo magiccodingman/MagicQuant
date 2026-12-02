@@ -499,15 +499,10 @@ public class QuantizationService
                 modelPath: string.Empty,
                 benchDir: modelBenchDir,
                 klLogitsDir: baseLogitsDir,
-                domainsOverride: new[] { "general" }))
+                domainsOverride: new[] { "general" },
+                allowIndependentGpuTopology: allowIndependentGpuTopology))
         {
             AnsiConsole.MarkupLine($"[grey]Reused existing benchmark artifacts:[/] {Markup.Escape(modelName)}");
-            return SampleProcessState.Skipped;
-        }
-
-        if (!forceBaselineRelearn && baselineLearnedTruthExists && await BenchmarkExistsAsync(quant, ct))
-        {
-            AnsiConsole.MarkupLine($"[grey]Skipping already completed sample:[/] {Markup.Escape(modelName)}");
             return SampleProcessState.Skipped;
         }
 
@@ -530,15 +525,27 @@ public class QuantizationService
                     ? ScratchArtifactKind.ExternalBaselineNormalizedSample
                     : ScratchArtifactKind.QuantizedSample;
 
-            await using var lease = await _scratchStorage.AcquireAsync(leaseKind, modelName, ct: ct);
+            long reservationBytes = Config.Current.Hardware.ExperimentalScratchOverlap &&
+                                    leaseKind == ScratchArtifactKind.QuantizedSample
+                ? checked(new FileInfo(inputPath).Length * 2)
+                : 0;
+            await using var lease = await _scratchStorage.AcquireAsync(leaseKind, modelName, ct: ct,
+                reservationBytes: reservationBytes);
             string benchmarkModelPath = lease.GgufPath;
+            var stageMilliseconds = new Dictionary<string, double>(StringComparer.Ordinal)
+            {
+                ["scratch_queue_wait"] = lease.WaitMilliseconds
+            };
 
             try
             {
                 QuantizationExecutionReport? quantizationReport = null;
                 PreparedExternalBaselineBuild? preparedExternalBaseline = null;
 
+                var quantizationClock = Stopwatch.StartNew();
                 await _cpuQuantLock.WaitAsync(ct);
+                stageMilliseconds["cpu_queue_wait"] = quantizationClock.Elapsed.TotalMilliseconds;
+                quantizationClock.Restart();
                 try
                 {
                     if (pureExternalBaseline)
@@ -593,25 +600,39 @@ public class QuantizationService
                 }
                 finally
                 {
+                    stageMilliseconds["quantization_with_preparation"] = quantizationClock.Elapsed.TotalMilliseconds;
                     _cpuQuantLock.Release();
                 }
 
+                await lease.PublishForEvaluationAsync(ct);
                 AnsiConsole.MarkupLine($"[yellow]Benchmarking:[/] {Markup.Escape(modelName)}");
 
-                await _benchmarker.RunAllBenchmarksAsync(
+                // Freeze the verified external map before taking measurement identity. The
+                // placeholder owns recipe FKs only; it is not usable as measured evidence.
+                if (preparedExternalBaseline?.HasPreparedLearningTruth == true)
+                {
+                    await _benchmarker.EnsureUnmeasuredBenchmarkIdentityAsync(quant, ct);
+                    await PersistLearnedBaselineTensorMapFromPreparedAsync(quant, preparedExternalBaseline, ct);
+                }
+
+                var benchmarkClock = Stopwatch.StartNew();
+                var benchmarkResult = await _benchmarker.RunAllBenchmarksAsync(
                     quantConfig: quant,
                     modelPath: benchmarkModelPath,
                     benchDir: modelBenchDir,
                     klLogitsDir: baseLogitsDir,
                     saveLogits: false,
                     domainsOverride: new[] { "general" },
-                    allowIndependentGpuTopology: allowIndependentGpuTopology);
+                    allowIndependentGpuTopology: allowIndependentGpuTopology,
+                    forceRebenchmark: forceBaselineRelearn);
+                stageMilliseconds["benchmark_with_identity_and_persistence"] = benchmarkClock.Elapsed.TotalMilliseconds;
+                foreach (var item in benchmarkResult.StageMilliseconds)
+                    stageMilliseconds[item.Key] = item.Value;
 
                 if (IsLearnableBaselineRun(quant))
                 {
-                    if (preparedExternalBaseline?.HasPreparedLearningTruth == true)
-                        await PersistLearnedBaselineTensorMapFromPreparedAsync(quant, preparedExternalBaseline, ct);
-                    else if (!baselineLearnedTruthExists || forceBaselineRelearn)
+                    if (preparedExternalBaseline?.HasPreparedLearningTruth != true &&
+                        (!baselineLearnedTruthExists || forceBaselineRelearn))
                         await LearnAndPersistBaselineTensorMapAsync(quant, benchmarkModelPath, quantizationReport, ct);
                 }
 
@@ -646,6 +667,19 @@ public class QuantizationService
                 }
 
                 throw;
+            }
+            finally
+            {
+                stageMilliseconds["processing_total"] = (DateTime.UtcNow - startedUtc).TotalMilliseconds;
+                try
+                {
+                    await BenchmarkEvidenceService.AtomicWriteAsync(lease.PrimaryLogPath + ".stages.json", new
+                    {
+                        SchemaVersion = 1, Model = modelName, LeaseId = lease.LeaseId,
+                        StageMilliseconds = stageMilliseconds
+                    });
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
         }
         finally
@@ -1126,62 +1160,6 @@ public class QuantizationService
 
     private string GetBaseLogitsDirectory() => _paths.GetBaseLogitsDirectory();
 
-    private async Task<bool> BenchmarkExistsAsync(HybridQuant quant, CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(Cache.CurrentModelId))
-            throw new InvalidOperationException("Cache.CurrentModelId is not set.");
-
-        var lookup = BuildTensorLookup(quant);
-
-        await using var db = new MagicQuantContext();
-
-        var scopedAiModelHashId = await ResolveCurrentScopedAiModelHashIdOrNullAsync(db, ct);
-
-        if (scopedAiModelHashId == null)
-            return false;
-
-        var imatrixDefinitionId =
-            await ImatrixIdentityService.ResolveCurrentImatrixDefinitionIdAsync(db, scopedAiModelHashId.Value,
-                createIfMissing: false, ct);
-
-        int architectureFamilyId = TensorGroupProfileService.RequireCurrentArchitectureFamilyId();
-        int tensorGroupProfileId = TensorGroupProfileService.RequireCurrentProfileId();
-
-        var bench = await db.AiBenchmarks
-            .AsNoTracking()
-            .Where(x => x.ArchitectureFamilyId == architectureFamilyId &&
-                        x.TensorGroupProfileId == tensorGroupProfileId &&
-                        x.AiModelHashId == scopedAiModelHashId.Value &&
-                        x.ImatrixDefinitionId == imatrixDefinitionId)
-            .Join(
-                db.TensorCombos.AsNoTracking(),
-                benchmark => benchmark.TensorComboId,
-                combo => combo.Id,
-                (benchmark, combo) => new { benchmark, combo })
-            .Where(x =>
-                x.combo.BaseQuant == lookup.BaseQuant &&
-                x.combo.Embeddings == lookup.Embeddings &&
-                x.combo.LmHead == lookup.LmHead &&
-                x.combo.AttnQ == lookup.AttnQ &&
-                x.combo.AttnKV == lookup.AttnKV &&
-                x.combo.AttnOutput == lookup.AttnOutput &&
-                x.combo.FfnUpGate == lookup.FfnUpGate &&
-                x.combo.FfnDown == lookup.FfnDown &&
-                x.combo.MoeExperts == lookup.MoeExperts &&
-                x.combo.MoeRouter == lookup.MoeRouter)
-            .Select(x => x.benchmark.Id)
-            .FirstOrDefaultAsync(ct);
-
-        if (bench == Guid.Empty)
-            return false;
-
-        bool hasCategory = await db.Set<CategoryBenchmark>()
-            .AsNoTracking()
-            .AnyAsync(x => x.AiBenchmarkId == bench, ct);
-
-        return hasCategory;
-    }
-
     private static TensorConfig BuildTensorLookup(HybridQuant quant)
     {
         return (TensorConfig)quant;
@@ -1576,6 +1554,10 @@ public class QuantizationService
             if (!File.Exists(imatrixPath))
                 throw new InvalidOperationException(
                     $"Imatrix was marked active but canonical artifact is missing: {imatrixPath}");
+
+            string actualImatrixHash = await BenchmarkEvidenceService.HashFileAsync(imatrixPath, ct);
+            if (actualImatrixHash != await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync(ct))
+                throw new InvalidOperationException("The canonical quantizer imatrix differs from the active evidence identity.");
 
             args.AddRange(["--imatrix", imatrixPath]);
         }
@@ -2839,6 +2821,25 @@ public class QuantizationService
         return value.Trim().Replace(" ", string.Empty).Replace("-", "_").ToUpperInvariant();
     }
 
+    internal async Task<string> ResolveConstructionRequestKeyAsync(HybridQuant quant, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        string nativePath = await EnsureBaseModelFileAsync();
+        var metadata = await ReadTensorMetadataFromGgufAsync(nativePath, _paths.GgufDir);
+        var overrides = ResolveConcreteTensorOverrides(metadata.TensorNames,
+            BuildRequestedTensorOverrides(quant, metadata.TensorNames));
+        if (ShouldApplyLearnedBaseCarrierBlanket(quant) && overrides.Count != metadata.TensorNames.Count)
+            throw new InvalidOperationException("Restoration requires a complete learned tensor map.");
+
+        return BenchmarkEvidenceService.HashJson(new
+        {
+            argument = ResolveQuantizeBaseArgument(quant, overrides),
+            imatrix = ShouldApplyImatrix(quant),
+            tensors = overrides.OrderBy(x => x.TensorName, StringComparer.Ordinal)
+                .Select(x => new { x.TensorName, x.SchemeName }).ToArray()
+        });
+    }
+
     private async Task<bool> CloneEquivalentIsolationBenchmarkAsync(
         RequiredSamplePlan sourcePlan,
         RequiredSamplePlan duplicatePlan,
@@ -2857,8 +2858,31 @@ public class QuantizationService
             .Include(x => x.CategorBenchmarks)
             .FirstOrDefaultAsync(x => x.Id == sourceIdentity.BenchmarkId.Value, ct);
 
-        if (sourceBench == null)
+        if (sourceBench == null ||
+            !await BenchmarkEvidenceService.IsCurrentAsync(sourcePlan.Quant, sourceBench.EvidenceIdentityHash, ct))
             return false;
+
+        // The planning dedupe key is only a proposal. Prove that the complete quantizer
+        // command would apply the same concrete types to the same native tensors.
+        string nativePath = await EnsureBaseModelFileAsync();
+        var nativeMetadata = await ReadTensorMetadataFromGgufAsync(nativePath, _paths.GgufDir);
+        var sourceOverrides = ResolveConcreteTensorOverrides(nativeMetadata.TensorNames,
+            BuildRequestedTensorOverrides(sourcePlan.Quant, nativeMetadata.TensorNames));
+        var duplicateOverrides = ResolveConcreteTensorOverrides(nativeMetadata.TensorNames,
+            BuildRequestedTensorOverrides(duplicatePlan.Quant, nativeMetadata.TensorNames));
+        if (!EquivalentConcreteRecipes(
+                ResolveQuantizeBaseArgument(sourcePlan.Quant, sourceOverrides),
+                sourceOverrides.Select(x => new KeyValuePair<string, string>(x.TensorName, x.SchemeName)),
+                ResolveQuantizeBaseArgument(duplicatePlan.Quant, duplicateOverrides),
+                duplicateOverrides.Select(x => new KeyValuePair<string, string>(x.TensorName, x.SchemeName))) ||
+            ShouldApplyImatrix(sourcePlan.Quant) != ShouldApplyImatrix(duplicatePlan.Quant))
+            return false;
+
+        string sourceDir = _paths.GetBenchmarkDir(GetHybridName(sourcePlan.Quant));
+        var sourceResult = JsonSerializer.Deserialize<BenchmarkResult>(
+            await File.ReadAllTextAsync(Path.Combine(sourceDir, "bench_metrics.json"), ct));
+        if (sourceResult?.Evidence is not { } sourceEvidence ||
+            sourceEvidence.IdentityHash != sourceBench.EvidenceIdentityHash) return false;
 
         var duplicateLookup = BuildTensorLookup(duplicatePlan.Quant);
         var duplicateCombo = await db.TensorCombos.FirstOrDefaultAsync(x =>
@@ -2898,7 +2922,19 @@ public class QuantizationService
                                       x.TensorComboId == duplicateCombo.Id, ct);
 
         if (existing != null)
-            return true;
+            return await BenchmarkEvidenceService.IsCurrentAsync(duplicatePlan.Quant, existing.EvidenceIdentityHash, ct);
+
+        string duplicateDir = _paths.GetBenchmarkDir(GetHybridName(duplicatePlan.Quant));
+        var duplicateEvidence = await BenchmarkEvidenceService.CreateAsync(duplicatePlan.Quant, string.Empty,
+            duplicateDir, GetBaseLogitsDirectory(), sourceEvidence.Domains.Keys.ToArray(),
+            sourceEvidence.TokenTarget, sourceEvidence.SaveLogits,
+            sourceEvidence.AllowIndependentGpuTopology, ct);
+        duplicateEvidence.ModelSha256 = sourceEvidence.ModelSha256;
+        duplicateEvidence.EquivalentSourceEvidenceHash = sourceEvidence.IdentityHash;
+        duplicateEvidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(duplicateEvidence);
+        sourceResult.Evidence = duplicateEvidence;
+        await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(duplicateDir, ct);
+        await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(duplicateDir, "bench_metrics.json"), sourceResult, ct);
 
         var clonedBenchmark = new AiBenchmark
         {
@@ -2908,6 +2944,7 @@ public class QuantizationService
             Ngl = sourceBench.Ngl,
             SizeBytes = sourceBench.SizeBytes,
             TokensPerSecond = sourceBench.TokensPerSecond,
+            EvidenceIdentityHash = duplicateEvidence.IdentityHash,
             TensorComboId = duplicateCombo.Id,
             AiModelHashId = benchmarkAiModelHashId,
             ImatrixDefinitionId = imatrixDefinitionId
@@ -2971,6 +3008,12 @@ public class QuantizationService
             $"[green]Isolation dedupe clone:[/] {Markup.Escape(duplicatePlan.Key)} reused benchmark data from {Markup.Escape(sourcePlan.Key)}");
         return true;
     }
+
+    internal static bool EquivalentConcreteRecipes(string firstBase, IEnumerable<KeyValuePair<string, string>> first,
+        string secondBase, IEnumerable<KeyValuePair<string, string>> second)
+        => string.Equals(firstBase, secondBase, StringComparison.Ordinal) &&
+           first.OrderBy(x => x.Key, StringComparer.Ordinal).ThenBy(x => x.Value, StringComparer.Ordinal)
+               .SequenceEqual(second.OrderBy(x => x.Key, StringComparer.Ordinal).ThenBy(x => x.Value, StringComparer.Ordinal));
 
     // ----------------------------------------------------------------
     // Internal DTOs
@@ -3091,7 +3134,9 @@ public class QuantizationService
         return s.Names[0];
     }
 
-    public string GenerateHybridName(HybridQuant quant)
+    public string GenerateHybridName(HybridQuant quant) => GetHybridName(quant);
+
+    public static string GetHybridName(HybridQuant quant)
     {
         string modelName = new DirectoryInfo(Cache.ModelDirectory!).Name;
         string baseName = ResolveBaseName(quant.BaseQuant);
@@ -3145,12 +3190,12 @@ public class QuantizationService
         return $"{modelName}-{baseName}-{suffix}";
     }
 
-    private int GetOrder(char c)
+    private static int GetOrder(char c)
     {
         return "EHQKOUDXR".IndexOf(c);
     }
 
-    private string SimplifyQuant(string quant)
+    private static string SimplifyQuant(string quant)
     {
         return quant.Replace("_", "")
             .Replace("BF16", "B16")

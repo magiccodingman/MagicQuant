@@ -54,6 +54,7 @@ public sealed class IsolationOptimizationResult
     public List<IsolationGroupDecision> GroupDetails { get; set; } = new();
     public List<IsolationBadTradeRecord> BadTradeDetails { get; set; } = new();
     public List<IsolationSynergySecondChanceRecord> SynergySecondChanceDetails { get; set; } = new();
+    public IReadOnlyList<IsolationRescueCandidate> KldSizeRescueCandidates { get; set; } = Array.Empty<IsolationRescueCandidate>();
 }
 
 public sealed class IsolationBadTradeRecord
@@ -74,8 +75,8 @@ public sealed class IsolationBadTradeRecord
     public double AnchorKld { get; set; }
     public double AnchorPplDeltaPercent { get; set; }
     public double SizeDeltaPercent { get; set; }
-    public double KldRatio { get; set; }
-    public double PplAbsRatio { get; set; }
+    public double? KldRatio { get; set; }
+    public double? PplAbsRatio { get; set; }
 }
 
 public sealed class IsolationSynergySecondChanceRecord
@@ -366,6 +367,37 @@ public class IsolationOptimizationService
 
             result.GroupDetails.Add(decision);
         }
+
+        // Retain the bounded, favorable size/KLD exclusions as evidence. No runtime
+        // bans are changed; only the opt-in selection stage may test local swaps.
+        result.KldSizeRescueCandidates = IsolationRescuePlanner.Select(
+            retainedBadTradeEliminations
+                .Where(x => RuntimeSearchSpace.IsCombinationCandidateRuntimeBannedForGroup(x.Group, x.Removed.CandidateBaseline))
+                .Where(x => !groupWorkItems.First(w => w.Group.UniqueId == x.Group.UniqueId).Candidates.Any(other =>
+                    other.CandidateBaseline.UniqueId != x.Removed.CandidateBaseline.UniqueId &&
+                    IsolationRescuePlanner.IsSizeKldImprovement(other.SizeBytes, other.Kld,
+                        x.Removed.SizeBytes, x.Removed.Kld, IsolationPruningConfig.FloatingPointEpsilon)))
+                .Select(x => new IsolationRescueCandidate
+                {
+                    GroupId = x.Group.UniqueId,
+                    GroupName = x.Group.Name,
+                    CandidateBaselineId = x.Removed.CandidateBaseline.UniqueId,
+                    CandidateName = x.Removed.CandidateBaseline.Names[0],
+                    AnchorBaselineId = x.Anchor.CandidateBaseline.UniqueId,
+                    AnchorName = x.Anchor.CandidateBaseline.Names[0],
+                    CandidateSizeBytes = x.Removed.SizeBytes,
+                    CandidateKld = x.Removed.Kld,
+                    AnchorSizeBytes = x.Anchor.SizeBytes,
+                    AnchorKld = x.Anchor.Kld,
+                    CandidatePplDeltaPercent = x.Removed.PplDeltaPercent,
+                    AnchorPplDeltaPercent = x.Anchor.PplDeltaPercent,
+                    AbsolutePplDeltaRatio = DiagnosticRatio(Math.Abs(x.Removed.PplDeltaPercent),
+                        Math.Abs(x.Anchor.PplDeltaPercent)),
+                    OriginalRemovalReason = x.Reason
+                }),
+            Config.Current.IsolationPruning.KldSizeRescueMaxCandidatesPerGroup,
+            IsolationPruningConfig.FloatingPointEpsilon);
+        result.Notes.Add($"Retained {result.KldSizeRescueCandidates.Count} isolated size/KLD rescue candidate(s); global bans unchanged; contextual testing enabled={Config.Current.IsolationPruning.KldSizeRescueEnabled}.");
 
         var baseOnlyPlans = fullPlan.Plans
             .Where(x => x.Kind == RequiredSampleKind.BaseOnlyIsolation)
@@ -949,16 +981,6 @@ public class IsolationOptimizationService
             ? ((double)anchorSizeBytes - removedSizeBytes) / anchorSizeBytes * 100.0
             : 0.0;
 
-        double kldRatio = anchorKld <= IsolationPruningConfig.FloatingPointEpsilon
-            ? double.PositiveInfinity
-            : removedKld / anchorKld;
-
-        double anchorPplAbs = Math.Abs(anchorPplDeltaPercent);
-        double removedPplAbs = Math.Abs(removedPplDeltaPercent);
-        double pplRatio = anchorPplAbs <= IsolationPruningConfig.FloatingPointEpsilon
-            ? double.PositiveInfinity
-            : removedPplAbs / anchorPplAbs;
-
         return new IsolationBadTradeRecord
         {
             Scope = scope,
@@ -977,9 +999,17 @@ public class IsolationOptimizationService
             AnchorKld = anchorKld,
             AnchorPplDeltaPercent = anchorPplDeltaPercent,
             SizeDeltaPercent = sizeDeltaPercent,
-            KldRatio = kldRatio,
-            PplAbsRatio = pplRatio
+            KldRatio = DiagnosticRatio(removedKld, anchorKld),
+            PplAbsRatio = DiagnosticRatio(Math.Abs(removedPplDeltaPercent), Math.Abs(anchorPplDeltaPercent))
         };
+    }
+
+    internal static double? DiagnosticRatio(double candidate, double anchor)
+    {
+        if (!double.IsFinite(anchor) || anchor <= IsolationPruningConfig.FloatingPointEpsilon)
+            return null;
+        double ratio = candidate / anchor;
+        return double.IsFinite(ratio) ? ratio : null;
     }
 
     private static bool ShouldEliminateAsBadTrade(GroupCandidateEvaluation anchor, GroupCandidateEvaluation candidate, out string reason)
@@ -1041,6 +1071,8 @@ public class IsolationOptimizationService
             return null;
 
         var imatrixDefinitionId = await ImatrixIdentityService.ResolveCurrentImatrixDefinitionIdAsync(db, exactAiModelHashId.Value, createIfMissing: false, ct);
+        if (Cache.IsImatrixAvailable && imatrixDefinitionId == null)
+            return null;
         int architectureFamilyId = TensorGroupProfileService.RequireCurrentArchitectureFamilyId();
         int tensorGroupProfileId = TensorGroupProfileService.RequireCurrentProfileId();
         var lookup = (TensorConfig)quant;
@@ -1068,7 +1100,7 @@ public class IsolationOptimizationService
                     x.c.MoeRouter == lookup.MoeRouter,
                 ct);
 
-        if (row == null)
+        if (row == null || !await BenchmarkEvidenceService.IsCurrentAsync(quant, row.b.EvidenceIdentityHash, ct))
             return null;
 
         return new BenchmarkSnapshot

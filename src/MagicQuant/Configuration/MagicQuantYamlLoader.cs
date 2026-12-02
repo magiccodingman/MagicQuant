@@ -42,6 +42,20 @@ public static class MagicQuantYamlLoader
         ConfigurationShapeValidator.Validate(config);
         ApplyCliOverrides(config, args);
         ConfigurationShapeValidator.Validate(config);
+        if (string.Equals(config.Baselines.StandardBaselinesMode?.Trim(), "selected", StringComparison.OrdinalIgnoreCase))
+        {
+            var unsupportedCarriers = (config.Baselines.EnabledStandardCombinationCarriers ?? [])
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => BaselineQuants.ResolveBuiltInStandardRoleBaseline(name.Trim()))
+                .OfType<BaselineQuants>()
+                .Where(baseline => !baseline.IsCombinationCarrierCandidate)
+                .Select(baseline => baseline.Names[0])
+                .Distinct()
+                .ToArray();
+            if (unsupportedCarriers.Length > 0)
+                warnings = warnings.Append(
+                    $"baselines.enabled_standard_combination_carriers: {string.Join(", ", unsupportedCarriers)} cannot act as built-in combination carriers. The list only filters existing carrier roles.").ToArray();
+        }
         return new LoadedConfiguration(configPath, config, warnings);
     }
 
@@ -149,9 +163,16 @@ public static class MagicQuantYamlLoader
         config.CandidateSelection.MaxFallbackAttemptsPerAnchor = Math.Max(1, config.CandidateSelection.MaxFallbackAttemptsPerAnchor);
         config.CandidateSelection.NearBaselineMaxSizeGrowthPercent = Math.Max(0d, config.CandidateSelection.NearBaselineMaxSizeGrowthPercent);
         config.CandidateSelection.MinimumKldImprovementEpsilon = Math.Max(0d, config.CandidateSelection.MinimumKldImprovementEpsilon);
+        if (config.CandidateSelection.ConditionalDiscoveryMaxNewRequests is int requestLimit)
+            config.CandidateSelection.ConditionalDiscoveryMaxNewRequests = Math.Clamp(requestLimit, 0, 160);
+        config.CandidateSelection.AdaptiveRestorationMaxSingles = Math.Clamp(config.CandidateSelection.AdaptiveRestorationMaxSingles, 0, 16);
+        config.CandidateSelection.AdaptiveRestorationMaxPairs = Math.Clamp(config.CandidateSelection.AdaptiveRestorationMaxPairs, 0, 16);
         config.CandidateSelection.DiversityScanMultiplier = Math.Max(1, config.CandidateSelection.DiversityScanMultiplier);
         config.CandidateSelection.DiversityScanMinCandidates = Math.Max(1, config.CandidateSelection.DiversityScanMinCandidates);
         config.CandidateSelection.DiversityScanMaxCandidates = Math.Max(config.CandidateSelection.DiversityScanMinCandidates, config.CandidateSelection.DiversityScanMaxCandidates);
+
+        config.IsolationPruning.KldSizeRescueMaxCandidatesPerGroup = Math.Clamp(config.IsolationPruning.KldSizeRescueMaxCandidatesPerGroup, 0, 16);
+        config.IsolationPruning.KldSizeRescueMaxContextProbesPerRun = Math.Clamp(config.IsolationPruning.KldSizeRescueMaxContextProbesPerRun, 0, 128);
 
         config.AnomalyDetection ??= new RuntimeAnomalyDetectionConfig();
         config.SynergyDetection ??= new RuntimeSynergyDetectionConfig();

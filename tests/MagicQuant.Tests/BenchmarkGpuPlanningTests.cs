@@ -7,6 +7,26 @@ public class BenchmarkGpuPlanningTests
 {
     private const ulong Q8Size = 29_047_084_736UL;
 
+    [Fact]
+    public void Measurement_topology_ignores_timings_and_preserves_numerical_routing()
+    {
+        var first = new BenchmarkTopologyProfile("shared",
+            [new BenchmarkSlot(0, "shared", [0, 1], 20, [new(20, true, 1, 2)])], 1, 1);
+        var slot = first.Slots[0];
+        string Fingerprint(BenchmarkTopologyProfile profile) =>
+            BenchmarkEvidenceService.HashJson(BenchmarkMeasurementTopology.Describe(profile));
+
+        Assert.Equal(Fingerprint(first), Fingerprint(first with
+        {
+            MeasuredJobsPerSecond = 9,
+            MeasuredSecondsPerPass = 8,
+            Slots = [slot with { ProbeSamples = [new(20, true, 9, 10)] }]
+        }));
+        Assert.NotEqual(Fingerprint(first), Fingerprint(first with { Slots = [slot with { Q8StableNgl = 19 }] }));
+        Assert.NotEqual(Fingerprint(first), Fingerprint(first with { Slots = [slot with { DeviceIndices = [1, 0] }] }));
+        Assert.NotEqual(Fingerprint(first), Fingerprint(first with { Slots = [slot with { SlotId = 1 }] }));
+    }
+
     [Theory]
     [InlineData(29_047_084_736UL, 44)]
     [InlineData(21_998_012_096UL, 58)]

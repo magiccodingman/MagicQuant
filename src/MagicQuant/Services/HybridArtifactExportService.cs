@@ -264,6 +264,29 @@ public sealed class HybridArtifactExportService
         foreach (var directory in Directory.EnumerateDirectories(outputDirectory, "*", SearchOption.TopDirectoryOnly))
         {
             ct.ThrowIfCancellationRequested();
+            if (string.Equals(Path.GetFileName(directory), "magicquant-manifest", StringComparison.Ordinal))
+            {
+                // Selection writes current-run diagnostics here before final artifacts are exported.
+                foreach (var file in Directory.EnumerateFiles(directory))
+                {
+                    string name = Path.GetFileName(file);
+                    if (name == "magicquant.measured-frontier.json" ||
+                        (Config.AnomalyDetection.Enabled && name == "magicquant.anomaly-selection-reconciliation.json"))
+                        continue;
+
+                    ct.ThrowIfCancellationRequested();
+                    await HardDeleteHelper.DeleteFileIfExistsAsync(file);
+                }
+
+                foreach (var child in Directory.EnumerateDirectories(directory))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    await HardDeleteHelper.DeleteDirectoryIfExistsAsync(child, ct);
+                }
+
+                continue;
+            }
+
             await HardDeleteHelper.DeleteDirectoryIfExistsAsync(directory, ct);
         }
 

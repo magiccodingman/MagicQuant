@@ -29,7 +29,7 @@ Confirmed-anomaly expansion defaults to built-in Q6_K/Q5_K candidates. Add exact
 | `flags` | Imatrix, hardware reprobe, high-precision hybrid policy |
 | `learning` | Tensor review, safe profile rebucketing, targeted relearn requests |
 | `baselines` | Built-in roles and external repository definitions, including optional revision pins |
-| `hardware` | Per-GPU usable VRAM limits |
+| `hardware` | Optional benchmark GPU index and per-GPU usable VRAM limits |
 | `imatrix` | Local/remote matrix or dataset source |
 | `isolation_pruning` | Isolation gating and damage/tradeoff thresholds |
 | `prediction` | Rank-safe KLD fitting and combination memory limits |
@@ -39,6 +39,10 @@ Confirmed-anomaly expansion defaults to built-in Q6_K/Q5_K candidates. Add exact
 | `readme` | Generated model card title and frontmatter |
 
 Built-in `standard_baselines_mode` is `all`, `selected`, or `none`. `selected` uses the explicit role lists; an empty list enables none for that role. In `all`, those lists do not restrict built-ins. Custom repositories are configured independently. Native anchors may still be required by the runtime. Historical `standard_only`/`custom_only` comments did not describe implemented filtering modes.
+
+`hardware.benchmark_gpu_index` restricts measured benchmark slots to one backend device ordinal. For a GPU-0-only ROCm campaign, set it to `0` and also launch with `ROCR_VISIBLE_DEVICES=0 HIP_VISIBLE_DEVICES=0` to cover calibration and other native tools. Omit the setting to let MagicQuant discover shared and independent GPU slots.
+
+Local imatrix datasets are identified by their contents as well as their path and split. Editing a JSON or JSONL dataset in place rebuilds its imatrix. A cached local imatrix created before dataset hashes were recorded also rebuilds once.
 
 ## Path contracts
 
@@ -62,6 +66,8 @@ These historical output differences are preserved for existing campaigns. `Outpu
 
 `readme.frontmatter` accepts arbitrary scalar/list metadata. Set `license`, `base_model`, and other provenance fields for the actual exported model; no model license is inferred for you.
 
+`candidate_selection.adaptive_restoration_enabled` defaults to `false`. When enabled, MagicQuant can try learned donor swaps around one measured low-bit frontier point. The controls `adaptive_restoration_max_singles` and `adaptive_restoration_max_pairs` default to 3 and 2. A stock starting point can require one additional full rebuild comparison. The optional `candidate_selection.conditional_discovery_max_new_requests` caps new requests shared by late isolation rescue and restoration. Existing compatible results are available at a zero cap. Valid full measurements are included in the measured frontier archive. See [Phase 4 research](research/phase4.md) for the proposal and stopping policy.
+
 The old `evolution`, `survival`, sensitivity-group, brain-layer, and collapse-penalty config surfaces had no active consumers and have been removed from the typed configuration. Old YAML containing them is tolerated with warnings unless `--strict-config` is selected; they do not tune the current algorithm. See `candidate_selection` and the research wiki for current selection policy.
 
 ## Preflight and cancellation
@@ -71,3 +77,5 @@ Normal runs validate local inputs before applying global state, creating runtime
 Exports cannot contain the source model/runtime root or overlap protected model work directories such as GGUF, Benchmarks, Logs, Runs, and ExternalBaselines. Physical symlink targets are considered. These guards do not make arbitrary existing export contents safe: still choose a dedicated directory.
 
 Ctrl+C requests cooperative cancellation, stops active native work, and returns status 130. A second Ctrl+C requests immediate OS termination. Process/lease cleanup is cooperative; forced termination or power loss can still require stale-artifact cleanup on the next run.
+
+`hardware.experimental_scratch_overlap` defaults to `false`. When enabled with one effective scratch root, ordinary quantization samples can release the writer after llama.cpp exits and the closed output passes a GGUF header and size check. At most two ordinary sample leases may coexist, each with a free-space reservation based on twice the source GGUF size. The owner retains its unique scratch file through evaluation and persistence. Additional roots and external baseline builds use the existing scheduling path. Use a dedicated scratch root per concurrent MagicQuant process.

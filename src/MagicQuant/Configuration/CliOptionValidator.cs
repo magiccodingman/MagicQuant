@@ -40,6 +40,7 @@ public static class CliOptionValidator
     private static readonly HashSet<string> Values = new(StringComparer.OrdinalIgnoreCase)
     {
         "architecture-family",
+        "benchmark-corpus",
         "clone-json",
         "clone-repo",
         "config",
@@ -62,6 +63,7 @@ public static class CliOptionValidator
         "prediction-bit-stress-threshold-candidates",
         "prediction-default-bit-stress-threshold",
         "prediction-minimum-fit-rows",
+        "prediction-holdout-keys",
         "selection-diversify-validation-candidates",
         "selection-diversity-low-bit-only",
         "selection-diversity-scan-max-candidates",
