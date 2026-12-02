@@ -69,16 +69,31 @@ def evaluate(args):
               "--chunks", str(args.chunks), "-ngl", "99", "-t", "8"]
     side = args.run / args.split
     side.mkdir()
-    references = [("native", args.source)]
+    comparisons = args.run / "comparisons.json"
+    verification_cases = list(cells)
     if not args.native_only:
-        references.append(("official", args.official))
-    for key, artifact in references:
+        verification_cases.extend([
+            {"label": "Native BF16", "carrier": "reference", "mask": [], "path": str(args.source)},
+            {"label": "Official Q4_0", "carrier": "reference", "mask": [], "path": str(args.official)},
+        ])
+        if args.split == "confirmation" and comparisons.exists():
+            verification_cases.extend({"label": label, "path": path, "carrier": "reference", "mask": []}
+                                      for label, path in json.loads(comparisons.read_text()).items())
+    references = [("native", args.source, verification_cases)]
+    if not args.native_only:
+        references.append(("official", args.official, verification_cases))
+        if args.split == "confirmation":
+            direct_cases = [case for case in cells if case["carrier"] == "Q4_0"]
+            if direct_cases:
+                anchor = next(case["path"] for case in direct_cases if not any(case["mask"]))
+                references.append(("local-q4-direct", Path(anchor), direct_cases))
+    for key, artifact, cases in references:
         ref = side / f"{key}.logits"
         rc, _ = run(prefix + ["-m", str(artifact), "--kl-divergence-base", str(ref)], side / f"{key}.log")
         if rc:
             raise RuntimeError(f"Reference evaluation failed for {key}")
         with (side / f"{key}.jsonl").open("w") as output:
-            for cell in cells:
+            for cell in cases:
                 if cell.get("differences"):
                     continue
                 path = Path(cell["path"])

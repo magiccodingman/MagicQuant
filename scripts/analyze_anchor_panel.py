@@ -27,7 +27,7 @@ def transfer(validation, confirmation):
     def by_carrier(rows):
         table = {}
         for row in rows:
-            if "kld" in row:
+            if "kld" in row and row["carrier"] != "reference":
                 table.setdefault(row["carrier"], {})[tuple(row["mask"])] = row["kld"][0]
         return table
 
@@ -113,6 +113,8 @@ def main():
             "prediction": {name: transfer(read_rows(gemma / "validation" / f"{name}.jsonl"), rows)
                            for name, rows in sources.items()},
             "dual_frontier": sorted(frontier(complete, ("bytes","native","official")), key=lambda r:r["bytes"]),
+            "all_objectives": sorted(complete, key=lambda r:r["bytes"]),
+            "direct_q4": read_rows(gemma / "confirmation/local-q4-direct.jsonl"),
             "practical": {name: {"correct":correct[name],"tasks":n} for name,n in practical.items()},
         },
         "lfm": read_rows(root / "output/lfm-transfer/confirmation/native.jsonl"),
