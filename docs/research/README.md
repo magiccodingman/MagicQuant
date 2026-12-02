@@ -7,6 +7,8 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Consolidated ledger](ledger.md) tracks findings, implementation status, negative outcomes, and open questions.
 - [Phase 3 campaign](phase3.md) documents scheduler and exact-map quality experiments.
 - [Phase 4 campaign](phase4.md) documents autonomous restoration, coordination and scheduler qualification.
+- [Phase 5 pre-merge audit](phase5-audit.md) records evidence, discovery, scheduling, and compatibility findings.
+- [Native representation preservation](native-representation.md) preserves the follow-up proposal and roadmap.
 - [Historical research questionnaire](owner-questions.md) collects gaps that the repository and public manifests could not resolve.
 - [Mechanism rationale](mechanisms.md) links current code, historical safeguards, evidence, and unresolved questions.
 - [Research record template](record-template.md) defines the evidence needed to continue a campaign.
