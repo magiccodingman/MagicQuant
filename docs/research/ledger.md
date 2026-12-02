@@ -25,3 +25,9 @@ See the [hardware handoff](../discovery-handoff.md) and [published showcase](../
 - The restoration workflow stages exact-map singles, independent confirmation and bounded pairs. It bypasses the need to calibrate the ordinary predictor on an incompatible carrier. [Command and evidence contract](../discovery-lab.md#stage-conditional-restoration).
 - The scratch overlap experiment separates one writer from the lifecycle of up to two ordinary samples on one root. [Design and qualification boundary](scratch-overlap.md).
 - Phase 2 staging counted 7,200 generated rows before anchor staging. Eight virtual rows were inserted and one generated row was marked virtual, leaving 7,199 nonvirtual plus nine virtual among 7,208 final rows. The terms refer to different stages. The Phase 3 cache check compares generated rows with the generator expectation and separately reports nonvirtual rows. A transient cache with the old table shape rebuilds once.
+
+## Recovered documented 27B observations
+
+The [Qwen3.8 27B regime-aware campaign](../../wiki/docs/Regime-Aware-Search.md) pins Dynamic v2 to `313447f257f7ebde0b968e4778feef774546ed81` and v3 to `4ca720788d1e01f1bff70c033e0d0028fd02e502`. The documented context campaigns recorded 12 confirmed beneficial rules, 95 harmful rules and 117 exact-context suppressions. The report describes an attention-output patch that helped a Q4 blanket and hurt an IQ3 blanket, and a feed-forward-down patch that became a strict win in the IQ3 context. An embeddings rank flip measured only 0.000031 KLD and was treated as suppression evidence.
+
+Composition probes did not justify a generic synergy gain. A context-derived point at 16.241945 GiB and 0.011087 KLD added a nondominated option near the 16.414560 GiB and 0.007412 KLD release point. These are documented model-specific observations. The exact native weights and measurements for the separate owner-reported larger anomaly case still need identification.
