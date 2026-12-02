@@ -65,6 +65,31 @@ class DiscoveryLabTests(unittest.TestCase):
         self.source, self.spec = fixture()
         self.plan = lab.plan_experiment(self.source, self.spec)
 
+    def test_restoration_expands_only_after_requested_candidate_confirms(self):
+        rows = synthetic_rows(self.plan)
+        smoke = lab.restoration_stage(self.plan, "smoke", [], 2, 300, .0001)
+        incumbent, selected, other = smoke["candidate_ids"]
+        for row in rows:
+            if row["candidate_id"] in (selected, other) and row["partition"] == "discovery":
+                row["kld"] = .0005
+            if row["candidate_id"] == other and row["partition"] == "discovery":
+                row["size_bytes"] = 301
+            if row["candidate_id"] == selected and row["partition"] == "holdout":
+                row["kld"] = 0
+        confirm = lab.restoration_stage(self.plan, "confirm", rows, 2, 300, .0001, smoke)
+        self.assertEqual(confirm["candidate_ids"], [incumbent, selected])
+        blocked = lab.restoration_stage(self.plan, "expand", rows, 2, 300, .0001, confirm)
+        self.assertTrue(blocked["stop"])
+        for row in rows:
+            if row["candidate_id"] == selected and row["partition"] == "validation":
+                row["kld"] = .0005
+        expanded = lab.restoration_stage(self.plan, "expand", rows, 2, 300, .0001, confirm)
+        self.assertFalse(expanded["stop"])
+        self.assertEqual(len(set(expanded["candidate_ids"])), 2)
+        self.assertFalse(set(expanded["candidate_ids"]) & set(smoke["candidate_ids"]))
+        with self.assertRaises(lab.ProtocolError):
+            lab.restoration_stage(self.plan, "expand", rows, 2, 299, .0001, confirm)
+
     def load(self, rows, plan=None):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "measurements.jsonl"

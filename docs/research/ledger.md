@@ -19,3 +19,9 @@
 - Which historical scheduling experiments reported sustained gains across several artifact sizes and storage devices?
 
 See the [hardware handoff](../discovery-handoff.md) and [published showcase](../../wiki/showcase.md) for the scope of prior evidence.
+
+## Phase 3 additions
+
+- The restoration workflow stages exact-map singles, independent confirmation and bounded pairs. It bypasses the need to calibrate the ordinary predictor on an incompatible carrier. [Command and evidence contract](../discovery-lab.md#stage-conditional-restoration).
+- The scratch overlap experiment separates one writer from the lifecycle of up to two ordinary samples on one root. [Design and qualification boundary](scratch-overlap.md).
+- Phase 2 staging counted 7,200 generated rows before anchor staging. Eight virtual rows were inserted and one generated row was marked virtual, leaving 7,199 nonvirtual plus nine virtual among 7,208 final rows. The terms refer to different stages. The startup cache check currently compares nonvirtual rows with the pre-marking generated count.

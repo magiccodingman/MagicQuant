@@ -641,11 +641,69 @@ def paired_comparison(plan, rows, left, right, partition, *, replicate="0", resa
             "scope": "The contrast and interval describe only the supplied independent blocks; partial coverage does not establish the full scalar difference. The scalar difference is reported separately without an interval. Negative difference favors right. One block cannot estimate sampling uncertainty; this is not hardware uncertainty or a universal task-quality guarantee."}
 
 
+def restoration_stage(plan, stage, rows, budget, ceiling, min_gain, prior=None):
+    """Select one bounded batch from a frozen factorial using only paid-for observations."""
+    positive_int(budget, "budget", maximum=MAX_RECIPES)
+    positive_int(ceiling, "ceiling")
+    number(min_gain, "min_gain")
+    dims = plan["dimensions"]
+    defaults = {d["name"]: d["states"][0]["name"] for d in dims}
+    moves = {}
+    for candidate in plan["candidates"]:
+        choices = [frozenset((name, state) for name, state in assignment.items() if state != defaults[name])
+                   for assignment in candidate["assignments"]]
+        moves[candidate["candidate_id"]] = min(choices, key=lambda choice: (len(choice), sorted(choice)))
+    incumbent = next(cid for cid, move in moves.items() if not move)
+    decisions = {"plan_id": plan["plan_id"], "stage": stage, "ceiling_bytes": ceiling,
+                 "min_kld_gain": min_gain, "request_budget": budget, "incumbent_id": incumbent}
+    if stage == "smoke":
+        state_order = {(d["name"], state["name"]): (state_index, dim_index)
+                       for dim_index, d in enumerate(dims)
+                       for state_index, state in enumerate(d["states"])}
+        selected = sorted((cid for cid, move in moves.items() if len(move) == 1),
+                          key=lambda cid: state_order[next(iter(moves[cid]))])[:budget]
+    else:
+        expected = "smoke" if stage == "confirm" else "confirm"
+        require(prior and prior.get("stage") == expected and prior.get("plan_id") == plan["plan_id"],
+                f"{stage} requires the prior {expected} decision for this plan")
+        require(prior.get("ceiling_bytes") == ceiling and prior.get("min_kld_gain") == min_gain,
+                "Restoration decision settings changed between stages")
+        allowed = set(prior["candidate_ids"])
+        require(incumbent in allowed and allowed <= moves.keys(), "Prior decision has invalid candidate IDs")
+        measured = measurements_at(plan, rows, "discovery" if stage == "confirm" else "validation")
+        decisions["prior_decision_sha256"] = digest(prior)
+        decisions["missing_or_failed_prior_ids"] = sorted(allowed - measured.keys())
+        base = measured.get(incumbent)
+        favorable = sorted(
+            (cid for cid in allowed - {incumbent} if base and cid in measured
+             and measured[cid]["size_bytes"] <= ceiling
+             and base["kld"] - measured[cid]["kld"] > min_gain),
+            key=lambda cid: (measured[cid]["kld"], measured[cid]["size_bytes"], cid))
+        decisions["favorable_prior_ids"] = favorable
+        if stage == "confirm":
+            selected = favorable[:budget]
+        else:
+            selected = [cid for cid, move in moves.items() if len(move) == 2 and cid not in allowed
+                        and any(moves[seed] < move for seed in favorable)][:budget]
+    decisions["candidate_ids"] = ([incumbent] if stage != "expand" else []) + selected
+    decisions["stop"] = not selected
+    return decisions
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("plan", help="Freeze a bounded exact-map factorial and clone manifest")
     p.add_argument("--source-manifest", required=True); p.add_argument("--spec", required=True); p.add_argument("--output", required=True)
+    p = sub.add_parser("restore", help="Stage a bounded smoke, confirmation, or expansion clone manifest")
+    p.add_argument("--plan", required=True)
+    p.add_argument("--output", required=True)
+    p.add_argument("--stage", choices=("smoke", "confirm", "expand"), required=True)
+    p.add_argument("--budget", type=int, required=True, help="Maximum added recipes, beyond the incumbent")
+    p.add_argument("--ceiling-bytes", type=int, required=True)
+    p.add_argument("--min-kld-gain", type=float, required=True)
+    p.add_argument("--measurements")
+    p.add_argument("--prior-decision")
     for command in ("analyze", "replay", "screen", "paired", "propose"):
         p = sub.add_parser(command)
         p.add_argument("--plan", required=True); p.add_argument("--output", required=True)
@@ -676,6 +734,19 @@ def main(argv=None):
             print(f"{plan['factorial_cells']} cells, {plan['unique_maps']} unique exact maps; plan {plan['plan_id']}")
             return 0
         plan = validate_plan(read_json(args.plan))
+        if args.command == "restore":
+            require(args.stage == "smoke" or (args.measurements and args.prior_decision),
+                    "Confirmation and expansion require compatible measurements and the prior decision")
+            rows = load_measurements(plan, args.measurements) if args.stage != "smoke" else []
+            prior = read_json(args.prior_decision) if args.stage != "smoke" else None
+            decision = restoration_stage(plan, args.stage, rows, args.budget,
+                                         args.ceiling_bytes, args.min_kld_gain, prior)
+            output.mkdir(parents=True)
+            write_json(output / "restoration-decision.json", decision)
+            if not decision["stop"]:
+                write_json(output / "magicquant.clone-configs.json", clone_manifest(plan, decision["candidate_ids"]))
+            print(output)
+            return 0
         if args.command == "propose":
             positive_int(args.budget, "budget", maximum=MAX_RECIPES)
             document = read_json(args.scores)

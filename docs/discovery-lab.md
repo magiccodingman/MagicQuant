@@ -141,3 +141,20 @@ python3 scripts/discovery_lab.py paired --plan /campaign/plan-v1/plan.json \
 Both candidates need identical block identities and token counts. The tool resamples paired independent blocks and computes the token-weighted right-minus-left KLD difference. Negative favors the right candidate. It reports the block contrast separately from the full scalar contrast, labels partial coverage, and returns no interval for a single block. Choose independent chunk boundaries in the evaluation runner; this routine cannot make adjacent dependent tokens independent or estimate hardware nondeterminism.
 
 Task accuracy, coding behavior, long-context quality, and cross-topology repeatability require separate evaluations. Keep their context IDs and outcomes separate from the distribution-divergence label. The handoff lists those experiments rather than implying that KLD alone answers them.
+
+## Stage conditional restoration
+
+An exact-map plan with an aggressive incumbent can drive a bounded restoration campaign through the existing clone command. Choose donor patches or layer slices that represent the intended precision restores. Keep size and KLD objectives fixed across stages.
+
+```sh
+python scripts/discovery_lab.py restore --stage smoke --plan plan.json \
+  --output smoke --budget 3 --ceiling-bytes 900000000 --min-kld-gain 0.001
+python scripts/discovery_lab.py restore --stage confirm --plan plan.json \
+  --measurements discovery.jsonl --prior-decision smoke/restoration-decision.json \
+  --output confirm --budget 2 --ceiling-bytes 900000000 --min-kld-gain 0.001
+python scripts/discovery_lab.py restore --stage expand --plan plan.json \
+  --measurements discovery-and-validation.jsonl --prior-decision confirm/restoration-decision.json \
+  --output expand --budget 2 --ceiling-bytes 900000000 --min-kld-gain 0.001
+```
+
+Smoke picks distinct single moves across dimensions. Score discovery builds, then use `confirm` to spend validation budget on measured, in-cap improvements. Expansion proposes exact-map pairs containing a confirmed single. The incumbent is a separate control in smoke and confirmation. Failed or absent measurements and out-of-cap recipes cannot turn into confirmed improvements. Pair proposals still require fresh physical evidence and actual byte checks, and the final audit partition does not enter these decisions. A stop decision omits the clone manifest. This policy is experimental and runs alongside the ordinary selector.
