@@ -464,7 +464,8 @@ LIMIT ?;";
         HybridSelectionReason reason,
         string windowLabel,
         int limit,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        double? minimumPredictedGain = null)
     {
         var effectiveWindow = IntersectSizeWindows(
             predictionWindowMinSize,
@@ -536,7 +537,7 @@ LIMIT ?;";
             higherDamagePredictionAnchor.PredictedKld,
             effectiveWindow.Value.Min,
             effectiveWindow.Value.Max,
-            Config.SelectionMinimumKldImprovementEpsilon
+            minimumPredictedGain ?? Config.SelectionMinimumKldImprovementEpsilon
         };
         parameters.AddRange(NearAnchorGainRequirement.Create(higherDamagePredictionAnchor, lowerDamagePredictionAnchor).SqlParameters);
         parameters.Add(Math.Max(0, limit));

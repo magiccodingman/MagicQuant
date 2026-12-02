@@ -1321,6 +1321,8 @@ public sealed class PredictionGuidedHybridSelectionService
         AnsiConsole.MarkupLine($"[grey]Interior neighbor pairs:[/] [cyan]{pairs.Count:N0}[/] | window fractions=[cyan]{Markup.Escape(string.Join(", ", fractions.Select(x => x.ToString("0.###"))))}[/] | complete coverage=[cyan]{Config.SelectionCompleteInteriorCoverage}[/] | candidates/window=[cyan]{Config.SelectionMaxCandidatesPerInteriorWindow:N0}[/] | fallback attempts/window=[cyan]{Config.SelectionMaxFallbackAttemptsPerAnchor:N0}[/] | validation attempts/window=[cyan]{interiorAttemptLimit:N0}[/] | max scan/window=[cyan]{interiorFetchLimit:N0}[/]");
 
         var allCandidates = new List<HybridSelectionCandidate>();
+        HybridSelectionCandidate? nearMiss = null;
+        double nearMissTolerance = Config.Current.CandidateSelection.InteriorNearMissTolerance;
         int globalWindowIndex = 0;
         int estimatedWindowCount = pairs.Sum(pair => EstimateInteriorWindowCount(pair, fractions));
 
@@ -1398,6 +1400,21 @@ public sealed class PredictionGuidedHybridSelectionService
                     windowLabel,
                     interiorFetchLimit,
                     ct)).ToList();
+
+                // Keep one possible fallback globally. It goes through the same measured acceptance test.
+                if (rawCandidates.Count == 0 && double.IsFinite(nearMissTolerance) && nearMissTolerance > 0d)
+                {
+                    var alternatives = await _predictedStore.QueryBetterThanLinearCandidatesAsync(
+                        pair.HigherDamageSmaller, pair.LowerDamageLarger,
+                        predictedHigherDamageSmaller, predictedLowerDamageLarger,
+                        predictionMin, predictionMax, realMin, realMax,
+                        HybridSelectionReason.InteriorSubspaceDiscovery, windowLabel, 1, ct,
+                        minimumPredictedGain: -nearMissTolerance);
+                    var alternative = alternatives.FirstOrDefault();
+                    if (alternative != null && (nearMiss == null ||
+                                                alternative.PredictedGainOverLine > nearMiss.PredictedGainOverLine))
+                        nearMiss = alternative;
+                }
 
                 var brutalityAnalyses = rawCandidates
                     .Select((x, rawIndex) => new { Candidate = x, Brutality = AnalyzeNearLowerAnchorBrutality(x), RawRank = rawIndex + 1 })
@@ -1503,6 +1520,12 @@ public sealed class PredictionGuidedHybridSelectionService
                 if (realCursor >= realHighSize || predictionCursor >= predictionHighSize)
                     break;
             }
+        }
+
+        if (allCandidates.Count == 0 && nearMiss != null)
+        {
+            allCandidates.Add(nearMiss);
+            AnsiConsole.WriteLine($"Interior near-miss confirmation: one candidate, predicted gain {nearMiss.PredictedGainOverLine:G6}.");
         }
 
         var deduped = allCandidates

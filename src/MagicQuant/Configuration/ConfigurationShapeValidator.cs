@@ -11,6 +11,8 @@ public static class ConfigurationShapeValidator
     public static void Validate(MagicQuantYamlConfig config)
     {
         ValidateObject(config, "");
+        if (config.CandidateSelection.InteriorNearMissTolerance < 0d)
+            throw new InvalidOperationException("Configuration 'candidate_selection.interior_near_miss_tolerance' must be nonnegative.");
         if (config.Hardware.BenchmarkGpuIndex < 0)
             throw new InvalidOperationException("Configuration 'hardware.benchmark_gpu_index' must be nonnegative.");
     }

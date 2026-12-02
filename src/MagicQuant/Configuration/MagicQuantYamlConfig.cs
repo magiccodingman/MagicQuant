@@ -175,6 +175,7 @@ public sealed class RuntimeCandidateSelectionConfig
     /// </summary>
     public bool CompleteInteriorCoverage { get; set; } = false;
 
+    public double InteriorNearMissTolerance { get; set; }
     public int MaxCandidatesPerInteriorWindow { get; set; } = 1;
     public int MaxFallbackAttemptsPerAnchor { get; set; } = 5;
 

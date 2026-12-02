@@ -275,6 +275,8 @@ candidate_selection:
   complete_interior_coverage: false
 
   # Number of predicted winners to keep per interior window.
+  # Experimental. At most one near-miss validation when the ordinary interior queue is empty.
+  interior_near_miss_tolerance: 0.0
   max_candidates_per_interior_window: 1
 
   # If the first predicted candidate fails real validation, try this many fallbacks.

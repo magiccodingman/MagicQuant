@@ -118,6 +118,21 @@ public sealed class SearchDiscoveryCorrectnessTests
             "regression", 125);
         Assert.Equal(TensorConfigIdentity.ToKey(last), TensorConfigIdentity.ToKey(Assert.Single(rows).Prediction.Config));
 
+        using (var connection = new DuckDBConnection($"Data Source={store.GetDatabaseFilePath()}"))
+        {
+            await connection.OpenAsync();
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE tensor_configs SET PredictedKld = 0.061 WHERE PredictionRank = 126;";
+            await command.ExecuteNonQueryAsync();
+        }
+        var rescue = await store.QueryBetterThanLinearCandidatesAsync(
+            Snapshot(smaller.Config, 10_000, 0.11), Snapshot(larger.Config, 20_000, 0.01), smaller, larger,
+            10_000, 20_000, 10_000, 20_000, HybridSelectionReason.InteriorSubspaceDiscovery,
+            "bounded near miss", 1, minimumPredictedGain: -0.0015);
+        var nearMiss = Assert.Single(rescue);
+        Assert.Equal(TensorConfigIdentity.ToKey(last), TensorConfigIdentity.ToKey(nearMiss.Prediction.Config));
+        Assert.True(nearMiss.PredictedGainOverLine < 0d);
+
         Assert.Equal(0L, await store.CountBetterThanLinearCandidatesAsync(smaller, larger,
             10_000, 11_000, 15_000, 16_000, applyNearAnchorRequirement: true));
         Assert.Empty(await store.QueryBetterThanLinearCandidatesAsync(
