@@ -31,3 +31,9 @@ See the [hardware handoff](../discovery-handoff.md) and [published showcase](../
 The [Qwen3.8 27B regime-aware campaign](../../wiki/docs/Regime-Aware-Search.md) pins Dynamic v2 to `313447f257f7ebde0b968e4778feef774546ed81` and v3 to `4ca720788d1e01f1bff70c033e0d0028fd02e502`. The documented context campaigns recorded 12 confirmed beneficial rules, 95 harmful rules and 117 exact-context suppressions. The report describes an attention-output patch that helped a Q4 blanket and hurt an IQ3 blanket, and a feed-forward-down patch that became a strict win in the IQ3 context. An embeddings rank flip measured only 0.000031 KLD and was treated as suppression evidence.
 
 Composition probes did not justify a generic synergy gain. A context-derived point at 16.241945 GiB and 0.011087 KLD added a nondominated option near the 16.414560 GiB and 0.007412 KLD release point. These are documented model-specific observations. The exact native weights and measurements for the separate owner-reported larger anomaly case still need identification.
+
+## Phase 4 additions
+
+- Optional autonomous donor restoration uses a measured low-bit interval and full benchmark requests. The scope is one interval and capped singles and pairs. Stock reconstruction is checked before any swap is attributed to the stock recipe.
+- Live evidence fingerprints retain numerical routing and exclude raw hardware-probe durations. A crossover derived from timing remains part of identity because it changes dispatch.
+- The Phase 3 rollback checkpoint is `e1de353039e0cfa1d85b37574547ff3bd551c596`. Results and open qualification questions are tracked in the [Phase 4 campaign](phase4.md).

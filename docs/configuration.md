@@ -66,6 +66,8 @@ These historical output differences are preserved for existing campaigns. `Outpu
 
 `readme.frontmatter` accepts arbitrary scalar/list metadata. Set `license`, `base_model`, and other provenance fields for the actual exported model; no model license is inferred for you.
 
+`candidate_selection.adaptive_restoration_enabled` defaults to `false`. When enabled, MagicQuant can try learned donor swaps around one measured low-bit frontier point. The controls `adaptive_restoration_max_singles` and `adaptive_restoration_max_pairs` default to 3 and 2. A stock starting point can require one additional full rebuild comparison. Valid full measurements are included in the measured frontier archive. See [Phase 4 research](research/phase4.md) for the proposal and stopping policy.
+
 The old `evolution`, `survival`, sensitivity-group, brain-layer, and collapse-penalty config surfaces had no active consumers and have been removed from the typed configuration. Old YAML containing them is tolerated with warnings unless `--strict-config` is selected; they do not tune the current algorithm. See `candidate_selection` and the research wiki for current selection policy.
 
 ## Preflight and cancellation
