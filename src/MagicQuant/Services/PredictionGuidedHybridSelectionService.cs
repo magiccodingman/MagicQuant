@@ -94,6 +94,10 @@ public sealed class PredictionGuidedHybridSelectionService
         current = MergeAndDominanceFilter(current, rescue.Snapshots, eliminationRecords,
             "opt-in isolated size/KLD rescue evaluated in a measured context");
 
+        var restoration = await RunAdaptiveRestorationAsync(current, contextualMeasurements.Snapshots.Concat(rescue.Snapshots), ct);
+        current = MergeAndDominanceFilter(current, restoration.Snapshots, eliminationRecords,
+            "opt-in adaptive restoration evaluated against a measured incumbent");
+
         // The scientific archive is independent of selection gates and release spacing.
         // The repository enforces current artifact/evaluation identity for every row.
         var allCurrentMeasurements = await _repository.LoadAllBenchmarkSnapshotsForCurrentContextAsync(ct: ct);
@@ -101,7 +105,8 @@ public sealed class PredictionGuidedHybridSelectionService
             .Concat(pureBaselineSnapshots)
             .Concat(validationAttempts.Select(x => x.Snapshot).OfType<BenchmarkSnapshotRecord>())
             .Concat(contextualMeasurements.Snapshots)
-            .Concat(rescue.Snapshots));
+            .Concat(rescue.Snapshots)
+            .Concat(restoration.Snapshots));
         var unspacedFrontier = MeasuredFrontierArchive.Frontier(measuredSnapshots);
 
         var preSpacing = current.ToArray();
@@ -126,7 +131,7 @@ public sealed class PredictionGuidedHybridSelectionService
 
         await WriteAnomalySelectionReconciliationAsync(finalDominance.Survivors, bestConfirmedAnomaly, ct);
         await WriteMeasuredFrontierArchiveAsync(measuredSnapshots, unspacedFrontier, preSpacing,
-            finalDominance.Survivors, eliminationRecords, contextualMeasurements, rescueQueue, rescue.Attempts, ct);
+            finalDominance.Survivors, eliminationRecords, contextualMeasurements, rescueQueue, rescue.Attempts, restoration.Attempts, ct);
         await WriteSelectionPhaseDiagnosticsAsync(phaseDiagnostics, validationFailures, validationAttempts, ct);
 
         return new PredictionGuidedSelectionResult
@@ -521,6 +526,143 @@ public sealed class PredictionGuidedHybridSelectionService
         return (snapshots, attempts);
     }
 
+    private async Task<(IReadOnlyList<BenchmarkSnapshotRecord> Snapshots, IReadOnlyList<object> Attempts)> RunAdaptiveRestorationAsync(
+        IReadOnlyList<BenchmarkSnapshotRecord> current, IEnumerable<BenchmarkSnapshotRecord> priorConditional,
+        CancellationToken ct)
+    {
+        var options = Config.Current.CandidateSelection;
+        if (!options.AdaptiveRestorationEnabled || options.AdaptiveRestorationMaxSingles == 0)
+            return ([], []);
+
+        var activeGroups = TReg.All.Where(g => !Cache.UnusedTensorGroups.Any(u => u.UniqueId == g.UniqueId)).ToArray();
+        var region = AdaptiveRestorationPlanner.Select(current, activeGroups);
+        if (region == null)
+            return ([], [new { status = "no eligible measured region" }]);
+
+        var measured = new List<BenchmarkSnapshotRecord>();
+        var attempts = new List<object>();
+        var constructionKeys = new Dictionary<string, string>(StringComparer.Ordinal);
+        var knownRequests = priorConditional.Append(region.Incumbent).Append(region.Ceiling)
+            .Where(x => x.IsMaterializedTensorMapped && !x.IsExternalPureBaseline)
+            .DistinctBy(x => TensorConfigIdentity.ToKey(x.Config));
+
+        async Task<string?> ResolveKeyAsync(HybridQuant quant)
+        {
+            try
+            {
+                return await _quantizationService.ResolveConstructionRequestKeyAsync(quant, ct);
+            }
+            catch (InvalidOperationException ex)
+            {
+                attempts.Add(new
+                {
+                    configKey = TensorConfigIdentity.ToKey((TensorConfig)quant),
+                    status = "construction request could not be resolved",
+                    reason = ex.Message
+                });
+                return null;
+            }
+        }
+
+        foreach (var known in knownRequests)
+        {
+            string? key = await ResolveKeyAsync(new HybridQuant(known.Config));
+            if (key != null)
+                constructionKeys.TryAdd(key, TensorConfigIdentity.ToKey(known.Config));
+        }
+
+        async Task<BenchmarkSnapshotRecord?> EvaluateAsync(HybridQuant quant, string stage)
+        {
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            var config = (TensorConfig)quant;
+            string configKey = TensorConfigIdentity.ToKey(config);
+            string? constructionKey = await ResolveKeyAsync(quant);
+            if (constructionKey == null)
+                return null;
+
+            var snapshot = await _repository.LoadBenchmarkSnapshotAsync(config, ct);
+            bool reused = snapshot != null && MeasuredFrontierArchive.HasValidMetrics(snapshot);
+            if (!constructionKeys.TryAdd(constructionKey, configKey) && !reused)
+            {
+                attempts.Add(new
+                {
+                    stage, configKey, constructionKey, previousConfigKey = constructionKeys[constructionKey],
+                    status = "duplicate construction request"
+                });
+                return null;
+            }
+
+            SampleProcessingSummary? execution = null;
+            if (!reused)
+            {
+                execution = await _quantizationService.ProcessHybridBatchAsync([quant], new StageProgressOptions
+                {
+                    StageName = "Adaptive restoration " + stage,
+                    Total = 1
+                }, ct);
+                snapshot = await _repository.LoadBenchmarkSnapshotAsync(config, ct);
+            }
+
+            bool valid = snapshot != null && MeasuredFrontierArchive.HasValidMetrics(snapshot);
+            attempts.Add(new
+            {
+                stage, configKey, constructionKey, reused, elapsedSeconds = elapsed.Elapsed.TotalSeconds,
+                execution = execution == null ? null : new
+                {
+                    execution.Requested, execution.Completed, execution.Skipped, execution.Failed,
+                    errors = execution.Records.Select(x => x.Error).OfType<string>().ToArray()
+                },
+                status = valid ? "measured" : "missing compatible measurement",
+                result = valid ? ToAnchorLog(snapshot!) : null
+            });
+            if (valid)
+                measured.Add(snapshot!);
+            return valid ? snapshot : null;
+        }
+
+        if (!region.Incumbent.IsMaterializedTensorMapped)
+        {
+            // A stock recipe delegates type selection to llama-quantize. Establish that
+            // its learned map rebuild preserves measured truth before attributing swap effects.
+            var carrier = BaselineQuants.FromId(region.Incumbent.Config.BaseQuant);
+            var rebuild = await EvaluateAsync(HybridQuant.CreateLearnedCandidateBlanket(carrier, activeGroups, carrier),
+                "incumbent rebuild");
+            if (rebuild == null || rebuild.SizeBytes != region.Incumbent.SizeBytes ||
+                Math.Abs(rebuild.Kld - region.Incumbent.Kld) > 1e-9 ||
+                Math.Abs(rebuild.Ppl - region.Incumbent.Ppl) > 1e-9)
+            {
+                attempts.Add(new { status = "stock incumbent rebuild equivalence not established",
+                    incumbent = ToAnchorLog(region.Incumbent) });
+                return (measured, attempts);
+            }
+        }
+
+        var singles = new List<(RestorationSwap Swap, BenchmarkSnapshotRecord Snapshot)>();
+        foreach (var swap in region.Swaps.Take(options.AdaptiveRestorationMaxSingles))
+        {
+            var snapshot = await EvaluateAsync(region.Apply(swap), "single");
+            if (snapshot != null && snapshot.SizeBytes <= region.Ceiling.SizeBytes &&
+                snapshot.Kld + Config.SelectionMinimumKldImprovementEpsilon < region.Incumbent.Kld)
+                singles.Add((swap, snapshot));
+        }
+
+        var seed = singles.OrderBy(x => x.Snapshot.Kld).ThenBy(x => x.Snapshot.SizeBytes).FirstOrDefault();
+        if (seed.Snapshot != null)
+        {
+            foreach (var swap in region.Swaps.Where(x => x.Group.UniqueId != seed.Swap.Group.UniqueId).Take(options.AdaptiveRestorationMaxPairs))
+                await EvaluateAsync(region.Apply(seed.Swap, swap), "pair");
+        }
+
+        attempts.Insert(0, new
+        {
+            incumbent = ToAnchorLog(region.Incumbent),
+            ceiling = ToAnchorLog(region.Ceiling),
+            candidateGroups = region.Swaps.Count,
+            expanded = seed.Snapshot != null
+        });
+        return (measured, attempts);
+    }
+
     private static async Task WriteMeasuredFrontierArchiveAsync(
         IReadOnlyList<BenchmarkSnapshotRecord> measured,
         IReadOnlyList<BenchmarkSnapshotRecord> unspaced,
@@ -530,6 +672,7 @@ public sealed class PredictionGuidedHybridSelectionService
         ContextualMeasurementSet contextual,
         IReadOnlyList<IsolationRescueCandidate> rescueQueue,
         IReadOnlyList<object> rescueAttempts,
+        IReadOnlyList<object> restorationAttempts,
         CancellationToken ct)
     {
         string directory = string.IsNullOrWhiteSpace(Cache.OutputDirectory)
@@ -570,7 +713,9 @@ public sealed class PredictionGuidedHybridSelectionService
                 { x.ObservationId, x.Role, x.ConfigKey, x.RecordedKld, x.Status }).ToList(),
             isolatedRescueEnabled = Config.Current.IsolationPruning.KldSizeRescueEnabled,
             isolatedRescueQueue = rescueQueue,
-            isolatedRescueAttempts = rescueAttempts
+            isolatedRescueAttempts = rescueAttempts,
+            adaptiveRestorationEnabled = Config.Current.CandidateSelection.AdaptiveRestorationEnabled,
+            adaptiveRestorationAttempts = restorationAttempts
         };
         await File.WriteAllTextAsync(Path.Combine(directory, "magicquant.measured-frontier.json"),
             JsonSerializer.Serialize(payload, JsonOptions), ct);

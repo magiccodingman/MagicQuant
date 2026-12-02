@@ -13,6 +13,32 @@ namespace MagicQuant.Tests;
 public sealed class SearchDiscoveryCorrectnessTests
 {
     [Fact]
+    public void Restoration_uses_measured_regional_donors_and_leaves_high_fidelity_only_frontier_idle()
+    {
+        static BenchmarkSnapshotRecord Snapshot(BaselineQuants baseline, ulong bytes, double kld)
+        {
+            var quant = HybridQuant.CreatePureBaseline(baseline);
+            return new() { Quant = quant, Config = (TensorConfig)quant, SizeBytes = bytes, Kld = kld, Ppl = 8 };
+        }
+
+        var low = Snapshot(BaselineQuants.IQ3_S, 600_000_000, .17);
+        var neighbor = Snapshot(BaselineQuants.Q4_K_M, 740_000_000, .08);
+        var high = Snapshot(BaselineQuants.Q8_0, 1_400_000_000, .001);
+        var groups = new[] { TReg.AttnKV, TReg.FfnDown };
+        Assert.Null(AdaptiveRestorationPlanner.Select([high], groups));
+
+        var region = Assert.IsType<RestorationRegion>(AdaptiveRestorationPlanner.Select([high, neighbor, low], groups));
+        Assert.Same(low, region.Incumbent);
+        Assert.Same(neighbor, region.Ceiling);
+        Assert.Equal(2, region.Swaps.Count);
+        var swap = region.Swaps[0];
+        var quant = region.Apply(swap);
+        Assert.Equal(BaselineQuants.IQ3_S.UniqueId, quant.BaseQuant.UniqueId);
+        Assert.Equal(BaselineQuants.Q4_K_M.UniqueId, quant.GetRequiredTensor(swap.Group).CandidateBaseline!.UniqueId);
+        Assert.Single(quant.Tensors);
+    }
+
+    [Fact]
     public void Undefined_damage_ratios_serialize_without_losing_raw_measurements()
     {
         var witness = new IsolationBadTradeRecord

@@ -239,6 +239,9 @@ prediction:
   minimum_fit_rows: 12
 
 candidate_selection:
+  adaptive_restoration_enabled: false
+  adaptive_restoration_max_singles: 3
+  adaptive_restoration_max_pairs: 2
   
   validate_all_anomaly_strict_candidates_after_success: false
   

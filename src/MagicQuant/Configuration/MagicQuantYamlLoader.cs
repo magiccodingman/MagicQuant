@@ -163,6 +163,8 @@ public static class MagicQuantYamlLoader
         config.CandidateSelection.MaxFallbackAttemptsPerAnchor = Math.Max(1, config.CandidateSelection.MaxFallbackAttemptsPerAnchor);
         config.CandidateSelection.NearBaselineMaxSizeGrowthPercent = Math.Max(0d, config.CandidateSelection.NearBaselineMaxSizeGrowthPercent);
         config.CandidateSelection.MinimumKldImprovementEpsilon = Math.Max(0d, config.CandidateSelection.MinimumKldImprovementEpsilon);
+        config.CandidateSelection.AdaptiveRestorationMaxSingles = Math.Clamp(config.CandidateSelection.AdaptiveRestorationMaxSingles, 0, 16);
+        config.CandidateSelection.AdaptiveRestorationMaxPairs = Math.Clamp(config.CandidateSelection.AdaptiveRestorationMaxPairs, 0, 16);
         config.CandidateSelection.DiversityScanMultiplier = Math.Max(1, config.CandidateSelection.DiversityScanMultiplier);
         config.CandidateSelection.DiversityScanMinCandidates = Math.Max(1, config.CandidateSelection.DiversityScanMinCandidates);
         config.CandidateSelection.DiversityScanMaxCandidates = Math.Max(config.CandidateSelection.DiversityScanMinCandidates, config.CandidateSelection.DiversityScanMaxCandidates);

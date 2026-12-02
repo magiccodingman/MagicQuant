@@ -134,6 +134,10 @@ public sealed class RuntimeOutputConfig
 
 public sealed class RuntimeCandidateSelectionConfig
 {
+    public bool AdaptiveRestorationEnabled { get; set; }
+    public int AdaptiveRestorationMaxSingles { get; set; } = 3;
+    public int AdaptiveRestorationMaxPairs { get; set; } = 2;
+
     /// <summary>
     /// Phase 2 window. 1.0 means "up to one percent larger than the smaller/higher-damage anchor".
     /// </summary>

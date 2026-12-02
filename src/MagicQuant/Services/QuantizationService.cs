@@ -2821,6 +2821,25 @@ public class QuantizationService
         return value.Trim().Replace(" ", string.Empty).Replace("-", "_").ToUpperInvariant();
     }
 
+    internal async Task<string> ResolveConstructionRequestKeyAsync(HybridQuant quant, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        string nativePath = await EnsureBaseModelFileAsync();
+        var metadata = await ReadTensorMetadataFromGgufAsync(nativePath, _paths.GgufDir);
+        var overrides = ResolveConcreteTensorOverrides(metadata.TensorNames,
+            BuildRequestedTensorOverrides(quant, metadata.TensorNames));
+        if (ShouldApplyLearnedBaseCarrierBlanket(quant) && overrides.Count != metadata.TensorNames.Count)
+            throw new InvalidOperationException("Restoration requires a complete learned tensor map.");
+
+        return BenchmarkEvidenceService.HashJson(new
+        {
+            argument = ResolveQuantizeBaseArgument(quant, overrides),
+            imatrix = ShouldApplyImatrix(quant),
+            tensors = overrides.OrderBy(x => x.TensorName, StringComparer.Ordinal)
+                .Select(x => new { x.TensorName, x.SchemeName }).ToArray()
+        });
+    }
+
     private async Task<bool> CloneEquivalentIsolationBenchmarkAsync(
         RequiredSamplePlan sourcePlan,
         RequiredSamplePlan duplicatePlan,
