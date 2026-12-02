@@ -7,6 +7,38 @@ namespace MagicQuant.Tests;
 public sealed class ScratchStorageServiceTests
 {
     [Fact]
+    public async Task Multiple_roots_keep_writer_leases_on_the_control_path()
+    {
+        string temp = Directory.CreateTempSubdirectory("mq-overlap-fallback-").FullName;
+        var oldRoots = Cache.ScratchRoots;
+        var oldRuntime = Cache.MagicQuantDirectory;
+        try
+        {
+            Cache.ScratchRoots = [Path.Combine(temp, "a"), Path.Combine(temp, "b")];
+            Cache.MagicQuantDirectory = temp;
+            var storage = new ScratchStorageService();
+            await using var first = await storage.AcquireAsync(ScratchArtifactKind.QuantizedSample,
+                "one", reservationBytes: 4096);
+            await using var second = await storage.AcquireAsync(ScratchArtifactKind.QuantizedSample,
+                "two", reservationBytes: 4096);
+            Assert.NotEqual(first.ScratchRoot, second.ScratchRoot);
+            await first.PublishForEvaluationAsync(default);
+            using var cancellation = new CancellationTokenSource();
+            var blocked = storage.AcquireAsync(ScratchArtifactKind.QuantizedSample, "three",
+                ct: cancellation.Token, reservationBytes: 4096);
+            Assert.False(blocked.IsCompleted);
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await blocked);
+        }
+        finally
+        {
+            Cache.ScratchRoots = oldRoots;
+            Cache.MagicQuantDirectory = oldRuntime;
+            Directory.Delete(temp, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Publication_releases_writer_but_keeps_artifact_and_residence_budget()
     {
         string temp = Directory.CreateTempSubdirectory("mq-overlap-").FullName;
