@@ -109,3 +109,20 @@ Use `--source-gguf /path/to/prepared-model.gguf --freeze-formats NVFP4,MXFP4` to
 A frozen tensor retains its encoded type, shape and bytes, including recognized companion scales and per-tensor GGUF options. Generated assignments inherit these values. Explicit clones that request a conflicting type fail. Fully protected groups leave the search space. A run with every multidimensional tensor protected stops before benchmarks or candidate construction.
 
 The discovery anchor supplies the carrier for isolation learning. The source artifact supplies the production reference logits. First-class mixed native anchors and independent primary reference artifacts are research follow-ups. A request such as `--anchor-baseline native` fails validation. See the [research record](research/anchors-preservation-phase3.md) for qualification boundaries and the earlier [preservation record](research/anchors-preservation.md) for examples.
+
+### Experimental interior confirmation
+
+Set `candidate_selection.interior_near_miss_tolerance` to a small positive KLD margin if you want one extra confirmation when the ordinary interior queue is empty. The default is `0.0`. The candidate still has to fit the actual byte window and beat the measured line. Stock anchors and near-anchor safeguards retain their existing policies.
+
+```yaml
+candidate_selection:
+  interior_near_miss_tolerance: 0.0015
+```
+
+### Isolated reference scoring
+
+The research command below uses a prepared GGUF solely for reference logits. Provide the pinned llama.cpp tools, the matching Python GGUF package, a corpus, and one or more candidate GGUFs. The command creates a new evidence directory. Architecture, ordered tokenizer metadata and output vocabulary must match. Chat templates are outside the token-level comparison. The official Gemma Q4_0 file used in the research fails the strict contract. This command does not change the production pipeline's objective.
+
+```sh
+python scripts/score_reference.py /path/to/llama/bin reference.gguf corpus.txt new-evidence candidate.gguf
+```

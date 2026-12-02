@@ -1402,7 +1402,8 @@ public sealed class PredictionGuidedHybridSelectionService
                     ct)).ToList();
 
                 // Keep one possible fallback globally. It goes through the same measured acceptance test.
-                if (rawCandidates.Count == 0 && double.IsFinite(nearMissTolerance) && nearMissTolerance > 0d)
+                if (allCandidates.Count == 0 && rawCandidates.Count == 0 &&
+                    double.IsFinite(nearMissTolerance) && nearMissTolerance > 0d)
                 {
                     var alternatives = await _predictedStore.QueryBetterThanLinearCandidatesAsync(
                         pair.HigherDamageSmaller, pair.LowerDamageLarger,

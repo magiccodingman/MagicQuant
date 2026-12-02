@@ -25,8 +25,12 @@ def model_contract(path):
     output = tensors.get("output.weight", tensors.get("token_embd.weight"))
     if output is None or len(output.shape) != 2:
         raise ValueError(f"Cannot establish output dimensions for {path.name}")
+    vocabulary = int(output.shape[1])
+    tokens = reader.fields.get("tokenizer.ggml.tokens")
+    if tokens is None or len(tokens.data) != vocabulary:
+        raise ValueError(f"Token count and output vocabulary differ for {path.name}")
     context = reader.fields[f"{architecture}.context_length"].contents()
-    return {"architecture": architecture, "vocabulary": int(output.shape[1]),
+    return {"architecture": architecture, "vocabulary": vocabulary,
             "context": int(context), "tokenizer": tokenizer}
 
 
@@ -50,10 +54,15 @@ def token_header(path):
         context, vocab, chunks = struct.unpack("<iii", header[8:])
         if min(context, vocab, chunks) <= 0:
             raise ValueError("Invalid reference logits dimensions")
-        tokens = stream.read(4 * context * chunks)
-        if len(tokens) != 4 * context * chunks:
-            raise ValueError("Incomplete reference token sequence")
-    return (context, vocab, chunks, sha256(tokens).hexdigest())
+        remaining = 4 * context * chunks
+        digest = sha256()
+        while remaining:
+            block = stream.read(min(remaining, 1024 * 1024))
+            if not block:
+                raise ValueError("Incomplete reference token sequence")
+            digest.update(block)
+            remaining -= len(block)
+    return (context, vocab, chunks, digest.hexdigest())
 
 
 def digest(path):

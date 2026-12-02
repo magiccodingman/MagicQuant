@@ -56,3 +56,7 @@ The two-matrix packed oracle measured 95 unique cells with all 588 protected pay
 ## PR #20 Phase 3 production qualification
 
 The [Phase 3 record](anchors-preservation-phase3.md) separates the discovery carrier from ordinary candidate eligibility and documents the restricted packed replay and mixed-source representation dependency.
+
+## PR #20 Phase 4
+
+The [campaign record](anchors-preservation-phase4.md) traces ten persisted Gemma predictions to five effective layouts, measures rejected maps, and qualifies an experimental bounded confirmation path.

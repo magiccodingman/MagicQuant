@@ -23,3 +23,5 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Hardware handoff](../discovery-handoff.md) preserves the original implementation and experiment sequence.
 
 - [Autonomous contextual discovery and production qualification](anchors-preservation-phase3.md) records the PR #20 Phase 3 work.
+
+- [Contextual discovery and selection qualification](anchors-preservation-phase4.md) records PR #20 Phase 4.
