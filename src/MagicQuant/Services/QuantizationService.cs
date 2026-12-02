@@ -1338,7 +1338,7 @@ public class QuantizationService
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
-        if (!forceRebuild && Config.FreezeFormats.Length == 0 && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
+        if (!forceRebuild && Config.FreezeFormats.Length == 0 && Config.Current.Source.GgufPath == null && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
             return outputPath;
 
         if (forceRebuild && File.Exists(outputPath))
@@ -1388,7 +1388,7 @@ public class QuantizationService
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
-        if (!forceRebuild && Config.FreezeFormats.Length == 0 && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
+        if (!forceRebuild && Config.FreezeFormats.Length == 0 && Config.Current.Source.GgufPath == null && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
             return outputPath;
 
         if (forceRebuild && File.Exists(outputPath))

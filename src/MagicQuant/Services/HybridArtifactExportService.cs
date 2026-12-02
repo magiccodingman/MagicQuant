@@ -48,6 +48,8 @@ public sealed class HybridArtifactExportService
             throw new InvalidOperationException("Cache.OutputDirectory is not set.");
 
         Directory.CreateDirectory(Cache.OutputDirectory);
+        bool hasSourcePolicy = Config.FreezeFormats.Length > 0 || Config.Current.Source.GgufPath != null;
+        bool reuseSizeMatched = Config.ReuseExistingFinalArtifacts && !hasSourcePolicy;
         await CleanOutputDirectoryAsync(Cache.OutputDirectory!, Config.ReuseExistingFinalArtifacts, ct);
 
         var output = new List<ExportedArtifactRecord>();
@@ -109,7 +111,7 @@ public sealed class HybridArtifactExportService
                 EffectiveState = await _effectiveResolver.ResolveAsync(snap.Config, ct)
             };
 
-            if (Config.ReuseExistingFinalArtifacts &&
+            if (reuseSizeMatched &&
                 TryReuseExistingFinalArtifact(Cache.OutputDirectory!, row, name.FileName, out var existingFullPath, out var actualSizeBytes))
             {
                 record.ActualSizeBytes = actualSizeBytes;

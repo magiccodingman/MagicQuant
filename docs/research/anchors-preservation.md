@@ -45,3 +45,5 @@ Each row uses the same pinned converter and quantizer, the same BF16 reference, 
 Q4_0 saves 50,012,160 bytes versus Q4_K_M and costs 0.139587 additional holdout mean KLD. Both labels describe a nominal family. These results give a concrete reason to preserve automatic family preference and offer an explicit override for checkpoints trained for a specific representation.
 
 Fully protected groups are omitted from shape checks and discovery. A source with every tensor protected exits before benchmarking or producing candidates. Mixed groups continue to use the assignable subset for compatibility, while construction checks the entire protected payload set.
+
+Size-only final export reuse is disabled when a prepared source or freeze selector is configured. Benchmark and clone evidence use the source and preservation policy identity. External reference links denote the external artifact and do not assert local preservation.
