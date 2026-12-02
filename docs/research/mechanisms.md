@@ -30,3 +30,5 @@ Full General measurements reach the scientific archive, including failed hypothe
 The optional shared new-request allowance covers late contextual rescue and restoration. A compatible cached observation uses no allowance. Earlier anomaly and synergy stages keep their own controls. Restoration is disabled by default. See the [Phase 4 campaign](phase4.md) for timed execution, success conditions, and limitations.
 
 The [PR #20 Phase 3 record](anchors-preservation-phase3.md) describes the independent candidate ceiling, the bounded production experiment, and the representation dependencies for native mixed-precision carriers and alternate primary references.
+
+The [Phase 4 selection record](anchors-preservation-phase4.md) shows why gate diagnostics need predicted and measured lines separately. Its one-shot opt-in confirmation recovered a near miss while preserving both eligibility and measured acceptance.

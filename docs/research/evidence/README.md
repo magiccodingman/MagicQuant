@@ -11,3 +11,5 @@ The version 1 research records preserve model, artifact, evaluation and implemen
 - [Phase 2 anchor-science observations](anchor-preservation-phase2-observations.json) record the packed Qwen finalist panel, Gemma transfer and dual objectives, and the bounded LFM3 measurements.
 
 - [Phase 3 production qualification](anchor-preservation-phase3-observations.json) records the matched and native-policy Gemma runs, packed oracle and ordinary pipeline, fresh confirmations, and practical comparisons.
+
+- [Phase 4 selection and reference observations](anchor-preservation-phase4-observations.json) records all ten eligibility decisions, verified physical results, the matched production replay, and the reference token mismatch.

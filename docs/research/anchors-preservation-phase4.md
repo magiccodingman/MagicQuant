@@ -36,3 +36,13 @@ A retrospective threshold of reported KLD standard error at least half the mean 
 ## Subsequent authoritative GGUF initiative
 
 Track the owner-provided [LFM3-VL-2B QAD example](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/blob/main/LFM3-VL-2B-QAD-Q4_0.gguf) for a separate initiative. Investigate authoritative packed sources, exact source anchors, original-payload restoration, selective further compression, and projector compatibility there. Keep assignment learning, authoritative numerical inputs, evaluation-only artifacts and numerical weight transplantation distinct. Phase 4 does not begin those implementations or qualify that model.
+
+## Matched production and fresh outcome
+
+The Phase 4 Q4_K_M arm completed at 46 physical dispatches with no failures or denials. The Phase 3 Q4_K_M control used 44 and the Q8 control used 48. The challenger produced 18 compatible observations and three curated artifacts, compared with 17 and two in its Q4 control. All three native reference-logit digests matched the Q4 control. The prospective near miss was selected once, confirmed at 882,885,408 bytes and 0.026062 KLD, and accepted against a measured line of 0.027314. It improved the Q4 arm's best result under a 900 MB cap. The Q8 control had a better point under the tighter 850 MB cap. Wall times were 573, 521 and 497 seconds respectively in their separate cold runs, so two net additional dispatches are the direct cost comparison.
+
+Fresh Phase 4 text confirmed BF16 KLD of 0.025061 for the rescue and 0.035868 for stock Q4_K_M. The smaller Q8-discovered hybrid measured 0.022817 on the same separate fresh panel. This justifies retaining confirmation as an experiment for an otherwise empty interior queue. It supplies no basis for making that probe a default.
+
+The isolated local Q4_0 objective measured 0.127087 KLD for the BF16 construction source, 0.151177 for the rescue, and 0.163257 for stock Q4_K_M. BF16-relative scoring measured 0.023457 and 0.033229 for the two candidates on the same audit corpus. The local Q4 reference and BF16 generated identical sequences of 2,048 token IDs. The official GGUF differed from the BF16 sequence at 2,022 positions. This direct corpus check confirms that relying on architecture and vocabulary size alone would accept an unsafe primary-reference substitution.
+
+The implementation is qualified as a preservation and selection foundation for subsequent authoritative GGUF research. Production mixed native anchors, exact native restoration and independent primary references remain separate implementation work.
