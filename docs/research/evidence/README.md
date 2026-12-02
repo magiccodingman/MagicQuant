@@ -4,3 +4,4 @@ The version 1 research records preserve model, artifact, evaluation and implemen
 
 - [Phase 3 observations](phase3-observations.json) records the scheduler comparison, finalized restoration evidence, Qwen context, and FFN analogue.
 - [Staging and pruning retrospective](phase3-retrospective.json) records the prior stored population and the replay of recorded removals.
+- [Phase 4 observations](phase4-observations.json) records live restoration, request counts, three fresh-text audit panels, matched scheduling and persisted evidence reuse.

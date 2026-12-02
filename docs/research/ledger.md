@@ -36,4 +36,5 @@ Composition probes did not justify a generic synergy gain. A context-derived poi
 
 - Optional autonomous donor restoration uses a measured low-bit interval and full benchmark requests. The scope is one interval and capped singles and pairs. Stock reconstruction is checked before any swap is attributed to the stock recipe.
 - Live evidence fingerprints retain numerical routing and exclude raw hardware-probe durations. A crossover derived from timing remains part of identity because it changes dispatch.
+- A production LFM3 IQ3_S embeddings-plus-KV candidate saved 24,076,288 bytes and reduced General KLD by 0.032029. It beat the byte-identical stock rebuild on all four fresh articles. A second pair achieved the best KLD under 900 MB. Phase 4 repeated the scheduling benefit with matching artifacts, quality and stable evidence identities.
 - The Phase 3 rollback checkpoint is `e1de353039e0cfa1d85b37574547ff3bd551c596`. Results and open qualification questions are tracked in the [Phase 4 campaign](phase4.md).
