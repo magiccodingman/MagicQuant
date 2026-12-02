@@ -421,5 +421,6 @@ public sealed class ResolvedCustomBaselineSpec
 public sealed class RuntimeHardwareConfig
 {
     public int? BenchmarkGpuIndex { get; set; }
+    public bool ExperimentalScratchOverlap { get; set; }
     public Dictionary<int, double> GpuMemoryLimitsGb { get; set; } = new();
 }

@@ -525,7 +525,12 @@ public class QuantizationService
                     ? ScratchArtifactKind.ExternalBaselineNormalizedSample
                     : ScratchArtifactKind.QuantizedSample;
 
-            await using var lease = await _scratchStorage.AcquireAsync(leaseKind, modelName, ct: ct);
+            long reservationBytes = Config.Current.Hardware.ExperimentalScratchOverlap &&
+                                    leaseKind == ScratchArtifactKind.QuantizedSample
+                ? checked(new FileInfo(inputPath).Length * 2)
+                : 0;
+            await using var lease = await _scratchStorage.AcquireAsync(leaseKind, modelName, ct: ct,
+                reservationBytes: reservationBytes);
             string benchmarkModelPath = lease.GgufPath;
             var stageMilliseconds = new Dictionary<string, double>(StringComparer.Ordinal)
             {
@@ -599,6 +604,7 @@ public class QuantizationService
                     _cpuQuantLock.Release();
                 }
 
+                await lease.PublishForEvaluationAsync(ct);
                 AnsiConsole.MarkupLine($"[yellow]Benchmarking:[/] {Markup.Escape(modelName)}");
 
                 // Freeze the verified external map before taking measurement identity. The

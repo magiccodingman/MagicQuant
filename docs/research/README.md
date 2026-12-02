@@ -9,4 +9,5 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Measurement evidence](../measurement-evidence.md) defines reusable artifact and evaluation identity.
 - [Discovery search](../discovery-search.md) documents pruning, contextual rescue, and measured versus curated frontiers.
 - [Discovery lab](../discovery-lab.md) documents exact maps, factorial probes, and replay.
+- [Scratch overlap](scratch-overlap.md) records the bounded writer and residency design.
 - [Hardware handoff](../discovery-handoff.md) preserves the original implementation and experiment sequence.

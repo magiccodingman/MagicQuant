@@ -130,6 +130,9 @@ hardware:
   # device visibility in the launch environment for calibration and tools too.
   benchmark_gpu_index:
 
+  # Opt-in single-root overlap for ordinary quantized samples.
+  experimental_scratch_overlap: false
+
   # Optional per-GPU usable VRAM limits in GB.
   # Leave empty for automatic/default llama.cpp placement.
   # When provided and a benchmark slot uses multiple GPUs, MagicQuant will pass
