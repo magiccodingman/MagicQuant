@@ -25,3 +25,14 @@ An additive policy receives only the packed source and single-axis observations.
 Preservation builds check protected type, shape, SHA-256, companion scales and runtime options before publication. Exact-map paths reject conflicting overrides. Clone, export and cached outputs carry preservation evidence. Inventory-only reads cannot satisfy that evidence. A fully frozen source exits before numerical search. Physical benchmark reuse retains live route identity, and reference logits remain artifact and corpus scoped. Cross-route reuse is deferred pending proof of the successful route and fallback. Shared scratch cleanup checks per-process ownership, while aggregate process-wide reservations remain unsupported across processes. The optional single-root overlap behavior remains unchanged. Lower-anchor damage and variance decisions retain their established gates. Absolute KLD and signed changes remain separate.
 
 The bounded carrier-local and oracle results do not justify a default secondary-context probe, wider rescue budget, or a global pruning relaxation. Keep independent runtime activation parity, external primary references, exact native anchors and broad multi-objective selection as explicitly tracked follow-ups.
+
+### Implementation landmarks
+
+| Contract | Implementation and evidence |
+| --- | --- |
+| Model and preservation scope | `MagicQuantModelId.GetRunModelIdAsync` includes the prepared artifact checksum and normalized freeze formats. `BenchmarkEvidenceService` includes the active preservation policy in recipe identity. |
+| Protected construction | `QuantizationService.ApplyProtectedOverrides` enforces encoded type before dispatch. `EnsureProtectedOutputMatches` compares payload and runtime options. The packed integration tests cover forbidden mutations, exact clone, export, stale markers and certified reads. |
+| Context and recipes | `BaselineQuants` and `RuntimeSearchSpace` retain a resolved named reference for inherited states. `CombinationDatabasePathService` separates the anchor and explicit family ceiling. |
+| Absolute and signed metrics | `BenchmarkService` uses absolute reference KLD and rejects invalid candidate metrics. `analyze_anchor_panel.py` and `replay_packed_axes.py` retain signed differences in compatible observations. |
+| Budget and cleanup | The late pipeline budget is per-run and accessed by serialized selection stages. Scratch stale cleanup checks PID and start-time identity. Cross-process capacity bookkeeping is outside the contract. |
+| Output and compatibility | `HybridArtifactExportService` emits reconstruction maps and measured frontier evidence. Gemma shape fallbacks are witnessed through resolved maps, and tied embeddings use the text-only architecture profile. |

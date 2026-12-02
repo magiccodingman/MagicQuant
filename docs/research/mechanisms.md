@@ -28,3 +28,5 @@ The [selection integration](../../src/MagicQuant/Services/PredictionGuidedHybrid
 Full General measurements reach the scientific archive, including failed hypotheses with valid measurements. Release spacing and dominance still apply. Single-pass General truth is the activation evidence within the campaign. A disjoint held-out corpus remains necessary to measure generalization. The optional [exact-map lab](../discovery-lab.md#stage-conditional-restoration) covers structural and exception-tensor assignments outside the production group vocabulary.
 
 The optional shared new-request allowance covers late contextual rescue and restoration. A compatible cached observation uses no allowance. Earlier anomaly and synergy stages keep their own controls. Restoration is disabled by default. See the [Phase 4 campaign](phase4.md) for timed execution, success conditions, and limitations.
+
+The [PR #20 Phase 3 record](anchors-preservation-phase3.md) describes the independent candidate ceiling, the bounded production experiment, and the representation dependencies for native mixed-precision carriers and alternate primary references.
