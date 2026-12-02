@@ -85,4 +85,34 @@ public sealed class DiscoveryAnchorPolicyTests
             Assert.Equal(identity.Scheme, operation.SchemeName);
         }
     }
+
+    [Fact]
+    public void Preservation_rejects_repacked_bytes_removed_companions_and_changed_runtime_options()
+    {
+        const string Weight = "blk.0.weight";
+        const string Scale = "blk.0.scale";
+        var weight = new ProtectedTensor("NVFP4", "64,1", 36, "unchanged");
+        var scale = new ProtectedTensor("F32", "1", 4, "scale");
+        var options = System.Text.Json.JsonSerializer.SerializeToElement(new { activation = true });
+        var source = new GgufTensorReadResult
+        {
+            ProtectedTensors = new() { [Weight] = weight, [Scale] = scale },
+            ProtectedOptions = options
+        };
+        var output = new GgufTensorReadResult
+        {
+            ProtectedTensors = new(source.ProtectedTensors),
+            ProtectedOptions = options
+        };
+        QuantizationService.EnsureProtectedOutputMatches(source, output);
+
+        output.ProtectedTensors[Weight] = weight with { Sha256 = "different" };
+        Assert.Throws<InvalidOperationException>(() => QuantizationService.EnsureProtectedOutputMatches(source, output));
+        output.ProtectedTensors[Weight] = weight;
+        output.ProtectedTensors.Remove(Scale);
+        Assert.Throws<InvalidOperationException>(() => QuantizationService.EnsureProtectedOutputMatches(source, output));
+        output.ProtectedTensors[Scale] = scale;
+        output.ProtectedOptions = System.Text.Json.JsonSerializer.SerializeToElement(new { activation = false });
+        Assert.Throws<InvalidOperationException>(() => QuantizationService.EnsureProtectedOutputMatches(source, output));
+    }
 }

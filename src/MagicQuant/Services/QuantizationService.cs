@@ -1784,14 +1784,7 @@ public class QuantizationService
         try
         {
             var actual = await _ggufMetadataReader.ReadAsync(output, workingDirectory, ct, protectedNames: expected.Keys.ToArray());
-            foreach (var (name, tensor) in expected)
-            {
-                if (!actual.ProtectedTensors.TryGetValue(name, out var match) || tensor != match)
-                    throw new InvalidOperationException($"Quantizer failed to preserve protected tensor '{name}' ({tensor.Scheme}).");
-            }
-
-            if (!JsonElement.DeepEquals(source.ProtectedOptions, actual.ProtectedOptions))
-                throw new InvalidOperationException("Quantizer changed per-tensor options for protected GGUF tensors.");
+            EnsureProtectedOutputMatches(source, actual);
 
             await File.WriteAllTextAsync(logPath + ".preservation.json",
                 JsonSerializer.Serialize(new { Formats = Config.FreezeFormats, Tensors = expected, Options = source.ProtectedOptions }), ct);
@@ -1801,6 +1794,18 @@ public class QuantizationService
             await HardDeleteHelper.DeleteFileIfExistsAsync(output);
             throw;
         }
+    }
+
+    internal static void EnsureProtectedOutputMatches(GgufTensorReadResult source, GgufTensorReadResult output)
+    {
+        foreach (var (name, tensor) in source.ProtectedTensors)
+        {
+            if (!output.ProtectedTensors.TryGetValue(name, out var match) || tensor != match)
+                throw new InvalidOperationException($"Quantizer failed to preserve protected tensor '{name}' ({tensor.Scheme}).");
+        }
+
+        if (!JsonElement.DeepEquals(source.ProtectedOptions, output.ProtectedOptions))
+            throw new InvalidOperationException("Quantizer changed per-tensor options for protected GGUF tensors.");
     }
 
     private static string ResolveTypeSelector(ConcreteTensorOverride item) =>
