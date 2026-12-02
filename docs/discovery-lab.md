@@ -167,3 +167,9 @@ python scripts/discovery_lab.py archive-ceilings --archive magicquant.measured-f
 ```
 
 The query minimizes measured KLD with actual file sizes. It exposes the best observation in measured, policy-frontier, pre-spacing, and curated views. A missing field in a legacy archive produces an unavailable view. A present view with no eligible rows returns an empty result. Winners retain their measurement identity, selection flags, and recorded elimination links where present.
+
+## Propose bounded structural donor changes
+
+The [research helper](../scripts/structural_proposals.py) ranks exact-map changes by estimated payload bytes. Supply complete incumbent and donor maps for the same tensor universe, a payload estimate for each implicated tensor/type pair, the model's block count, and explicit minimum, maximum, target and request cap. A shared set of known map identities avoids proposing the same complete assignment twice. It considers each matching tensor family and its early, middle and late bands, retaining protected high-precision assignments.
+
+Use the exact-map builder and confirm the produced tensor assignments. The produced file length decides hard-ceiling eligibility. These proposals are a research input. Ordinary pipeline configurations retain their existing controls. See the [Phase 5 campaign](research/phase5.md) for measured stopping decisions and held-out comparisons.
