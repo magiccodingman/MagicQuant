@@ -60,9 +60,9 @@ def score(policy, actual):
               for row in policy["predictions"]
               if tuple(row["pair"]) in actual and "BF16" not in row["pair"]]
     return {"oracle_measurements": len(actual), "paired_predictions": len(errors),
-            "size_mae_bytes": mean(error[0] for error in errors),
-            "max_size_error_bytes": max(error[0] for error in errors),
-            "kld_mae": mean(error[1] for error in errors), "caps": outcomes}
+            "size_mae_bytes": mean(error[0] for error in errors) if errors else None,
+            "max_size_error_bytes": max((error[0] for error in errors), default=None),
+            "kld_mae": mean(error[1] for error in errors) if errors else None, "caps": outcomes}
 
 
 def main():
