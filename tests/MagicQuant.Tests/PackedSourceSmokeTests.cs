@@ -9,16 +9,20 @@ namespace MagicQuant.Tests;
 
 public sealed class PackedSourceFactAttribute : FactAttribute
 {
-    public PackedSourceFactAttribute()
+    public PackedSourceFactAttribute(bool requiresModel = true)
     {
-        if (Environment.GetEnvironmentVariable("MQ_SMOKE_PACKED_SOURCE") == null)
-            Skip = "Set MQ_SMOKE_PACKED_SOURCE and the prepared runtime and llamacpp binary paths.";
+        if (Environment.GetEnvironmentVariable("MQ_SMOKE_RUNTIME_ROOT") == null ||
+            Environment.GetEnvironmentVariable("MQ_SMOKE_OUTPUT") == null)
+            Skip = "Set MQ_SMOKE_RUNTIME_ROOT and MQ_SMOKE_OUTPUT for GGUF fixtures.";
+        else if (requiresModel && (Environment.GetEnvironmentVariable("MQ_SMOKE_PACKED_SOURCE") == null ||
+                                  Environment.GetEnvironmentVariable("MQ_SMOKE_LLAMA_BIN") == null))
+            Skip = "Set MQ_SMOKE_PACKED_SOURCE and MQ_SMOKE_LLAMA_BIN for the prepared-model build.";
     }
 }
 
 public sealed class PackedSourceSmokeTests
 {
-    [PackedSourceFact]
+    [PackedSourceFact(requiresModel: false)]
     public async Task Mixed_packed_formats_protect_companions_and_reject_ambiguous_metadata()
     {
         var python = new PythonManager(Environment.GetEnvironmentVariable("MQ_SMOKE_RUNTIME_ROOT")!);

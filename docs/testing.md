@@ -71,3 +71,5 @@ PR CI runs these checks on both operating systems. [Release documentation](relea
 The `Secret scan` CI job runs a checksum-pinned Gitleaks binary on full fetched history and the current tree. On Linux x64 run `python3 scripts/scan_secrets.py`. Reports redact candidate credentials. `.gitleaks.toml` retains default detectors and narrowly allows only the exact known tensor-name test fixture; do not suppress whole directories to silence new findings.
 
 A scanner is one check, not proof that every kind of sensitive information is absent. Review changes for private model names, personal paths, datasets, and credentials too. Git history preserves deleted files and author metadata. If a real credential is found, rotate it before planning any history rewrite.
+
+The mixed-packed GGUF fixture uses tiny synthetic MXFP4 and NVFP4 payloads. Set `MQ_SMOKE_RUNTIME_ROOT` to a prepared runtime with the pinned Python GGUF reader and `MQ_SMOKE_OUTPUT` to writable scratch. Filter tests by `Mixed_packed_formats`. The real packed build additionally needs `MQ_SMOKE_PACKED_SOURCE` and `MQ_SMOKE_LLAMA_BIN`.
