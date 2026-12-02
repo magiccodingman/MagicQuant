@@ -559,8 +559,19 @@ public sealed class PredictionGuidedHybridSelectionService
         if (region == null)
             return ([], [new { status = "no eligible measured region" }]);
 
+        var activationTime = System.Diagnostics.Stopwatch.StartNew();
         var measured = new List<BenchmarkSnapshotRecord>();
-        var attempts = new List<object>();
+        var attempts = new List<object>
+        {
+            new
+            {
+                incumbent = ToAnchorLog(region.Incumbent),
+                ceiling = ToAnchorLog(region.Ceiling),
+                candidateGroups = region.Swaps.Count,
+                proposalOrder = region.Swaps.Select(x => new
+                    { group = x.Group.Name, donor = x.Donor.CanonicalKey }).ToArray()
+            }
+        };
         var constructionKeys = new Dictionary<string, string>(StringComparer.Ordinal);
         var knownRequests = priorConditional.Append(region.Incumbent).Append(region.Ceiling)
             .Where(x => x.IsMaterializedTensorMapped && !x.IsExternalPureBaseline)
@@ -657,8 +668,11 @@ public sealed class PredictionGuidedHybridSelectionService
                 Math.Abs(rebuild.Kld - region.Incumbent.Kld) > 1e-9 ||
                 Math.Abs(rebuild.Ppl - region.Incumbent.Ppl) > 1e-9)
             {
-                attempts.Add(new { status = "stock incumbent rebuild equivalence not established",
-                    incumbent = ToAnchorLog(region.Incumbent) });
+                attempts.Add(new
+                {
+                    status = "stock incumbent rebuild equivalence not established",
+                    elapsedSeconds = activationTime.Elapsed.TotalSeconds
+                });
                 return (measured, attempts);
             }
         }
@@ -679,12 +693,11 @@ public sealed class PredictionGuidedHybridSelectionService
                 await EvaluateAsync(region.Apply(seed.Swap, swap), "pair");
         }
 
-        attempts.Insert(0, new
+        attempts.Add(new
         {
-            incumbent = ToAnchorLog(region.Incumbent),
-            ceiling = ToAnchorLog(region.Ceiling),
-            candidateGroups = region.Swaps.Count,
-            expanded = seed.Snapshot != null
+            expanded = seed.Snapshot != null,
+            promisingSingles = singles.Count,
+            elapsedSeconds = activationTime.Elapsed.TotalSeconds
         });
         return (measured, attempts);
     }
