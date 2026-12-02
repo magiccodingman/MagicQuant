@@ -72,9 +72,10 @@ logs, and the quantization recipe contract does not change.
 - Snapshot retrieval requires exact active imatrix identity, including explicit
   imatrix-off. A configured but unrecorded active imatrix yields no snapshot.
   Snapshot domains are exact; Code/Math cannot stand in for General.
-- Recorded evidence reads validate current source, recipe, corpus, references and
-  toolchain under the recorded execution/CPU policy. Offline diagnostics need not
-  rediscover GPU scheduling. An explicit known imatrix hash can select a recorded
+- Evidence reads validate current source, recipe, corpus, references and toolchain.
+  Once the live execution plan is available, the archive and training snapshot
+  readers use its numerical routing identity. Offline tools can read the recorded
+  context without rediscovering GPU scheduling. An explicit known imatrix hash can select a recorded
   bucket without the original calibration file inside the diagnostic read scope;
   live search also checks the active imatrix application policy, and new execution
   still needs bytes. The diagnostic scope never relaxes new-run cache matching.

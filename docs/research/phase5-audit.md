@@ -13,3 +13,11 @@ The review starts from the Phase 4 checkpoint `d9afbd4` and the current PR base.
 | Concurrent workloads | Reservation counters are process-local. The campaign qualified one visible GPU, and does not establish cross-process resource accounting or multi-slot numerical parity. | Future qualification |
 | Calibration, screening and residual ranking | Preserve independent results and negative controls. No default promotion. | Research |
 | Compatibility | Retain control YAML, CLI defaults, package smoke, configuration schema and existing clone and lab paths. | Enabled compatible defaults |
+
+## Reviewed boundaries
+
+- Candidate selection filters eligibility before taking a bounded SQL window. Prediction diagnostics distinguish raw scoring from projected ordering and separate fit rows from forward validation.
+- Isolation damage and bad-trade decisions still use the existing thresholds. A near-zero PPL denominator is available as evidence for scoped investigation, with no global floor or implicit reinstatement.
+- Restoration requires a measured region, complete learned maps, exact request deduplication and a valid quality measurement before pair expansion. A skipped or failed request is not a quality observation. The shared allowance applies to late rescue and restoration, while ordinary search and earlier anomaly stages keep their own controls.
+- The measured archive and curated exports answer different questions. Scientific results remain available even when release spacing makes an older or cheaper artifact the better menu entry.
+- The pinned current main branch is `700c5e8eeaff17c3d69bbcbafa9fe0ea9c8d452f`. A merge-tree dry run checks file-level integration without creating a merge commit. The PR remains a draft.
