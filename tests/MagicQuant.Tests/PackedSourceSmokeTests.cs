@@ -134,6 +134,12 @@ public sealed class PackedSourceSmokeTests
                 Assert.Contains("changes protected tensor", error.Message);
                 Assert.False(File.Exists(violation));
             }
+
+            await File.WriteAllTextAsync(export, "stale bytes with a success marker");
+            Assert.True(File.Exists(export + ".success.json"));
+            await quantizer.BuildExportArtifactAsync(HybridQuant.CreatePureBaseline(BaselineQuants.DiscoveryAnchor), export);
+            var repaired = await reader.ReadAsync(export, root, protectedNames: source.ProtectedTensors.Keys);
+            QuantizationService.EnsureProtectedOutputMatches(source, repaired);
         }
         finally
         {

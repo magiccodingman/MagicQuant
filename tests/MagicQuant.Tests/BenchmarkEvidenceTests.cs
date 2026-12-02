@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MagicQuant.Services;
+using MagicQuant.Configuration;
 using Microsoft.EntityFrameworkCore;
 using MQ.DB;
 using MQ.DB.Data;
@@ -30,6 +31,30 @@ public sealed class BenchmarkEvidenceTests
         Assert.NotNull(reused);
         Assert.Equal(written.Evidence!.IdentityHash, reused.Evidence!.IdentityHash);
         Assert.Equal(0.02, reused.Perplexity["general"].Kld);
+    }
+
+    [Fact]
+    public async Task Anchor_changes_derived_context_while_unchanged_physical_inputs_stay_reusable()
+    {
+        var previous = Config.Current;
+        try
+        {
+            Config.Load(MagicQuantYamlConfig.CreateDefault());
+            using var fixture = await EvidenceFixture.CreateAsync();
+            await fixture.WriteMeasurementAsync();
+            var defaultContext = CombinationDatabasePathService.GetFileName();
+
+            var alternate = MagicQuantYamlConfig.CreateDefault();
+            alternate.Discovery.AnchorBaseline = "Q4_0";
+            Config.Load(alternate);
+            Assert.EndsWith("_anchor-Q4_0.duckdb", CombinationDatabasePathService.GetFileName());
+            Assert.NotEqual(defaultContext, CombinationDatabasePathService.GetFileName());
+            Assert.NotNull(await fixture.ReadAsync());
+
+            alternate.Source.FreezeFormats = ["NVFP4"];
+            Assert.Null(await fixture.ReadAsync());
+        }
+        finally { Config.Load(previous); }
     }
 
     [Theory]

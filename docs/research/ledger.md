@@ -46,3 +46,7 @@ The fifth phase qualified 36 unique LFM3 artifacts on one frozen three-domain pr
 ## Configurable discovery anchors and source preservation
 
 See the [follow-up campaign](anchors-preservation.md) for the independent anchor and preservation controls, the packed Qwen payload verification, and the gated Gemma QAT inputs.
+
+## Anchor science and preservation optimization, phase 2
+
+The [campaign record](anchors-preservation-phase2.md) preserves the Phase 1 and main checkpoints, documents certified packed-output enforcement, and records the two-tensor Qwen oracle and the matched Gemma transfer panel.
