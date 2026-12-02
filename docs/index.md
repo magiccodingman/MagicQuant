@@ -1,6 +1,6 @@
 # Using and developing MagicQuant
 
-Start with the [project briefing and quick start](../README.md). These guides describe the application; the [research wiki](../wiki/index.md) explains its measurement and selection methodology.
+Start with the [project briefing and quick start](../README.md). These guides describe the application; the [research wiki](../wiki/index.md) explains its measurement and selection methodology. The [campaign research index](research/README.md) tracks experiments, mechanism rationale, and open questions.
 
 - [Setup](setup.md): NuGet installation, toolchain preparation, source builds, troubleshooting.
 - [Configuration](configuration.md): YAML profile, CLI overrides and path rules.

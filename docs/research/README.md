@@ -1,0 +1,12 @@
+# MagicQuant research
+
+MagicQuant looks for useful size and fidelity trade-offs. Model and architecture can determine whether an opportunity exists. Conditional mechanisms earn their place through bounded probes, confirmation, and measured costs.
+
+Start with the [application guides](../index.md) for usage and the [research wiki](../../wiki/index.md) for methodology and published examples.
+
+- [Consolidated ledger](ledger.md) tracks findings, implementation status, negative outcomes, and open questions.
+- [Research record template](record-template.md) defines the evidence needed to continue a campaign.
+- [Measurement evidence](../measurement-evidence.md) defines reusable artifact and evaluation identity.
+- [Discovery search](../discovery-search.md) documents pruning, contextual rescue, and measured versus curated frontiers.
+- [Discovery lab](../discovery-lab.md) documents exact maps, factorial probes, and replay.
+- [Hardware handoff](../discovery-handoff.md) preserves the original implementation and experiment sequence.
