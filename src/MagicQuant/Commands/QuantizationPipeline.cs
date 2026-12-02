@@ -113,6 +113,21 @@ public class QuantizationPipeline : ICommand
         string q8QuantizationKey = BaselineQuants.DiscoveryAnchor.Names[0];
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         var bf16ModelGgufPath = await quantizationService.EnsureBaseModelFileAsync(true);
+        IReadOnlyCollection<string> frozenNames = [];
+        var freezeFormats = Config.FreezeFormats;
+        if (freezeFormats.Length > 0)
+        {
+            var source = await new GgufMetadataReader(pyManager).ReadAsync(
+                bf16ModelGgufPath, new ModelArtifactPathService().GgufDir,
+                MagicQuant.Runtime.RunCancellation.Token, freezeFormats: freezeFormats);
+            frozenNames = source.ProtectedTensors.Keys;
+            AnsiConsole.WriteLine($"Source preservation protects {frozenNames.Count:N0} of {source.TensorNames.Count:N0} tensors including scale dependencies.");
+            if (frozenNames.Count > 0 && frozenNames.Count == source.TensorNames.Count)
+            {
+                AnsiConsole.WriteLine("Every source tensor is protected. Discovery has no eligible transformations.");
+                return;
+            }
+        }
 
         var sidecarService = new ModelSidecarArtifactService(pyManager);
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
@@ -237,7 +252,7 @@ public class QuantizationPipeline : ICommand
 
         var compatibilityService = new ModelCompatibilityService(pyManager);
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        await compatibilityService.RunCompatibilityCheckAsync(bf16ModelGgufPath);
+        await compatibilityService.RunCompatibilityCheckAsync(bf16ModelGgufPath, frozenNames);
 
         // Compatibility must not be allowed to silently downgrade the live policy flags for the
         // remainder of the pipeline run. Re-assert them here as a final safeguard.
@@ -767,6 +782,9 @@ public class QuantizationPipeline : ICommand
         AnsiConsole.MarkupLine("  [green]--model-dir[/]    Path to the model directory containing .safetensors files (Optional if set in YAML)");
         AnsiConsole.MarkupLine("  [green]--magic-quant-root[/]    Isolated runtime root containing MagicQuant_SQLite.db and shared runtime assets (Optional)");
         AnsiConsole.MarkupLine("  [green]--recheck-hardware-probe[/]    Force hardware/Q8 probe and update cached plan in SQLite (Optional)");
+        AnsiConsole.WriteLine("  --anchor-bit-range <family> or --anchor-baseline <name>   Select an opt-in discovery anchor.");
+        AnsiConsole.WriteLine("  --source-gguf <path>   Use a prepared GGUF as construction and evaluation source.");
+        AnsiConsole.WriteLine("  --freeze-formats <types>   Preserve GGUF formats and their companion scales, comma separated.");
         AnsiConsole.MarkupLine("  [green]--use-imatrix[/]    Enable imatrix acquisition/build and allow imatrix-required search candidates (Optional)");
         AnsiConsole.MarkupLine("  [green]--allow-high-precision-hybrids[/]    Keep BF16/F16 explicit group candidates in final surviving combos (Optional, default false)");
         AnsiConsole.MarkupLine("  [green]--imatrix-force-rebuild[/]    Delete/rebuild canonical imatrix artifacts before run (Optional)");

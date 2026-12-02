@@ -43,6 +43,18 @@ paths:
   # Folder name created under the current model's MagicQuant directory for durable external/custom GGUF downloads.
   external_baseline_cache_dir_name: ExternalBaselines
 
+discovery:
+  # Unset keeps Q8_0 and the existing baseline roles.
+  # Set a nominal family or choose a specific built-in baseline.
+  anchor_bit_range:
+  anchor_baseline:
+
+source:
+  # Optional prepared GGUF used for construction and evaluation.
+  gguf_path:
+  # Match encoded GGUF types. Matched payloads and companion scales are immutable.
+  freeze_formats: []
+
 flags:
   # Whether MagicQuant should use an imatrix when supported and configured.
   use_imatrix: false

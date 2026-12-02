@@ -273,7 +273,7 @@ public class BenchmarkService
             ct: ct);
         if (plan == null)
         {
-            AnsiConsole.MarkupLine("[yellow]Execution-plan cache miss:[/] full Q8 probe will run.");
+            AnsiConsole.MarkupLine($"[yellow]Execution-plan cache miss:[/] full {Markup.Escape(normalizedQuantizationKey)} probe will run.");
             return false;
         }
 

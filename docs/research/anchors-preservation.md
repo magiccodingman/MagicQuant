@@ -27,3 +27,21 @@ Write P for the evaluation reference, Q for the discovery anchor, and R for a ca
 A pinned llama.cpp conversion of the calibrated Qwen3 1.7B checkpoint produced 196 NVFP4 tensors and 392 companion scales. An explicit Q4_0 carrier retained all 588 protected payloads, while changing two eligible BF16 tensors. The GGUF decreased from 2,043,860,608 to 1,229,483,648 bytes. On eight holdout chunks, reference-relative mean KLD was 0.004939 ± 0.000191. These figures measure the tested recipes on the pinned ROCm route.
 
 Both Google Gemma 3 1B IT QAT inputs returned HTTP 401 without authorized Hugging Face credentials. The explicit Q4_0 policy can be exercised with LFM3, while QAT-target comparisons require the actual Gemma inputs. Arbitrary external or exact-map discovery anchors are future work.
+
+### Packed conversion and exact-map validation
+
+The separate reverse-layout verifier recovered all 1,409,286,144 FP4 codes and 88,080,384 block-scale codes from the GGUF. It also verified the 392 scalar companions against the float32 inverse of each compressed-tensors global scale. This proves representational recovery for this checkpoint and the corresponding weight coefficients under that scale convention. It does not establish agreement with the original runtime's activation quantizer or kernels. The opt-in application smoke rebuilt the artifact through the normal export and exact-map paths, checked all protected hashes, and rejected explicit Q8_0 and IQ3_S replacements.
+
+### LFM3 nominal-anchor controls
+
+Each row uses the same pinned converter and quantizer, the same BF16 reference, and separate eight-chunk discovery and holdout text. Perplexity is reported on the held-out paired token set. These controls compare anchors before crediting any hybrid search benefit.
+
+| Anchor | GGUF bytes | Discovery KLD | Holdout KLD | Holdout PPL |
+| --- | ---: | ---: | ---: | ---: |
+| Q8_0 | 1,846,238,560 | 0.005542 | 0.005643 | 24.2554 |
+| Q4_K_M | 1,099,627,872 | 0.114970 | 0.120825 | 25.8978 |
+| Q4_0 | 1,049,615,712 | 0.235019 | 0.260412 | 32.3999 |
+
+Q4_0 saves 50,012,160 bytes versus Q4_K_M and costs 0.139587 additional holdout mean KLD. Both labels describe a nominal family. These results give a concrete reason to preserve automatic family preference and offer an explicit override for checkpoints trained for a specific representation.
+
+Fully protected groups are omitted from shape checks and discovery. A source with every tensor protected exits before benchmarking or producing candidates. Mixed groups continue to use the assignable subset for compatibility, while construction checks the entire protected payload set.
