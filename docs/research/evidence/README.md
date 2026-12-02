@@ -7,3 +7,4 @@ The version 1 research records preserve model, artifact, evaluation and implemen
 - [Phase 4 observations](phase4-observations.json) records live restoration, request counts, three fresh-text audit panels, matched scheduling and persisted evidence reuse.
 
 - [Phase 5 observations](phase5-observations.json) preserve candidate identities, all three unified domain frontiers, per-block metrics and the two practical protocols.
+- [Anchor and preservation observations](anchor-preservation-observations.json) record packed Qwen preservation, Gemma QAT reference comparisons, and matched LFM3 anchor controls.

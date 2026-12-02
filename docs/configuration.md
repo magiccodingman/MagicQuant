@@ -79,3 +79,23 @@ Exports cannot contain the source model/runtime root or overlap protected model 
 Ctrl+C requests cooperative cancellation, stops active native work, and returns status 130. A second Ctrl+C requests immediate OS termination. Process/lease cleanup is cooperative; forced termination or power loss can still require stale-artifact cleanup on the next run.
 
 `hardware.experimental_scratch_overlap` defaults to `false`. When enabled with one effective scratch root, ordinary quantization samples can release the writer after llama.cpp exits and the closed output passes a GGUF header and size check. At most two ordinary sample leases may coexist, each with a free-space reservation based on twice the source GGUF size. The owner retains its unique scratch file through evaluation and persistence. Additional roots and external baseline builds use the existing scheduling path. Use a dedicated scratch root per concurrent MagicQuant process.
+
+## Discovery anchor and prepared GGUF source
+
+Leave both sections unset to keep the ordinary Q8_0 search and native-source evaluation. The anchor and source settings can be used independently.
+
+```yaml
+discovery:
+  anchor_bit_range: 4
+source:
+  gguf_path: /path/to/prepared-model.gguf
+  freeze_formats: [NVFP4, MXFP4]
+```
+
+Start a family-four search with `mq pipeline --config model.yaml --anchor-bit-range 4`. Use `--anchor-baseline Q4_0` to select a specific carrier. A family request uses the existing preferred ordering, so family four normally selects Q4_K_M. A missing family or required imatrix produces an error. A recipe within the selected family can retain intentionally higher-precision assignments.
+
+Use `--source-gguf /path/to/prepared-model.gguf --freeze-formats NVFP4,MXFP4` to search around protected tensor formats. The model directory still supplies the normal metadata and architecture configuration. The prepared GGUF is the construction input and evaluation reference. It must already be loadable by the chosen toolchain. Packed checkpoint conversion and runtime support depend on the format and converter.
+
+A frozen tensor retains its encoded type, shape and bytes, including recognized companion scales and per-tensor GGUF options. Generated assignments inherit these values. Explicit clones that request a conflicting type fail. Fully protected groups leave the search space. A run with every tensor protected stops before benchmarks or candidate construction.
+
+The discovery anchor is the starting carrier, whereas evaluation reference logits establish the fidelity measurements. See the [research record](research/anchors-preservation.md) for supported cases, framework differences, and qualified examples.

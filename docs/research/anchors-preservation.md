@@ -26,7 +26,7 @@ Write P for the evaluation reference, Q for the discovery anchor, and R for a ca
 
 A pinned llama.cpp conversion of the calibrated Qwen3 1.7B checkpoint produced 196 NVFP4 tensors and 392 companion scales. An explicit Q4_0 carrier retained all 588 protected payloads, while changing two eligible BF16 tensors. The GGUF decreased from 2,043,860,608 to 1,229,483,648 bytes. On eight holdout chunks, reference-relative mean KLD was 0.004939 ± 0.000191. These figures measure the tested recipes on the pinned ROCm route.
 
-Both Google Gemma 3 1B IT QAT inputs returned HTTP 401 without authorized Hugging Face credentials. The explicit Q4_0 policy can be exercised with LFM3, while QAT-target comparisons require the actual Gemma inputs. Arbitrary external or exact-map discovery anchors are future work.
+The initial Gemma downloads returned HTTP 401. The owner provided the higher-precision checkpoint and the authenticated Hugging Face session later allowed the pinned official GGUF to be retrieved. Arbitrary external or exact-map discovery anchors are future work.
 
 ### Packed conversion and exact-map validation
 
@@ -50,4 +50,31 @@ Size-only final export reuse is disabled when a prepared source or freeze select
 
 The direct Q4_K_M-to-Q4_0 holdout comparison on LFM3 was 0.345896 mean KLD (reported standard error 0.011087). Subtracting the two BF16-relative values gives 0.139587. The observed difference illustrates why the direct and reference-relative metrics must remain separate.
 
-The pinned Gemma 3 GGUF projection and normalization names fit the existing tensor profile in an offline fixture. Sidecar detection now recognizes an explicit Gemma conditional-generation architecture and vision config without treating Gemma 3 CausalLM as a multimodal model. Physical QAT model compatibility and performance remain gated.
+The pinned Gemma 3 GGUF projection and normalization names fit the existing tensor profile in an offline fixture. Sidecar detection now recognizes an explicit Gemma conditional-generation architecture and vision config without treating Gemma 3 CausalLM as a multimodal model. The actual user-provided checkpoint identifies as text-only Gemma 3 and exposed the false positive in untouched main.
+
+
+### Gemma 3 QAT matched measurements
+
+The higher-precision QAT input is revision `a6692c1945954f4aa39a17b8dfba4a7e62db3d4f`. The official Q4_0 GGUF is revision `d1be121d36172a4b0b964657e2ee859d61138593`. They share all 340 tensor names and shapes. Both the local and official Q4_0 artifacts assign 182 weights to Q4_0 and 157 tensors to F32. The tied token embedding uses Q8_0 locally and F16 in the official artifact. Rebuilding all 340 assignments against the local source reproduced the type map, while all tensor byte hashes differed. Sampled official floating-point values had finer precision than the local BF16-derived values. The two artifacts are separate references.
+
+| Gemma control | GGUF bytes | BF16-reference holdout KLD | Official-reference holdout KLD |
+| --- | ---: | ---: | ---: |
+| Local Q8_0 | 1,069,306,656 | 0.003118 | 0.151107 |
+| Local Q4_K_M | 806,058,528 | 0.039796 | 0.208712 |
+| Local Q4_0 | 720,425,760 | 0.133011 | 0.058696 |
+| Local rebuild with official assignments | 1,003,541,280 | 0.132408 | 0.058628 |
+| Official Q4_0 | 1,003,541,152 | 0.145837 | Self reference |
+
+Each comparison used eight paired 512-token holdout chunks with the same pinned runtime. The ranking depends on which distribution serves as the reference. Q8_0 is closest to the supplied BF16 master. Q4_0 is the closest tested stock recipe to the official deployment distribution. Swapping the F16 embedding alone did little to bridge the remaining difference. The six exact-map attention and FFN probes exercise the same group edits in multiple contexts. Local Q4_0 with a Q4_K_M FFN up/gate transplant improved BF16-reference holdout KLD to 0.094886 while increasing official-reference KLD to 0.119141. This is a local trade-off in one bounded study.
+
+Gemma's nominal Q4_K_M stock recipe produced 117 Q5_0, 14 Q8_0, 13 Q6_K, and 39 Q4_K tensors, alongside 157 F32 tensors. A width of 1,152 fails the 256-element block alignment for many K-format assignments. The pinned quantizer fell back to compatible encodings, which are reflected in the physical donor maps.
+
+A three-prompt greedy CPU smoke exercised integer multiplication, Python string reversal, and the odd word in a list. All outputs were generated successfully and all four tested artifacts missed the multiplication answer. Q4_0 and the official artifact returned a single reversing expression. The official artifact missed the odd-word example. These are diagnostic examples with too little coverage to rank capabilities.
+
+### Packed Qwen discovery and release
+
+Untouched main was run from its recorded commit in a separate workspace after the feature implementation started. It converted the same packed checkpoint and stopped at the first NVFP4 requantization attempt in the default Q8_0 probe. With the new configuration, masking fully protected groups reduced startup from 11 planned samples to 6, including two reused pure measurements. The campaign completed with one curated survivor and a 703-entry reconstruction manifest verified against the exported GGUF. All 588 protected payloads matched their source fingerprints.
+
+The survivor's selection-corpus KLD was 0.004396. Its independently paired holdout KLD was 0.005253, compared with 0.004939 for the matched frozen Q4_0 stock control at the same byte size. The holdout therefore did not confirm the apparent improvement of the released survivor. The packed reference self-comparison reported zero KLD at the log's displayed precision. Protected payloads accounted for 38.8% of full artifact bytes, 83.6% of named tensors including scales, and 69.4% of weight elements. The learned numerical opportunity was confined to the embeddings and output head in the tested search.
+
+See the [compact observations](evidence/anchor-preservation-observations.json) for paired measurements and verified payload counts.
