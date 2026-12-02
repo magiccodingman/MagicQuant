@@ -9,9 +9,11 @@ import re
 from packed_pair_oracle import inventory, metric, run
 
 CARRIERS = ("Q8_0", "Q4_K_M", "Q4_0")
-GROUPS = tuple(map(re.compile, (r"blk\.\d+\.attn_output\.weight",
-                               r"blk\.\d+\.ffn_down\.weight",
-                               r"blk\.\d+\.ffn_(?:gate|up)\.weight")))
+GROUPS = {
+    "attention-output": re.compile(r"blk\.\d+\.attn_output\.weight"),
+    "ffn-down": re.compile(r"blk\.\d+\.ffn_down\.weight"),
+    "ffn-up-gate": re.compile(r"blk\.\d+\.ffn_(?:gate|up)\.weight"),
+}
 
 
 def types(path):
@@ -26,8 +28,11 @@ def build(args):
     if rc:
         raise RuntimeError("Donor quantization failed")
     donor_types = types(donor)
-    carriers = {key: types(args.stocks / f"gemma-qat-{key}.gguf") for key in CARRIERS}
-    edits = [{n: k for n, k in donor_types.items() if group.fullmatch(n)} for group in GROUPS]
+    paths = {key: args.stocks / f"{args.stock_prefix}{key}.gguf" for key in args.carrier or CARRIERS}
+    carriers = {key: types(path) for key, path in paths.items()}
+    groups = args.group or list(GROUPS)
+    edits = [{n: k for n, k in donor_types.items() if GROUPS[group].fullmatch(n)} for group in groups]
+    (args.run / "patches.json").write_text(json.dumps(dict(zip(groups, edits)), indent=2))
     if not all(edits):
         raise RuntimeError("A semantic group was empty")
 
@@ -40,7 +45,7 @@ def build(args):
                 layout.update(patch)
         if not any(mask):
             return {"label": label, "carrier": carrier, "mask": mask,
-                    "path": str(args.stocks / f"gemma-qat-{carrier}.gguf"), "types": layout, "build_seconds": 0}
+                    "path": str(paths[carrier]), "types": layout, "build_seconds": 0}
         target = args.run / (label + ".gguf")
         cmd = [str(args.bin / "llama-quantize")]
         for name, kind in sorted(layout.items()):
@@ -54,7 +59,7 @@ def build(args):
                 "returncode": returncode, "differences": differences}
 
     with ThreadPoolExecutor(max_workers=2) as workers:
-        cells = list(workers.map(cell, product(CARRIERS, product((0, 1), repeat=3))))
+        cells = list(workers.map(cell, product(carriers, product((0, 1), repeat=len(groups)))))
     (args.run / "maps.json").write_text(json.dumps(cells, indent=2))
 
 
@@ -64,7 +69,10 @@ def evaluate(args):
               "--chunks", str(args.chunks), "-ngl", "99", "-t", "8"]
     side = args.run / args.split
     side.mkdir()
-    for key, artifact in (("native", args.source), ("official", args.official)):
+    references = [("native", args.source)]
+    if not args.native_only:
+        references.append(("official", args.official))
+    for key, artifact in references:
         ref = side / f"{key}.logits"
         rc, _ = run(prefix + ["-m", str(artifact), "--kl-divergence-base", str(ref)], side / f"{key}.log")
         if rc:
@@ -91,6 +99,10 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--chunks", default=4, type=int)
     parser.add_argument("--split", default="validation")
+    parser.add_argument("--carrier", action="append", choices=CARRIERS)
+    parser.add_argument("--group", action="append", choices=tuple(GROUPS))
+    parser.add_argument("--stock-prefix", default="gemma-qat-")
+    parser.add_argument("--native-only", action="store_true")
     args = parser.parse_args()
     (build if args.stage == "build" else evaluate)(args)
 

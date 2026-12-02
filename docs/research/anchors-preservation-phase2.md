@@ -13,3 +13,9 @@ Native, external and exact-map discovery anchors remain design candidates. The e
 ## Experimental protocols
 
 The Qwen development grid controls every tensor except the embedding and output head, then verifies all immutable encoded bytes before evaluation. The Gemma panel applies three identical learned Q6_K donor patches in all eight subsets of the three edits across Q8_0, Q4_K_M and Q4_0 carriers. Only observed exact maps are accepted. BF16 and official-deployment reference distributions are measured separately. Signed KLD changes are preserved in the analysis, while absolute KLD and existing production pruning keep their existing semantics.
+
+The archived Gemma sidecars expose a concrete reuse opportunity. For each of General, Code and Math, three distinct reference definitions produced one common byte hash across the three anchor plans. These witnessed outputs were interchangeable by content. Production reuse still requires an authenticated numerical route and artifact identity before skipping work. A future route receipt should bind the successful evaluator arguments, device, split, offload and runtime settings on each domain. It should record fallback separately from requested settings.
+
+The local metadata microbenchmark read the same packed source in interleaved inventory and proof modes. Inventory skipped 792,725,024 protected bytes of hashing per read. Median end-to-end times were 9.700 seconds for inventory and 11.187 seconds for proof across three reads each. Concurrent workloads and Python startup contribute to both estimates.
+
+The [vLLM kernel documentation](https://docs.vllm.ai/en/latest/features/quantization/kernels/) lists fallback paths where weights retain their encoding and activations use a different precision. A suitable independent packed runtime was unavailable in the prepared environment. The phase tests encoded preservation and llama.cpp behavior. Original compressed-tensors activation and runtime parity remain open.
