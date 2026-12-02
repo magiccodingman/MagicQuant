@@ -75,11 +75,13 @@ def packed(root):
             pred = rows[embedding, "BF16"]["kld"] + rows["BF16", head]["kld"] - origin
             pairs.append(dict(pair=r["requested"], bytes=r["bytes"], predicted=pred,
                               observed=r["kld"], residual=r["kld"]-pred))
+    seeds = [dict(pair=r["requested"], bytes=r["bytes"], predicted=r["kld"],
+                  observed=r["kld"], residual=0) for r in measured if "BF16" in r["requested"]]
     caps = []
     for cap in (1_000_000_000, 1_050_000_000, 1_110_000_000, 1_165_000_000, 1_230_000_000,
                 1_300_000_000, 1_500_000_000, 1_800_000_000):
         feasible = [r for r in measured if r["bytes"] <= cap]
-        modeled = [p for p in pairs if p["bytes"] <= cap]
+        modeled = [p for p in pairs + seeds if p["bytes"] <= cap]
         if feasible:
             caps.append(dict(cap=cap, oracle=min(feasible, key=lambda r: (r["kld"], r["bytes"]))["label"],
                              axis_choice=min(modeled, key=lambda p: p["predicted"]) if modeled else None))
@@ -87,7 +89,7 @@ def packed(root):
             "reused": sum("reused" in r for r in development),
             "failures": [r for r in development if "error" in r],
             "measured_frontier": sorted(frontier(measured, ("bytes", "kld")), key=lambda r:r["bytes"]),
-            "axes": pairs, "caps": caps,
+            "axes": pairs, "axis_seed_count": len(seeds), "caps": caps,
             "axis_mae": mean(abs(p["residual"]) for p in pairs) if pairs else None,
             "axis_concordance": concordance([(p["predicted"],p["observed"]) for p in pairs]),
             "confirmation": read_rows(root / "output/qwen-confirmation/requests.jsonl")}
@@ -104,6 +106,9 @@ def main():
             objectives[row["label"]]["official"] = row["kld"][0]
     complete = [r for r in objectives.values() if "official" in r]
     practical_rows = read_rows(root / "evidence/gemma-task-outcomes.jsonl")
+    additional_tasks = root / "evidence/gemma-phase2-task-outcomes.jsonl"
+    if additional_tasks.exists():
+        practical_rows.extend(read_rows(additional_tasks))
     practical = Counter(r["model"] for r in practical_rows)
     correct = Counter(r["model"] for r in practical_rows if r.get("correct"))
     print(json.dumps({
