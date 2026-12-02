@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using MagicQuant.Runtime;
 using MagicQuant.Services;
 using MQ.DB;
 using Xunit;
@@ -6,6 +8,71 @@ namespace MagicQuant.Tests;
 
 public sealed class ScratchStorageServiceTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Native_failure_or_cancellation_releases_writer_and_residence(
+        bool published, bool cancel)
+    {
+        string temp = Directory.CreateTempSubdirectory("mq-native-overlap-").FullName;
+        var oldRoots = Cache.ScratchRoots;
+        var oldRuntime = Cache.MagicQuantDirectory;
+        try
+        {
+            Cache.ScratchRoots = [temp];
+            Cache.MagicQuantDirectory = temp;
+            var storage = new ScratchStorageService();
+            var lease = await storage.AcquireAsync(ScratchArtifactKind.QuantizedSample,
+                "failing", reservationBytes: 4096);
+            await using (lease)
+            {
+                byte[] header = new byte[24];
+                "GGUF"u8.CopyTo(header);
+                await File.WriteAllBytesAsync(lease.GgufPath, published ? header : header[..4]);
+                if (published)
+                    await lease.PublishForEvaluationAsync(default);
+
+                var start = new ProcessStartInfo("dotnet");
+                start.ArgumentList.Add(typeof(ProcessFixture.Program).Assembly.Location);
+                start.ArgumentList.Add(cancel ? "wait" : "fail");
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                var native = new ProcessRunner().RunAsync(start, lease.PrimaryLogPath, (line, _) =>
+                {
+                    if (cancel && line.StartsWith("ready:", StringComparison.Ordinal))
+                        timeout.Cancel();
+                }, timeout.Token);
+                if (cancel)
+                    await Assert.ThrowsAnyAsync<OperationCanceledException>(() => native);
+                else
+                    Assert.Equal(7, (await native).ExitCode);
+
+                Assert.True(File.Exists(lease.GgufPath));
+                if (!published)
+                    await Assert.ThrowsAsync<InvalidDataException>(() => lease.PublishForEvaluationAsync(default));
+            }
+
+            Assert.False(Directory.Exists(lease.LeaseDirectory));
+            await lease.DisposeAsync();
+            using var recovery = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await using var next = await storage.AcquireAsync(ScratchArtifactKind.QuantizedSample,
+                "next", ct: recovery.Token, reservationBytes: 4096);
+            byte[] nextHeader = new byte[24];
+            "GGUF"u8.CopyTo(nextHeader);
+            await File.WriteAllBytesAsync(next.GgufPath, nextHeader);
+            await next.PublishForEvaluationAsync(recovery.Token);
+            await using var other = await storage.AcquireAsync(ScratchArtifactKind.QuantizedSample,
+                "other", ct: recovery.Token, reservationBytes: 4096);
+        }
+        finally
+        {
+            Cache.ScratchRoots = oldRoots;
+            Cache.MagicQuantDirectory = oldRuntime;
+            Directory.Delete(temp, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Multiple_roots_keep_writer_leases_on_the_control_path()
     {
