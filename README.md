@@ -204,7 +204,7 @@ Update with `dotnet tool update --global MagicQuant`. Install an exact release w
 | Install and configure my first campaign | [Setup](https://github.com/magiccodingman/MagicQuant/blob/main/docs/setup.md), [configuration](https://github.com/magiccodingman/MagicQuant/blob/main/docs/configuration.md), and [commands](https://github.com/magiccodingman/MagicQuant/blob/main/docs/commands.md) |
 | Learn from Unsloth and plan storage | [Best practices](https://github.com/magiccodingman/MagicQuant/blob/main/docs/best-practices.md) |
 | Publish a release or clone someone else's | [Manifests and cloning](https://github.com/magiccodingman/MagicQuant/blob/main/docs/manifests-and-cloning.md) |
-| Inspect the research and its assumptions | [Research index](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/index.md) |
+| Inspect the research and its assumptions | [Research index](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/index.md) · [Campaign research ledger](docs/research/README.md) |
 | Add a capability or contribute a fix | [Contributor guide](https://github.com/magiccodingman/MagicQuant/blob/main/CONTRIBUTING.md) |
 
 ## License
