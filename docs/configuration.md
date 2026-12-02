@@ -96,6 +96,6 @@ Start a family-four search with `mq pipeline --config model.yaml --anchor-bit-ra
 
 Use `--source-gguf /path/to/prepared-model.gguf --freeze-formats NVFP4,MXFP4` to search around protected tensor formats. The model directory still supplies the normal metadata and architecture configuration. The prepared GGUF is the construction input and evaluation reference. It must already be loadable by the chosen toolchain. Packed checkpoint conversion and runtime support depend on the format and converter.
 
-A frozen tensor retains its encoded type, shape and bytes, including recognized companion scales and per-tensor GGUF options. Generated assignments inherit these values. Explicit clones that request a conflicting type fail. Fully protected groups leave the search space. A run with every tensor protected stops before benchmarks or candidate construction.
+A frozen tensor retains its encoded type, shape and bytes, including recognized companion scales and per-tensor GGUF options. Generated assignments inherit these values. Explicit clones that request a conflicting type fail. Fully protected groups leave the search space. A run with every multidimensional tensor protected stops before benchmarks or candidate construction.
 
 The discovery anchor is the starting carrier, whereas evaluation reference logits establish the fidelity measurements. See the [research record](research/anchors-preservation.md) for supported cases, framework differences, and qualified examples.

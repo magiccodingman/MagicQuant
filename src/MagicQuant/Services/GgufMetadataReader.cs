@@ -123,7 +123,10 @@ internal sealed class GgufMetadataReader
                                       "TensorNames": tensor_names,
                                       "TensorTypes": tensor_types,
                                       "ProtectedTensors": fingerprints,
-                                      "ProtectedOptions": protected_options
+                                      "ProtectedOptions": protected_options,
+                                      "HasUnprotectedMultidimensionalTensors": any(
+                                          len(t.shape) >= 2 and t.name not in selected for t in reader.tensors
+                                      )
                                   }
                               except Exception as e:
                                   result = {"Error": str(e), "TensorNames": [], "TensorTypes": {}}

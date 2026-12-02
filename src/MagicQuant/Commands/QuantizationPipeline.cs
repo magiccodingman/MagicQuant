@@ -122,9 +122,9 @@ public class QuantizationPipeline : ICommand
                 MagicQuant.Runtime.RunCancellation.Token, freezeFormats: freezeFormats);
             frozenNames = source.ProtectedTensors.Keys;
             AnsiConsole.WriteLine($"Source preservation protects {frozenNames.Count:N0} of {source.TensorNames.Count:N0} tensors including scale dependencies.");
-            if (frozenNames.Count > 0 && frozenNames.Count == source.TensorNames.Count)
+            if (frozenNames.Count > 0 && !source.HasUnprotectedMultidimensionalTensors)
             {
-                AnsiConsole.WriteLine("Every source tensor is protected. Discovery has no eligible transformations.");
+                AnsiConsole.WriteLine("Every multidimensional source tensor is protected. Discovery has no eligible weight transformations.");
                 return;
             }
         }

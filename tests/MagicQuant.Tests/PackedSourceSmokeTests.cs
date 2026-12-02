@@ -44,6 +44,10 @@ public sealed class PackedSourceSmokeTests
             var reader = new GgufMetadataReader(python);
             var source = await reader.ReadAsync(config.Source.GgufPath, root, freezeFormats: Config.FreezeFormats);
             Assert.Contains(source.ProtectedTensors.Values, tensor => tensor.Scheme == "NVFP4");
+            Assert.True(source.HasUnprotectedMultidimensionalTensors);
+            var allWeights = await reader.ReadAsync(config.Source.GgufPath, root, freezeFormats: ["NVFP4", "BF16"]);
+            Assert.True(allWeights.ProtectedTensors.Count < allWeights.TensorNames.Count);
+            Assert.False(allWeights.HasUnprotectedMultidimensionalTensors);
             string export = Path.Combine(root, "export.gguf");
             await quantizer.BuildExportArtifactAsync(HybridQuant.CreatePureBaseline(BaselineQuants.DiscoveryAnchor), export);
             var exported = await reader.ReadAsync(export, root, protectedNames: source.ProtectedTensors.Keys);
