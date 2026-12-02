@@ -8,6 +8,82 @@ namespace MagicQuant.Tests;
 
 public sealed class ScratchStorageServiceTests
 {
+    [Fact]
+    public async Task Shared_root_cleanup_protects_ordinary_leases_and_reclaims_abandoned_leases()
+    {
+        string temp = Directory.CreateTempSubdirectory("mq-shared-scratch-").FullName;
+        var oldRoots = Cache.ScratchRoots;
+        var oldRuntime = Cache.MagicQuantDirectory;
+        try
+        {
+            Cache.ScratchRoots = [temp];
+            Cache.MagicQuantDirectory = temp;
+            var storage = new ScratchStorageService();
+            await using var live = await storage.AcquireAsync(ScratchArtifactKind.QuantizedSample, "ordinary");
+            await File.WriteAllTextAsync(live.GgufPath, "in use");
+            string root = Path.Combine(temp, ".MagicQuant_tmp");
+
+            var start = new ProcessStartInfo("dotnet");
+            start.ArgumentList.Add(typeof(ProcessFixture.Program).Assembly.Location);
+            start.ArgumentList.Add("wait");
+            using var owner = Process.Start(start)!;
+            try
+            {
+                async Task<string> MarkAsync(string parent, string marker)
+                {
+                    string directory = Path.Combine(parent, Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(directory);
+                    await File.WriteAllTextAsync(Path.Combine(directory, "lease.json"), marker);
+                    return directory;
+                }
+
+                string legacy = await MarkAsync(root, $$"""{"process_id":{{owner.Id}},"overlap":false}""");
+                string foreign = await MarkAsync(Path.GetDirectoryName(live.LeaseDirectory)!,
+                    System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        process_id = owner.Id,
+                        process_started_utc = owner.StartTime.ToUniversalTime(),
+                        overlap = false
+                    }));
+                string reusedPid = await MarkAsync(root, $$"""{"process_id":{{owner.Id}},"process_started_utc":"2000-01-01T00:00:00Z"}""");
+                string malformed = await MarkAsync(root, """{"process_id":"unknown"}""");
+                string unpublished = Path.Combine(Path.GetDirectoryName(live.LeaseDirectory)!, Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(unpublished);
+
+                string emptyNamespace = Path.Combine(root, "empty-model");
+                Directory.CreateDirectory(emptyNamespace);
+                var cleaner = new ScratchStorageService();
+                await cleaner.CleanupStaleScratchArtifactsAsync();
+                Assert.True(Directory.Exists(emptyNamespace));
+                Assert.True(File.Exists(live.GgufPath));
+                Assert.True(Directory.Exists(legacy));
+                Assert.True(Directory.Exists(foreign));
+                Assert.True(Directory.Exists(malformed));
+                Assert.True(Directory.Exists(unpublished));
+                Assert.False(Directory.Exists(reusedPid));
+
+                owner.Kill();
+                await owner.WaitForExitAsync();
+                await cleaner.CleanupStaleScratchArtifactsAsync();
+                Assert.False(Directory.Exists(legacy));
+                Assert.False(Directory.Exists(foreign));
+                Assert.True(File.Exists(live.GgufPath));
+            }
+            finally
+            {
+                if (!owner.HasExited)
+                    owner.Kill();
+                await owner.WaitForExitAsync();
+            }
+        }
+        finally
+        {
+            Cache.ScratchRoots = oldRoots;
+            Cache.MagicQuantDirectory = oldRuntime;
+            Directory.Delete(temp, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]

@@ -122,6 +122,9 @@ public sealed class ScratchArtifactLease : IAsyncDisposable
 public sealed class ScratchStorageService
 {
     private const string ScratchFolderName = ".MagicQuant_tmp";
+    // Allow for the precision of process start times across platforms.
+    private static readonly TimeSpan ProcessStartTolerance = TimeSpan.FromSeconds(2);
+    private static readonly DateTime ProcessStartedUtc = GetCurrentProcessStartUtc();
     private readonly ModelArtifactPathService? _paths;
     private readonly string _modelNamespace;
     private readonly string _quantLogDir;
@@ -221,6 +224,7 @@ public sealed class ScratchStorageService
             {
                 lease_id = leaseId,
                 process_id = Environment.ProcessId,
+                process_started_utc = ProcessStartedUtc,
                 overlap,
                 started_utc = DateTime.UtcNow,
                 kind = kind.ToString(),
@@ -307,33 +311,41 @@ public sealed class ScratchStorageService
                 // Legacy single-level lease folder support.
                 if (IsLeaseDirectory(child))
                 {
-                    if (!HasLiveOverlapOwner(child))
-                        await HardDeleteHelper.DeleteDirectoryIfExistsAsync(child);
+                    await ReclaimIfAbandonedAsync(child, ct);
                     continue;
                 }
 
-                // Model namespace folder: only remove known lease children.
-                bool containsOnlyLeaseDirs = !Directory.EnumerateFiles(child).Any();
-                foreach (var leaseDir in Directory.EnumerateDirectories(child))
+                // Leave the namespace in place. An acquirer can create a lease there
+                // before publishing its marker, including immediately after enumeration.
+                try
                 {
-                    ct.ThrowIfCancellationRequested();
-                    if (!IsLeaseDirectory(leaseDir))
+                    foreach (var leaseDir in Directory.EnumerateDirectories(child))
                     {
-                        containsOnlyLeaseDirs = false;
-                        continue;
+                        ct.ThrowIfCancellationRequested();
+                        if (IsLeaseDirectory(leaseDir))
+                            await ReclaimIfAbandonedAsync(leaseDir, ct);
                     }
-
-                    if (!HasLiveOverlapOwner(leaseDir))
-                        await HardDeleteHelper.DeleteDirectoryIfExistsAsync(leaseDir);
                 }
-
-                if (containsOnlyLeaseDirs &&
-                    !Directory.EnumerateDirectories(child).Any() &&
-                    !Directory.EnumerateFiles(child).Any())
+                catch (DirectoryNotFoundException) when (!Directory.Exists(child))
                 {
-                    await HardDeleteHelper.DeleteDirectoryIfExistsAsync(child);
+                    // Another cleaner reclaimed this legacy directory.
                 }
             }
+        }
+    }
+
+    private static async Task ReclaimIfAbandonedAsync(string directoryPath, CancellationToken ct)
+    {
+        if (MayHaveLiveOwner(directoryPath))
+            return;
+
+        try
+        {
+            await HardDeleteHelper.DeleteDirectoryIfExistsAsync(directoryPath, ct);
+        }
+        catch (DirectoryNotFoundException) when (!Directory.Exists(directoryPath))
+        {
+            // Another cleaner already reclaimed this lease.
         }
     }
 
@@ -349,24 +361,45 @@ public sealed class ScratchStorageService
         return File.Exists(Path.Combine(directoryPath, "lease.json"));
     }
 
-    private static bool HasLiveOverlapOwner(string directoryPath)
+    private static DateTime GetCurrentProcessStartUtc()
+    {
+        using var process = Process.GetCurrentProcess();
+        return process.StartTime.ToUniversalTime();
+    }
+
+    private static bool MayHaveLiveOwner(string directoryPath)
     {
         try
         {
             using var marker = JsonDocument.Parse(File.ReadAllText(Path.Combine(directoryPath, "lease.json")));
-            if (marker.RootElement.ValueKind != JsonValueKind.Object ||
-                !marker.RootElement.TryGetProperty("overlap", out var overlap) || overlap.ValueKind != JsonValueKind.True ||
-                !marker.RootElement.TryGetProperty("process_id", out var id) || !id.TryGetInt32(out int pid))
-                return false;
+            var root = marker.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("process_id", out var id) || id.ValueKind != JsonValueKind.Number ||
+                !id.TryGetInt32(out int pid) || pid <= 0)
+                return true;
+
+            // Legacy markers may have the lease creation time or only the PID.
+            bool hasStart = root.TryGetProperty("process_started_utc", out var start) ||
+                root.TryGetProperty("started_utc", out start);
+            if (hasStart && (start.ValueKind != JsonValueKind.String || !start.TryGetDateTimeOffset(out _)))
+                return true;
+
             using var process = Process.GetProcessById(pid);
-            return !process.HasExited;
+            if (process.HasExited)
+                return false;
+
+            return !hasStart ||
+                process.StartTime.ToUniversalTime() - start.GetDateTimeOffset().UtcDateTime <= ProcessStartTolerance;
         }
         catch (ArgumentException)
         {
+            // The process no longer exists.
             return false;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or
+            InvalidOperationException or System.ComponentModel.Win32Exception)
         {
+            // An unreadable marker or inaccessible process cannot prove abandonment.
             return true;
         }
     }
