@@ -32,7 +32,7 @@ internal static class CombinationDuckDbSchema
         "double","ubigint","double","ubigint",
         "double","double","double","boolean",
         "boolean","utinyint","varchar","varchar",
-        "double","double","double","double"
+        "double","double","double","double","boolean"
     ];
 
     public static string CreateTableSql => $@"
@@ -81,7 +81,10 @@ CREATE TABLE {TableName} (
     AdditiveKld DOUBLE,
     CrossTerm DOUBLE,
     RawInteractionKld DOUBLE,
-    ProjectedKld DOUBLE
+    ProjectedKld DOUBLE,
+
+    -- Generated rows later marked as anchors still count toward the generator's expected size.
+    IsInsertedVirtualAnchor BOOLEAN DEFAULT FALSE
 );";
 
     public static string BuildSlotEqualityPredicate(string leftAlias, string rightAlias)

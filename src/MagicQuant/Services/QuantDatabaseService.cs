@@ -128,20 +128,17 @@ public class QuantDatabaseService
 
         BigInteger expectedTotal = ComboCounter.CountAll();
         bool tableShapeOk = await HasExpectedTableShapeAsync(connection, ct);
-        long currentDbCount = tableShapeOk
-            ? await GetRowCountAsync(connection, ct)
-            : -1;
-        long currentNormalDbCount = tableShapeOk
-            ? await GetNormalRowCountAsync(connection, ct)
-            : -1;
+        var (staged, generated, nonvirtual) = tableShapeOk
+            ? await GetStagingPopulationAsync(connection, ct)
+            : (-1L, -1L, -1L);
 
         AnsiConsole.MarkupLine(
-            $"[bold]DuckDB Check:[/] Current Rows: [cyan]{currentDbCount:N0}[/] | Normal Candidate Rows: [cyan]{currentNormalDbCount:N0}[/] | Expected Normal Rows: [yellow]{expectedTotal:N0}[/]");
+            $"[bold]DuckDB Check:[/] Staged: [cyan]{staged:N0}[/] | Generated: [cyan]{generated:N0}[/] | Nonvirtual: [cyan]{nonvirtual:N0}[/] | Expected Generated: [yellow]{expectedTotal:N0}[/]");
 
         if (!tableShapeOk)
             AnsiConsole.MarkupLine("[yellow]DuckDB table shape is missing or stale. Rebuild required.[/]");
 
-        if (forceRebuild || !tableShapeOk || new BigInteger(currentNormalDbCount) != expectedTotal)
+        if (forceRebuild || !tableShapeOk || new BigInteger(generated) != expectedTotal)
         {
             AnsiConsole.MarkupLine("[bold red]DuckDB empty, mismatch, forced, or stale.[/] Initializing/Rebuilding...");
             await RebuildDatabaseAsync(connection, expectedTotal, ct);
@@ -313,11 +310,20 @@ ALTER TABLE tensor_configs_pruned RENAME TO {TableName};";
         return ToInt64(await countCmd.ExecuteScalarAsync(ct));
     }
 
-    private async Task<long> GetNormalRowCountAsync(DuckDBConnection connection, CancellationToken ct)
+    internal static async Task<(long Staged, long Generated, long Nonvirtual)> GetStagingPopulationAsync(
+        DuckDBConnection connection, CancellationToken ct = default)
     {
         using var countCmd = connection.CreateCommand();
-        countCmd.CommandText = $"SELECT COUNT(*) FROM {TableName} WHERE COALESCE(IsVirtualPredictionAnchor, FALSE) = FALSE";
-        return ToInt64(await countCmd.ExecuteScalarAsync(ct));
+        countCmd.CommandText = $"""
+            SELECT COUNT(*),
+                COUNT(*) FILTER (WHERE NOT COALESCE(IsInsertedVirtualAnchor, FALSE)),
+                COUNT(*) FILTER (WHERE NOT COALESCE(IsVirtualPredictionAnchor, FALSE))
+            FROM {TableName};
+            """;
+        using var reader = await countCmd.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct))
+            throw new InvalidOperationException("DuckDB did not return a staging population.");
+        return (reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2));
     }
 
     private async Task RebuildDatabaseAsync(
@@ -531,8 +537,8 @@ WHERE {BuildSlotPredicateSql(config)};";
         using var insert = connection.CreateCommand();
         insert.CommandText = $@"
 INSERT INTO {TableName}
-({CombinationDuckDbSchema.SlotColumnList}, IsProtectedAnchor, IsVirtualPredictionAnchor, AnchorBaselineRuntimeId, AnchorBaselineCanonicalKey, AnchorDisplayName)
-VALUES ({config.BaseQuant}, {config.Embeddings}, {config.LmHead}, {config.AttnQ}, {config.AttnKV}, {config.AttnOutput}, {config.FfnUpGate}, {config.FfnDown}, {config.MoeExperts}, {config.MoeRouter}, TRUE, TRUE, {baseline.UniqueId}, {SqlString(baseline.CanonicalKey)}, {SqlString(baseline.Names.FirstOrDefault() ?? baseline.CanonicalKey)});";
+({CombinationDuckDbSchema.SlotColumnList}, IsProtectedAnchor, IsVirtualPredictionAnchor, AnchorBaselineRuntimeId, AnchorBaselineCanonicalKey, AnchorDisplayName, IsInsertedVirtualAnchor)
+VALUES ({config.BaseQuant}, {config.Embeddings}, {config.LmHead}, {config.AttnQ}, {config.AttnKV}, {config.AttnOutput}, {config.FfnUpGate}, {config.FfnDown}, {config.MoeExperts}, {config.MoeRouter}, TRUE, TRUE, {baseline.UniqueId}, {SqlString(baseline.CanonicalKey)}, {SqlString(baseline.Names.FirstOrDefault() ?? baseline.CanonicalKey)}, TRUE);";
         await insert.ExecuteNonQueryAsync(ct);
     }
 

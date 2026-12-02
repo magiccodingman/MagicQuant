@@ -12,6 +12,21 @@ namespace MagicQuant.Tests;
 public sealed class PredictionDiagnosticTests
 {
     [Fact]
+    public async Task Staging_counts_generated_rows_even_when_marked_virtual()
+    {
+        using var connection = new DuckDBConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        using var command = connection.CreateCommand();
+        command.CommandText = CombinationDuckDbSchema.CreateTableSql + """
+            INSERT INTO tensor_configs (IsVirtualPredictionAnchor, IsInsertedVirtualAnchor)
+            VALUES (FALSE, FALSE), (TRUE, FALSE), (TRUE, TRUE);
+            """;
+        await command.ExecuteNonQueryAsync();
+
+        Assert.Equal((3L, 2L, 1L), await QuantDatabaseService.GetStagingPopulationAsync(connection));
+    }
+
+    [Fact]
     public void A_constant_predictor_gets_half_credit_and_no_defined_tau()
     {
         var summary = PredictionValidationService.BuildSummary(
