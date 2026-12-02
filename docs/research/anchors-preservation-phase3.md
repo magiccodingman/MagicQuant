@@ -36,3 +36,16 @@ The bounded carrier-local and oracle results do not justify a default secondary-
 | Absolute and signed metrics | `BenchmarkService` uses absolute reference KLD and rejects invalid candidate metrics. `analyze_anchor_panel.py` and `replay_packed_axes.py` retain signed differences in compatible observations. |
 | Budget and cleanup | The late pipeline budget is per-run and accessed by serialized selection stages. Scratch stale cleanup checks PID and start-time identity. Cross-process capacity bookkeeping is outside the contract. |
 | Output and compatibility | `HybridArtifactExportService` emits reconstruction maps and measured frontier evidence. Gemma shape fallbacks are witnessed through resolved maps, and tied embeddings use the text-only architecture profile. |
+
+## Matched production result
+
+The Q8_0 and Q4_K_M pipeline arms used fresh runtime and model databases, a common candidate ceiling of eight, the same enabled stock recipes, no imatrix, and an external cap of 64 physical quantizer or evaluator dispatches. Both used four 2048-token chunks per evaluator invocation. Candidate selection used General. Both produced identical native logits hashes in General, Code, and Math after different plan fingerprints. The full-corpus startup pilot was stopped before selection. Its evidence remains separate from the matched short runs.
+
+| Carrier | Quantizer calls | Evaluator calls | Wall seconds | General observations | Curated hybrids |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Q8_0 | 23 | 25 | 497 | 18 | 2 |
+| Q4_K_M | 20 | 24 | 521 | 17 | 0 |
+
+Neither run exhausted the cap or reported a failed native invocation. At the 850,000,000-byte cap, Q8 found KLD 0.024583 at 837,208,608 bytes and Q4 retained KLD 0.037787 at 806,058,528 bytes. At 915,000,000 bytes, Q8 found KLD 0.012237 at 914,035,488 bytes and Q4 retained the same stock point. The Q8 hybrid tensor payloads reproduced all 340 tensors of their Phase 1 counterparts. Each file had a 128-byte size increase from non-payload content. Q8 covered all eight distinct nondominated points in the observed union, while Q4 covered six. The region outside the observed union remains unknown.
+
+Lower-carrier local predictions helped in controlled exact-map transfer in Phase 2. In this prospective production run, Q4 generated no interior candidate-validation requests and released no hybrid. The common configured recipe choices do not erase differences in learned samples, inherited assignment, filtering, and shortlist behavior. Both arms completed early, so the extra four physical calls used by Q8 were available to either arm under the budget. This supports retaining the established default and qualifying any new secondary-context mechanism against measured selection outcomes, not prediction error alone.
