@@ -158,3 +158,12 @@ python scripts/discovery_lab.py restore --stage expand --plan plan.json \
 ```
 
 Smoke picks distinct single moves across dimensions. Score discovery builds, then use `confirm` to spend validation budget on measured, in-cap improvements. Expansion proposes exact-map pairs containing a confirmed single. The incumbent is a separate control in smoke and confirmation. Failed or absent measurements and out-of-cap recipes cannot turn into confirmed improvements. Pair proposals still require fresh physical evidence and actual byte checks, and the final audit partition does not enter these decisions. A stop decision omits the clone manifest. This policy is experimental and runs alongside the ordinary selector.
+
+## Query hard caps in a measured archive
+
+```sh
+python scripts/discovery_lab.py archive-ceilings --archive magicquant.measured-frontier.json \
+  --ceiling-bytes 1000000000 1100000000 1200000000 --output cap-results.json
+```
+
+The query minimizes measured KLD with actual file sizes. It exposes the best observation in measured, policy-frontier, pre-spacing, and curated views. A missing field in a legacy archive produces an unavailable view. A present view with no eligible rows returns an empty result. Winners retain their measurement identity, selection flags, and recorded elimination links where present.

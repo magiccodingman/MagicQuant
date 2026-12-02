@@ -90,6 +90,18 @@ class DiscoveryLabTests(unittest.TestCase):
         with self.assertRaises(lab.ProtocolError):
             lab.restoration_stage(self.plan, "expand", rows, 2, 299, .0001, confirm)
 
+    def test_archive_caps_keep_unpublished_measurements_and_legacy_schema(self):
+        measured = {"observation": {"key": "a", "sizeBytes": 99, "kld": .10},
+                    "onUnspacedFrontier": True, "inCuratedSelection": False}
+        published = {"observation": {"key": "b", "sizeBytes": 101, "kld": .09},
+                     "onUnspacedFrontier": True, "inCuratedSelection": True}
+        result = lab.archive_ceilings({"schemaVersion": 1, "measurements": [measured, published]}, [100, 101])
+        tight, loose = result["ceilings"]
+        self.assertEqual(tight["all_measured"]["best"], measured)
+        self.assertIsNone(tight["curated_selection"]["best"])
+        self.assertFalse(tight["pre_spacing"]["available"])
+        self.assertEqual(loose["curated_selection"]["best"], published)
+
     def load(self, rows, plan=None):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "measurements.jsonl"

@@ -683,11 +683,42 @@ def restoration_stage(plan, stage, rows, budget, ceiling, min_gain, prior=None):
         if stage == "confirm":
             selected = favorable[:budget]
         else:
-            selected = [cid for cid, move in moves.items() if len(move) == 2 and cid not in allowed
-                        and any(moves[seed] < move for seed in favorable)][:budget]
+            ranked_pairs = []
+            for cid, move in moves.items():
+                if len(move) != 2 or cid in allowed:
+                    continue
+                anchors = [rank for rank, seed in enumerate(favorable) if moves[seed] < move]
+                if anchors:
+                    ranked_pairs.append((-len(anchors), anchors[0], cid))
+            selected = [cid for _, _, cid in sorted(ranked_pairs)[:budget]]
     decisions["candidate_ids"] = ([incumbent] if stage != "expand" else []) + selected
     decisions["stop"] = not selected
     return decisions
+
+
+def archive_ceilings(archive, ceilings):
+    rows = archive.get("measurements")
+    require(archive.get("schemaVersion") == VERSION and isinstance(rows, list),
+            "Expected a version 1 measured-frontier archive")
+    for row in rows:
+        positive_int(row["observation"]["sizeBytes"], "observed bytes")
+        number(row["observation"]["kld"], "observed KLD")
+    views = {"all_measured": rows}
+    for name, flag in (("policy_frontier", "onUnspacedFrontier"), ("pre_spacing", "inPreSpacingSelection"),
+                       ("curated_selection", "inCuratedSelection")):
+        views[name] = [row for row in rows if row[flag]] if all(flag in row for row in rows) else None
+    results = []
+    for cap in sorted(set(ceilings)):
+        positive_int(cap, "ceiling")
+        record = {"ceiling_bytes": cap}
+        for name, members in views.items():
+            eligible = [row for row in members if row["observation"]["sizeBytes"] <= cap] if members is not None else None
+            record[name] = {"available": members is not None,
+                            "best": min(eligible, key=lambda row: (row["observation"]["kld"],
+                                                                  row["observation"]["sizeBytes"],
+                                                                  row["observation"]["key"])) if eligible else None}
+        results.append(record)
+    return {"archive_sha256": digest(archive), "schema_version": VERSION, "ceilings": results}
 
 
 def main(argv=None):
@@ -704,6 +735,10 @@ def main(argv=None):
     p.add_argument("--min-kld-gain", type=float, required=True)
     p.add_argument("--measurements")
     p.add_argument("--prior-decision")
+    p = sub.add_parser("archive-ceilings", help="Query measured and curated winners under hard byte limits")
+    p.add_argument("--archive", required=True)
+    p.add_argument("--ceiling-bytes", type=int, nargs="+", required=True)
+    p.add_argument("--output", required=True)
     for command in ("analyze", "replay", "screen", "paired", "propose"):
         p = sub.add_parser(command)
         p.add_argument("--plan", required=True); p.add_argument("--output", required=True)
@@ -725,6 +760,11 @@ def main(argv=None):
     try:
         output = Path(args.output)
         require(not output.exists(), f"Output already exists: {output}; use a new path to preserve evidence")
+        if args.command == "archive-ceilings":
+            result = archive_ceilings(read_json(args.archive), args.ceiling_bytes)
+            output.parent.mkdir(parents=True, exist_ok=True)
+            write_json(output, result)
+            return 0
         if args.command == "plan":
             plan = plan_experiment(read_json(args.source_manifest), read_json(args.spec))
             output.mkdir(parents=True)
