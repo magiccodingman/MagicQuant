@@ -78,3 +78,21 @@ Untouched main was run from its recorded commit in a separate workspace after th
 The survivor's selection-corpus KLD was 0.004396. Its independently paired holdout KLD was 0.005253, compared with 0.004939 for the matched frozen Q4_0 stock control at the same byte size. The holdout therefore did not confirm the apparent improvement of the released survivor. The packed reference self-comparison reported zero KLD at the log's displayed precision. Protected payloads accounted for 38.8% of full artifact bytes, 83.6% of named tensors including scales, and 69.4% of weight elements. The learned numerical opportunity was confined to the embeddings and output head in the tested search.
 
 See the [compact observations](evidence/anchor-preservation-observations.json) for paired measurements and verified payload counts.
+
+### Gemma end-to-end pipeline comparison
+
+All three isolated pipeline arms completed. They used a common source, single GPU route, benchmark domains and narrow baseline shortlist. Calibration, anomaly detection and synergy detection were disabled for this comparison. The control ran the original main executable. The two configured arms used the draft implementation. The automatic four-bit arm retained only Q4_K_M from the shortlist, while the explicit arm also made Q4_0 eligible.
+
+| Arm | Startup samples | Logged quantizer calls | Logged perplexity calls | Curated outputs |
+| --- | ---: | ---: | ---: | ---: |
+| Original Q8_0 | 10 | 23 | 20 | 4 |
+| Automatic Q4_K_M | 9 | 10 | 11 | 1 |
+| Explicit Q4_0 | 10 | 22 | 21 | 2 |
+
+The log counts include preparation and exports when invoked within an arm. The automatic arm resumed a cached capacity probe from an interrupted start. Changing anchors changed the full execution-plan fingerprint, and each fresh plan caused native benchmark regeneration on this run. These counts establish workload differences for the logged runs. A clean timing comparison would need fresh matched plans or an execution identity scoped more narrowly to the actual numerical route.
+
+The original Q8_0 control exported two hybrids with BF16-reference holdout KLD of 0.011646 at 914,035,360 bytes and 0.024915 at 837,208,480 bytes. Automatic family four exported the stock Q4_K_M only. Explicit Q4_0 exported stock Q4_K_M and stock Q4_0. Its three attempted interior validations missed the BF16-relative selection line. The smaller Q4_0 stock artifact nevertheless remained closer to the official distribution than every curated Q8-control artifact. The pipeline still uses native-reference evidence for production selection. The official-reference comparisons are a separate research panel.
+
+All seven Gemma exports and the packed Qwen survivor matched their reconstruction manifests. The Gemma GGUF token tables used the same vocabulary size and matching IDs for ordinary tokens. Thirty whitespace token entries used different encodings in the old official and newly converted formats. The paired evaluator consumes the reference token IDs, and separate generation smoke observations include each artifact's own tokenizer configuration.
+
+The LFM3 prepared-model smoke reproduced the same 287-entry default Q8_0 tensor map and the same output byte count on untouched main and the draft. Default behavior was exercised independently of the opt-in Qwen and Gemma policies.

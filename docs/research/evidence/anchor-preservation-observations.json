@@ -499,6 +499,108 @@
           }
         }
       }
+    },
+    "pipeline_arms": {
+      "control": {
+        "status": 0,
+        "anchor": "Q8_0",
+        "physical_quantizer_invocations_including_probe_and_export": 23,
+        "perplexity_invocations_including_native_domains": 20,
+        "reused_benchmarks": 0,
+        "curated": [
+          {
+            "filename": "Gemma3-1B-QAT-LM-Q8_0.gguf",
+            "bytes": 1069306528,
+            "selection_kld": 0.001862,
+            "selection_ppl": 22.76,
+            "bf16_holdout_kld": 0.003118,
+            "bf16_holdout_kld_se": 0.001125,
+            "official_holdout_kld": 0.151107,
+            "official_holdout_kld_se": 0.005583
+          },
+          {
+            "filename": "Gemma3-1B-QAT-MQ-Q4_K_M_1.gguf",
+            "bytes": 914035360,
+            "selection_kld": 0.012292,
+            "selection_ppl": 23.25335,
+            "bf16_holdout_kld": 0.011646,
+            "bf16_holdout_kld_se": 0.000586,
+            "official_holdout_kld": 0.16935,
+            "official_holdout_kld_se": 0.006133
+          },
+          {
+            "filename": "Gemma3-1B-QAT-MQ-Q4_K_M_2.gguf",
+            "bytes": 837208480,
+            "selection_kld": 0.024932,
+            "selection_ppl": 23.557015,
+            "bf16_holdout_kld": 0.024915,
+            "bf16_holdout_kld_se": 0.00098,
+            "official_holdout_kld": 0.185789,
+            "official_holdout_kld_se": 0.006535
+          },
+          {
+            "filename": "Gemma3-1B-QAT-LM-Q4_K_M.gguf",
+            "bytes": 806058400,
+            "selection_kld": 0.041497,
+            "selection_ppl": 23.725632,
+            "bf16_holdout_kld": 0.039796,
+            "bf16_holdout_kld_se": 0.001361,
+            "official_holdout_kld": 0.208712,
+            "official_holdout_kld_se": 0.007442
+          }
+        ],
+        "startup_samples_planned": 10
+      },
+      "family": {
+        "status": 0,
+        "anchor": "Q4_K_M",
+        "physical_quantizer_invocations_including_probe_and_export": 10,
+        "perplexity_invocations_including_native_domains": 11,
+        "reused_benchmarks": 0,
+        "curated": [
+          {
+            "filename": "Gemma3-1B-QAT-LM-Q4_K_M.gguf",
+            "bytes": 806058400,
+            "selection_kld": 0.041497,
+            "selection_ppl": 23.725632,
+            "bf16_holdout_kld": 0.039796,
+            "bf16_holdout_kld_se": 0.001361,
+            "official_holdout_kld": 0.208712,
+            "official_holdout_kld_se": 0.007442
+          }
+        ],
+        "startup_samples_planned": 9
+      },
+      "explicit": {
+        "status": 0,
+        "anchor": "Q4_0",
+        "physical_quantizer_invocations_including_probe_and_export": 22,
+        "perplexity_invocations_including_native_domains": 21,
+        "reused_benchmarks": 0,
+        "curated": [
+          {
+            "filename": "Gemma3-1B-QAT-LM-Q4_K_M.gguf",
+            "bytes": 806058400,
+            "selection_kld": 0.041497,
+            "selection_ppl": 23.725632,
+            "bf16_holdout_kld": 0.039796,
+            "bf16_holdout_kld_se": 0.001361,
+            "official_holdout_kld": 0.208712,
+            "official_holdout_kld_se": 0.007442
+          },
+          {
+            "filename": "Gemma3-1B-QAT-LM-Q4_0.gguf",
+            "bytes": 720425632,
+            "selection_kld": 0.137288,
+            "selection_ppl": 20.994909,
+            "bf16_holdout_kld": 0.133011,
+            "bf16_holdout_kld_se": 0.005313,
+            "official_holdout_kld": 0.058696,
+            "official_holdout_kld_se": 0.003161
+          }
+        ],
+        "startup_samples_planned": 10
+      }
     }
   },
   "qwen": {
@@ -610,5 +712,63 @@
       "chunks": "8",
       "ctx": "512"
     }
-  ]
+  ],
+  "release_map_verification": {
+    "export-control": [
+      {
+        "name": "Gemma3-1B-QAT-LM-Q8_0.gguf",
+        "bytes": 1069306528,
+        "tensor_count": 340,
+        "differences": []
+      },
+      {
+        "name": "Gemma3-1B-QAT-MQ-Q4_K_M_1.gguf",
+        "bytes": 914035360,
+        "tensor_count": 340,
+        "differences": []
+      },
+      {
+        "name": "Gemma3-1B-QAT-MQ-Q4_K_M_2.gguf",
+        "bytes": 837208480,
+        "tensor_count": 340,
+        "differences": []
+      },
+      {
+        "name": "Gemma3-1B-QAT-LM-Q4_K_M.gguf",
+        "bytes": 806058400,
+        "tensor_count": 340,
+        "differences": []
+      }
+    ],
+    "export-family": [
+      {
+        "name": "Gemma3-1B-QAT-LM-Q4_K_M.gguf",
+        "bytes": 806058400,
+        "tensor_count": 340,
+        "differences": []
+      }
+    ],
+    "export-explicit": [
+      {
+        "name": "Gemma3-1B-QAT-LM-Q4_K_M.gguf",
+        "bytes": 806058400,
+        "tensor_count": 340,
+        "differences": []
+      },
+      {
+        "name": "Gemma3-1B-QAT-LM-Q4_0.gguf",
+        "bytes": 720425632,
+        "tensor_count": 340,
+        "differences": []
+      }
+    ],
+    "export": [
+      {
+        "name": "Qwen3-1.7B-NVFP4-LM-Q4_K_M.gguf",
+        "bytes": 1229483648,
+        "tensor_count": 703,
+        "differences": []
+      }
+    ]
+  }
 }
