@@ -57,12 +57,7 @@ public class BenchmarkService
     internal static string CurrentExecutionPlanFingerprint()
     {
         lock (SlotSync)
-            return _currentPlan == null ? "undiscovered" : BenchmarkEvidenceService.HashJson(new
-            {
-                _currentPlan.Q8ModelSizeBytes, _currentPlan.NativeModelSizeBytes,
-                _currentPlan.Q8StableNgl, _currentPlan.NativeStableNgl,
-                _currentPlan.SharedProfile, _currentPlan.IndependentProfile
-            });
+            return _currentPlan == null ? "undiscovered" : _currentPlan.MeasurementFingerprint();
     }
 
     public int CurrentParallelSlotCount
@@ -2492,6 +2487,16 @@ with open(out_path, 'w', encoding='utf-8') as f:
             IndependentSlots ?? [],
             IndependentMeasuredJobsPerSecond,
             IndependentMeasuredSecondsPerPass);
+
+        public string MeasurementFingerprint() => BenchmarkEvidenceService.HashJson(new
+        {
+            Version = 2,
+            StaticNgl, UsesGpu, GroupSize, ProbeSchemaVersion, Q8ModelSizeBytes, Q8StableNgl,
+            NativeModelSizeBytes, NativeStableNgl, NativeQuantizationKey, MaxCandidateNgl,
+            GpuMemoryLimitsJson, TensorSplitJson, IndependentMaxModelSizeBytes,
+            Shared = BenchmarkMeasurementTopology.Describe(SharedProfile),
+            Independent = BenchmarkMeasurementTopology.Describe(IndependentProfile)
+        });
 
         public static BenchmarkExecutionPlan CreateCpuPlan(string q8ModelPath)
             => new(

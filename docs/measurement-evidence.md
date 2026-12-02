@@ -47,6 +47,15 @@ hashing, and measurement inputs are revalidated before results are saved. Driver
 and externally loaded libraries outside the llama binary directory are not fully
 captured by this first implementation.
 
+The Phase 4 execution-plan fingerprint excludes probe durations and summary
+throughputs. These remain available in the hardware probe cache and native logs.
+The fingerprint includes the ordered slots and their device lists, established
+offload limits, split and memory policy, and independent-topology crossover.
+A timing change that moves that crossover changes the dispatch policy and its
+identity. Previous live fingerprints require a fresh comparison under the new
+policy. Recorded historical reads still use their original fingerprint and raw
+logs, and the quantization recipe contract does not change.
+
 ## Cache and historical behavior
 
 - Same source, recipe, artifact, evaluation and reference may reuse a completed
