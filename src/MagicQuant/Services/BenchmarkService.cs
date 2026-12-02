@@ -190,7 +190,7 @@ public class BenchmarkService
 
             AnsiConsole.Write(new Rule("[yellow]Benchmark Execution Plan[/]") { Justification = Justify.Left });
             AnsiConsole.MarkupLine($"[green]Static ngl:[/] [cyan]{plan.StaticNgl}[/]");
-            AnsiConsole.MarkupLine($"[green]Q8 anchor:[/] [cyan]{(plan.Q8ModelSizeBytes / 1024d / 1024d / 1024d):F2} GB @ ngl={plan.Q8StableNgl}[/]");
+            AnsiConsole.MarkupLine($"[green]{Markup.Escape(normalizedQuantizationKey)} probe:[/] [cyan]{(plan.Q8ModelSizeBytes / 1024d / 1024d / 1024d):F2} GB @ ngl={plan.Q8StableNgl}[/]");
             AnsiConsole.MarkupLine($"[green]Native anchor:[/] [cyan]{(plan.NativeModelSizeBytes / 1024d / 1024d / 1024d):F2} GB @ ngl={plan.NativeStableNgl}[/]");
             AnsiConsole.MarkupLine($"[green]Uses GPU:[/] [cyan]{plan.UsesGpu}[/]");
             AnsiConsole.MarkupLine($"[green]GPU group size:[/] [cyan]{plan.GroupSize}[/]");
@@ -214,7 +214,7 @@ public class BenchmarkService
             foreach (var slot in plan.SharedProfile.Slots.Concat(plan.IndependentProfile.Slots))
             {
                 AnsiConsole.MarkupLine(
-                    $"  [grey]Slot {slot.SlotId}:[/] {Markup.Escape(slot.DisplayName)} @ Q8 ngl={slot.Q8StableNgl}");
+                    $"  [grey]Slot {slot.SlotId}:[/] {Markup.Escape(slot.DisplayName)} @ probe ngl={slot.Q8StableNgl}");
                 string tensorSplit = BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli);
                 if (!string.IsNullOrWhiteSpace(tensorSplit))
                 {
@@ -284,7 +284,7 @@ public class BenchmarkService
             _resourceScheduler = new GpuResourceScheduler();
         }
 
-        AnsiConsole.MarkupLine("[green]Loaded benchmark execution plan from SQLite cache (no Q8 rebuild needed).[/]");
+        AnsiConsole.MarkupLine("[green]Loaded benchmark execution plan from SQLite cache (probe rebuild skipped).[/]");
         return true;
     }
 
@@ -1418,7 +1418,7 @@ public class BenchmarkService
             LastSuccessfulNgl = initialNgl
         };
         AnsiConsole.MarkupLine(
-            $"[grey]Dynamic NGL:[/] model={Markup.Escape(Path.GetFileName(modelPath))}, size={(modelSizeBytes / 1024d / 1024d / 1024d):F2} GB, q8={(_currentPlan.Q8ModelSizeBytes / 1024d / 1024d / 1024d):F2} GB/{_currentPlan.Q8StableNgl}, native={(_currentPlan.NativeModelSizeBytes / 1024d / 1024d / 1024d):F2} GB/{_currentPlan.NativeStableNgl}, slot={Markup.Escape(slot.DisplayName)}, chosen={initialNgl}");
+            $"[grey]Dynamic NGL:[/] model={Markup.Escape(Path.GetFileName(modelPath))}, size={(modelSizeBytes / 1024d / 1024d / 1024d):F2} GB, probe={Markup.Escape(_currentPlanQuantizationKey)} {(_currentPlan.Q8ModelSizeBytes / 1024d / 1024d / 1024d):F2} GB/{_currentPlan.Q8StableNgl}, native={(_currentPlan.NativeModelSizeBytes / 1024d / 1024d / 1024d):F2} GB/{_currentPlan.NativeStableNgl}, slot={Markup.Escape(slot.DisplayName)}, chosen={initialNgl}");
 
         var result = new BenchmarkResult
         {
@@ -1574,7 +1574,7 @@ public class BenchmarkService
             LastSuccessfulNgl = initialNgl
         };
         AnsiConsole.MarkupLine(
-            $"[grey]Dynamic NGL:[/] model={Markup.Escape(Path.GetFileName(modelPath))}, size={(modelSizeBytes / 1024d / 1024d / 1024d):F2} GB, q8={(_currentPlan.Q8ModelSizeBytes / 1024d / 1024d / 1024d):F2} GB/{_currentPlan.Q8StableNgl}, native={(_currentPlan.NativeModelSizeBytes / 1024d / 1024d / 1024d):F2} GB/{_currentPlan.NativeStableNgl}, slot={Markup.Escape(slot.DisplayName)}, chosen={initialNgl}");
+            $"[grey]Dynamic NGL:[/] model={Markup.Escape(Path.GetFileName(modelPath))}, size={(modelSizeBytes / 1024d / 1024d / 1024d):F2} GB, probe={Markup.Escape(_currentPlanQuantizationKey)} {(_currentPlan.Q8ModelSizeBytes / 1024d / 1024d / 1024d):F2} GB/{_currentPlan.Q8StableNgl}, native={(_currentPlan.NativeModelSizeBytes / 1024d / 1024d / 1024d):F2} GB/{_currentPlan.NativeStableNgl}, slot={Markup.Escape(slot.DisplayName)}, chosen={initialNgl}");
 
         var result = new BenchmarkResult
         {

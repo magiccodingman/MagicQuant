@@ -234,7 +234,7 @@ public static class RuntimeSearchSpace
             return "unused->NULL";
 
         if (IsGroupExplicitCandidateBanned(group))
-            return "explicit-banned->Q8-fallback";
+            return $"explicit-banned->{BaselineQuants.DiscoveryAnchor.Names[0]}-fallback";
 
         if (IsBf16TensorChoiceSuppressed(group))
             return "BF16-suppressed";
