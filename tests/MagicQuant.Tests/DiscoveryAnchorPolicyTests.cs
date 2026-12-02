@@ -61,6 +61,36 @@ public sealed class DiscoveryAnchorPolicyTests
         Assert.DoesNotContain(BaselineQuants.Q4_0, BaselineQuants.GetLearningBaselines(false));
     }
 
+    [Theory]
+    [InlineData("Q4_0", 6, "Q6_K")]
+    [InlineData("Q8_0", 4, "Q4_K_M")]
+    public void Candidate_family_ceiling_preserves_the_requested_carrier(string anchor, int ceiling, string expected)
+    {
+        var previous = Config.Current;
+        try
+        {
+            var current = MagicQuantYamlConfig.CreateDefault();
+            current.Discovery.AnchorBaseline = anchor;
+            current.Discovery.CandidateMaxBitRange = ceiling;
+            Config.Load(current);
+            Assert.Equal(anchor, BaselineQuants.DiscoveryAnchor.Names[0]);
+            foreach (var candidates in new[] {
+                BaselineQuants.GetLearningBaselines(false),
+                BaselineQuants.GetGroupCombinationCandidates(false, false) })
+            {
+                Assert.Contains(BaselineQuants.DiscoveryAnchor, candidates);
+                Assert.Contains(candidates, candidate => candidate.Names[0] == expected);
+                Assert.All(candidates.Where(candidate => candidate != BaselineQuants.DiscoveryAnchor),
+                    candidate => Assert.True(candidate.BitRange <= ceiling));
+            }
+            Assert.Contains($"_candidate-max-{ceiling}", CombinationDatabasePathService.GetFileName());
+
+            current.Discovery.CandidateMaxBitRange = -1;
+            Assert.Throws<InvalidOperationException>(() => Config.Load(current));
+        }
+        finally { Config.Load(previous); }
+    }
+
     [Fact]
     public void Protected_weights_and_auxiliary_scales_win_over_candidates_and_reject_exact_conflicts()
     {

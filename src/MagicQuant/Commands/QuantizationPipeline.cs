@@ -199,6 +199,9 @@ public class QuantizationPipeline : ICommand
         if (BaselineQuants.HasConfiguredDiscoveryAnchor)
             AnsiConsole.MarkupLine($"[cyan]Discovery anchor:[/] {BaselineQuants.DiscoveryAnchor.Names[0]} (nominal family {BaselineQuants.DiscoveryAnchor.BitRange})");
 
+        if (BaselineQuants.CandidateMaxBitRange is int ceiling)
+            AnsiConsole.WriteLine($"Candidate family ceiling: {ceiling} bits. The selected carrier remains available.");
+
         RuntimeSearchSpace.SetImatrixAvailability(imatrixEnsureResult.Enabled);
 
         if (Cache.RebucketLearnedTensorGroupsFromExistingTruth)
@@ -783,6 +786,7 @@ public class QuantizationPipeline : ICommand
         AnsiConsole.MarkupLine("  [green]--magic-quant-root[/]    Isolated runtime root containing MagicQuant_SQLite.db and shared runtime assets (Optional)");
         AnsiConsole.MarkupLine("  [green]--recheck-hardware-probe[/]    Force the hardware probe and update the cached plan in SQLite (Optional)");
         AnsiConsole.WriteLine("  --anchor-bit-range <family> or --anchor-baseline <name>   Select an opt-in discovery anchor.");
+        AnsiConsole.WriteLine("  --candidate-max-bit-range <family>   Override the ordinary candidate family ceiling.");
         AnsiConsole.WriteLine("  --source-gguf <path>   Use a prepared GGUF as construction and evaluation source.");
         AnsiConsole.WriteLine("  --freeze-formats <types>   Preserve GGUF formats and their companion scales, comma separated.");
         AnsiConsole.MarkupLine("  [green]--use-imatrix[/]    Enable imatrix acquisition/build and allow imatrix-required search candidates (Optional)");

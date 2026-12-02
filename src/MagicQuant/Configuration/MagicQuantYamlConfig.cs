@@ -28,6 +28,7 @@ public sealed class RuntimeDiscoveryConfig
 {
     public int? AnchorBitRange { get; set; }
     public string? AnchorBaseline { get; set; }
+    public int? CandidateMaxBitRange { get; set; }
 }
 
 public sealed class RuntimeSourceConfig

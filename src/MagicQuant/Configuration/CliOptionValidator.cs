@@ -41,6 +41,7 @@ public static class CliOptionValidator
     {
         "anchor-bit-range",
         "anchor-baseline",
+        "candidate-max-bit-range",
         "freeze-formats",
         "source-gguf",
         "architecture-family",

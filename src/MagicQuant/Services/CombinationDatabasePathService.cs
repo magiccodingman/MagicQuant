@@ -35,7 +35,10 @@ public static class CombinationDatabasePathService
         string anchor = BaselineQuants.HasConfiguredDiscoveryAnchor
             ? $"_anchor-{BaselineQuants.DiscoveryAnchor.Names[0]}"
             : string.Empty;
-        return $"{DbFileNamePrefix}_{model}_{imatrix}_{hp}{anchor}.duckdb";
+        string eligibility = BaselineQuants.CandidateMaxBitRange is int ceiling
+            ? $"_candidate-max-{ceiling}"
+            : string.Empty;
+        return $"{DbFileNamePrefix}_{model}_{imatrix}_{hp}{anchor}{eligibility}.duckdb";
     }
 
 }

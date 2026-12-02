@@ -14,7 +14,8 @@ public static class Config
     public static void Load(MagicQuantYamlConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        BaselineQuants.ConfigureDiscoveryAnchor(config.Discovery.AnchorBitRange, config.Discovery.AnchorBaseline, config.Flags.UseImatrix);
+        BaselineQuants.ConfigureDiscoveryAnchor(config.Discovery.AnchorBitRange, config.Discovery.AnchorBaseline, config.Flags.UseImatrix,
+            config.Discovery.CandidateMaxBitRange);
         Current = config;
     }
 

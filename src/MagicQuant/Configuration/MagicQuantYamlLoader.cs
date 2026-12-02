@@ -42,6 +42,7 @@ public static class MagicQuantYamlLoader
         ConfigurationShapeValidator.Validate(config);
         ApplyCliOverrides(config, args);
         ConfigurationShapeValidator.Validate(config);
+        BaselineQuants.ValidateCandidateMaxBitRange(config.Discovery.CandidateMaxBitRange);
         BaselineQuants.ResolveDiscoveryAnchor(config.Discovery.AnchorBitRange, config.Discovery.AnchorBaseline, config.Flags.UseImatrix);
         if (string.Equals(config.Baselines.StandardBaselinesMode?.Trim(), "selected", StringComparison.OrdinalIgnoreCase))
         {
@@ -316,6 +317,10 @@ public static class MagicQuantYamlLoader
             config.Discovery.AnchorBitRange = int.TryParse(anchorBitRange, out int family)
                 ? family
                 : throw new InvalidOperationException("--anchor-bit-range must be an integer.");
+        if (Get("candidate-max-bit-range") is string maxBitRange)
+            config.Discovery.CandidateMaxBitRange = int.TryParse(maxBitRange, out int maximum)
+                ? maximum
+                : throw new InvalidOperationException("--candidate-max-bit-range must be an integer.");
         config.Discovery.AnchorBaseline = Prefer(Get("anchor-baseline"), config.Discovery.AnchorBaseline);
         if (Get("freeze-formats") is string formats)
             config.Source.FreezeFormats = formats.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();

@@ -186,9 +186,14 @@ public record BaselineQuants(
     public static BaselineQuants DiscoveryAnchor { get; private set; } = Q8_0;
     public static bool HasConfiguredDiscoveryAnchor { get; private set; }
 
-    public static void ConfigureDiscoveryAnchor(int? family, string? baseline, bool imatrixRequested)
+    public static int? CandidateMaxBitRange { get; private set; }
+
+    public static void ConfigureDiscoveryAnchor(int? family, string? baseline, bool imatrixRequested,
+        int? candidateMaxBitRange = null)
     {
+        ValidateCandidateMaxBitRange(candidateMaxBitRange);
         DiscoveryAnchor = ResolveDiscoveryAnchor(family, baseline, imatrixRequested);
+        CandidateMaxBitRange = candidateMaxBitRange;
         HasConfiguredDiscoveryAnchor = family.HasValue || !string.IsNullOrWhiteSpace(baseline);
     }
 
@@ -220,12 +225,20 @@ public record BaselineQuants(
         return selected;
     }
 
+    public static void ValidateCandidateMaxBitRange(int? ceiling)
+    {
+        if (ceiling.HasValue && !StandardBaselines.Any(x => x.IsLearningBaseline && x.BitRange == ceiling.Value))
+            throw new InvalidOperationException($"Unsupported candidate bit family {ceiling}.");
+    }
+
     private static IEnumerable<BaselineQuants> ApplyDiscoveryFamily(IEnumerable<BaselineQuants> candidates)
     {
-        if (!HasConfiguredDiscoveryAnchor)
+        int? ceiling = CandidateMaxBitRange ?? (HasConfiguredDiscoveryAnchor ? DiscoveryAnchor.BitRange : null);
+        if (ceiling is null)
             return candidates;
 
-        return candidates.Where(x => x.BitRange <= DiscoveryAnchor.BitRange)
+        // The carrier itself is needed to represent inherited states and to learn its isolation snapshots.
+        return candidates.Where(x => x.BitRange <= ceiling.Value)
             .Append(DiscoveryAnchor)
             .DistinctBy(x => x.UniqueId);
     }
