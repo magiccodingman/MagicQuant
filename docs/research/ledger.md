@@ -52,3 +52,7 @@ See the [follow-up campaign](anchors-preservation.md) for the independent anchor
 The [campaign record](anchors-preservation-phase2.md) preserves the Phase 1 and main checkpoints, documents certified packed-output enforcement, and records the two-tensor Qwen oracle and the matched Gemma transfer panel.
 
 The two-matrix packed oracle measured 95 unique cells with all 588 protected payloads intact. Fine-grained context mattered in both directions: carrier-local Gemma learning improved lower-carrier prediction on both references, and official versus native fidelity selected different Q4_0 unions. The conventional LFM3 carrier panel also reversed both singleton directions. See the [compact Phase 2 observations](evidence/anchor-preservation-phase2-observations.json) for comparable measurements and corpus identities.
+
+## PR #20 Phase 3 production qualification
+
+The [Phase 3 record](anchors-preservation-phase3.md) separates the discovery carrier from ordinary candidate eligibility and documents the restricted packed replay and mixed-source representation dependency.

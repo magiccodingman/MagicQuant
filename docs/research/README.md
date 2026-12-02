@@ -21,3 +21,5 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Discovery lab](../discovery-lab.md) documents exact maps, factorial probes, and replay.
 - [Scratch overlap](scratch-overlap.md) records the bounded writer and residency design.
 - [Hardware handoff](../discovery-handoff.md) preserves the original implementation and experiment sequence.
+
+- [Autonomous contextual discovery and production qualification](anchors-preservation-phase3.md) records the PR #20 Phase 3 work.

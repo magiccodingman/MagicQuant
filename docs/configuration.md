@@ -94,6 +94,16 @@ source:
 
 Start a family-four search with `mq pipeline --config model.yaml --anchor-bit-range 4`. Use `--anchor-baseline Q4_0` to select a specific carrier. A family request uses the existing preferred ordering, so family four normally selects Q4_K_M. A missing family or required imatrix produces an error. A recipe within the selected family can retain intentionally higher-precision assignments.
 
+Optionally set `discovery.candidate_max_bit_range` or `--candidate-max-bit-range` to control the highest nominal family for other candidates independently of the carrier. The carrier remains available for its measurements and inherited states. An unset ceiling keeps the existing family behavior. The ceiling further filters enabled recipes and does not enable imatrix or override architecture compatibility.
+
+```yaml
+discovery:
+  anchor_baseline: Q4_K_M
+  candidate_max_bit_range: 6
+```
+
+For example, `mq pipeline --config model.yaml --anchor-baseline Q4_K_M --candidate-max-bit-range 6` learns in a Q4_K_M context while allowing configured candidate recipes through family six. The separate ceiling also scopes derived candidate databases.
+
 Use `--source-gguf /path/to/prepared-model.gguf --freeze-formats NVFP4,MXFP4` to search around protected tensor formats. The model directory still supplies the normal metadata and architecture configuration. The prepared GGUF is the construction input and evaluation reference. It must already be loadable by the chosen toolchain. Packed checkpoint conversion and runtime support depend on the format and converter.
 
 A frozen tensor retains its encoded type, shape and bytes, including recognized companion scales and per-tensor GGUF options. Generated assignments inherit these values. Explicit clones that request a conflicting type fail. Fully protected groups leave the search space. A run with every multidimensional tensor protected stops before benchmarks or candidate construction.

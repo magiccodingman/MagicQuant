@@ -48,6 +48,8 @@ discovery:
   # Set a nominal family or choose a specific built-in baseline.
   anchor_bit_range:
   anchor_baseline:
+  # Optional ceiling for other candidate recipes. The anchor itself stays eligible.
+  candidate_max_bit_range:
 
 source:
   # Optional prepared GGUF used for construction and evaluation.

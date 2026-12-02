@@ -1,0 +1,27 @@
+# Autonomous contextual discovery and production qualification
+
+This campaign continues PR #20. The original main checkpoint is `2c9b18ad30ffdddfd0f3ee1faa62b1c6e47edd50`, Phase 1 is `9733e4c6ff46d613dbd309bfe568baba2954ac7d`, and Phase 2 is `e4cf3d079af7713eced737b3240cc4415cd21880`. The rollback bundle identifies all three. See the [Phase 1 record](anchors-preservation.md) and [Phase 2 record](anchors-preservation-phase2.md).
+
+## Production carrier and candidate eligibility
+
+The existing sampler builds carrier-local isolation snapshots through `TensorConfigGenerator`. `RankSafeKldPredictionService` and the DuckDB materializer consume those snapshots. Their coordinate system uses an exact-blanket size baseline and absolute native-reference KLD contributions. It differs from the Phase 2 research calculation that starts at the measured carrier and sums signed carrier-relative deltas. The latter remains research-only because changing that formula in production would also require matching feature and calibration changes in both prediction implementations and validating true candidate survival.
+
+The explicit candidate ceiling separates the named carrier from the maximum family of additional recipes. Built-in ordering, per-role enablement, imatrix requirements, architecture filtering, and exact inherited carrier states carry forward. Derived combinations separate custom ceiling policies, while physical evaluation evidence keeps its existing construction and reference identities.
+
+## Exact native mixed-precision anchor
+
+Deferred behind a specific representation dependency. `TensorConfig.BaseQuant` stores one baseline ID, and group slots either inherit that baseline, store one learned recipe ID, or store an exact-scheme alias. `HybridQuant` decodes each native exact alias into a single scheme for the group. The size predictor requires `CreateExactBlanket` using the current native precision and resolves per-recipe learned maps from baseline IDs. Registering the packed artifact as a recipe would not give these paths an exact per-tensor retained state or distinguish decoding from exact original-tensor restoration. A source-scoped per-tensor inherited state with manifest identity would enable this cleanly. The prepared source is still the authoritative physical input and default reference. The packed exact-map lab explicitly checks 701 immutable payloads.
+
+## Independent evaluation reference
+
+Deferred from production. The current native pipeline uses the base artifact for source truth, pure native benchmark state, PPL comparators, and creation of reference logits, with shared baseline assumptions through pruning and prediction. Independent objectives need a separate reference-only state and a comparison contract that binds architecture, output dimensions, vocabulary identity, tokenization policy, corpus and numerical route. The prior qualification saw 30 whitespace token entries with different encodings between the official Gemma GGUF and the local conversion. This does not establish an incompatible token-index map for the matched corpus, but it precludes assuming general tokenizer equivalence from architecture identity. The separate research measurements continue to report official and BF16 fidelity without pooling their KLD values.
+
+## Restricted two-axis proposal
+
+An additive policy receives only the packed source and single-axis observations. The proposal stage rejects mixed outcomes. The byte estimate is the sum of measured singleton bytes minus source bytes. The predicted KLD uses the corresponding signed singleton differences against the packed reference. The 17 prior source and core singleton observations were supplemented by four measured IQ3_S and IQ2_S singletons. All four verified the 701 immutable payloads. The resulting eight cap proposals were frozen before scoring against withheld mixed observations. Across 78 measured mixed pairs, byte error was zero and KLD mean absolute error was 0.000253. Five cap proposals matched the known oracle winners. The other three were absent from the older measured oracle and were selected for targeted physical confirmation. This is a bounded lab selector, with a prior oracle used for scoring after proposals are frozen.
+
+## Audit boundaries
+
+Preservation builds check protected type, shape, SHA-256, companion scales and runtime options before publication. Exact-map paths reject conflicting overrides. Clone, export and cached outputs carry preservation evidence. Inventory-only reads cannot satisfy that evidence. A fully frozen source exits before numerical search. Physical benchmark reuse retains live route identity, and reference logits remain artifact and corpus scoped. Cross-route reuse is deferred pending proof of the successful route and fallback. Shared scratch cleanup checks per-process ownership, while aggregate process-wide reservations remain unsupported across processes. The optional single-root overlap behavior remains unchanged. Lower-anchor damage and variance decisions retain their established gates. Absolute KLD and signed changes remain separate.
+
+The bounded carrier-local and oracle results do not justify a default secondary-context probe, wider rescue budget, or a global pruning relaxation. Keep independent runtime activation parity, external primary references, exact native anchors and broad multi-objective selection as explicitly tracked follow-ups.
