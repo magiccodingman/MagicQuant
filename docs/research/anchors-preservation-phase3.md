@@ -65,3 +65,18 @@ The expanded development oracle includes 102 observed assignments, including the
 Eight Gemma artifacts completed forty deterministic tasks each, with no process errors. Exact responses respected case for transformations and preserved JSON value types. Official Q4_0 scored 17/40, local Q4_0 and the Phase 2 841 MB hybrid 14/40, Q8 and the 914 MB hybrid 13/40, and BF16, Q4_K_M and the 837 MB hybrid 12/40. Reranking the Phase 2 reference KLD against these task scores gave 18 agreements out of 23 untied artifact pairs for the official reference and 6/23 for BF16. These are repeated comparisons of the same eight artifacts on five narrow task categories.
 
 Seven Qwen artifacts completed the shared 24-task shortlist panel, also with zero process failures. No artifact exceeded 2/24 under strict short-answer and JSON scoring. Many responses added an explanation despite the requested output format. The exploratory last-number check credited 7/12 arithmetic and word-problem responses for the packed source and most finalists, and 6/12 for the Phase 1 survivor. The low output-format scores leave broad practical fidelity unqualified. The post hoc numeric check is a separate diagnostic. The archive retains the pre-correction scoring, the type-aware rescore, and every raw response.
+
+## Independent text confirmation
+
+The Phase 3 holdout uses complete lines from bytes 100054 through 139363 of the original held-out corpus. The Phase 2 fresh window starts at byte 202322. Exact stock duplicates across the two Gemma arms were evaluated once per reference after full-file digest comparison. Both Q8-discovered hybrids again improved both measured fidelities over stock automatic Q4.
+
+| Gemma artifact | Bytes | BF16 KLD | Official Q4 KLD |
+| --- | ---: | ---: | ---: |
+| Stock Q4_K_M | 806,058,528 | 0.033229 | 0.203891 |
+| Q8-discovered hybrid | 837,208,608 | 0.020744 | 0.188046 |
+| Q8-discovered hybrid | 914,035,488 | 0.009978 | 0.171130 |
+| Stock Q8_0 | 1,069,306,656 | 0.001698 | 0.152502 |
+
+All three targeted Qwen proposals passed fresh eight-chunk evaluation and 701 untouched payload checks. Their KLD values were 0.095569 at 1,032,574,592 bytes, 0.028357 at 1,107,934,848 bytes, and 0.018965 at 1,146,830,464 bytes. The sub-1.05 GB point retains far more divergence than the higher-fidelity shortlisted artifacts.
+
+The eight LFM3 exact maps were repeated on the new four-chunk panel. The pair increased BF16 KLD from 0.001911 to 0.005494 in Q8 while saving 274,268,160 bytes. In Q4_K_M it reduced KLD from 0.080687 to 0.053636 while adding 243,302,400 bytes. The direction confirmed the bounded conventional control. This experiment used matched exact maps and does not measure a separate LFM3 production search win.
