@@ -49,3 +49,13 @@ The Q8_0 and Q4_K_M pipeline arms used fresh runtime and model databases, a comm
 Neither run exhausted the cap or reported a failed native invocation. At the 850,000,000-byte cap, Q8 found KLD 0.024583 at 837,208,608 bytes and Q4 retained KLD 0.037787 at 806,058,528 bytes. At 915,000,000 bytes, Q8 found KLD 0.012237 at 914,035,488 bytes and Q4 retained the same stock point. The Q8 hybrid tensor payloads reproduced all 340 tensors of their Phase 1 counterparts. Each file had a 128-byte size increase from non-payload content. Q8 covered all eight distinct nondominated points in the observed union, while Q4 covered six. The region outside the observed union remains unknown.
 
 Lower-carrier local predictions helped in controlled exact-map transfer in Phase 2. In this prospective production run, Q4 generated no interior candidate-validation requests and released no hybrid. The common configured recipe choices do not erase differences in learned samples, inherited assignment, filtering, and shortlist behavior. Both arms completed early, so the extra four physical calls used by Q8 were available to either arm under the budget. This supports retaining the established default and qualifying any new secondary-context mechanism against measured selection outcomes, not prediction error alone.
+
+The three physically validated proposals all emitted their predicted byte counts and passed all 701 immutable payload checks.
+
+| Embedding / head | Actual bytes | Development KLD |
+| --- | ---: | ---: |
+| IQ2_S / IQ3_S | 1,032,574,592 | 0.102102 |
+| IQ3_S / Q4_K | 1,107,934,848 | 0.026050 |
+| IQ3_S / Q5_K | 1,146,830,464 | 0.015987 |
+
+The expanded development oracle includes 102 observed assignments, including the source and singleton states. The singleton policy recovered the best observed point at all eight byte ceilings. Across the 81 measured mixed predictions it had zero size error and KLD MAE 0.000293. The policy used 21 measured seed cells and proposed seven distinct previously unseen-by-the-selector mixed cells across eight ceilings. Three had no existing physical oracle measurement and were added in this phase. Nineteen nominal pairs remain outside the oracle. These findings qualify the restricted additive proposal method under this construction protocol. They leave an ordinary budget-matched Qwen pipeline comparison open.
