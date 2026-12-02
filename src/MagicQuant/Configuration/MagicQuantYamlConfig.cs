@@ -134,6 +134,7 @@ public sealed class RuntimeOutputConfig
 
 public sealed class RuntimeCandidateSelectionConfig
 {
+    public int? ConditionalDiscoveryMaxNewRequests { get; set; }
     public bool AdaptiveRestorationEnabled { get; set; }
     public int AdaptiveRestorationMaxSingles { get; set; } = 3;
     public int AdaptiveRestorationMaxPairs { get; set; } = 2;

@@ -13,6 +13,19 @@ namespace MagicQuant.Tests;
 public sealed class SearchDiscoveryCorrectnessTests
 {
     [Fact]
+    public void Late_conditional_mechanisms_share_new_request_allowance()
+    {
+        var budget = new ConditionalDiscoveryBudget(2);
+        Assert.True(budget.TryReserve(restoration: false));
+        Assert.True(budget.TryReserve(restoration: true));
+        Assert.False(budget.TryReserve(restoration: true));
+        Assert.Equal(1, budget.RescueRequests);
+        Assert.Equal(1, budget.RestorationRequests);
+        Assert.False(new ConditionalDiscoveryBudget(0).TryReserve(restoration: false));
+        Assert.True(new ConditionalDiscoveryBudget(null).TryReserve(restoration: true));
+    }
+
+    [Fact]
     public void Restoration_uses_measured_regional_donors_and_leaves_high_fidelity_only_frontier_idle()
     {
         static BenchmarkSnapshotRecord Snapshot(BaselineQuants baseline, ulong bytes, double kld)

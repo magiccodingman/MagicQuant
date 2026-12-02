@@ -239,6 +239,7 @@ prediction:
   minimum_fit_rows: 12
 
 candidate_selection:
+  conditional_discovery_max_new_requests: null
   adaptive_restoration_enabled: false
   adaptive_restoration_max_singles: 3
   adaptive_restoration_max_pairs: 2

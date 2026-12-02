@@ -90,11 +90,13 @@ public sealed class PredictionGuidedHybridSelectionService
         }
 
         var rescueQueue = isolationRescueCandidates ?? Array.Empty<IsolationRescueCandidate>();
-        var rescue = await RunIsolationRescueAsync(current, rescueQueue, ct);
+        var conditionalBudget = new ConditionalDiscoveryBudget(Config.Current.CandidateSelection.ConditionalDiscoveryMaxNewRequests);
+        var rescue = await RunIsolationRescueAsync(current, rescueQueue, conditionalBudget, ct);
         current = MergeAndDominanceFilter(current, rescue.Snapshots, eliminationRecords,
             "opt-in isolated size/KLD rescue evaluated in a measured context");
 
-        var restoration = await RunAdaptiveRestorationAsync(current, contextualMeasurements.Snapshots.Concat(rescue.Snapshots), ct);
+        var restoration = await RunAdaptiveRestorationAsync(current, contextualMeasurements.Snapshots.Concat(rescue.Snapshots),
+            conditionalBudget, ct);
         current = MergeAndDominanceFilter(current, restoration.Snapshots, eliminationRecords,
             "opt-in adaptive restoration evaluated against a measured incumbent");
 
@@ -131,7 +133,7 @@ public sealed class PredictionGuidedHybridSelectionService
 
         await WriteAnomalySelectionReconciliationAsync(finalDominance.Survivors, bestConfirmedAnomaly, ct);
         await WriteMeasuredFrontierArchiveAsync(measuredSnapshots, unspacedFrontier, preSpacing,
-            finalDominance.Survivors, eliminationRecords, contextualMeasurements, rescueQueue, rescue.Attempts, restoration.Attempts, ct);
+            finalDominance.Survivors, eliminationRecords, contextualMeasurements, rescueQueue, rescue.Attempts, restoration.Attempts, conditionalBudget, ct);
         await WriteSelectionPhaseDiagnosticsAsync(phaseDiagnostics, validationFailures, validationAttempts, ct);
 
         return new PredictionGuidedSelectionResult
@@ -484,7 +486,7 @@ public sealed class PredictionGuidedHybridSelectionService
     private async Task<(IReadOnlyList<BenchmarkSnapshotRecord> Snapshots, IReadOnlyList<object> Attempts)> RunIsolationRescueAsync(
         IReadOnlyList<BenchmarkSnapshotRecord> incumbents,
         IReadOnlyList<IsolationRescueCandidate> queue,
-        CancellationToken ct)
+        ConditionalDiscoveryBudget budget, CancellationToken ct)
     {
         var options = Config.Current.IsolationPruning;
         if (!options.KldSizeRescueEnabled || options.KldSizeRescueMaxContextProbesPerRun <= 0)
@@ -496,19 +498,35 @@ public sealed class PredictionGuidedHybridSelectionService
         if (plans.Count == 0)
             return (Array.Empty<BenchmarkSnapshotRecord>(), Array.Empty<object>());
 
-        AnsiConsole.MarkupLine($"[yellow]Isolated size/KLD rescue:[/] testing [cyan]{plans.Count}[/] scoped swaps; global bans remain unchanged.");
-        await _quantizationService.ProcessHybridBatchAsync(plans.Select(x => x.Quant).ToList(),
+        var snapshots = new List<BenchmarkSnapshotRecord>();
+        var attempts = new List<object>();
+        var dispatch = new List<HybridQuant>();
+        var reusedKeys = new HashSet<string>(StringComparer.Ordinal);
+        var withheldKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var plan in plans)
+        {
+            var config = (TensorConfig)plan.Quant;
+            string key = TensorConfigIdentity.ToKey(config);
+            var existing = await _repository.LoadBenchmarkSnapshotAsync(config, ct);
+            if (existing != null && MeasuredFrontierArchive.HasValidMetrics(existing))
+                reusedKeys.Add(key);
+            else if (budget.TryReserve(restoration: false))
+                dispatch.Add(plan.Quant);
+            else
+                withheldKeys.Add(key);
+        }
+
+        AnsiConsole.MarkupLine($"[yellow]Isolated size/KLD rescue:[/] dispatching [cyan]{dispatch.Count}[/] scoped swaps.");
+        await _quantizationService.ProcessHybridBatchAsync(dispatch,
             new StageProgressOptions
             {
                 StageName = "Isolated size/KLD contextual rescue",
-                Total = plans.Count,
+                Total = dispatch.Count,
                 MinimumNonSkippedSamplesBeforeEta = 2,
                 ShowEta = true,
                 CountSkippedForEta = false
             }, ct);
 
-        var snapshots = new List<BenchmarkSnapshotRecord>();
-        var attempts = new List<object>();
         foreach (var plan in plans)
         {
             var snapshot = await _repository.LoadBenchmarkSnapshotAsync((TensorConfig)plan.Quant, ct);
@@ -519,6 +537,8 @@ public sealed class PredictionGuidedHybridSelectionService
                 configKey = TensorConfigIdentity.ToKey((TensorConfig)plan.Quant),
                 contextKey = TensorConfigIdentity.ToKey(plan.Incumbent.Config),
                 evidence = plan.Evidence,
+                reused = reusedKeys.Contains(TensorConfigIdentity.ToKey((TensorConfig)plan.Quant)),
+                withheldByBudget = withheldKeys.Contains(TensorConfigIdentity.ToKey((TensorConfig)plan.Quant)),
                 measured = snapshot != null && MeasuredFrontierArchive.HasValidMetrics(snapshot),
                 result = snapshot != null && MeasuredFrontierArchive.HasValidMetrics(snapshot) ? ToAnchorLog(snapshot) : null
             });
@@ -528,7 +548,7 @@ public sealed class PredictionGuidedHybridSelectionService
 
     private async Task<(IReadOnlyList<BenchmarkSnapshotRecord> Snapshots, IReadOnlyList<object> Attempts)> RunAdaptiveRestorationAsync(
         IReadOnlyList<BenchmarkSnapshotRecord> current, IEnumerable<BenchmarkSnapshotRecord> priorConditional,
-        CancellationToken ct)
+        ConditionalDiscoveryBudget budget, CancellationToken ct)
     {
         var options = Config.Current.CandidateSelection;
         if (!options.AdaptiveRestorationEnabled || options.AdaptiveRestorationMaxSingles == 0)
@@ -595,6 +615,12 @@ public sealed class PredictionGuidedHybridSelectionService
             SampleProcessingSummary? execution = null;
             if (!reused)
             {
+                if (!budget.TryReserve(restoration: true))
+                {
+                    attempts.Add(new { stage, configKey, constructionKey, status = "withheld by conditional request budget" });
+                    return null;
+                }
+
                 execution = await _quantizationService.ProcessHybridBatchAsync([quant], new StageProgressOptions
                 {
                     StageName = "Adaptive restoration " + stage,
@@ -673,7 +699,7 @@ public sealed class PredictionGuidedHybridSelectionService
         IReadOnlyList<IsolationRescueCandidate> rescueQueue,
         IReadOnlyList<object> rescueAttempts,
         IReadOnlyList<object> restorationAttempts,
-        CancellationToken ct)
+        ConditionalDiscoveryBudget conditionalBudget, CancellationToken ct)
     {
         string directory = string.IsNullOrWhiteSpace(Cache.OutputDirectory)
             ? ResolveGgufDirectory() : Path.Combine(Cache.OutputDirectory!, "magicquant-manifest");
@@ -715,7 +741,8 @@ public sealed class PredictionGuidedHybridSelectionService
             isolatedRescueQueue = rescueQueue,
             isolatedRescueAttempts = rescueAttempts,
             adaptiveRestorationEnabled = Config.Current.CandidateSelection.AdaptiveRestorationEnabled,
-            adaptiveRestorationAttempts = restorationAttempts
+            adaptiveRestorationAttempts = restorationAttempts,
+            conditionalDiscoveryBudget = conditionalBudget
         };
         await File.WriteAllTextAsync(Path.Combine(directory, "magicquant.measured-frontier.json"),
             JsonSerializer.Serialize(payload, JsonOptions), ct);
