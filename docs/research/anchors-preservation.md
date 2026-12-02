@@ -47,3 +47,7 @@ Q4_0 saves 50,012,160 bytes versus Q4_K_M and costs 0.139587 additional holdout 
 Fully protected groups are omitted from shape checks and discovery. A source with every tensor protected exits before benchmarking or producing candidates. Mixed groups continue to use the assignable subset for compatibility, while construction checks the entire protected payload set.
 
 Size-only final export reuse is disabled when a prepared source or freeze selector is configured. Benchmark and clone evidence use the source and preservation policy identity. External reference links denote the external artifact and do not assert local preservation.
+
+The direct Q4_K_M-to-Q4_0 holdout comparison on LFM3 was 0.345896 mean KLD (reported standard error 0.011087). Subtracting the two BF16-relative values gives 0.139587. The observed difference illustrates why the direct and reference-relative metrics must remain separate.
+
+The pinned Gemma 3 GGUF projection and normalization names fit the existing tensor profile in an offline fixture. Sidecar detection now recognizes an explicit Gemma conditional-generation architecture and vision config without treating Gemma 3 CausalLM as a multimodal model. Physical QAT model compatibility and performance remain gated.
