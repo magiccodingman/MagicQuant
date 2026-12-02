@@ -437,6 +437,87 @@
       ]
     }
   ],
+  "qwen_q8_repeat_audit": {
+    "runs": {
+      "qwen-production-Qwen3-Phase3-LM-Q8_0.gguf.log": {
+        "Mean    KLD": [
+          0.011879,
+          0.009041
+        ],
+        "Mean PPL(Q)": [
+          16.637354,
+          1.359749
+        ],
+        "Maximum KLD": [
+          18.437363
+        ]
+      },
+      "qwen-q8-phase2-file-replay.log": {
+        "Mean    KLD": [
+          0.002365,
+          0.000178
+        ],
+        "Mean PPL(Q)": [
+          16.542023,
+          1.34869
+        ],
+        "Maximum KLD": [
+          0.260225
+        ]
+      },
+      "qwen-q8-production-repeat.log": {
+        "Mean    KLD": [
+          0.002365,
+          0.000178
+        ],
+        "Mean PPL(Q)": [
+          16.542023,
+          1.34869
+        ],
+        "Maximum KLD": [
+          0.260225
+        ]
+      },
+      "qwen-q8-independent-repeat.log": {
+        "Mean    KLD": [
+          0.002365,
+          0.000178
+        ],
+        "Mean PPL(Q)": [
+          16.542023,
+          1.34869
+        ],
+        "Maximum KLD": [
+          0.260225
+        ]
+      }
+    },
+    "tensor_payload_parity": {
+      "tensor_count": 703,
+      "payload_differences": []
+    },
+    "metadata_differences": {
+      "general.file_type": [
+        [
+          [
+            "UINT32"
+          ],
+          1,
+          "e8613f5a5bc9f9feeda32a8e7c80b69dd4878e47b6a91723fb15eb84236b6a2b",
+          7
+        ],
+        [
+          [
+            "UINT32"
+          ],
+          1,
+          "26b25d457597a7b0463f9620f666dd10aa2c4373a505967c7c8d70922a2d6ece",
+          2
+        ]
+      ]
+    },
+    "interpretation": "The first production-file result had a final-chunk outlier. Same-file replay and two replays of the independent file agreed. The first result remains retained and its cause is unresolved."
+  },
   "qwen_fresh_comparators": {
     "control": {
       "IQ2_S__IQ2_S": {
