@@ -60,3 +60,7 @@ The [Phase 3 record](anchors-preservation-phase3.md) separates the discovery car
 ## PR #20 Phase 4
 
 The [campaign record](anchors-preservation-phase4.md) traces ten persisted Gemma predictions to five effective layouts, measures rejected maps, and qualifies an experimental bounded confirmation path.
+
+## PR #20 Phase 4.1 reference and budget closure
+
+See the [qualification record](anchors-preservation-closure.md) before interpreting any original official-Gemma reference claim. Historical raw-index diagnostics remain available. Independent semantic objective comparisons are unqualified. The qualified scope includes masked preservation, explicit carrier and ceiling policy, and capped experimental near-miss confirmation.

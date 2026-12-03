@@ -1561,7 +1561,7 @@ public sealed class PredictionGuidedHybridSelectionService
         PrintCandidatePreviewTable(deduped, "Interior selected candidates preview");
 
         var quantBatch = deduped.Select(x => x.Prediction.Quant).DistinctBy(x => TensorConfigIdentity.ToKey((TensorConfig)x)).ToList();
-        var summary = reusedNearMiss != null ? new SampleProcessingSummary { Skipped = 1 } :
+        var summary = reusedNearMiss != null ? new SampleProcessingSummary { Requested = 1, Skipped = 1 } :
             await _quantizationService.ProcessHybridBatchAsync(
             quantBatch,
             new StageProgressOptions

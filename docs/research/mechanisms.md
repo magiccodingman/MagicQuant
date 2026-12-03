@@ -32,3 +32,5 @@ The optional shared new-request allowance covers late contextual rescue and rest
 The [PR #20 Phase 3 record](anchors-preservation-phase3.md) describes the independent candidate ceiling, the bounded production experiment, and the representation dependencies for native mixed-precision carriers and alternate primary references.
 
 The [Phase 4 selection record](anchors-preservation-phase4.md) shows why gate diagnostics need predicted and measured lines separately. Its one-shot opt-in confirmation recovered a near miss while preserving both eligibility and measured acceptance.
+
+The [closure record](anchors-preservation-closure.md) captures the reference identity boundaries, serial conditional budget accounting and the current disposition of each research mechanism.

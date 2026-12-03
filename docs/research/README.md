@@ -25,3 +25,5 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Autonomous contextual discovery and production qualification](anchors-preservation-phase3.md) records the PR #20 Phase 3 work.
 
 - [Contextual discovery and selection qualification](anchors-preservation-phase4.md) records PR #20 Phase 4.
+
+- [PR #20 closure and historical measurement dispositions](anchors-preservation-closure.md) consolidates the exact preservation and reference audits.

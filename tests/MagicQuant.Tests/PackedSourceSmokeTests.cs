@@ -51,6 +51,8 @@ public sealed class PackedSourceSmokeTests
                                   raw_dtype=gguf.GGMLQuantizationType.NVFP4)
                 writer.add_tensor("blk.1.attn_q.input_scale", np.array([scalar], dtype=np.float32))
                 writer.add_tensor("blk.2.attn_q.weight", np.ones((1, 64), dtype=np.float16))
+                writer.add_tensor("blk.3.attn_q.weight", np.arange(18, dtype=np.uint8).reshape(1, 18),
+                                  raw_dtype=gguf.GGMLQuantizationType.Q4_0)
                 writer.add_tensor_extra_prec_a4(names, flags)
                 writer.write_header_to_file()
                 writer.write_kv_data_to_file()
@@ -65,7 +67,20 @@ public sealed class PackedSourceSmokeTests
         Assert.Equal(3, expected.ProtectedTensors.Count);
         Assert.True(expected.HasUnprotectedMultidimensionalTensors);
         Assert.Empty((await Read("source", "Q8_0")).ProtectedTensors);
-        Assert.False((await Read("source", "NVFP4", "MXFP4", "F16")).HasUnprotectedMultidimensionalTensors);
+        Assert.False((await Read("source", "NVFP4", "MXFP4", "F16", "Q4_0")).HasUnprotectedMultidimensionalTensors);
+        var selective = await Read("source", "Q4_0");
+        Assert.Single(selective.ProtectedTensors);
+        Assert.True(selective.HasUnprotectedMultidimensionalTensors);
+        var overrides = new List<QuantizationService.ConcreteTensorOverride>
+        {
+            new() { TensorName = "blk.3.attn_q.weight", SchemeName = "Q8_0" },
+            new() { TensorName = "blk.2.attn_q.weight", SchemeName = "Q4_0" }
+        };
+        QuantizationService.ApplyProtectedOverrides(selective.ProtectedTensors, overrides, exact: false);
+        Assert.Equal("Q4_0", overrides.Single(x => x.IsProtected).SchemeName);
+        var eligible = overrides.Single(x => !x.IsProtected);
+        Assert.Equal("blk.2.attn_q.weight", eligible.TensorName);
+        Assert.Equal("Q4_0", eligible.SchemeName);
         var modifiedScale = await Read("scale", "NVFP4", "MXFP4");
         var modifiedOptions = await Read("options", "NVFP4", "MXFP4");
         Assert.Throws<InvalidOperationException>(() => QuantizationService.EnsureProtectedOutputMatches(expected, modifiedScale));

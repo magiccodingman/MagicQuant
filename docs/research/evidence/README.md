@@ -13,3 +13,5 @@ The version 1 research records preserve model, artifact, evaluation and implemen
 - [Phase 3 production qualification](anchor-preservation-phase3-observations.json) records the matched and native-policy Gemma runs, packed oracle and ordinary pipeline, fresh confirmations, and practical comparisons.
 
 - [Phase 4 selection and reference observations](anchor-preservation-phase4-observations.json) records all ten eligibility decisions, verified physical results, the matched production replay, and the reference token mismatch.
+
+- [Closure vocabulary and historical token observations](anchor-preservation-closure-observations.json) preserves measured header dimensions and compatibility findings.
