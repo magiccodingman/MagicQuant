@@ -43,6 +43,20 @@ paths:
   # Folder name created under the current model's MagicQuant directory for durable external/custom GGUF downloads.
   external_baseline_cache_dir_name: ExternalBaselines
 
+discovery:
+  # Unset keeps Q8_0 and the existing baseline roles.
+  # Set a nominal family or choose a specific built-in baseline.
+  anchor_bit_range:
+  anchor_baseline:
+  # Optional ceiling for other candidate recipes. The anchor itself stays eligible.
+  candidate_max_bit_range:
+
+source:
+  # Optional prepared GGUF used for construction and evaluation.
+  gguf_path:
+  # Match encoded GGUF types. Matched payloads and companion scales are immutable.
+  freeze_formats: []
+
 flags:
   # Whether MagicQuant should use an imatrix when supported and configured.
   use_imatrix: false
@@ -261,6 +275,8 @@ candidate_selection:
   complete_interior_coverage: false
 
   # Number of predicted winners to keep per interior window.
+  # Experimental. At most one near-miss validation when the ordinary interior queue is empty.
+  interior_near_miss_tolerance: 0.0
   max_candidates_per_interior_window: 1
 
   # If the first predicted candidate fails real validation, try this many fallbacks.

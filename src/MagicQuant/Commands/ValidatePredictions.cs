@@ -40,7 +40,7 @@ public sealed class ValidatePredictions : ICommand
         await new ScratchStorageService(new ModelArtifactPathService()).CleanupStaleScratchArtifactsAsync();
         Directory.CreateDirectory(Cache.ModelMagicQuantDirectory);
 
-        Cache.CurrentModelId = MagicQuantModelId.GetOrCreateModelId(modelDir);
+        Cache.CurrentModelId = await MagicQuantModelId.GetRunModelIdAsync(modelDir);
         JsonHelper.DetectAndSetTorchType(Cache.ModelDirectory);
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();

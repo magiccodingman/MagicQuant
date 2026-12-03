@@ -464,7 +464,8 @@ LIMIT ?;";
         HybridSelectionReason reason,
         string windowLabel,
         int limit,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        double? minimumPredictedGain = null)
     {
         var effectiveWindow = IntersectSizeWindows(
             predictionWindowMinSize,
@@ -536,7 +537,7 @@ LIMIT ?;";
             higherDamagePredictionAnchor.PredictedKld,
             effectiveWindow.Value.Min,
             effectiveWindow.Value.Max,
-            Config.SelectionMinimumKldImprovementEpsilon
+            minimumPredictedGain ?? Config.SelectionMinimumKldImprovementEpsilon
         };
         parameters.AddRange(NearAnchorGainRequirement.Create(higherDamagePredictionAnchor, lowerDamagePredictionAnchor).SqlParameters);
         parameters.Add(Math.Max(0, limit));
@@ -697,14 +698,14 @@ LIMIT ?;";
 
     private static TensorConfig CanonicalizeConfigForPredictionSpace(TensorConfig config)
     {
-        if (config.BaseQuant == BaselineQuants.Q8_0.UniqueId)
+        if (config.BaseQuant == BaselineQuants.DiscoveryAnchor.UniqueId)
             return config;
 
         var baseBaseline = BaselineQuants.FromId(config.BaseQuant);
         byte inheritedBaseSlot = BaselineQuants.EncodeTensorConfigGroupSlot(baseBaseline);
 
         return new TensorConfig(
-            baseQuant: BaselineQuants.Q8_0.UniqueId,
+            baseQuant: BaselineQuants.DiscoveryAnchor.UniqueId,
             embeddings: CanonicalizePredictionSlot(TReg.Embeddings, config.Embeddings, inheritedBaseSlot),
             lmHead: CanonicalizePredictionSlot(TReg.LmHead, config.LmHead, inheritedBaseSlot),
             attnQ: CanonicalizePredictionSlot(TReg.AttnQ, config.AttnQ, inheritedBaseSlot),

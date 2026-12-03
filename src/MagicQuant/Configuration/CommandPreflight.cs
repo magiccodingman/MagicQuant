@@ -28,6 +28,8 @@ public static class CommandPreflight
         if (string.IsNullOrWhiteSpace(model) || !Directory.Exists(model))
             throw new InvalidOperationException("A valid model directory is required. Set paths.model_dir or --model-dir.");
         model = Path.GetFullPath(model);
+        if (config.Source.GgufPath is string preparedSource && !File.Exists(preparedSource))
+            throw new FileNotFoundException("Configured source GGUF was not found.", preparedSource);
         string work = Path.Combine(model, "MagicQuant");
         string runtime = string.IsNullOrWhiteSpace(config.Paths.MagicQuantRoot)
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), MagicConstants.MagicQuantFolder)

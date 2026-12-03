@@ -10,6 +10,8 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Phase 5 championship](phase5.md) records LFM3 release qualification and the bounded structural campaign.
 - [Phase 5 pre-merge audit](phase5-audit.md) records evidence, discovery, scheduling, and compatibility findings.
 - [Native representation preservation](native-representation.md) preserves the follow-up proposal and roadmap.
+- [Discovery anchors and immutable tensor preservation](anchors-preservation.md) records the follow-up campaign, configuration, and qualification.
+- [Anchor science and preservation optimization, phase 2](anchors-preservation-phase2.md) records the two-tensor oracle and context-transfer experiments.
 - [Historical research questionnaire](owner-questions.md) collects gaps that the repository and public manifests could not resolve.
 - [Mechanism rationale](mechanisms.md) links current code, historical safeguards, evidence, and unresolved questions.
 - [Research record template](record-template.md) defines the evidence needed to continue a campaign.
@@ -19,3 +21,9 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Discovery lab](../discovery-lab.md) documents exact maps, factorial probes, and replay.
 - [Scratch overlap](scratch-overlap.md) records the bounded writer and residency design.
 - [Hardware handoff](../discovery-handoff.md) preserves the original implementation and experiment sequence.
+
+- [Autonomous contextual discovery and production qualification](anchors-preservation-phase3.md) records the PR #20 Phase 3 work.
+
+- [Contextual discovery and selection qualification](anchors-preservation-phase4.md) records PR #20 Phase 4.
+
+- [PR #20 closure and historical measurement dispositions](anchors-preservation-closure.md) consolidates the exact preservation and reference audits.

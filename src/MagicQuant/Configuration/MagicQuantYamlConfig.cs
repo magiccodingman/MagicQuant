@@ -4,6 +4,8 @@ namespace MagicQuant.Configuration;
 
 public sealed class MagicQuantYamlConfig
 {
+    public RuntimeDiscoveryConfig Discovery { get; set; } = new();
+    public RuntimeSourceConfig Source { get; set; } = new();
     public RuntimePathConfig Paths { get; set; } = new();
     public RuntimeFlagConfig Flags { get; set; } = new();
     public RuntimeReadmeConfig Readme { get; set; } = new();
@@ -20,6 +22,19 @@ public sealed class MagicQuantYamlConfig
     public RuntimeHardwareConfig Hardware { get; set; } = new();
 
     public static MagicQuantYamlConfig CreateDefault() => new();
+}
+
+public sealed class RuntimeDiscoveryConfig
+{
+    public int? AnchorBitRange { get; set; }
+    public string? AnchorBaseline { get; set; }
+    public int? CandidateMaxBitRange { get; set; }
+}
+
+public sealed class RuntimeSourceConfig
+{
+    public string? GgufPath { get; set; }
+    public List<string> FreezeFormats { get; set; } = new();
 }
 
 public sealed class RuntimePathConfig
@@ -160,6 +175,7 @@ public sealed class RuntimeCandidateSelectionConfig
     /// </summary>
     public bool CompleteInteriorCoverage { get; set; } = false;
 
+    public double InteriorNearMissTolerance { get; set; }
     public int MaxCandidatesPerInteriorWindow { get; set; } = 1;
     public int MaxFallbackAttemptsPerAnchor { get; set; } = 5;
 

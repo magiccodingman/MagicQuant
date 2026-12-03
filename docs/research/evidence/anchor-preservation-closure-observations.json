@@ -1,0 +1,203 @@
+{
+  "version": 1,
+  "phase4_checkpoint": "7c7b0a010067b51870848882a089b07c7fea928b",
+  "indexed_vocabulary": {
+    "vocabulary_sizes": [
+      262144,
+      262144
+    ],
+    "mismatched_piece_ids": [
+      138,
+      139,
+      140,
+      141,
+      142,
+      143,
+      144,
+      145,
+      146,
+      147,
+      148,
+      149,
+      150,
+      151,
+      152,
+      153,
+      154,
+      155,
+      156,
+      157,
+      158,
+      159,
+      160,
+      161,
+      162,
+      163,
+      164,
+      165,
+      166,
+      167
+    ],
+    "special_metadata": {
+      "model": [
+        "llama",
+        "llama"
+      ],
+      "pre": [
+        "default",
+        null
+      ],
+      "bos_token_id": [
+        2,
+        2
+      ],
+      "eos_token_id": [
+        1,
+        1
+      ],
+      "add_bos_token": [
+        true,
+        null
+      ],
+      "add_eos_token": [
+        false,
+        null
+      ],
+      "add_space_prefix": [
+        false,
+        null
+      ]
+    },
+    "historical_headers": {
+      "gemma-bf16-holdout.logits": {
+        "ctx": 512,
+        "vocab": 262144,
+        "chunks": 8,
+        "token_sha256": "6f05263c28c68542422bd006dbb4d0140639175530bdf41be4dec6f0a1946d32",
+        "scored_positions": 2040,
+        "tokens_at_disputed_ids": 0,
+        "targets_at_disputed_ids": 0,
+        "first_tokens": [
+          2,
+          528,
+          506,
+          54332,
+          1031,
+          531,
+          236940,
+          1977
+        ]
+      },
+      "gemma-official-holdout.logits": {
+        "ctx": 512,
+        "vocab": 262144,
+        "chunks": 8,
+        "token_sha256": "1b3a4f4861cb56d5f4e779cd90fb6cf045cd20f645273ec0cc76bd4ca70cdc34",
+        "scored_positions": 2040,
+        "tokens_at_disputed_ids": 1,
+        "targets_at_disputed_ids": 0,
+        "first_tokens": [
+          2,
+          26975,
+          4542,
+          107,
+          176082,
+          23514,
+          236772,
+          1791
+        ]
+      }
+    }
+  },
+  "historical_panels": {
+    "phase1/holdout": {
+      "native": {
+        "context": 512,
+        "vocabulary": 262144,
+        "chunks": 8,
+        "scored_positions": 2040,
+        "token_sha256": "6f05263c28c68542422bd006dbb4d0140639175530bdf41be4dec6f0a1946d32",
+        "disputed_input_ids": 0,
+        "disputed_target_ids": 0
+      },
+      "official": {
+        "context": 512,
+        "vocabulary": 262144,
+        "chunks": 8,
+        "scored_positions": 2040,
+        "token_sha256": "1b3a4f4861cb56d5f4e779cd90fb6cf045cd20f645273ec0cc76bd4ca70cdc34",
+        "disputed_input_ids": 1,
+        "disputed_target_ids": 0
+      },
+      "same_sequence": false,
+      "differing_common_positions": 4068
+    },
+    "phase2/validation": {
+      "native": {
+        "context": 512,
+        "vocabulary": 262144,
+        "chunks": 4,
+        "scored_positions": 1020,
+        "token_sha256": "32dee36bcedc383bfed22976a5675ffbac1f89e753b795a67c261b3ec408af0e",
+        "disputed_input_ids": 0,
+        "disputed_target_ids": 0
+      },
+      "official": {
+        "context": 512,
+        "vocabulary": 262144,
+        "chunks": 4,
+        "scored_positions": 1020,
+        "token_sha256": "e1caac8ce956cb0e3a9f912abcd1b9289efc05754ac25f8f5fb239ae74f0227b",
+        "disputed_input_ids": 1,
+        "disputed_target_ids": 0
+      },
+      "same_sequence": false,
+      "differing_common_positions": 2028
+    },
+    "phase2/confirmation": {
+      "native": {
+        "context": 512,
+        "vocabulary": 262144,
+        "chunks": 4,
+        "scored_positions": 1020,
+        "token_sha256": "2827abb37eabec0da9e252cc990faaf94e4068dc7aac132fbadd1147e1fa5fb6",
+        "disputed_input_ids": 0,
+        "disputed_target_ids": 0
+      },
+      "official": {
+        "context": 512,
+        "vocabulary": 262144,
+        "chunks": 4,
+        "scored_positions": 1020,
+        "token_sha256": "c9395783d603d12bdd7bfd96b620b87c84ebbe1d5707f15561c1a312a0267900",
+        "disputed_input_ids": 1,
+        "disputed_target_ids": 0
+      },
+      "same_sequence": false,
+      "differing_common_positions": 2001
+    },
+    "phase3/confirmation": {
+      "native": {
+        "context": 512,
+        "vocabulary": 262144,
+        "chunks": 4,
+        "scored_positions": 1020,
+        "token_sha256": "3cfd15fae089fee67bc48e44fc641c4bed046a5955b639e9f07ada0b952db9b5",
+        "disputed_input_ids": 0,
+        "disputed_target_ids": 0
+      },
+      "official": {
+        "context": 512,
+        "vocabulary": 262144,
+        "chunks": 4,
+        "scored_positions": 1020,
+        "token_sha256": "df56d7c2efc85822a75dc95cde0dc5590937477105ca6c8890ea8473f194ec23",
+        "disputed_input_ids": 1,
+        "disputed_target_ids": 0
+      },
+      "same_sequence": false,
+      "differing_common_positions": 2022
+    }
+  },
+  "official_disposition": "raw-index diagnostic, semantic comparison unqualified"
+}

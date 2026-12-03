@@ -309,9 +309,9 @@ CREATE TEMP TABLE temp_group_size_delta (
                         else
                         {
                             kldPredictable = false;
-                            if (effectiveBaselineId == BaselineQuants.Q8_0.UniqueId && warnedMissingQ8IsolationGroups.Add(slot.Group.UniqueId))
+                            if (effectiveBaselineId == BaselineQuants.DiscoveryAnchor.UniqueId && warnedMissingQ8IsolationGroups.Add(slot.Group.UniqueId))
                             {
-                                AnsiConsole.MarkupLine($"[yellow]Missing KLD isolation snapshot for group '{Markup.Escape(slot.Group.Name)}' and baseline Q8_0 while building DuckDB prediction lookup. Q8_0 is quantized damage, not native truth; matching rows will stay unpredicted instead of receiving zero KLD.[/]");
+                                AnsiConsole.MarkupLine($"[yellow]Missing KLD isolation snapshot for group '{Markup.Escape(slot.Group.Name)}' and baseline {BaselineQuants.DiscoveryAnchor.Names[0]} while building DuckDB prediction lookup. {BaselineQuants.DiscoveryAnchor.Names[0]} is quantized damage, not native truth; matching rows will stay unpredicted instead of receiving zero KLD.[/]");
                             }
                         }
                     }

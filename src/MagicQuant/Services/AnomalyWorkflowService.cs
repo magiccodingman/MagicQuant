@@ -843,7 +843,7 @@ public sealed class AnomalyWorkflowService
                          .OrderBy(x => x.UniqueId))
             {
                 var isolation = HybridQuant.CreateExactBlanket(
-                    BaselineQuants.Q8_0,
+                    BaselineQuants.DiscoveryAnchor,
                     _movement.ActiveGroups,
                     nativeExactScheme);
                 isolation.SetLearnedCandidateOverride(group, baseline);
@@ -1887,7 +1887,7 @@ public sealed class AnomalyWorkflowService
         IReadOnlyDictionary<string, BenchmarkSnapshotRecord> byKey,
         CancellationToken ct)
     {
-        byte q8 = BaselineQuants.Q8_0.UniqueId;
+        byte q8 = BaselineQuants.DiscoveryAnchor.UniqueId;
         var sparse = BuildSparsePureContext(q8);
         TensorConfig explicitContext;
         try

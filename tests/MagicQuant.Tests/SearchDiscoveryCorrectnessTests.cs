@@ -13,6 +13,24 @@ namespace MagicQuant.Tests;
 public sealed class SearchDiscoveryCorrectnessTests
 {
     [Fact]
+    public void Near_miss_shares_request_budget_and_compatible_reuse_remains_free()
+    {
+        var budget = new ConditionalDiscoveryBudget(1);
+        Assert.True(budget.TryReserveNearMiss(hasCompatibleMeasurement: true));
+        Assert.Equal(0, budget.NearMissRequests);
+        Assert.True(budget.TryReserveNearMiss(hasCompatibleMeasurement: false));
+        Assert.Equal(1, budget.NearMissRequests);
+        Assert.False(budget.TryReserve(restoration: false));
+        Assert.False(budget.TryReserve(restoration: true));
+        Assert.False(budget.TryReserveNearMiss(hasCompatibleMeasurement: false));
+        Assert.True(budget.TryReserveNearMiss(hasCompatibleMeasurement: true));
+
+        var exhausted = new ConditionalDiscoveryBudget(0);
+        Assert.False(exhausted.TryReserveNearMiss(hasCompatibleMeasurement: false));
+        Assert.True(exhausted.TryReserveNearMiss(hasCompatibleMeasurement: true));
+    }
+
+    [Fact]
     public void Late_conditional_mechanisms_share_new_request_allowance()
     {
         var budget = new ConditionalDiscoveryBudget(2);
@@ -117,6 +135,21 @@ public sealed class SearchDiscoveryCorrectnessTests
             10_000, 20_000, 10_000, 20_000, HybridSelectionReason.InteriorSubspaceDiscovery,
             "regression", 125);
         Assert.Equal(TensorConfigIdentity.ToKey(last), TensorConfigIdentity.ToKey(Assert.Single(rows).Prediction.Config));
+
+        using (var connection = new DuckDBConnection($"Data Source={store.GetDatabaseFilePath()}"))
+        {
+            await connection.OpenAsync();
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE tensor_configs SET PredictedKld = 0.061 WHERE PredictionRank = 126;";
+            await command.ExecuteNonQueryAsync();
+        }
+        var rescue = await store.QueryBetterThanLinearCandidatesAsync(
+            Snapshot(smaller.Config, 10_000, 0.11), Snapshot(larger.Config, 20_000, 0.01), smaller, larger,
+            10_000, 20_000, 10_000, 20_000, HybridSelectionReason.InteriorSubspaceDiscovery,
+            "bounded near miss", 1, minimumPredictedGain: -0.0015);
+        var nearMiss = Assert.Single(rescue);
+        Assert.Equal(TensorConfigIdentity.ToKey(last), TensorConfigIdentity.ToKey(nearMiss.Prediction.Config));
+        Assert.True(nearMiss.PredictedGainOverLine < 0d);
 
         Assert.Equal(0L, await store.CountBetterThanLinearCandidatesAsync(smaller, larger,
             10_000, 11_000, 15_000, 16_000, applyNearAnchorRequirement: true));

@@ -15,3 +15,19 @@ condition = "AND"
 paths = ['''^docs/research/evidence/phase3-observations\.json$''']
 regexTarget = "line"
 regexes = ['''^\s*"tokenizer_sha256": "7e226e34bface23ccf6e495d157bf77186c1c30a7659880e1a8994db528c3701",\s*$''']
+
+[[allowlists]]
+description = "Exact SHA-256 digests of public Gemma evaluation token streams"
+condition = "AND"
+paths = ['''^docs/research/evidence/anchor-preservation-closure-observations\.json$''']
+regexTarget = "line"
+regexes = [
+    '''^\s*"token_sha256": "1b3a4f4861cb56d5f4e779cd90fb6cf045cd20f645273ec0cc76bd4ca70cdc34",?\s*$''',
+    '''^\s*"token_sha256": "2827abb37eabec0da9e252cc990faaf94e4068dc7aac132fbadd1147e1fa5fb6",?\s*$''',
+    '''^\s*"token_sha256": "32dee36bcedc383bfed22976a5675ffbac1f89e753b795a67c261b3ec408af0e",?\s*$''',
+    '''^\s*"token_sha256": "3cfd15fae089fee67bc48e44fc641c4bed046a5955b639e9f07ada0b952db9b5",?\s*$''',
+    '''^\s*"token_sha256": "6f05263c28c68542422bd006dbb4d0140639175530bdf41be4dec6f0a1946d32",?\s*$''',
+    '''^\s*"token_sha256": "c9395783d603d12bdd7bfd96b620b87c84ebbe1d5707f15561c1a312a0267900",?\s*$''',
+    '''^\s*"token_sha256": "df56d7c2efc85822a75dc95cde0dc5590937477105ca6c8890ea8473f194ec23",?\s*$''',
+    '''^\s*"token_sha256": "e1caac8ce956cb0e3a9f912abcd1b9289efc05754ac25f8f5fb239ae74f0227b",?\s*$''',
+]

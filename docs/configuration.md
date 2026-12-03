@@ -66,7 +66,7 @@ These historical output differences are preserved for existing campaigns. `Outpu
 
 `readme.frontmatter` accepts arbitrary scalar/list metadata. Set `license`, `base_model`, and other provenance fields for the actual exported model; no model license is inferred for you.
 
-`candidate_selection.adaptive_restoration_enabled` defaults to `false`. When enabled, MagicQuant can try learned donor swaps around one measured low-bit frontier point. The controls `adaptive_restoration_max_singles` and `adaptive_restoration_max_pairs` default to 3 and 2. A stock starting point can require one additional full rebuild comparison. The optional `candidate_selection.conditional_discovery_max_new_requests` caps new requests shared by late isolation rescue and restoration. Existing compatible results are available at a zero cap. Valid full measurements are included in the measured frontier archive. See [Phase 4 research](research/phase4.md) for the proposal and stopping policy.
+`candidate_selection.adaptive_restoration_enabled` defaults to `false`. When enabled, MagicQuant can try learned donor swaps around one measured low-bit frontier point. The controls `adaptive_restoration_max_singles` and `adaptive_restoration_max_pairs` default to 3 and 2. A stock starting point can require one additional full rebuild comparison. The optional `candidate_selection.conditional_discovery_max_new_requests` caps new requests shared by interior near-miss confirmation, late isolation rescue and restoration. Existing compatible results are available at a zero cap. Valid full measurements are included in the measured frontier archive. See [Phase 4 research](research/phase4.md) for the proposal and stopping policy.
 
 The old `evolution`, `survival`, sensitivity-group, brain-layer, and collapse-penalty config surfaces had no active consumers and have been removed from the typed configuration. Old YAML containing them is tolerated with warnings unless `--strict-config` is selected; they do not tune the current algorithm. See `candidate_selection` and the research wiki for current selection policy.
 
@@ -79,3 +79,50 @@ Exports cannot contain the source model/runtime root or overlap protected model 
 Ctrl+C requests cooperative cancellation, stops active native work, and returns status 130. A second Ctrl+C requests immediate OS termination. Process/lease cleanup is cooperative; forced termination or power loss can still require stale-artifact cleanup on the next run.
 
 `hardware.experimental_scratch_overlap` defaults to `false`. When enabled with one effective scratch root, ordinary quantization samples can release the writer after llama.cpp exits and the closed output passes a GGUF header and size check. At most two ordinary sample leases may coexist, each with a free-space reservation based on twice the source GGUF size. The owner retains its unique scratch file through evaluation and persistence. Additional roots and external baseline builds use the existing scheduling path. Use a dedicated scratch root per concurrent MagicQuant process.
+
+## Discovery anchor and prepared GGUF source
+
+Leave both sections unset to keep the ordinary Q8_0 search and native-source evaluation. The anchor and source settings can be used independently.
+
+```yaml
+discovery:
+  anchor_bit_range: 4
+source:
+  gguf_path: /path/to/prepared-model.gguf
+  freeze_formats: [NVFP4, MXFP4]
+```
+
+Start a family-four search with `mq pipeline --config model.yaml --anchor-bit-range 4`. Use `--anchor-baseline Q4_0` to select a specific carrier. A family request uses the existing preferred ordering, so family four normally selects Q4_K_M. A missing family or required imatrix produces an error. A recipe within the selected family can retain intentionally higher-precision assignments.
+
+Optionally set `discovery.candidate_max_bit_range` or `--candidate-max-bit-range` to control the highest nominal family for other candidates independently of the carrier. The carrier remains available for its measurements and inherited states. An unset ceiling keeps the existing family behavior. The ceiling further filters enabled recipes and does not enable imatrix or override architecture compatibility.
+
+```yaml
+discovery:
+  anchor_baseline: Q4_K_M
+  candidate_max_bit_range: 6
+```
+
+For example, `mq pipeline --config model.yaml --anchor-baseline Q4_K_M --candidate-max-bit-range 6` learns in a Q4_K_M context while allowing configured candidate recipes through family six. The separate ceiling also scopes derived candidate databases.
+
+Use `--source-gguf /path/to/prepared-model.gguf --freeze-formats NVFP4,MXFP4` to search around protected tensor formats. The model directory still supplies the normal metadata and architecture configuration. The prepared GGUF is the construction input and evaluation reference. It must already be loadable by the chosen toolchain. Packed checkpoint conversion and runtime support depend on the format and converter.
+
+A frozen tensor retains its encoded type, shape and bytes, including recognized companion scales and per-tensor GGUF options. Generated assignments inherit these values. Explicit clones that request a conflicting type fail. Fully protected groups leave the search space. A run with every multidimensional tensor protected stops before benchmarks or candidate construction.
+
+The discovery anchor supplies the carrier for isolation learning. The source artifact supplies the production reference logits. First-class mixed native anchors and independent primary reference artifacts are research follow-ups. A request such as `--anchor-baseline native` fails validation. See the [research record](research/anchors-preservation-phase3.md) for qualification boundaries and the earlier [preservation record](research/anchors-preservation.md) for examples.
+
+### Experimental interior confirmation
+
+Set `candidate_selection.interior_near_miss_tolerance` to a small positive KLD margin if you want one extra confirmation when the ordinary interior queue is empty. The default is `0.0`. The candidate still has to fit the actual byte window and beat the measured line. New measurements consume the shared conditional budget. Compatible cached measurements can be used at a zero cap. Stock anchors and near-anchor safeguards retain their existing policies.
+
+```yaml
+candidate_selection:
+  interior_near_miss_tolerance: 0.0015
+```
+
+### Isolated reference scoring
+
+The research command below uses a prepared GGUF solely for reference logits. Provide the pinned llama.cpp tools, the matching Python GGUF package, a corpus, and one or more candidate GGUFs. The command creates a new evidence directory. Architecture, ordered tokenizer metadata and output vocabulary must match. Chat templates are outside the token-level comparison. The official Gemma Q4_0 file used in the research fails the strict contract. This command does not change the production pipeline's objective.
+
+```sh
+python scripts/score_reference.py /path/to/llama/bin reference.gguf corpus.txt new-evidence candidate.gguf
+```

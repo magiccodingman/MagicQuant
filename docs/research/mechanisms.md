@@ -11,6 +11,8 @@
 | Frontiers and spacing | Observed combinations, the measured frontier, candidates before spacing and the curated release answer different questions. The [hard-cap query](../discovery-lab.md#query-hard-caps-in-a-measured-archive) compares these views with measured bytes. |
 | Calibration and benchmark screening | Short calibration sometimes helped IQ4, while Q4 results varied by partition. A short quality screen is appropriate for prioritization trials. The Phase 2 extended panel measured false exclusions at tight budgets. Retain full evaluation and confirmation controls. |
 
+The [anchor and preservation follow-up](anchors-preservation-phase2.md) measures matched context transfer without changing global pruning thresholds. Reference identity remains separate from derived context and request telemetry.
+
 ## PPL denominator experiment
 
 [The Phase 3 retrospective](evidence/phase3-retrospective.json) replays the stored 15 LFM3 bad-trade removals and the documented historical Qwen KV witness. The original rule reproduces all 15 removals. A denominator floor of 0.05 percentage points retains the historical KV witness and one LFM3 candidate, Q5_K FFN down. That LFM3 option improves isolated size while raising isolated KLD from 0.002278 to 0.003300. A 0.10 point floor retains three LFM3 candidates and 0.25 retains five. A ratio can amplify a small absolute deviation when its anchor is near zero. A floor also buys measurements for some already weaker options. The retrospective observes removals only, and makes no claim about full-pool false positives, contextual gains, or a universal floor. Production thresholds stay intact.
@@ -26,3 +28,9 @@ The [selection integration](../../src/MagicQuant/Services/PredictionGuidedHybrid
 Full General measurements reach the scientific archive, including failed hypotheses with valid measurements. Release spacing and dominance still apply. Single-pass General truth is the activation evidence within the campaign. A disjoint held-out corpus remains necessary to measure generalization. The optional [exact-map lab](../discovery-lab.md#stage-conditional-restoration) covers structural and exception-tensor assignments outside the production group vocabulary.
 
 The optional shared new-request allowance covers late contextual rescue and restoration. A compatible cached observation uses no allowance. Earlier anomaly and synergy stages keep their own controls. Restoration is disabled by default. See the [Phase 4 campaign](phase4.md) for timed execution, success conditions, and limitations.
+
+The [PR #20 Phase 3 record](anchors-preservation-phase3.md) describes the independent candidate ceiling, the bounded production experiment, and the representation dependencies for native mixed-precision carriers and alternate primary references.
+
+The [Phase 4 selection record](anchors-preservation-phase4.md) shows why gate diagnostics need predicted and measured lines separately. Its one-shot opt-in confirmation recovered a near miss while preserving both eligibility and measured acceptance.
+
+The [closure record](anchors-preservation-closure.md) captures the reference identity boundaries, serial conditional budget accounting and the current disposition of each research mechanism.

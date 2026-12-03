@@ -1,5 +1,6 @@
 using MagicQuant.Helpers;
 using MQ.DB;
+using MQ.DB.Models;
 
 namespace MagicQuant.Services;
 
@@ -31,7 +32,13 @@ public static class CombinationDatabasePathService
         string model = string.IsNullOrWhiteSpace(Cache.CurrentModelId) ? "unknown-model" : Cache.CurrentModelId;
         string imatrix = Cache.IsImatrixAvailable ? (Cache.ActiveImatrixIdentityHash ?? "imatrix-unknown") : "no-imatrix";
         string hp = RuntimeSearchSpace.AllowHighPrecisionHybrids ? "hp-on" : "hp-off";
-        return $"{DbFileNamePrefix}_{model}_{imatrix}_{hp}.duckdb";
+        string anchor = BaselineQuants.HasConfiguredDiscoveryAnchor
+            ? $"_anchor-{BaselineQuants.DiscoveryAnchor.Names[0]}"
+            : string.Empty;
+        string eligibility = BaselineQuants.CandidateMaxBitRange is int ceiling
+            ? $"_candidate-max-{ceiling}"
+            : string.Empty;
+        return $"{DbFileNamePrefix}_{model}_{imatrix}_{hp}{anchor}{eligibility}.duckdb";
     }
 
 }

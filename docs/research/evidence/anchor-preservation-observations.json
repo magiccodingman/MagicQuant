@@ -1,0 +1,774 @@
+{
+  "schema_version": 1,
+  "starting_main": "2c9b18ad30ffdddfd0f3ee1faa62b1c6e47edd50",
+  "toolchain_revision": "e5cd6e34ba1070a3e39c49d2388d7f188ef4fe35",
+  "paired_protocol": {
+    "runtime": "llama-perplexity ROCm0 AMD Radeon AI PRO R9700",
+    "context_tokens": 512,
+    "chunks_per_split": 8,
+    "quantizer_threads": 12,
+    "imatrix": false
+  },
+  "gemma": {
+    "higher_precision_release": "a6692c1945954f4aa39a17b8dfba4a7e62db3d4f",
+    "official_gguf_release": "d1be121d36172a4b0b964657e2ee859d61138593",
+    "exact_type_map_matches": 340,
+    "exact_rebuild_payload_matches": 0,
+    "paired": {
+      "gemma-3-1b-it-q4_0": {
+        "BF16/discovery": {
+          "kld": {
+            "estimate": 0.142225,
+            "reported_standard_error": 0.00531
+          },
+          "ppl": {
+            "estimate": 27.369985,
+            "reported_standard_error": 2.168125
+          },
+          "reference_ppl": {
+            "estimate": 28.48513,
+            "reported_standard_error": 2.264837
+          }
+        },
+        "BF16/holdout": {
+          "kld": {
+            "estimate": 0.145837,
+            "reported_standard_error": 0.005519
+          },
+          "ppl": {
+            "estimate": 27.115067,
+            "reported_standard_error": 2.176836
+          },
+          "reference_ppl": {
+            "estimate": 28.816771,
+            "reported_standard_error": 2.326845
+          }
+        },
+        "official-Q4_0/holdout": {
+          "kld": {
+            "estimate": -0.0,
+            "reported_standard_error": 0.0
+          },
+          "ppl": {
+            "estimate": 27.039829,
+            "reported_standard_error": 2.167614
+          },
+          "reference_ppl": {
+            "estimate": 26.846148,
+            "reported_standard_error": 2.134527
+          }
+        }
+      },
+      "gemma-cell-Q4_0-attention-qkv-from-Q4_K_M": {
+        "BF16/discovery": {
+          "kld": {
+            "estimate": 0.094939,
+            "reported_standard_error": 0.003945
+          },
+          "ppl": {
+            "estimate": 26.651623,
+            "reported_standard_error": 2.106296
+          },
+          "reference_ppl": {
+            "estimate": 28.48513,
+            "reported_standard_error": 2.264837
+          }
+        },
+        "BF16/holdout": {
+          "kld": {
+            "estimate": 0.107701,
+            "reported_standard_error": 0.004405
+          },
+          "ppl": {
+            "estimate": 26.790387,
+            "reported_standard_error": 2.140939
+          },
+          "reference_ppl": {
+            "estimate": 28.816771,
+            "reported_standard_error": 2.326845
+          }
+        },
+        "official-Q4_0/holdout": {
+          "kld": {
+            "estimate": 0.091791,
+            "reported_standard_error": 0.003495
+          },
+          "ppl": {
+            "estimate": 26.877808,
+            "reported_standard_error": 2.14628
+          },
+          "reference_ppl": {
+            "estimate": 26.846148,
+            "reported_standard_error": 2.134527
+          }
+        }
+      },
+      "gemma-cell-Q4_0-ffn-up-gate-from-Q4_K_M": {
+        "BF16/discovery": {
+          "kld": {
+            "estimate": 0.102138,
+            "reported_standard_error": 0.003742
+          },
+          "ppl": {
+            "estimate": 29.064836,
+            "reported_standard_error": 2.29903
+          },
+          "reference_ppl": {
+            "estimate": 28.48513,
+            "reported_standard_error": 2.264837
+          }
+        },
+        "BF16/holdout": {
+          "kld": {
+            "estimate": 0.094886,
+            "reported_standard_error": 0.003293
+          },
+          "ppl": {
+            "estimate": 28.084105,
+            "reported_standard_error": 2.258756
+          },
+          "reference_ppl": {
+            "estimate": 28.816771,
+            "reported_standard_error": 2.326845
+          }
+        },
+        "official-Q4_0/holdout": {
+          "kld": {
+            "estimate": 0.119141,
+            "reported_standard_error": 0.005535
+          },
+          "ppl": {
+            "estimate": 28.114375,
+            "reported_standard_error": 2.258851
+          },
+          "reference_ppl": {
+            "estimate": 26.846148,
+            "reported_standard_error": 2.134527
+          }
+        }
+      },
+      "gemma-cell-Q4_K_M-attention-qkv-from-Q4_0": {
+        "BF16/discovery": {
+          "kld": {
+            "estimate": 0.068338,
+            "reported_standard_error": 0.002499
+          },
+          "ppl": {
+            "estimate": 30.991541,
+            "reported_standard_error": 2.496961
+          },
+          "reference_ppl": {
+            "estimate": 28.48513,
+            "reported_standard_error": 2.264837
+          }
+        },
+        "BF16/holdout": {
+          "kld": {
+            "estimate": 0.071244,
+            "reported_standard_error": 0.00249
+          },
+          "ppl": {
+            "estimate": 30.896414,
+            "reported_standard_error": 2.524316
+          },
+          "reference_ppl": {
+            "estimate": 28.816771,
+            "reported_standard_error": 2.326845
+          }
+        },
+        "official-Q4_0/holdout": {
+          "kld": {
+            "estimate": 0.182475,
+            "reported_standard_error": 0.006793
+          },
+          "ppl": {
+            "estimate": 30.863125,
+            "reported_standard_error": 2.519134
+          },
+          "reference_ppl": {
+            "estimate": 26.846148,
+            "reported_standard_error": 2.134527
+          }
+        }
+      },
+      "gemma-cell-Q4_K_M-ffn-up-gate-from-Q4_0": {
+        "BF16/discovery": {
+          "kld": {
+            "estimate": 0.065512,
+            "reported_standard_error": 0.002707
+          },
+          "ppl": {
+            "estimate": 28.167463,
+            "reported_standard_error": 2.257186
+          },
+          "reference_ppl": {
+            "estimate": 28.48513,
+            "reported_standard_error": 2.264837
+          }
+        },
+        "BF16/holdout": {
+          "kld": {
+            "estimate": 0.077496,
+            "reported_standard_error": 0.003352
+          },
+          "ppl": {
+            "estimate": 29.635484,
+            "reported_standard_error": 2.409912
+          },
+          "reference_ppl": {
+            "estimate": 28.816771,
+            "reported_standard_error": 2.326845
+          }
+        },
+        "official-Q4_0/holdout": {
+          "kld": {
+            "estimate": 0.154305,
+            "reported_standard_error": 0.005476
+          },
+          "ppl": {
+            "estimate": 29.686358,
+            "reported_standard_error": 2.414668
+          },
+          "reference_ppl": {
+            "estimate": 26.846148,
+            "reported_standard_error": 2.134527
+          }
+        }
+      },
+      "gemma-cell-Q8_0-attention-qkv-from-Q4_0": {
+        "BF16/discovery": {
+          "kld": {
+            "estimate": 0.039467,
+            "reported_standard_error": 0.0016
+          },
+          "ppl": {
+            "estimate": 29.690845,
+            "reported_standard_error": 2.394913
+          },
+          "reference_ppl": {
+            "estimate": 28.48513,
+            "reported_standard_error": 2.264837
+          }
+        },
+        "BF16/holdout": {
+          "kld": {
+            "estimate": 0.039653,
+            "reported_standard_error": 0.001536
+          },
+          "ppl": {
+            "estimate": 29.610386,
+            "reported_standard_error": 2.427216
+          },
+          "reference_ppl": {
+            "estimate": 28.816771,
+            "reported_standard_error": 2.326845
+          }
+        },
+        "official-Q4_0/holdout": {
+          "kld": {
+            "estimate": 0.135963,
+            "reported_standard_error": 0.005558
+          },
+          "ppl": {
+            "estimate": 29.551154,
+            "reported_standard_error": 2.422214
+          },
+          "reference_ppl": {
+            "estimate": 26.846148,
+            "reported_standard_error": 2.134527
+          }
+        }
+      },
+      "gemma-cell-Q8_0-ffn-up-gate-from-Q4_0": {
+        "BF16/discovery": {
+          "kld": {
+            "estimate": 0.047392,
+            "reported_standard_error": 0.002006
+          },
+          "ppl": {
+            "estimate": 27.518184,
+            "reported_standard_error": 2.208934
+          },
+          "reference_ppl": {
+            "estimate": 28.48513,
+            "reported_standard_error": 2.264837
+          }
+        },
+        "BF16/holdout": {
+          "kld": {
+            "estimate": 0.055051,
+            "reported_standard_error": 0.002611
+          },
+          "ppl": {
+            "estimate": 28.639578,
+            "reported_standard_error": 2.340918
+          },
+          "reference_ppl": {
+            "estimate": 28.816771,
+            "reported_standard_error": 2.326845
+          }
+        },
+        "official-Q4_0/holdout": {
+          "kld": {
+            "estimate": 0.121262,
+            "reported_standard_error": 0.004363
+          },
+          "ppl": {
+            "estimate": 28.613856,
+            "reported_standard_error": 2.335669
+          },
+          "reference_ppl": {
+            "estimate": 26.846148,
+            "reported_standard_error": 2.134527
+          }
+        }
+      },
+      "gemma-qat-OFFICIAL-MAP": {
+        "BF16/discovery": {
+          "kld": {
+            "estimate": 0.126459,
+            "reported_standard_error": 0.005027
+          },
+          "ppl": {
+            "estimate": 27.394553,
+            "reported_standard_error": 2.173174
+          },
+          "reference_ppl": {
+            "estimate": 28.48513,
+            "reported_standard_error": 2.264837
+          }
+        },
+        "BF16/holdout": {
+          "kld": {
+            "estimate": 0.132408,
+            "reported_standard_error": 0.0054
+          },
+          "ppl": {
+            "estimate": 27.102587,
+            "reported_standard_error": 2.180381
+          },
+          "reference_ppl": {
+            "estimate": 28.816771,
+            "reported_standard_error": 2.326845
+          }
+        },
+        "official-Q4_0/holdout": {
+          "kld": {
+            "estimate": 0.058628,
+            "reported_standard_error": 0.0031
+          },
+          "ppl": {
+            "estimate": 27.153158,
+            "reported_standard_error": 2.184338
+          },
+          "reference_ppl": {
+            "estimate": 26.846148,
+            "reported_standard_error": 2.134527
+          }
+        }
+      },
+      "gemma-qat-Q4_0": {
+        "BF16/discovery": {
+          "kld": {
+            "estimate": 0.126502,
+            "reported_standard_error": 0.005032
+          },
+          "ppl": {
+            "estimate": 27.372964,
+            "reported_standard_error": 2.170447
+          },
+          "reference_ppl": {
+            "estimate": 28.48513,
+            "reported_standard_error": 2.264837
+          }
+        },
+        "BF16/holdout": {
+          "kld": {
+            "estimate": 0.133011,
+            "reported_standard_error": 0.005313
+          },
+          "ppl": {
+            "estimate": 27.096372,
+            "reported_standard_error": 2.181568
+          },
+          "reference_ppl": {
+            "estimate": 28.816771,
+            "reported_standard_error": 2.326845
+          }
+        },
+        "official-Q4_0/holdout": {
+          "kld": {
+            "estimate": 0.058696,
+            "reported_standard_error": 0.003161
+          },
+          "ppl": {
+            "estimate": 27.079972,
+            "reported_standard_error": 2.176189
+          },
+          "reference_ppl": {
+            "estimate": 26.846148,
+            "reported_standard_error": 2.134527
+          }
+        }
+      },
+      "gemma-qat-Q4_K_M": {
+        "BF16/discovery": {
+          "kld": {
+            "estimate": 0.038215,
+            "reported_standard_error": 0.001594
+          },
+          "ppl": {
+            "estimate": 30.001716,
+            "reported_standard_error": 2.40598
+          },
+          "reference_ppl": {
+            "estimate": 28.48513,
+            "reported_standard_error": 2.264837
+          }
+        },
+        "BF16/holdout": {
+          "kld": {
+            "estimate": 0.039796,
+            "reported_standard_error": 0.001361
+          },
+          "ppl": {
+            "estimate": 30.351234,
+            "reported_standard_error": 2.466453
+          },
+          "reference_ppl": {
+            "estimate": 28.816771,
+            "reported_standard_error": 2.326845
+          }
+        },
+        "official-Q4_0/holdout": {
+          "kld": {
+            "estimate": 0.208712,
+            "reported_standard_error": 0.007442
+          },
+          "ppl": {
+            "estimate": 30.473413,
+            "reported_standard_error": 2.477902
+          },
+          "reference_ppl": {
+            "estimate": 26.846148,
+            "reported_standard_error": 2.134527
+          }
+        }
+      },
+      "gemma-qat-Q8_0": {
+        "BF16/discovery": {
+          "kld": {
+            "estimate": 0.001609,
+            "reported_standard_error": 6.4e-05
+          },
+          "ppl": {
+            "estimate": 28.715992,
+            "reported_standard_error": 2.309398
+          },
+          "reference_ppl": {
+            "estimate": 28.48513,
+            "reported_standard_error": 2.264837
+          }
+        },
+        "BF16/holdout": {
+          "kld": {
+            "estimate": 0.003118,
+            "reported_standard_error": 0.001125
+          },
+          "ppl": {
+            "estimate": 29.04796,
+            "reported_standard_error": 2.370594
+          },
+          "reference_ppl": {
+            "estimate": 28.816771,
+            "reported_standard_error": 2.326845
+          }
+        },
+        "official-Q4_0/holdout": {
+          "kld": {
+            "estimate": 0.151107,
+            "reported_standard_error": 0.005583
+          },
+          "ppl": {
+            "estimate": 29.098689,
+            "reported_standard_error": 2.372449
+          },
+          "reference_ppl": {
+            "estimate": 26.846148,
+            "reported_standard_error": 2.134527
+          }
+        }
+      }
+    },
+    "pipeline_arms": {
+      "control": {
+        "status": 0,
+        "anchor": "Q8_0",
+        "physical_quantizer_invocations_including_probe_and_export": 23,
+        "perplexity_invocations_including_native_domains": 20,
+        "reused_benchmarks": 0,
+        "curated": [
+          {
+            "filename": "Gemma3-1B-QAT-LM-Q8_0.gguf",
+            "bytes": 1069306528,
+            "selection_kld": 0.001862,
+            "selection_ppl": 22.76,
+            "bf16_holdout_kld": 0.003118,
+            "bf16_holdout_kld_se": 0.001125,
+            "official_holdout_kld": 0.151107,
+            "official_holdout_kld_se": 0.005583
+          },
+          {
+            "filename": "Gemma3-1B-QAT-MQ-Q4_K_M_1.gguf",
+            "bytes": 914035360,
+            "selection_kld": 0.012292,
+            "selection_ppl": 23.25335,
+            "bf16_holdout_kld": 0.011646,
+            "bf16_holdout_kld_se": 0.000586,
+            "official_holdout_kld": 0.16935,
+            "official_holdout_kld_se": 0.006133
+          },
+          {
+            "filename": "Gemma3-1B-QAT-MQ-Q4_K_M_2.gguf",
+            "bytes": 837208480,
+            "selection_kld": 0.024932,
+            "selection_ppl": 23.557015,
+            "bf16_holdout_kld": 0.024915,
+            "bf16_holdout_kld_se": 0.00098,
+            "official_holdout_kld": 0.185789,
+            "official_holdout_kld_se": 0.006535
+          },
+          {
+            "filename": "Gemma3-1B-QAT-LM-Q4_K_M.gguf",
+            "bytes": 806058400,
+            "selection_kld": 0.041497,
+            "selection_ppl": 23.725632,
+            "bf16_holdout_kld": 0.039796,
+            "bf16_holdout_kld_se": 0.001361,
+            "official_holdout_kld": 0.208712,
+            "official_holdout_kld_se": 0.007442
+          }
+        ],
+        "startup_samples_planned": 10
+      },
+      "family": {
+        "status": 0,
+        "anchor": "Q4_K_M",
+        "physical_quantizer_invocations_including_probe_and_export": 10,
+        "perplexity_invocations_including_native_domains": 11,
+        "reused_benchmarks": 0,
+        "curated": [
+          {
+            "filename": "Gemma3-1B-QAT-LM-Q4_K_M.gguf",
+            "bytes": 806058400,
+            "selection_kld": 0.041497,
+            "selection_ppl": 23.725632,
+            "bf16_holdout_kld": 0.039796,
+            "bf16_holdout_kld_se": 0.001361,
+            "official_holdout_kld": 0.208712,
+            "official_holdout_kld_se": 0.007442
+          }
+        ],
+        "startup_samples_planned": 9
+      },
+      "explicit": {
+        "status": 0,
+        "anchor": "Q4_0",
+        "physical_quantizer_invocations_including_probe_and_export": 22,
+        "perplexity_invocations_including_native_domains": 21,
+        "reused_benchmarks": 0,
+        "curated": [
+          {
+            "filename": "Gemma3-1B-QAT-LM-Q4_K_M.gguf",
+            "bytes": 806058400,
+            "selection_kld": 0.041497,
+            "selection_ppl": 23.725632,
+            "bf16_holdout_kld": 0.039796,
+            "bf16_holdout_kld_se": 0.001361,
+            "official_holdout_kld": 0.208712,
+            "official_holdout_kld_se": 0.007442
+          },
+          {
+            "filename": "Gemma3-1B-QAT-LM-Q4_0.gguf",
+            "bytes": 720425632,
+            "selection_kld": 0.137288,
+            "selection_ppl": 20.994909,
+            "bf16_holdout_kld": 0.133011,
+            "bf16_holdout_kld_se": 0.005313,
+            "official_holdout_kld": 0.058696,
+            "official_holdout_kld_se": 0.003161
+          }
+        ],
+        "startup_samples_planned": 10
+      }
+    }
+  },
+  "qwen": {
+    "checkpoint_revision": "53b1e93dc879138587ac068ddbf7ab6544c5cbbf",
+    "verify_repack": {
+      "weight_tensors": 196,
+      "weight_codes": 1409286144,
+      "group_scales": 88080384,
+      "scalar_scales": 392
+    },
+    "export_proof": {
+      "artifact": "Qwen3-1.7B-NVFP4-LM-Q4_K_M.gguf",
+      "total_tensors": 703,
+      "protected": 588,
+      "manifest_mismatches": [],
+      "unexpected_manifest_names": [],
+      "protected_mismatches": []
+    },
+    "final_holdout_kld": 0.005253,
+    "reference_self_kld_at_printed_precision": 0.0,
+    "main_failed_in": "Q8_0 probe requested NVFP4 requantization"
+  },
+  "lfm3": {
+    "bf16_relative_holdout_difference": 0.139587,
+    "direct_q4_k_m_to_q4_0_holdout_kld": 0.345896
+  },
+  "qwen_lfm3_paired": [
+    {
+      "model": "Qwen3-1.7B-NVFP4",
+      "candidate": "qwen-packed-frozen-q4",
+      "split": "holdout",
+      "bytes": "1229483648",
+      "ppl": "22.088139",
+      "ref_ppl": "21.902134",
+      "kld": "0.004939",
+      "kld_se": "0.000191",
+      "chunks": "8",
+      "ctx": "512"
+    },
+    {
+      "model": "LFM3-1.7B",
+      "candidate": "lfm-q8",
+      "split": "discovery",
+      "bytes": "1846238560",
+      "ppl": "21.844002",
+      "ref_ppl": "22.157968",
+      "kld": "0.005542",
+      "kld_se": "0.000363",
+      "chunks": "8",
+      "ctx": "512"
+    },
+    {
+      "model": "LFM3-1.7B",
+      "candidate": "lfm-q8",
+      "split": "holdout",
+      "bytes": "1846238560",
+      "ppl": "24.255355",
+      "ref_ppl": "24.713625",
+      "kld": "0.005643",
+      "kld_se": "0.000277",
+      "chunks": "8",
+      "ctx": "512"
+    },
+    {
+      "model": "LFM3-1.7B",
+      "candidate": "lfm-q4k",
+      "split": "discovery",
+      "bytes": "1099627872",
+      "ppl": "21.514366",
+      "ref_ppl": "22.157968",
+      "kld": "0.114970",
+      "kld_se": "0.004359",
+      "chunks": "8",
+      "ctx": "512"
+    },
+    {
+      "model": "LFM3-1.7B",
+      "candidate": "lfm-q4k",
+      "split": "holdout",
+      "bytes": "1099627872",
+      "ppl": "25.897846",
+      "ref_ppl": "24.713625",
+      "kld": "0.120825",
+      "kld_se": "0.003912",
+      "chunks": "8",
+      "ctx": "512"
+    },
+    {
+      "model": "LFM3-1.7B",
+      "candidate": "lfm-q4legacy",
+      "split": "discovery",
+      "bytes": "1049615712",
+      "ppl": "26.679794",
+      "ref_ppl": "22.157968",
+      "kld": "0.235019",
+      "kld_se": "0.008632",
+      "chunks": "8",
+      "ctx": "512"
+    },
+    {
+      "model": "LFM3-1.7B",
+      "candidate": "lfm-q4legacy",
+      "split": "holdout",
+      "bytes": "1049615712",
+      "ppl": "32.399895",
+      "ref_ppl": "24.713625",
+      "kld": "0.260412",
+      "kld_se": "0.008425",
+      "chunks": "8",
+      "ctx": "512"
+    }
+  ],
+  "release_map_verification": {
+    "export-control": [
+      {
+        "name": "Gemma3-1B-QAT-LM-Q8_0.gguf",
+        "bytes": 1069306528,
+        "tensor_count": 340,
+        "differences": []
+      },
+      {
+        "name": "Gemma3-1B-QAT-MQ-Q4_K_M_1.gguf",
+        "bytes": 914035360,
+        "tensor_count": 340,
+        "differences": []
+      },
+      {
+        "name": "Gemma3-1B-QAT-MQ-Q4_K_M_2.gguf",
+        "bytes": 837208480,
+        "tensor_count": 340,
+        "differences": []
+      },
+      {
+        "name": "Gemma3-1B-QAT-LM-Q4_K_M.gguf",
+        "bytes": 806058400,
+        "tensor_count": 340,
+        "differences": []
+      }
+    ],
+    "export-family": [
+      {
+        "name": "Gemma3-1B-QAT-LM-Q4_K_M.gguf",
+        "bytes": 806058400,
+        "tensor_count": 340,
+        "differences": []
+      }
+    ],
+    "export-explicit": [
+      {
+        "name": "Gemma3-1B-QAT-LM-Q4_K_M.gguf",
+        "bytes": 806058400,
+        "tensor_count": 340,
+        "differences": []
+      },
+      {
+        "name": "Gemma3-1B-QAT-LM-Q4_0.gguf",
+        "bytes": 720425632,
+        "tensor_count": 340,
+        "differences": []
+      }
+    ],
+    "export": [
+      {
+        "name": "Qwen3-1.7B-NVFP4-LM-Q4_K_M.gguf",
+        "bytes": 1229483648,
+        "tensor_count": 703,
+        "differences": []
+      }
+    ]
+  }
+}

@@ -1320,7 +1320,8 @@ public class QuantizationService
         string outputPath,
         string baseQuantName,
         bool forceRebuild = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool allowMissingTensors = false)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -1331,16 +1332,17 @@ public class QuantizationService
 
         if (string.IsNullOrWhiteSpace(outputPath))
             throw new InvalidOperationException("Export output path is required.");
+        EnsureSeparateExportPath(outputPath);
 
         var baseQuant = BaselineQuants.ResolveBuiltInStandardBaseline(baseQuantName)
                         ?? BaselineQuants.Q8_0;
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
-        if (!forceRebuild && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
+        if (!forceRebuild && Config.FreezeFormats.Length == 0 && Config.Current.Source.GgufPath == null && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
             return outputPath;
 
-        if (forceRebuild && File.Exists(outputPath))
+        if (File.Exists(outputPath) && (forceRebuild || Config.Current.Source.GgufPath != null || Config.FreezeFormats.Length > 0))
             await HardDeleteHelper.DeleteFileIfExistsAsync(outputPath);
 
         await _cpuQuantLock.WaitAsync(ct);
@@ -1352,7 +1354,8 @@ public class QuantizationService
                 outputFile: outputPath,
                 tensorTypes: tensorTypes,
                 baseQuant: baseQuant,
-                ct: ct);
+                ct: ct,
+                allowMissingTensors: allowMissingTensors);
 
             await File.WriteAllTextAsync(outputPath + ".success.json", "{\"status\":\"success\"}", ct);
             return outputPath;
@@ -1383,13 +1386,14 @@ public class QuantizationService
 
         if (string.IsNullOrWhiteSpace(outputPath))
             throw new InvalidOperationException("Export output path is required.");
+        EnsureSeparateExportPath(outputPath);
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
-        if (!forceRebuild && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
+        if (!forceRebuild && Config.FreezeFormats.Length == 0 && Config.Current.Source.GgufPath == null && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
             return outputPath;
 
-        if (forceRebuild && File.Exists(outputPath))
+        if (File.Exists(outputPath) && (forceRebuild || Config.Current.Source.GgufPath != null || Config.FreezeFormats.Length > 0))
             await HardDeleteHelper.DeleteFileIfExistsAsync(outputPath);
 
         HybridQuant quantToExecute = quant.BaseQuant.IsExternalRepositoryBaseline
@@ -1441,20 +1445,23 @@ public class QuantizationService
     }
 
 
-    public async Task<ScratchArtifactLease> BuildPureQ8ProbeLeaseAsync(CancellationToken ct = default)
+    public Task<ScratchArtifactLease> BuildPureQ8ProbeLeaseAsync(CancellationToken ct = default) =>
+        BuildPureProbeLeaseAsync(BaselineQuants.Q8_0, ct);
+
+    public async Task<ScratchArtifactLease> BuildPureProbeLeaseAsync(BaselineQuants baseline, CancellationToken ct = default)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
         ct.ThrowIfCancellationRequested();
         string basePath = await EnsureBaseModelFileAsync();
 
-        var pureQ8 = new HybridQuant
+        var pureProbe = new HybridQuant
         {
-            BaseQuant = BaselineQuants.Q8_0,
+            BaseQuant = baseline,
             Tensors = new List<HybridTensor>()
         };
 
-        string modelName = GenerateHybridName(pureQ8);
+        string modelName = GenerateHybridName(pureProbe);
         var lease = await _scratchStorage.AcquireAsync(ScratchArtifactKind.PureQ8Probe, modelName, ct: ct);
 
         try
@@ -1462,11 +1469,11 @@ public class QuantizationService
             await _cpuQuantLock.WaitAsync(ct);
             try
             {
-                AnsiConsole.MarkupLine($"[cyan]Building pure Q8 probe baseline:[/] {Markup.Escape(modelName)}");
+                AnsiConsole.MarkupLine($"[cyan]Building pure probe baseline:[/] {Markup.Escape(modelName)}");
                 await RunLlamaQuantizeAsync(
                     basePath,
                     lease.GgufPath,
-                    pureQ8,
+                    pureProbe,
                     logPath: lease.PrimaryLogPath,
                     metadataWorkingDirectory: lease.LeaseDirectory,
                     ct: ct);
@@ -1499,7 +1506,8 @@ public class QuantizationService
         BaselineQuants baseQuant,
         string? logPath = null,
         string? metadataWorkingDirectory = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool allowMissingTensors = false)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -1509,7 +1517,9 @@ public class QuantizationService
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputFile)!);
 
-        var inputTensorMetadata = await ReadTensorMetadataFromGgufAsync(inputFile, metadataWorkingDirectory ?? Path.GetDirectoryName(outputFile)!);
+        string metadataDir = metadataWorkingDirectory ?? Path.GetDirectoryName(outputFile)!;
+        var inputTensorMetadata = await _ggufMetadataReader.ReadAsync(inputFile, metadataDir, ct,
+            freezeFormats: Config.FreezeFormats);
         var requestedOverrides = tensorTypes
             .OrderBy(x => x.Key, StringComparer.Ordinal)
             .Select(x => new RequestedTensorOverride
@@ -1524,6 +1534,8 @@ public class QuantizationService
             allTensorNames: inputTensorMetadata.TensorNames,
             requestedOverrides: requestedOverrides);
 
+        ApplyProtectedOverrides(inputTensorMetadata.ProtectedTensors, concreteOverrides, exact: true);
+
         var missingInManifest = inputTensorMetadata.TensorNames
             .Except(tensorTypes.Keys, StringComparer.Ordinal)
             .Take(20)
@@ -1534,8 +1546,8 @@ public class QuantizationService
             .Take(20)
             .ToList();
 
-        if (missingInManifest.Count > 0 || unexpectedInManifest.Count > 0 ||
-            inputTensorMetadata.TensorNames.Count != tensorTypes.Count)
+        if (unexpectedInManifest.Count > 0 ||
+            (!allowMissingTensors && inputTensorMetadata.TensorNames.Count != tensorTypes.Count))
         {
             throw new InvalidOperationException(
                 $"Clone tensor manifest does not exactly match this model architecture. " +
@@ -1546,7 +1558,7 @@ public class QuantizationService
         var args = new List<string>(capacity: concreteOverrides.Count + 8);
 
         foreach (var overrideItem in concreteOverrides)
-            args.AddRange(["--tensor-type", $"{overrideItem.TensorName}={overrideItem.SchemeName}"]);
+            args.AddRange(["--tensor-type", $"{ResolveTypeSelector(overrideItem)}={overrideItem.SchemeName}"]);
 
         if (_imatrixService.ShouldUseImatrixForQuant(HybridQuant.CreatePureBaseline(baseQuant)))
         {
@@ -1592,6 +1604,8 @@ public class QuantizationService
                 $"Clone quantization exited successfully but produced no valid GGUF output: {outputFile}");
         }
 
+        await VerifyProtectedOutputAsync(inputTensorMetadata, outputFile, metadataDir, quantizeLogPath, ct);
+
         AnsiConsole.MarkupLine($"[green]Clone quantized model ready:[/] {Markup.Escape(outputFile)}");
 
         return new QuantizationExecutionReport
@@ -1629,12 +1643,16 @@ public class QuantizationService
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputFile)!);
 
-        var inputTensorMetadata = await ReadTensorMetadataFromGgufAsync(inputFile, metadataWorkingDirectory ?? Path.GetDirectoryName(outputFile)!);
+        string metadataDir = metadataWorkingDirectory ?? Path.GetDirectoryName(outputFile)!;
+        var inputTensorMetadata = await _ggufMetadataReader.ReadAsync(inputFile, metadataDir, ct,
+            freezeFormats: Config.FreezeFormats);
         var requestedOverrides =
             BuildRequestedTensorOverrides(quant, inputTensorMetadata.TensorNames, temporaryCarrierOverrides);
         var concreteOverrides = ResolveConcreteTensorOverrides(
             allTensorNames: inputTensorMetadata.TensorNames,
             requestedOverrides: requestedOverrides);
+
+        ApplyProtectedOverrides(inputTensorMetadata.ProtectedTensors, concreteOverrides, exact: false);
         bool shouldRequireFullLearnedCoverage = ShouldApplyLearnedBaseCarrierBlanket(quant, temporaryCarrierOverrides);
 
         if (requestedOverrides.Count > 0 && concreteOverrides.Count == 0)
@@ -1667,7 +1685,7 @@ public class QuantizationService
 
         foreach (var overrideItem in concreteOverrides)
         {
-            args.AddRange(["--tensor-type", $"{overrideItem.TensorName}={overrideItem.SchemeName}"]);
+            args.AddRange(["--tensor-type", $"{ResolveTypeSelector(overrideItem)}={overrideItem.SchemeName}"]);
         }
 
         if (ShouldApplyImatrix(quant))
@@ -1714,6 +1732,8 @@ public class QuantizationService
                 $"Quantization process exited successfully but produced no valid GGUF output: {outputFile}");
         }
 
+        await VerifyProtectedOutputAsync(inputTensorMetadata, outputFile, metadataDir, quantizeLogPath, ct);
+
         AnsiConsole.MarkupLine($"[green]Quantized model ready:[/] {Markup.Escape(outputFile)}");
 
         return new QuantizationExecutionReport
@@ -1722,6 +1742,75 @@ public class QuantizationService
             ResolvedOverrides = concreteOverrides
         };
     }
+
+    private void EnsureSeparateExportPath(string output)
+    {
+        if (string.Equals(Path.GetFullPath(output), Path.GetFullPath(_paths.GetNativeBaseGgufPath()),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            throw new InvalidOperationException("Export output must differ from the source GGUF path.");
+    }
+
+    internal static void ApplyProtectedOverrides(
+        IReadOnlyDictionary<string, ProtectedTensor> protectedTensors,
+        List<ConcreteTensorOverride> overrides,
+        bool exact)
+    {
+        if (protectedTensors.Count == 0)
+            return;
+
+        foreach (var item in overrides.Where(x => protectedTensors.ContainsKey(x.TensorName)))
+        {
+            var frozen = protectedTensors[item.TensorName];
+            if (exact && !string.Equals(item.SchemeName, frozen.Scheme, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Exact tensor map changes protected tensor '{item.TensorName}' from {frozen.Scheme} to {item.SchemeName}.");
+        }
+
+        overrides.RemoveAll(x => protectedTensors.ContainsKey(x.TensorName));
+        overrides.InsertRange(0, protectedTensors.Select(pair => new ConcreteTensorOverride
+        {
+            TensorName = pair.Key,
+            SchemeName = pair.Value.Scheme,
+            IsProtected = true
+        }));
+    }
+
+    private async Task VerifyProtectedOutputAsync(
+        GgufTensorReadResult source, string output, string workingDirectory, string logPath, CancellationToken ct)
+    {
+        var expected = source.ProtectedTensors;
+        if (expected.Count == 0)
+            return;
+
+        try
+        {
+            var actual = await _ggufMetadataReader.ReadAsync(output, workingDirectory, ct, protectedNames: expected.Keys.ToArray());
+            EnsureProtectedOutputMatches(source, actual);
+
+            await File.WriteAllTextAsync(logPath + ".preservation.json",
+                JsonSerializer.Serialize(new { Formats = Config.FreezeFormats, Tensors = expected, Options = source.ProtectedOptions }), ct);
+        }
+        catch
+        {
+            await HardDeleteHelper.DeleteFileIfExistsAsync(output);
+            throw;
+        }
+    }
+
+    internal static void EnsureProtectedOutputMatches(GgufTensorReadResult source, GgufTensorReadResult output)
+    {
+        foreach (var (name, tensor) in source.ProtectedTensors)
+        {
+            if (string.IsNullOrEmpty(tensor.Sha256) ||
+                !output.ProtectedTensors.TryGetValue(name, out var match) || tensor != match)
+                throw new InvalidOperationException($"Quantizer failed to preserve protected tensor '{name}' ({tensor.Scheme}).");
+        }
+
+        if (!JsonElement.DeepEquals(source.ProtectedOptions, output.ProtectedOptions))
+            throw new InvalidOperationException("Quantizer changed per-tensor options for protected GGUF tensors.");
+    }
+
+    private static string ResolveTypeSelector(ConcreteTensorOverride item) =>
+        item.IsProtected ? $"^{System.Text.RegularExpressions.Regex.Escape(item.TensorName)}$" : item.TensorName;
 
     private static string ResolveQuantizeBaseArgument(
         HybridQuant quant,
@@ -2825,9 +2914,11 @@ public class QuantizationService
     {
         ct.ThrowIfCancellationRequested();
         string nativePath = await EnsureBaseModelFileAsync();
-        var metadata = await ReadTensorMetadataFromGgufAsync(nativePath, _paths.GgufDir);
+        var metadata = await _ggufMetadataReader.ReadAsync(nativePath, _paths.GgufDir, ct,
+            freezeFormats: Config.FreezeFormats, fingerprintProtectedPayloads: false);
         var overrides = ResolveConcreteTensorOverrides(metadata.TensorNames,
             BuildRequestedTensorOverrides(quant, metadata.TensorNames));
+        ApplyProtectedOverrides(metadata.ProtectedTensors, overrides, exact: false);
         if (ShouldApplyLearnedBaseCarrierBlanket(quant) && overrides.Count != metadata.TensorNames.Count)
             throw new InvalidOperationException("Restoration requires a complete learned tensor map.");
 
@@ -2865,11 +2956,14 @@ public class QuantizationService
         // The planning dedupe key is only a proposal. Prove that the complete quantizer
         // command would apply the same concrete types to the same native tensors.
         string nativePath = await EnsureBaseModelFileAsync();
-        var nativeMetadata = await ReadTensorMetadataFromGgufAsync(nativePath, _paths.GgufDir);
+        var nativeMetadata = await _ggufMetadataReader.ReadAsync(nativePath, _paths.GgufDir, ct,
+            freezeFormats: Config.FreezeFormats, fingerprintProtectedPayloads: false);
         var sourceOverrides = ResolveConcreteTensorOverrides(nativeMetadata.TensorNames,
             BuildRequestedTensorOverrides(sourcePlan.Quant, nativeMetadata.TensorNames));
         var duplicateOverrides = ResolveConcreteTensorOverrides(nativeMetadata.TensorNames,
             BuildRequestedTensorOverrides(duplicatePlan.Quant, nativeMetadata.TensorNames));
+        ApplyProtectedOverrides(nativeMetadata.ProtectedTensors, sourceOverrides, exact: false);
+        ApplyProtectedOverrides(nativeMetadata.ProtectedTensors, duplicateOverrides, exact: false);
         if (!EquivalentConcreteRecipes(
                 ResolveQuantizeBaseArgument(sourcePlan.Quant, sourceOverrides),
                 sourceOverrides.Select(x => new KeyValuePair<string, string>(x.TensorName, x.SchemeName)),
@@ -3107,8 +3201,9 @@ public class QuantizationService
         public string SchemeName { get; set; } = string.Empty;
     }
 
-    private sealed class ConcreteTensorOverride
+    internal sealed class ConcreteTensorOverride
     {
+        public bool IsProtected { get; init; }
         public string TensorName { get; set; } = string.Empty;
         public string SchemeName { get; set; } = string.Empty;
         public string GroupName { get; set; } = string.Empty;

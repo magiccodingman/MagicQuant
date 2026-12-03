@@ -1,0 +1,1539 @@
+{
+  "version": 1,
+  "protocol": {
+    "phase2_checkpoint": "e4cf3d079af7713eced737b3240cc4415cd21880",
+    "pipeline_implementation": "95f154a2c3f90a8243e9a6c29cdb6e163067f0b1",
+    "llama_cpp": "e5cd6e34ba1070a3e39c49d2388d7f188ef4fe35",
+    "evaluator_gpu": "ROCm0 AMD Radeon AI PRO R9700",
+    "gemma_production_budget": 64,
+    "gemma_production_context": 2048,
+    "gemma_production_chunks": 4,
+    "fresh_corpus_sha256": "fb33173c5586990a9abd3cd9790bf87cb7d91847226a1ee0e6fc0928e25747bf",
+    "fresh_context": 512,
+    "fresh_qwen_chunks": 8,
+    "fresh_other_chunks": 4
+  },
+  "gemma_matched_production": {
+    "Q8_0": {
+      "recorded_validation_attempt_file_entries": 2,
+      "status": 0,
+      "wall_seconds": 497,
+      "dispatch": {
+        "llama-quantize": 23,
+        "llama-perplexity": 25
+      },
+      "failed": 0,
+      "unfinished": 0,
+      "denied": 0,
+      "seconds_by_tool": {
+        "llama-perplexity": 90.92,
+        "llama-quantize": 44.87
+      },
+      "measured": 18,
+      "frontier": 9,
+      "curated": 4,
+      "curated_nonstock": 2,
+      "best_by_cap": {
+        "820000000": {
+          "sizeBytes": 806058528,
+          "kld": 0.037787,
+          "ppl": 28.493311
+        },
+        "850000000": {
+          "sizeBytes": 837208608,
+          "kld": 0.024583,
+          "ppl": 28.338909
+        },
+        "915000000": {
+          "sizeBytes": 914035488,
+          "kld": 0.012237,
+          "ppl": 28.062368
+        },
+        "1000000000": {
+          "sizeBytes": 914035488,
+          "kld": 0.012237,
+          "ppl": 28.062368
+        },
+        "1100000000": {
+          "sizeBytes": 1069306656,
+          "kld": 0.001902,
+          "ppl": 27.482029
+        }
+      }
+    },
+    "Q4_K_M": {
+      "recorded_validation_attempt_file_entries": 0,
+      "status": 0,
+      "wall_seconds": 521,
+      "dispatch": {
+        "llama-quantize": 20,
+        "llama-perplexity": 24
+      },
+      "failed": 0,
+      "unfinished": 0,
+      "denied": 0,
+      "seconds_by_tool": {
+        "llama-perplexity": 161.372,
+        "llama-quantize": 44.682
+      },
+      "measured": 17,
+      "frontier": 7,
+      "curated": 2,
+      "curated_nonstock": 0,
+      "best_by_cap": {
+        "820000000": {
+          "sizeBytes": 806058528,
+          "kld": 0.037787,
+          "ppl": 28.493311
+        },
+        "850000000": {
+          "sizeBytes": 806058528,
+          "kld": 0.037787,
+          "ppl": 28.493311
+        },
+        "915000000": {
+          "sizeBytes": 806058528,
+          "kld": 0.037787,
+          "ppl": 28.493311
+        },
+        "1000000000": {
+          "sizeBytes": 806058528,
+          "kld": 0.037787,
+          "ppl": 28.493311
+        },
+        "1100000000": {
+          "sizeBytes": 1069306656,
+          "kld": 0.001902,
+          "ppl": 27.482029
+        }
+      }
+    }
+  },
+  "gemma_native_policy": {
+    "recorded_validation_attempt_file_entries": 0,
+    "status": 0,
+    "wall_seconds": 376,
+    "dispatch": {
+      "llama-quantize": 11,
+      "llama-perplexity": 16
+    },
+    "failed": 0,
+    "unfinished": 0,
+    "denied": 0,
+    "seconds_by_tool": {
+      "llama-perplexity": 139.544,
+      "llama-quantize": 20.588
+    },
+    "measured": 9,
+    "frontier": 5,
+    "curated": 1,
+    "curated_nonstock": 0,
+    "best_by_cap": {
+      "820000000": {
+        "sizeBytes": 806058528,
+        "kld": 0.037787,
+        "ppl": 28.493311
+      },
+      "850000000": {
+        "sizeBytes": 806058528,
+        "kld": 0.037787,
+        "ppl": 28.493311
+      },
+      "915000000": {
+        "sizeBytes": 806058528,
+        "kld": 0.037787,
+        "ppl": 28.493311
+      },
+      "1000000000": {
+        "sizeBytes": 806058528,
+        "kld": 0.037787,
+        "ppl": 28.493311
+      },
+      "1100000000": {
+        "sizeBytes": 806058528,
+        "kld": 0.037787,
+        "ppl": 28.493311
+      }
+    }
+  },
+  "packed_production": {
+    "recorded_validation_attempt_file_entries": 2,
+    "status": 0,
+    "wall_seconds": 662,
+    "dispatch": {
+      "llama-quantize": 23,
+      "llama-perplexity": 25
+    },
+    "failed": 0,
+    "unfinished": 0,
+    "denied": 0,
+    "seconds_by_tool": {
+      "llama-perplexity": 100.134,
+      "llama-quantize": 66.589
+    },
+    "measured": 20,
+    "frontier": 9,
+    "curated": 5,
+    "curated_nonstock": 1,
+    "best_by_cap": {
+      "1050000000": null,
+      "1165000000": null,
+      "1230000000": {
+        "sizeBytes": 1229483648,
+        "kld": 0.004839,
+        "ppl": 21.110585
+      },
+      "1300000000": {
+        "sizeBytes": 1268379264,
+        "kld": 0.004426,
+        "ppl": 20.96017
+      },
+      "1500000000": {
+        "sizeBytes": 1460426368,
+        "kld": 0.002373,
+        "ppl": 21.105462
+      },
+      "1800000000": {
+        "sizeBytes": 1752143488,
+        "kld": 0.000363,
+        "ppl": 21.113999
+      }
+    }
+  },
+  "observed_union_frontier_points": 8,
+  "observed_union_frontier_coverage": {
+    "Q8_0": 8,
+    "Q4_K_M": 6
+  },
+  "gemma_fresh": {
+    "native": [
+      {
+        "label": "Q4_K_M-Gemma3-Phase3-LM-Q4_K_M.gguf",
+        "bytes": 806058528,
+        "kld": [
+          0.033229,
+          0.001596
+        ],
+        "ppl": [
+          26.251094,
+          2.954908
+        ]
+      },
+      {
+        "label": "Q4_K_M-Gemma3-Phase3-LM-Q8_0.gguf",
+        "bytes": 1069306656,
+        "kld": [
+          0.001698,
+          0.000114
+        ],
+        "ppl": [
+          25.227968,
+          2.841781
+        ]
+      },
+      {
+        "label": "Q8_0-Gemma3-Phase3-MQ-Q4_K_M_1.gguf",
+        "bytes": 914035488,
+        "kld": [
+          0.009978,
+          0.000574
+        ],
+        "ppl": [
+          25.437035,
+          2.867004
+        ]
+      },
+      {
+        "label": "Q8_0-Gemma3-Phase3-MQ-Q4_K_M_2.gguf",
+        "bytes": 837208608,
+        "kld": [
+          0.020744,
+          0.00103
+        ],
+        "ppl": [
+          25.74503,
+          2.888772
+        ]
+      },
+      {
+        "label": "Native BF16",
+        "bytes": 2006573856,
+        "kld": [
+          -0.0,
+          0.0
+        ],
+        "ppl": [
+          25.250005,
+          2.844032
+        ]
+      },
+      {
+        "label": "Official Q4_0",
+        "bytes": 1003541152,
+        "kld": [
+          0.145239,
+          0.008162
+        ],
+        "ppl": [
+          23.80959,
+          2.625209
+        ]
+      }
+    ],
+    "official": [
+      {
+        "label": "Q4_K_M-Gemma3-Phase3-LM-Q4_K_M.gguf",
+        "bytes": 806058528,
+        "kld": [
+          0.203891,
+          0.010567
+        ],
+        "ppl": [
+          26.436095,
+          2.966218
+        ]
+      },
+      {
+        "label": "Q4_K_M-Gemma3-Phase3-LM-Q8_0.gguf",
+        "bytes": 1069306656,
+        "kld": [
+          0.152502,
+          0.008446
+        ],
+        "ppl": [
+          25.262124,
+          2.833059
+        ]
+      },
+      {
+        "label": "Q8_0-Gemma3-Phase3-MQ-Q4_K_M_1.gguf",
+        "bytes": 914035488,
+        "kld": [
+          0.17113,
+          0.009363
+        ],
+        "ppl": [
+          25.541575,
+          2.867293
+        ]
+      },
+      {
+        "label": "Q8_0-Gemma3-Phase3-MQ-Q4_K_M_2.gguf",
+        "bytes": 837208608,
+        "kld": [
+          0.188046,
+          0.010239
+        ],
+        "ppl": [
+          25.934848,
+          2.900606
+        ]
+      },
+      {
+        "label": "Native BF16",
+        "bytes": 2006573856,
+        "kld": [
+          0.15489,
+          0.008659
+        ],
+        "ppl": [
+          25.344767,
+          2.843471
+        ]
+      },
+      {
+        "label": "Official Q4_0",
+        "bytes": 1003541152,
+        "kld": [
+          0.0,
+          0.0
+        ],
+        "ppl": [
+          23.734609,
+          2.605696
+        ]
+      }
+    ]
+  },
+  "packed_production_payload_checks": [
+    {
+      "artifact": "Qwen3-Phase3-LM-Q4_K_M.gguf",
+      "bytes": 1229483648,
+      "tensors": 703,
+      "frozen_checked": 588,
+      "frozen_changed": [],
+      "untouched_outside_eligible_axes": 701,
+      "all_changes": [
+        "output.weight",
+        "token_embd.weight"
+      ],
+      "effective_axis_types": [
+        "Q4_K",
+        "Q6_K"
+      ]
+    },
+    {
+      "artifact": "Qwen3-Phase3-LM-Q5_K.gguf",
+      "bytes": 1268379264,
+      "tensors": 703,
+      "frozen_checked": 588,
+      "frozen_changed": [],
+      "untouched_outside_eligible_axes": 701,
+      "all_changes": [
+        "output.weight",
+        "token_embd.weight"
+      ],
+      "effective_axis_types": [
+        "Q5_K",
+        "Q6_K"
+      ]
+    },
+    {
+      "artifact": "Qwen3-Phase3-LM-Q6_K.gguf",
+      "bytes": 1309705856,
+      "tensors": 703,
+      "frozen_checked": 588,
+      "frozen_changed": [],
+      "untouched_outside_eligible_axes": 701,
+      "all_changes": [
+        "output.weight",
+        "token_embd.weight"
+      ],
+      "effective_axis_types": [
+        "Q6_K",
+        "Q6_K"
+      ]
+    },
+    {
+      "artifact": "Qwen3-Phase3-LM-Q8_0.gguf",
+      "bytes": 1460426368,
+      "tensors": 703,
+      "frozen_checked": 588,
+      "frozen_changed": [],
+      "untouched_outside_eligible_axes": 701,
+      "all_changes": [
+        "output.weight",
+        "token_embd.weight"
+      ],
+      "effective_axis_types": [
+        "Q8_0",
+        "Q8_0"
+      ]
+    },
+    {
+      "artifact": "Qwen3-Phase3-MQ-Q6_K_1.gguf",
+      "bytes": 1385066112,
+      "tensors": 703,
+      "frozen_checked": 588,
+      "frozen_changed": [],
+      "untouched_outside_eligible_axes": 701,
+      "all_changes": [
+        "output.weight",
+        "token_embd.weight"
+      ],
+      "effective_axis_types": [
+        "Q6_K",
+        "Q8_0"
+      ]
+    }
+  ],
+  "qwen_q8_repeat_audit": {
+    "runs": {
+      "qwen-production-Qwen3-Phase3-LM-Q8_0.gguf.log": {
+        "Mean    KLD": [
+          0.011879,
+          0.009041
+        ],
+        "Mean PPL(Q)": [
+          16.637354,
+          1.359749
+        ],
+        "Maximum KLD": [
+          18.437363
+        ]
+      },
+      "qwen-q8-phase2-file-replay.log": {
+        "Mean    KLD": [
+          0.002365,
+          0.000178
+        ],
+        "Mean PPL(Q)": [
+          16.542023,
+          1.34869
+        ],
+        "Maximum KLD": [
+          0.260225
+        ]
+      },
+      "qwen-q8-production-repeat.log": {
+        "Mean    KLD": [
+          0.002365,
+          0.000178
+        ],
+        "Mean PPL(Q)": [
+          16.542023,
+          1.34869
+        ],
+        "Maximum KLD": [
+          0.260225
+        ]
+      },
+      "qwen-q8-independent-repeat.log": {
+        "Mean    KLD": [
+          0.002365,
+          0.000178
+        ],
+        "Mean PPL(Q)": [
+          16.542023,
+          1.34869
+        ],
+        "Maximum KLD": [
+          0.260225
+        ]
+      }
+    },
+    "tensor_payload_parity": {
+      "tensor_count": 703,
+      "payload_differences": []
+    },
+    "metadata_differences": {
+      "general.file_type": [
+        [
+          [
+            "UINT32"
+          ],
+          1,
+          "e8613f5a5bc9f9feeda32a8e7c80b69dd4878e47b6a91723fb15eb84236b6a2b",
+          7
+        ],
+        [
+          [
+            "UINT32"
+          ],
+          1,
+          "26b25d457597a7b0463f9620f666dd10aa2c4373a505967c7c8d70922a2d6ece",
+          2
+        ]
+      ]
+    },
+    "interpretation": "The first production-file result had a final-chunk outlier. Same-file replay and two replays of the independent file agreed. The first result remains retained and its cause is unresolved."
+  },
+  "qwen_fresh_comparators": {
+    "control": {
+      "IQ2_S__IQ2_S": {
+        "kld": [
+          0.196083,
+          0.005358
+        ],
+        "ppl": [
+          20.191848,
+          1.708296
+        ]
+      },
+      "IQ3_S__IQ4_XS": {
+        "kld": [
+          0.030223,
+          0.002144
+        ],
+        "ppl": [
+          16.354094,
+          1.317694
+        ]
+      },
+      "IQ4_NL__Q4_K": {
+        "kld": [
+          0.018357,
+          0.001102
+        ],
+        "ppl": [
+          16.746812,
+          1.362889
+        ]
+      }
+    },
+    "production": {
+      "Qwen3-Phase3-LM-Q4_K_M.gguf": {
+        "kld": [
+          0.006032,
+          0.000996
+        ],
+        "ppl": [
+          16.579388,
+          1.352816
+        ]
+      },
+      "Qwen3-Phase3-LM-Q5_K.gguf": {
+        "kld": [
+          0.003741,
+          0.000233
+        ],
+        "ppl": [
+          16.450783,
+          1.336101
+        ]
+      },
+      "Qwen3-Phase3-LM-Q6_K.gguf": {
+        "kld": [
+          0.003136,
+          0.000149
+        ],
+        "ppl": [
+          16.579346,
+          1.353135
+        ]
+      },
+      "Qwen3-Phase3-LM-Q8_0.gguf": {
+        "kld": [
+          0.011879,
+          0.009041
+        ],
+        "ppl": [
+          16.637354,
+          1.359749
+        ]
+      },
+      "Qwen3-Phase3-MQ-Q6_K_1.gguf": {
+        "kld": [
+          0.002482,
+          0.000142
+        ],
+        "ppl": [
+          16.597263,
+          1.356207
+        ]
+      }
+    }
+  },
+  "qwen_fresh_proposals": [
+    {
+      "label": "IQ2_S__IQ3_S",
+      "bytes": 1032574592,
+      "kld": [
+        0.095569,
+        0.003876
+      ],
+      "ppl": [
+        17.821443,
+        1.485282
+      ],
+      "verified_immutable": 701
+    },
+    {
+      "label": "IQ3_S__Q4_K",
+      "bytes": 1107934848,
+      "kld": [
+        0.028357,
+        0.002231
+      ],
+      "ppl": [
+        16.566766,
+        1.340711
+      ],
+      "verified_immutable": 701
+    },
+    {
+      "label": "IQ3_S__Q5_K",
+      "bytes": 1146830464,
+      "kld": [
+        0.018965,
+        0.002073
+      ],
+      "ppl": [
+        16.332458,
+        1.317153
+      ],
+      "verified_immutable": 701
+    }
+  ],
+  "qwen_oracle": {
+    "oracle_measurements": 102,
+    "paired_predictions": 81,
+    "size_mae_bytes": 0,
+    "max_size_error_bytes": 0,
+    "kld_mae": 0.000292802469135803,
+    "caps": [
+      {
+        "ceiling": 1000000000,
+        "proposal": {
+          "pair": [
+            "IQ2_S",
+            "IQ2_S"
+          ],
+          "bytes": 998540928,
+          "kld": 0.22038
+        },
+        "oracle_winner": [
+          "IQ2_S",
+          "IQ2_S"
+        ],
+        "measured": [
+          998540928,
+          0.220561
+        ],
+        "fits": true,
+        "recovered": true
+      },
+      {
+        "ceiling": 1050000000,
+        "proposal": {
+          "pair": [
+            "IQ2_S",
+            "IQ3_S"
+          ],
+          "bytes": 1032574592,
+          "kld": 0.10533000000000001
+        },
+        "oracle_winner": [
+          "IQ2_S",
+          "IQ3_S"
+        ],
+        "measured": [
+          1032574592,
+          0.102102
+        ],
+        "fits": true,
+        "recovered": true
+      },
+      {
+        "ceiling": 1110000000,
+        "proposal": {
+          "pair": [
+            "IQ3_S",
+            "Q4_K"
+          ],
+          "bytes": 1107934848,
+          "kld": 0.026567
+        },
+        "oracle_winner": [
+          "IQ3_S",
+          "Q4_K"
+        ],
+        "measured": [
+          1107934848,
+          0.02605
+        ],
+        "fits": true,
+        "recovered": true
+      },
+      {
+        "ceiling": 1165000000,
+        "proposal": {
+          "pair": [
+            "IQ3_S",
+            "Q5_K"
+          ],
+          "bytes": 1146830464,
+          "kld": 0.016239
+        },
+        "oracle_winner": [
+          "IQ3_S",
+          "Q5_K"
+        ],
+        "measured": [
+          1146830464,
+          0.015987
+        ],
+        "fits": true,
+        "recovered": true
+      },
+      {
+        "ceiling": 1230000000,
+        "proposal": {
+          "pair": [
+            "IQ4_NL",
+            "Q6_K"
+          ],
+          "bytes": 1229483648,
+          "kld": 0.004783
+        },
+        "oracle_winner": [
+          "IQ4_NL",
+          "Q6_K"
+        ],
+        "measured": [
+          1229483648,
+          0.004737
+        ],
+        "fits": true,
+        "recovered": true
+      },
+      {
+        "ceiling": 1300000000,
+        "proposal": {
+          "pair": [
+            "Q5_K",
+            "Q6_K"
+          ],
+          "bytes": 1268379264,
+          "kld": 0.003561
+        },
+        "oracle_winner": [
+          "Q5_K",
+          "Q6_K"
+        ],
+        "measured": [
+          1268379264,
+          0.00361
+        ],
+        "fits": true,
+        "recovered": true
+      },
+      {
+        "ceiling": 1500000000,
+        "proposal": {
+          "pair": [
+            "Q8_0",
+            "Q8_0"
+          ],
+          "bytes": 1460426368,
+          "kld": 0.00257
+        },
+        "oracle_winner": [
+          "Q8_0",
+          "Q8_0"
+        ],
+        "measured": [
+          1460426368,
+          0.002591
+        ],
+        "fits": true,
+        "recovered": true
+      },
+      {
+        "ceiling": 1800000000,
+        "proposal": {
+          "pair": [
+            "BF16",
+            "Q8_0"
+          ],
+          "bytes": 1752143488,
+          "kld": 0.000408
+        },
+        "oracle_winner": [
+          "BF16",
+          "Q8_0"
+        ],
+        "measured": [
+          1752143488,
+          0.000408
+        ],
+        "fits": true,
+        "recovered": true
+      }
+    ]
+  },
+  "qwen_frontier_diagnostics": {
+    "rank_concordance": 0.9895061728395061,
+    "comparable_rank_pairs": 3240,
+    "frontier_points": 21,
+    "frontier_hit_by_proposals": 8,
+    "frontier_in_seed_or_proposals": 11,
+    "ideal_quantizations": 27,
+    "ideal_evaluator_calls_including_reference": 29,
+    "ideal_combined_dispatch_budget": 56,
+    "physical_phase3_qualifying_cells": 7,
+    "interpretation": "Replay budget is the cost to reproduce the frozen seed and proposal schedule under its lab protocol. Some measurements were available from Phase 2 and were withheld from proposal generation."
+  },
+  "lfm_fresh": [
+    {
+      "label": "Q8_0__00",
+      "bytes": 1846238560,
+      "kld": [
+        0.001911,
+        0.000232
+      ],
+      "ppl": [
+        17.826409,
+        1.626992
+      ]
+    },
+    {
+      "label": "Q8_0__01",
+      "bytes": 1663393120,
+      "kld": [
+        0.003829,
+        0.000173
+      ],
+      "ppl": [
+        17.775049,
+        1.620833
+      ]
+    },
+    {
+      "label": "Q8_0__10",
+      "bytes": 1754815840,
+      "kld": [
+        0.003071,
+        0.000237
+      ],
+      "ppl": [
+        17.951778,
+        1.641795
+      ]
+    },
+    {
+      "label": "Q8_0__11",
+      "bytes": 1571970400,
+      "kld": [
+        0.005494,
+        0.000259
+      ],
+      "ppl": [
+        17.944864,
+        1.640789
+      ]
+    },
+    {
+      "label": "Q4_K_M__00",
+      "bytes": 1099627872,
+      "kld": [
+        0.080687,
+        0.003244
+      ],
+      "ppl": [
+        17.753625,
+        1.602512
+      ]
+    },
+    {
+      "label": "Q4_K_M__01",
+      "bytes": 1294269792,
+      "kld": [
+        0.06211,
+        0.00256
+      ],
+      "ppl": [
+        17.666052,
+        1.599843
+      ]
+    },
+    {
+      "label": "Q4_K_M__10",
+      "bytes": 1148288352,
+      "kld": [
+        0.073034,
+        0.002995
+      ],
+      "ppl": [
+        17.65562,
+        1.596104
+      ]
+    },
+    {
+      "label": "Q4_K_M__11",
+      "bytes": 1342930272,
+      "kld": [
+        0.053636,
+        0.002205
+      ],
+      "ppl": [
+        17.535155,
+        1.587198
+      ]
+    }
+  ],
+  "practical": {
+    "gemma": {
+      "Q4_0": {
+        "correct": 14,
+        "total": 40,
+        "exploratory_last_number": [
+          4,
+          8
+        ],
+        "errors": 0,
+        "empty": 0,
+        "categories": {
+          "arithmetic": [
+            3,
+            8
+          ],
+          "extract": [
+            6,
+            8
+          ],
+          "json": [
+            0,
+            8
+          ],
+          "reasoning": [
+            3,
+            8
+          ],
+          "transform": [
+            2,
+            8
+          ]
+        }
+      },
+      "Q4_K_M": {
+        "correct": 12,
+        "total": 40,
+        "exploratory_last_number": [
+          2,
+          8
+        ],
+        "errors": 0,
+        "empty": 0,
+        "categories": {
+          "arithmetic": [
+            2,
+            8
+          ],
+          "extract": [
+            6,
+            8
+          ],
+          "json": [
+            0,
+            8
+          ],
+          "reasoning": [
+            2,
+            8
+          ],
+          "transform": [
+            2,
+            8
+          ]
+        }
+      },
+      "Q8_0": {
+        "correct": 13,
+        "total": 40,
+        "exploratory_last_number": [
+          2,
+          8
+        ],
+        "errors": 0,
+        "empty": 0,
+        "categories": {
+          "arithmetic": [
+            1,
+            8
+          ],
+          "extract": [
+            7,
+            8
+          ],
+          "json": [
+            0,
+            8
+          ],
+          "reasoning": [
+            3,
+            8
+          ],
+          "transform": [
+            2,
+            8
+          ]
+        }
+      },
+      "bf16": {
+        "correct": 12,
+        "total": 40,
+        "exploratory_last_number": [
+          2,
+          8
+        ],
+        "errors": 0,
+        "empty": 0,
+        "categories": {
+          "arithmetic": [
+            1,
+            8
+          ],
+          "extract": [
+            7,
+            8
+          ],
+          "json": [
+            0,
+            8
+          ],
+          "reasoning": [
+            2,
+            8
+          ],
+          "transform": [
+            2,
+            8
+          ]
+        }
+      },
+      "official": {
+        "correct": 17,
+        "total": 40,
+        "exploratory_last_number": [
+          4,
+          8
+        ],
+        "errors": 0,
+        "empty": 0,
+        "categories": {
+          "arithmetic": [
+            4,
+            8
+          ],
+          "extract": [
+            7,
+            8
+          ],
+          "json": [
+            0,
+            8
+          ],
+          "reasoning": [
+            4,
+            8
+          ],
+          "transform": [
+            2,
+            8
+          ]
+        }
+      },
+      "phase1_837MB": {
+        "correct": 12,
+        "total": 40,
+        "exploratory_last_number": [
+          2,
+          8
+        ],
+        "errors": 0,
+        "empty": 0,
+        "categories": {
+          "arithmetic": [
+            2,
+            8
+          ],
+          "extract": [
+            6,
+            8
+          ],
+          "json": [
+            0,
+            8
+          ],
+          "reasoning": [
+            2,
+            8
+          ],
+          "transform": [
+            2,
+            8
+          ]
+        }
+      },
+      "phase1_914MB": {
+        "correct": 13,
+        "total": 40,
+        "exploratory_last_number": [
+          2,
+          8
+        ],
+        "errors": 0,
+        "empty": 0,
+        "categories": {
+          "arithmetic": [
+            2,
+            8
+          ],
+          "extract": [
+            7,
+            8
+          ],
+          "json": [
+            0,
+            8
+          ],
+          "reasoning": [
+            2,
+            8
+          ],
+          "transform": [
+            2,
+            8
+          ]
+        }
+      },
+      "phase2_841MB": {
+        "correct": 14,
+        "total": 40,
+        "exploratory_last_number": [
+          2,
+          8
+        ],
+        "errors": 0,
+        "empty": 0,
+        "categories": {
+          "arithmetic": [
+            2,
+            8
+          ],
+          "extract": [
+            7,
+            8
+          ],
+          "json": [
+            0,
+            8
+          ],
+          "reasoning": [
+            3,
+            8
+          ],
+          "transform": [
+            2,
+            8
+          ]
+        }
+      }
+    },
+    "qwen": {
+      "BF16__Q8_0": {
+        "correct": 2,
+        "total": 24,
+        "exploratory_last_number": [
+          7,
+          12
+        ],
+        "errors": 0,
+        "empty": 0,
+        "categories": {
+          "arithmetic": [
+            1,
+            8
+          ],
+          "extract": [
+            0,
+            3
+          ],
+          "json": [
+            1,
+            3
+          ],
+          "math-word": [
+            0,
+            4
+          ],
+          "reasoning": [
+            0,
+            3
+          ],
+          "transform": [
+            0,
+            3
+          ]
+        }
+      },
+      "IQ4_XS__IQ4_XS": {
+        "correct": 0,
+        "total": 24,
+        "exploratory_last_number": [
+          7,
+          12
+        ],
+        "errors": 0,
+        "empty": 0,
+        "categories": {
+          "arithmetic": [
+            0,
+            8
+          ],
+          "extract": [
+            0,
+            3
+          ],
+          "json": [
+            0,
+            3
+          ],
+          "math-word": [
+            0,
+            4
+          ],
+          "reasoning": [
+            0,
+            3
+          ],
+          "transform": [
+            0,
+            3
+          ]
+        }
+      },
+      "IQ4_XS__Q5_K": {
+        "correct": 1,
+        "total": 24,
+        "exploratory_last_number": [
+          7,
+          12
+        ],
+        "errors": 0,
+        "empty": 0,
+        "categories": {
+          "arithmetic": [
+            1,
+            8
+          ],
+          "extract": [
+            0,
+            3
+          ],
+          "json": [
+            0,
+            3
+          ],
+          "math-word": [
+            0,
+            4
+          ],
+          "reasoning": [
+            0,
+            3
+          ],
+          "transform": [
+            0,
+            3
+          ]
+        }
+      },
+      "Q4_K__Q6_K": {
+        "correct": 2,
+        "total": 24,
+        "exploratory_last_number": [
+          6,
+          12
+        ],
+        "errors": 0,
+        "empty": 0,
+        "categories": {
+          "arithmetic": [
+            1,
+            8
+          ],
+          "extract": [
+            0,
+            3
+          ],
+          "json": [
+            1,
+            3
+          ],
+          "math-word": [
+            0,
+            4
+          ],
+          "reasoning": [
+            0,
+            3
+          ],
+          "transform": [
+            0,
+            3
+          ]
+        }
+      },
+      "Q5_K__Q6_K": {
+        "correct": 0,
+        "total": 24,
+        "exploratory_last_number": [
+          7,
+          12
+        ],
+        "errors": 0,
+        "empty": 0,
+        "categories": {
+          "arithmetic": [
+            0,
+            8
+          ],
+          "extract": [
+            0,
+            3
+          ],
+          "json": [
+            0,
+            3
+          ],
+          "math-word": [
+            0,
+            4
+          ],
+          "reasoning": [
+            0,
+            3
+          ],
+          "transform": [
+            0,
+            3
+          ]
+        }
+      },
+      "Q8_0__Q8_0": {
+        "correct": 0,
+        "total": 24,
+        "exploratory_last_number": [
+          7,
+          12
+        ],
+        "errors": 0,
+        "empty": 0,
+        "categories": {
+          "arithmetic": [
+            0,
+            8
+          ],
+          "extract": [
+            0,
+            3
+          ],
+          "json": [
+            0,
+            3
+          ],
+          "math-word": [
+            0,
+            4
+          ],
+          "reasoning": [
+            0,
+            3
+          ],
+          "transform": [
+            0,
+            3
+          ]
+        }
+      },
+      "packed": {
+        "correct": 2,
+        "total": 24,
+        "exploratory_last_number": [
+          7,
+          12
+        ],
+        "errors": 0,
+        "empty": 0,
+        "categories": {
+          "arithmetic": [
+            1,
+            8
+          ],
+          "extract": [
+            0,
+            3
+          ],
+          "json": [
+            1,
+            3
+          ],
+          "math-word": [
+            0,
+            4
+          ],
+          "reasoning": [
+            0,
+            3
+          ],
+          "transform": [
+            0,
+            3
+          ]
+        }
+      },
+      "production_Q6K_Q8": {
+        "correct": 0,
+        "total": 24,
+        "exploratory_last_number": [
+          7,
+          12
+        ],
+        "errors": 0,
+        "empty": 0,
+        "categories": {
+          "arithmetic": [
+            0,
+            8
+          ],
+          "extract": [
+            0,
+            3
+          ],
+          "json": [
+            0,
+            3
+          ],
+          "math-word": [
+            0,
+            4
+          ],
+          "reasoning": [
+            0,
+            3
+          ],
+          "transform": [
+            0,
+            3
+          ]
+        }
+      }
+    },
+    "gemma_reference_rank_agreement": {
+      "native": {
+        "overall": {
+          "agreed": 6,
+          "comparable_pairs": 23
+        },
+        "arithmetic": {
+          "agreed": 0,
+          "comparable_pairs": 21
+        },
+        "extract": {
+          "agreed": 12,
+          "comparable_pairs": 15
+        },
+        "reasoning": {
+          "agreed": 5,
+          "comparable_pairs": 19
+        },
+        "transform": {
+          "agreed": 0,
+          "comparable_pairs": 0
+        },
+        "json": {
+          "agreed": 0,
+          "comparable_pairs": 0
+        }
+      },
+      "official": {
+        "overall": {
+          "agreed": 18,
+          "comparable_pairs": 23
+        },
+        "arithmetic": {
+          "agreed": 13,
+          "comparable_pairs": 21
+        },
+        "extract": {
+          "agreed": 11,
+          "comparable_pairs": 15
+        },
+        "reasoning": {
+          "agreed": 16,
+          "comparable_pairs": 19
+        },
+        "transform": {
+          "agreed": 0,
+          "comparable_pairs": 0
+        },
+        "json": {
+          "agreed": 0,
+          "comparable_pairs": 0
+        }
+      }
+    }
+  }
+}

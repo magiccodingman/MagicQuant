@@ -29,7 +29,7 @@ public sealed class ModelSidecarArtifactService
 
     private static readonly string[] MultimodalTokens =
     [
-        "llava", "qwen2_vl", "qwen2_5_vl", "qwen3_vl", "gemma3", "internvl", "minicpm", "phi4mm", "glmv", "mllama", "idefics", "florence", "paligemma"
+        "llava", "qwen2_vl", "qwen2_5_vl", "qwen3_vl", "gemma3forconditionalgeneration", "gemma3nforconditionalgeneration", "internvl", "minicpm", "phi4mm", "glmv", "mllama", "idefics", "florence", "paligemma"
     ];
 
     private readonly PythonManager _pythonManager;

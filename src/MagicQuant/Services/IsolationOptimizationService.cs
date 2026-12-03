@@ -111,7 +111,7 @@ public class IsolationOptimizationService
                                  HybridQuant.CreatePureBaseline(BaselineQuants.GetBF16Quant()), ct)
                              ?? throw new InvalidOperationException($"Required native exact baseline benchmark was not found for model '{Cache.CurrentModelId}'.");
 
-        var carrierBaselineId = BaselineQuants.Q8_0.UniqueId;
+        var carrierBaselineId = BaselineQuants.DiscoveryAnchor.UniqueId;
 
         var carrierBaseOnlyPlan = plan.Plans.First(x =>
             x.Kind == RequiredSampleKind.BaseOnlyIsolation &&
@@ -119,7 +119,7 @@ public class IsolationOptimizationService
             x.Key.StartsWith("carrier-baseonly:", StringComparison.Ordinal));
 
         var carrierBaseOnly = await LoadSnapshotAsync(carrierBaseOnlyPlan.Quant, ct)
-                              ?? throw new InvalidOperationException($"Required carrier base-only benchmark was not found for model '{Cache.CurrentModelId}' and carrier '{BaselineQuants.Q8_0.Names[0]}'.");
+                              ?? throw new InvalidOperationException($"Required carrier base-only benchmark was not found for model '{Cache.CurrentModelId}' and carrier '{BaselineQuants.DiscoveryAnchor.Names[0]}'.");
 
         var groupPlans = plan.Plans
             .Where(x => x.Kind == RequiredSampleKind.GroupIsolationProbe)
@@ -203,7 +203,7 @@ public class IsolationOptimizationService
                                  HybridQuant.CreatePureBaseline(BaselineQuants.GetBF16Quant()), ct)
                              ?? throw new InvalidOperationException($"Required native exact baseline benchmark was not found for model '{Cache.CurrentModelId}'.");
 
-        var carrierBaselineId = BaselineQuants.Q8_0.UniqueId;
+        var carrierBaselineId = BaselineQuants.DiscoveryAnchor.UniqueId;
 
         var carrierBaseOnlyPlan = fullPlan.Plans.First(x =>
             x.Kind == RequiredSampleKind.BaseOnlyIsolation &&
@@ -211,7 +211,7 @@ public class IsolationOptimizationService
             x.Key.StartsWith("carrier-baseonly:", StringComparison.Ordinal));
 
         var carrierBaseOnly = await LoadSnapshotAsync(carrierBaseOnlyPlan.Quant, ct)
-                              ?? throw new InvalidOperationException($"Required carrier base-only benchmark was not found for model '{Cache.CurrentModelId}' and carrier '{BaselineQuants.Q8_0.Names[0]}'.");
+                              ?? throw new InvalidOperationException($"Required carrier base-only benchmark was not found for model '{Cache.CurrentModelId}' and carrier '{BaselineQuants.DiscoveryAnchor.Names[0]}'.");
 
         var groupPlans = fullPlan.Plans
             .Where(x => x.Kind == RequiredSampleKind.GroupIsolationProbe ||

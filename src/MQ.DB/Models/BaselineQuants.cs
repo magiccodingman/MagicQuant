@@ -179,6 +179,70 @@ public record BaselineQuants(
         Create(202, false, "F16", "F16", TensorWeightScheme.F16, [TensorWeightScheme.F16], [], false, false, false,
             true, 16, int.MaxValue, false, "alias:f16", "exact_alias", null, null, null, null);
 
+    public static readonly BaselineQuants Q4_0 =
+        Create(20, false, "Q4_0", "Q4_0", TensorWeightScheme.Q4_0, [TensorWeightScheme.Q4_0], [],
+            false, false, false, false, 4);
+
+    public static BaselineQuants DiscoveryAnchor { get; private set; } = Q8_0;
+    public static bool HasConfiguredDiscoveryAnchor { get; private set; }
+
+    public static int? CandidateMaxBitRange { get; private set; }
+
+    public static void ConfigureDiscoveryAnchor(int? family, string? baseline, bool imatrixRequested,
+        int? candidateMaxBitRange = null)
+    {
+        ValidateCandidateMaxBitRange(candidateMaxBitRange);
+        DiscoveryAnchor = ResolveDiscoveryAnchor(family, baseline, imatrixRequested);
+        CandidateMaxBitRange = candidateMaxBitRange;
+        HasConfiguredDiscoveryAnchor = family.HasValue || !string.IsNullOrWhiteSpace(baseline);
+    }
+
+    public static BaselineQuants ResolveDiscoveryAnchor(int? family, string? baseline, bool imatrixRequested)
+    {
+        var selected = Q8_0;
+        if (!string.IsNullOrWhiteSpace(baseline))
+        {
+            selected = StandardBaselines.FirstOrDefault(x =>
+                (x.IsLearningBaseline || x == Q4_0) &&
+                x.Names.Contains(baseline.Trim(), StringComparer.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException($"Unsupported discovery anchor '{baseline}'.");
+            if (family.HasValue && selected.BitRange != family.Value)
+                throw new InvalidOperationException($"Discovery anchor {selected.Names[0]} is outside bit family {family}.");
+        }
+        else if (family.HasValue)
+        {
+            selected = StandardBaselines
+                .Where(x => x.IsLearningBaseline && x.BitRange == family.Value)
+                .Where(x => imatrixRequested || !x.RequiresImatrix)
+                .OrderByDescending(x => x.ExplicitCandidateSortOrder)
+                .FirstOrDefault()
+                ?? throw new InvalidOperationException($"No discovery anchor is available for bit family {family} with the configured imatrix policy.");
+        }
+
+        if (selected.RequiresImatrix && !imatrixRequested)
+            throw new InvalidOperationException($"Discovery anchor {selected.Names[0]} requires imatrix.");
+
+        return selected;
+    }
+
+    public static void ValidateCandidateMaxBitRange(int? ceiling)
+    {
+        if (ceiling.HasValue && !StandardBaselines.Any(x => x.IsLearningBaseline && x.BitRange == ceiling.Value))
+            throw new InvalidOperationException($"Unsupported candidate bit family {ceiling}.");
+    }
+
+    private static IEnumerable<BaselineQuants> ApplyDiscoveryFamily(IEnumerable<BaselineQuants> candidates)
+    {
+        int? ceiling = CandidateMaxBitRange ?? (HasConfiguredDiscoveryAnchor ? DiscoveryAnchor.BitRange : null);
+        if (ceiling is null)
+            return candidates;
+
+        // The carrier itself is needed to represent inherited states and to learn its isolation snapshots.
+        return candidates.Where(x => x.BitRange <= ceiling.Value)
+            .Append(DiscoveryAnchor)
+            .DistinctBy(x => x.UniqueId);
+    }
+
     private static readonly ImmutableArray<BaselineQuants> StandardBaselines =
     [
         Q8_0,
@@ -199,7 +263,8 @@ public record BaselineQuants(
         IQ2_XS,
         IQ2_XXS,
         IQ1_S,
-        IQ1_M
+        IQ1_M,
+        Q4_0
     ];
 
     private static readonly ImmutableArray<BaselineQuants> ExactAliases =
@@ -494,8 +559,7 @@ public record BaselineQuants(
             EnabledStandardLearningBaselineIds);
         var custom = DynamicCustomBaselines.Where(x => x.IsLearningBaseline);
 
-        return standard
-            .Concat(custom)
+        return ApplyDiscoveryFamily(standard.Concat(custom))
             .Where(x => hasUsableImatrix || !x.RequiresImatrix)
             .OrderBy(x => x.UniqueId)
             .ToList();
@@ -510,13 +574,12 @@ public record BaselineQuants(
             EnabledStandardCombinationCarrierIds);
         var custom = DynamicCustomBaselines.Where(x => x.IsCombinationCarrierCandidate);
 
-        var result = standard
-            .Concat(custom)
+        var result = ApplyDiscoveryFamily(standard.Concat(custom))
             .Where(x => hasUsableImatrix || !x.RequiresImatrix)
             .OrderBy(x => x.UniqueId)
             .ToList();
 
-        return result.Count == 0 ? new[] { Q8_0 } : result;
+        return result.Count == 0 ? new[] { DiscoveryAnchor } : result;
     }
 
     public static IReadOnlyList<BaselineQuants> GetGroupCombinationCandidates(bool hasUsableImatrix,
@@ -526,8 +589,7 @@ public record BaselineQuants(
             EnabledStandardExplicitCandidateIds);
         var custom = DynamicCustomBaselines.Where(x => x.IsExplicitGroupCombinationCandidate);
 
-        return standard
-            .Concat(custom)
+        return ApplyDiscoveryFamily(standard.Concat(custom))
             .Where(x => hasUsableImatrix || !x.RequiresImatrix)
             .OrderBy(x => x.ExplicitCandidateSortOrder)
             .ThenBy(x => x.UniqueId)
@@ -552,7 +614,7 @@ public record BaselineQuants(
 
     public const byte TensorConfigNullSlotValue = 0;
 
-    public static BaselineQuants GetDefaultExplicitFallbackBaseline() => Q8_0;
+    public static BaselineQuants GetDefaultExplicitFallbackBaseline() => DiscoveryAnchor;
     public static bool IsNullTensorConfigGroupSlot(byte storedValue) => storedValue == TensorConfigNullSlotValue;
 
     public static byte EncodeTensorConfigGroupSlot(BaselineQuants baseline) =>

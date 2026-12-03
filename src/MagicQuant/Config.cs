@@ -1,4 +1,5 @@
 using MagicQuant.Configuration;
+using MQ.DB.Models;
 
 namespace MagicQuant;
 
@@ -12,7 +13,10 @@ public static class Config
 
     public static void Load(MagicQuantYamlConfig config)
     {
-        Current = config ?? throw new ArgumentNullException(nameof(config));
+        ArgumentNullException.ThrowIfNull(config);
+        BaselineQuants.ConfigureDiscoveryAnchor(config.Discovery.AnchorBitRange, config.Discovery.AnchorBaseline, config.Flags.UseImatrix,
+            config.Discovery.CandidateMaxBitRange);
+        Current = config;
     }
 
     public static void SetResolvedCustomBaselines(IEnumerable<ResolvedCustomBaselineSpec> baselines)
@@ -25,6 +29,12 @@ public static class Config
         return Current.Baselines.ResolvedCustomBaselines.FirstOrDefault(x =>
             string.Equals(x.CanonicalKey, canonicalKey, StringComparison.Ordinal));
     }
+
+    public static string[] FreezeFormats => (Current.Source.FreezeFormats ?? [])
+        .Select(format => format.Trim().ToUpperInvariant())
+        .Distinct(StringComparer.Ordinal)
+        .OrderBy(format => format, StringComparer.Ordinal)
+        .ToArray();
 
     public static ulong ManualMaxPredictedSizeBytes => Current.Prediction.ManualMaxPredictedSizeBytes;
 

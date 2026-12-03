@@ -77,7 +77,8 @@ public sealed class PredictionGuidedHybridSelectionService
 
         predictedAnchors = AugmentPredictedAnchorsWithAcceptedValidationRows(predictedAnchors, validationAttempts);
 
-        var interior = await RunInteriorSubspaceDiscoveryAsync(current, predictedAnchors, validationFailures, validationAttempts, phaseDiagnostics, ct);
+        var conditionalBudget = new ConditionalDiscoveryBudget(Config.Current.CandidateSelection.ConditionalDiscoveryMaxNewRequests);
+        var interior = await RunInteriorSubspaceDiscoveryAsync(current, predictedAnchors, validationFailures, validationAttempts, phaseDiagnostics, conditionalBudget, ct);
         current = MergeAndDominanceFilter(current, interior.AcceptedSnapshots, eliminationRecords, "interior subspace discovery dominated by real benchmark truth");
 
         var contextualMeasurements = await LoadContextualMeasurementsAsync(ct);
@@ -90,7 +91,6 @@ public sealed class PredictionGuidedHybridSelectionService
         }
 
         var rescueQueue = isolationRescueCandidates ?? Array.Empty<IsolationRescueCandidate>();
-        var conditionalBudget = new ConditionalDiscoveryBudget(Config.Current.CandidateSelection.ConditionalDiscoveryMaxNewRequests);
         var rescue = await RunIsolationRescueAsync(current, rescueQueue, conditionalBudget, ct);
         current = MergeAndDominanceFilter(current, rescue.Snapshots, eliminationRecords,
             "opt-in isolated size/KLD rescue evaluated in a measured context");
@@ -899,14 +899,14 @@ public sealed class PredictionGuidedHybridSelectionService
 
     private static TensorConfig CanonicalizeSelectionConfigForPredictionSpace(TensorConfig config)
     {
-        if (config.BaseQuant == BaselineQuants.Q8_0.UniqueId)
+        if (config.BaseQuant == BaselineQuants.DiscoveryAnchor.UniqueId)
             return config;
 
         var baseBaseline = BaselineQuants.FromId(config.BaseQuant);
         byte inheritedBaseSlot = BaselineQuants.EncodeTensorConfigGroupSlot(baseBaseline);
 
         return new TensorConfig(
-            baseQuant: BaselineQuants.Q8_0.UniqueId,
+            baseQuant: BaselineQuants.DiscoveryAnchor.UniqueId,
             embeddings: CanonicalizeSelectionPredictionSlot(TReg.Embeddings, config.Embeddings, inheritedBaseSlot),
             lmHead: CanonicalizeSelectionPredictionSlot(TReg.LmHead, config.LmHead, inheritedBaseSlot),
             attnQ: CanonicalizeSelectionPredictionSlot(TReg.AttnQ, config.AttnQ, inheritedBaseSlot),
@@ -1307,6 +1307,7 @@ public sealed class PredictionGuidedHybridSelectionService
         List<CandidateValidationResult> validationFailures,
         List<CandidateValidationResult> validationAttempts,
         List<SelectionPhaseDiagnostic> phaseDiagnostics,
+        ConditionalDiscoveryBudget budget,
         CancellationToken ct)
     {
         AnsiConsole.Write(new Rule("[yellow]Prediction Phase 3: Interior Subspace Discovery[/]") { Justification = Justify.Left });
@@ -1321,6 +1322,8 @@ public sealed class PredictionGuidedHybridSelectionService
         AnsiConsole.MarkupLine($"[grey]Interior neighbor pairs:[/] [cyan]{pairs.Count:N0}[/] | window fractions=[cyan]{Markup.Escape(string.Join(", ", fractions.Select(x => x.ToString("0.###"))))}[/] | complete coverage=[cyan]{Config.SelectionCompleteInteriorCoverage}[/] | candidates/window=[cyan]{Config.SelectionMaxCandidatesPerInteriorWindow:N0}[/] | fallback attempts/window=[cyan]{Config.SelectionMaxFallbackAttemptsPerAnchor:N0}[/] | validation attempts/window=[cyan]{interiorAttemptLimit:N0}[/] | max scan/window=[cyan]{interiorFetchLimit:N0}[/]");
 
         var allCandidates = new List<HybridSelectionCandidate>();
+        HybridSelectionCandidate? nearMiss = null;
+        double nearMissTolerance = Config.Current.CandidateSelection.InteriorNearMissTolerance;
         int globalWindowIndex = 0;
         int estimatedWindowCount = pairs.Sum(pair => EstimateInteriorWindowCount(pair, fractions));
 
@@ -1398,6 +1401,22 @@ public sealed class PredictionGuidedHybridSelectionService
                     windowLabel,
                     interiorFetchLimit,
                     ct)).ToList();
+
+                // Keep one possible fallback globally. It goes through the same measured acceptance test.
+                if (allCandidates.Count == 0 && rawCandidates.Count == 0 &&
+                    double.IsFinite(nearMissTolerance) && nearMissTolerance > 0d)
+                {
+                    var alternatives = await _predictedStore.QueryBetterThanLinearCandidatesAsync(
+                        pair.HigherDamageSmaller, pair.LowerDamageLarger,
+                        predictedHigherDamageSmaller, predictedLowerDamageLarger,
+                        predictionMin, predictionMax, realMin, realMax,
+                        HybridSelectionReason.InteriorSubspaceDiscovery, windowLabel, 1, ct,
+                        minimumPredictedGain: -nearMissTolerance);
+                    var alternative = alternatives.FirstOrDefault();
+                    if (alternative != null && (nearMiss == null ||
+                                                alternative.PredictedGainOverLine > nearMiss.PredictedGainOverLine))
+                        nearMiss = alternative;
+                }
 
                 var brutalityAnalyses = rawCandidates
                     .Select((x, rawIndex) => new { Candidate = x, Brutality = AnalyzeNearLowerAnchorBrutality(x), RawRank = rawIndex + 1 })
@@ -1505,6 +1524,22 @@ public sealed class PredictionGuidedHybridSelectionService
             }
         }
 
+        BenchmarkSnapshotRecord? reusedNearMiss = null;
+        if (allCandidates.Count == 0 && nearMiss != null)
+        {
+            var snapshot = await _repository.LoadBenchmarkSnapshotAsync(nearMiss.Prediction.Config, ct);
+            bool reused = snapshot != null && MeasuredFrontierArchive.HasValidMetrics(snapshot);
+            ct.ThrowIfCancellationRequested();
+            if (budget.TryReserveNearMiss(reused))
+            {
+                reusedNearMiss = reused ? snapshot : null;
+                allCandidates.Add(nearMiss);
+                AnsiConsole.WriteLine($"Interior near-miss confirmation: one candidate, predicted gain {nearMiss.PredictedGainOverLine:G6}, reused={reused}.");
+            }
+            else
+                AnsiConsole.WriteLine("Interior near-miss confirmation skipped: conditional request budget exhausted.");
+        }
+
         var deduped = allCandidates
             .GroupBy(x => TensorConfigIdentity.ToKey(x.Prediction.Config), StringComparer.Ordinal)
             .Select(g => g.OrderByDescending(x => x.PredictedGainOverLine).ThenBy(x => x.Prediction.PredictedSizeBytes).First())
@@ -1526,7 +1561,8 @@ public sealed class PredictionGuidedHybridSelectionService
         PrintCandidatePreviewTable(deduped, "Interior selected candidates preview");
 
         var quantBatch = deduped.Select(x => x.Prediction.Quant).DistinctBy(x => TensorConfigIdentity.ToKey((TensorConfig)x)).ToList();
-        var summary = await _quantizationService.ProcessHybridBatchAsync(
+        var summary = reusedNearMiss != null ? new SampleProcessingSummary { Requested = 1, Skipped = 1 } :
+            await _quantizationService.ProcessHybridBatchAsync(
             quantBatch,
             new StageProgressOptions
             {
@@ -1541,7 +1577,7 @@ public sealed class PredictionGuidedHybridSelectionService
 
         foreach (var candidate in deduped)
         {
-            var snapshot = await _repository.LoadBenchmarkSnapshotAsync(candidate.Prediction.Config, ct);
+            var snapshot = reusedNearMiss ?? await _repository.LoadBenchmarkSnapshotAsync(candidate.Prediction.Config, ct);
             bool acceptedCandidate = snapshot != null &&
                                      snapshot.SizeBytes >= candidate.WindowMinSizeBytes &&
                                      snapshot.SizeBytes <= candidate.WindowMaxSizeBytes &&

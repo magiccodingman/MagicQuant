@@ -42,3 +42,25 @@ Composition probes did not justify a generic synergy gain. A context-derived poi
 ## Phase 5 release qualification
 
 The fifth phase qualified 36 unique LFM3 artifacts on one frozen three-domain protocol and retained older evaluation panels as historical results. Prospective low-bit structural proposals produced an intermediate 924 MB Q3 point and 965 MB IQ4 point. The matched calibration pilot found smaller but positive General gains on fresh data, with a Code regression on one recipe. Raw external and rebuilt donor artifacts remain separate comparators. See [Phase 5](phase5.md) for hard-cap winners, domain conditions and practical results, and [the pre-merge audit](phase5-audit.md) for dispositions and boundaries.
+
+## Configurable discovery anchors and source preservation
+
+See the [follow-up campaign](anchors-preservation.md) for the independent anchor and preservation controls, the packed Qwen payload verification, and the gated Gemma QAT inputs.
+
+## Anchor science and preservation optimization, phase 2
+
+The [campaign record](anchors-preservation-phase2.md) preserves the Phase 1 and main checkpoints, documents certified packed-output enforcement, and records the two-tensor Qwen oracle and the matched Gemma transfer panel.
+
+The two-matrix packed oracle measured 95 unique cells with all 588 protected payloads intact. Fine-grained context mattered in both directions: carrier-local Gemma learning improved lower-carrier prediction on both references, and official versus native fidelity selected different Q4_0 unions. The conventional LFM3 carrier panel also reversed both singleton directions. See the [compact Phase 2 observations](evidence/anchor-preservation-phase2-observations.json) for comparable measurements and corpus identities.
+
+## PR #20 Phase 3 production qualification
+
+The [Phase 3 record](anchors-preservation-phase3.md) separates the discovery carrier from ordinary candidate eligibility and documents the restricted packed replay and mixed-source representation dependency.
+
+## PR #20 Phase 4
+
+The [campaign record](anchors-preservation-phase4.md) traces ten persisted Gemma predictions to five effective layouts, measures rejected maps, and qualifies an experimental bounded confirmation path.
+
+## PR #20 Phase 4.1 reference and budget closure
+
+See the [qualification record](anchors-preservation-closure.md) before interpreting any original official-Gemma reference claim. Historical raw-index diagnostics remain available. Independent semantic objective comparisons are unqualified. The qualified scope includes masked preservation, explicit carrier and ceiling policy, and capped experimental near-miss confirmation.

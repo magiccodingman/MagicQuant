@@ -147,6 +147,15 @@ public sealed class CloneManifestTensorMapBuildService
         CancellationToken ct)
     {
         var baseQuant = ResolveCloneBaseQuantOrThrow(baseQuantName, missingManifestBaseQuantName);
+        if (Config.Current.Source.GgufPath != null || Config.FreezeFormats.Length > 0)
+        {
+            string built = await _quantizationService.BuildExportArtifactFromExactTensorMapAsync(
+                tensorTypes, outputFile, baseQuant.Names[0], forceRebuild, ct, allowMissingTensors: true);
+            var observed = await CaptureResolvedTensorTypesAsync(built, tensorTypes, ct);
+            await PersistResolvedTensorTypesToOutputManifestAsync(built, observed, ct);
+            return new CloneManifestTensorMapBuildResult(built, true, baseQuant.Names[0], missingInManifest, observed);
+        }
+
         bool hasMissingManifestBaseQuantOverride = !string.IsNullOrWhiteSpace(missingManifestBaseQuantName);
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputFile)!);

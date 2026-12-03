@@ -1,0 +1,169 @@
+using MagicQuant.Configuration;
+using MagicQuant.Helpers;
+using MagicQuant.Services;
+using MQ.DB;
+using MQ.DB.Models;
+using Xunit;
+
+namespace MagicQuant.Tests;
+
+public sealed class PackedSourceFactAttribute : FactAttribute
+{
+    public PackedSourceFactAttribute(bool requiresModel = true)
+    {
+        if (Environment.GetEnvironmentVariable("MQ_SMOKE_RUNTIME_ROOT") == null ||
+            Environment.GetEnvironmentVariable("MQ_SMOKE_OUTPUT") == null)
+            Skip = "Set MQ_SMOKE_RUNTIME_ROOT and MQ_SMOKE_OUTPUT for GGUF fixtures.";
+        else if (requiresModel && (Environment.GetEnvironmentVariable("MQ_SMOKE_PACKED_SOURCE") == null ||
+                                  Environment.GetEnvironmentVariable("MQ_SMOKE_LLAMA_BIN") == null))
+            Skip = "Set MQ_SMOKE_PACKED_SOURCE and MQ_SMOKE_LLAMA_BIN for the prepared-model build.";
+    }
+}
+
+public sealed class PackedSourceSmokeTests
+{
+    [PackedSourceFact(requiresModel: false)]
+    public async Task Mixed_packed_formats_protect_companions_and_reject_ambiguous_metadata()
+    {
+        var python = new PythonManager(Environment.GetEnvironmentVariable("MQ_SMOKE_RUNTIME_ROOT")!);
+        string root = Path.Combine(Environment.GetEnvironmentVariable("MQ_SMOKE_OUTPUT")!, $"packed-fixture-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        string script = Path.Combine(root, "fixture.py");
+        await File.WriteAllTextAsync(script, """
+            import sys
+            from pathlib import Path
+            import gguf
+            import numpy as np
+
+            root = Path(sys.argv[1])
+            first = "blk.0.attn_q.weight"
+            second = "blk.1.attn_q.weight"
+            for name, scalar, flags, names in [
+                ("source", 1., [True, False], [first, second]),
+                ("scale", 2., [True, False], [first, second]),
+                ("options", 1., [False, False], [first, second]),
+                ("ambiguous", 1., [True, False], [first, first]),
+            ]:
+                writer = gguf.GGUFWriter(root / (name + ".gguf"), "llama")
+                writer.add_tensor(first, np.arange(17, dtype=np.uint8).reshape(1, 17),
+                                  raw_dtype=gguf.GGMLQuantizationType.MXFP4)
+                writer.add_tensor(second, np.arange(36, dtype=np.uint8).reshape(1, 36),
+                                  raw_dtype=gguf.GGMLQuantizationType.NVFP4)
+                writer.add_tensor("blk.1.attn_q.input_scale", np.array([scalar], dtype=np.float32))
+                writer.add_tensor("blk.2.attn_q.weight", np.ones((1, 64), dtype=np.float16))
+                writer.add_tensor("blk.3.attn_q.weight", np.arange(18, dtype=np.uint8).reshape(1, 18),
+                                  raw_dtype=gguf.GGMLQuantizationType.Q4_0)
+                writer.add_tensor_extra_prec_a4(names, flags)
+                writer.write_header_to_file()
+                writer.write_kv_data_to_file()
+                writer.write_tensors_to_file()
+                writer.close()
+            """);
+        await python.RunPythonScriptAsync(script, [root]);
+        var reader = new GgufMetadataReader(python);
+        Task<GgufTensorReadResult> Read(string name, params string[] formats) =>
+            reader.ReadAsync(Path.Combine(root, name + ".gguf"), root, freezeFormats: formats);
+        var expected = await Read("source", "NVFP4", "MXFP4");
+        Assert.Equal(3, expected.ProtectedTensors.Count);
+        Assert.True(expected.HasUnprotectedMultidimensionalTensors);
+        Assert.Empty((await Read("source", "Q8_0")).ProtectedTensors);
+        Assert.False((await Read("source", "NVFP4", "MXFP4", "F16", "Q4_0")).HasUnprotectedMultidimensionalTensors);
+        var selective = await Read("source", "Q4_0");
+        Assert.Single(selective.ProtectedTensors);
+        Assert.True(selective.HasUnprotectedMultidimensionalTensors);
+        var overrides = new List<QuantizationService.ConcreteTensorOverride>
+        {
+            new() { TensorName = "blk.3.attn_q.weight", SchemeName = "Q8_0" },
+            new() { TensorName = "blk.2.attn_q.weight", SchemeName = "Q4_0" }
+        };
+        QuantizationService.ApplyProtectedOverrides(selective.ProtectedTensors, overrides, exact: false);
+        Assert.Equal("Q4_0", overrides.Single(x => x.IsProtected).SchemeName);
+        var eligible = overrides.Single(x => !x.IsProtected);
+        Assert.Equal("blk.2.attn_q.weight", eligible.TensorName);
+        Assert.Equal("Q4_0", eligible.SchemeName);
+        var modifiedScale = await Read("scale", "NVFP4", "MXFP4");
+        var modifiedOptions = await Read("options", "NVFP4", "MXFP4");
+        Assert.Throws<InvalidOperationException>(() => QuantizationService.EnsureProtectedOutputMatches(expected, modifiedScale));
+        Assert.Throws<InvalidOperationException>(() => QuantizationService.EnsureProtectedOutputMatches(expected, modifiedOptions));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Read("ambiguous", "NVFP4", "MXFP4"));
+    }
+
+    [PackedSourceFact]
+    public async Task Protected_packed_payload_survives_export_and_exact_clone()
+    {
+        string Required(string name) => Environment.GetEnvironmentVariable(name)
+            ?? throw new InvalidOperationException($"Missing {name}.");
+        var previous = Config.Current;
+        var oldPaths = (Cache.ModelDirectory, Cache.ModelMagicQuantDirectory, Cache.MagicQuantDirectory, Cache.LlamaBin);
+        string root = Path.Combine(Required("MQ_SMOKE_OUTPUT"), "packed-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var config = MagicQuantYamlConfig.CreateDefault();
+            config.Source.GgufPath = Required("MQ_SMOKE_PACKED_SOURCE");
+            config.Source.FreezeFormats = ["NVFP4"];
+            config.Discovery.AnchorBaseline = "Q4_0";
+            Config.Load(config);
+            Cache.ModelDirectory = root;
+            Cache.ModelMagicQuantDirectory = Path.Combine(root, "MagicQuant");
+            Cache.MagicQuantDirectory = Required("MQ_SMOKE_RUNTIME_ROOT");
+            Cache.LlamaBin = Required("MQ_SMOKE_LLAMA_BIN");
+
+            var python = new PythonManager(Cache.MagicQuantDirectory);
+            var quantizer = new QuantizationService(new BenchmarkService(python));
+            var reader = new GgufMetadataReader(python);
+            var source = await reader.ReadAsync(config.Source.GgufPath, root, freezeFormats: Config.FreezeFormats);
+            Assert.Contains(source.ProtectedTensors.Values, tensor => tensor.Scheme == "NVFP4");
+            Assert.True(source.HasUnprotectedMultidimensionalTensors);
+            var inventory = await reader.ReadAsync(config.Source.GgufPath, root,
+                freezeFormats: Config.FreezeFormats, fingerprintProtectedPayloads: false);
+            Assert.Equal(source.ProtectedTensors.Keys.Order(), inventory.ProtectedTensors.Keys.Order());
+            Assert.All(inventory.ProtectedTensors.Values, tensor => Assert.Empty(tensor.Sha256));
+            Assert.Throws<InvalidOperationException>(() =>
+                QuantizationService.EnsureProtectedOutputMatches(inventory, inventory));
+            var allWeights = await reader.ReadAsync(config.Source.GgufPath, root, freezeFormats: ["NVFP4", "BF16"]);
+            Assert.True(allWeights.ProtectedTensors.Count < allWeights.TensorNames.Count);
+            Assert.False(allWeights.HasUnprotectedMultidimensionalTensors);
+            string export = Path.Combine(root, "export.gguf");
+            await quantizer.BuildExportArtifactAsync(HybridQuant.CreatePureBaseline(BaselineQuants.DiscoveryAnchor), export);
+            var exported = await reader.ReadAsync(export, root, protectedNames: source.ProtectedTensors.Keys);
+            Assert.Equal(source.ProtectedTensors.OrderBy(x => x.Key), exported.ProtectedTensors.OrderBy(x => x.Key));
+
+            string clone = Path.Combine(root, "clone.gguf");
+            await quantizer.BuildExportArtifactFromExactTensorMapAsync(exported.TensorTypes, clone, "Q4_0");
+            var cloned = await reader.ReadAsync(clone, root, protectedNames: source.ProtectedTensors.Keys);
+            Assert.Equal(source.ProtectedTensors.OrderBy(x => x.Key), cloned.ProtectedTensors.OrderBy(x => x.Key));
+
+            var cloneBuilder = new CloneManifestTensorMapBuildService(quantizer, new ImatrixService());
+            string subset = Path.Combine(root, "subset.gguf");
+            var inherited = await cloneBuilder.BuildAsync(
+                new Dictionary<string, string> { ["token_embd.weight"] = exported.TensorTypes["token_embd.weight"] },
+                subset, "Q4_0", allowMissingManifestTensors: true);
+            Assert.True(inherited.UsedManifestSubset);
+            var subsetMetadata = await reader.ReadAsync(subset, root, protectedNames: source.ProtectedTensors.Keys);
+            Assert.Equal(source.ProtectedTensors.OrderBy(x => x.Key), subsetMetadata.ProtectedTensors.OrderBy(x => x.Key));
+
+            string packedName = source.ProtectedTensors.First(x => x.Value.Scheme == "NVFP4").Key;
+            foreach (string forbidden in new[] { "Q8_0", "IQ3_S" })
+            {
+                exported.TensorTypes[packedName] = forbidden;
+                string violation = Path.Combine(root, "violation.gguf");
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    quantizer.BuildExportArtifactFromExactTensorMapAsync(exported.TensorTypes, violation, "Q4_0"));
+                Assert.Contains("changes protected tensor", error.Message);
+                Assert.False(File.Exists(violation));
+            }
+
+            await File.WriteAllTextAsync(export, "stale bytes with a success marker");
+            Assert.True(File.Exists(export + ".success.json"));
+            await quantizer.BuildExportArtifactAsync(HybridQuant.CreatePureBaseline(BaselineQuants.DiscoveryAnchor), export);
+            var repaired = await reader.ReadAsync(export, root, protectedNames: source.ProtectedTensors.Keys);
+            QuantizationService.EnsureProtectedOutputMatches(source, repaired);
+        }
+        finally
+        {
+            Config.Load(previous);
+            (Cache.ModelDirectory, Cache.ModelMagicQuantDirectory, Cache.MagicQuantDirectory, Cache.LlamaBin) = oldPaths;
+        }
+    }
+}
