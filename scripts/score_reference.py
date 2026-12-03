@@ -113,12 +113,17 @@ def main():
             code, seconds = run(command, log)
             result = {"artifact": str(artifact), "sha256": digest(artifact), "command": command,
                       "returncode": code, "seconds": seconds}
-            if code == 0:
-                result.update(kld=metric(log.read_text(), "Mean    KLD"), ppl=metric(log.read_text(), "Mean PPL(Q)"))
+            try:
+                if code:
+                    raise ValueError(f"evaluator exit {code}")
+                text = log.read_text()
+                result.update(kld=metric(text, "Mean    KLD"), ppl=metric(text, "Mean PPL(Q)"))
+            except ValueError as error:
+                result["error"] = str(error)
             output.write(json.dumps(result) + "\n")
             output.flush()
-            if code:
-                raise RuntimeError(f"Candidate evaluation failed for {artifact.name}")
+            if "error" in result:
+                raise RuntimeError(f"Candidate evaluation failed for {artifact.name}: {result['error']}")
 
 
 if __name__ == "__main__":

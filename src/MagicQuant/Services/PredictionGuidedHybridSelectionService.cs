@@ -77,7 +77,8 @@ public sealed class PredictionGuidedHybridSelectionService
 
         predictedAnchors = AugmentPredictedAnchorsWithAcceptedValidationRows(predictedAnchors, validationAttempts);
 
-        var interior = await RunInteriorSubspaceDiscoveryAsync(current, predictedAnchors, validationFailures, validationAttempts, phaseDiagnostics, ct);
+        var conditionalBudget = new ConditionalDiscoveryBudget(Config.Current.CandidateSelection.ConditionalDiscoveryMaxNewRequests);
+        var interior = await RunInteriorSubspaceDiscoveryAsync(current, predictedAnchors, validationFailures, validationAttempts, phaseDiagnostics, conditionalBudget, ct);
         current = MergeAndDominanceFilter(current, interior.AcceptedSnapshots, eliminationRecords, "interior subspace discovery dominated by real benchmark truth");
 
         var contextualMeasurements = await LoadContextualMeasurementsAsync(ct);
@@ -90,7 +91,6 @@ public sealed class PredictionGuidedHybridSelectionService
         }
 
         var rescueQueue = isolationRescueCandidates ?? Array.Empty<IsolationRescueCandidate>();
-        var conditionalBudget = new ConditionalDiscoveryBudget(Config.Current.CandidateSelection.ConditionalDiscoveryMaxNewRequests);
         var rescue = await RunIsolationRescueAsync(current, rescueQueue, conditionalBudget, ct);
         current = MergeAndDominanceFilter(current, rescue.Snapshots, eliminationRecords,
             "opt-in isolated size/KLD rescue evaluated in a measured context");
@@ -1307,6 +1307,7 @@ public sealed class PredictionGuidedHybridSelectionService
         List<CandidateValidationResult> validationFailures,
         List<CandidateValidationResult> validationAttempts,
         List<SelectionPhaseDiagnostic> phaseDiagnostics,
+        ConditionalDiscoveryBudget budget,
         CancellationToken ct)
     {
         AnsiConsole.Write(new Rule("[yellow]Prediction Phase 3: Interior Subspace Discovery[/]") { Justification = Justify.Left });
@@ -1523,10 +1524,20 @@ public sealed class PredictionGuidedHybridSelectionService
             }
         }
 
+        BenchmarkSnapshotRecord? reusedNearMiss = null;
         if (allCandidates.Count == 0 && nearMiss != null)
         {
-            allCandidates.Add(nearMiss);
-            AnsiConsole.WriteLine($"Interior near-miss confirmation: one candidate, predicted gain {nearMiss.PredictedGainOverLine:G6}.");
+            var snapshot = await _repository.LoadBenchmarkSnapshotAsync(nearMiss.Prediction.Config, ct);
+            bool reused = snapshot != null && MeasuredFrontierArchive.HasValidMetrics(snapshot);
+            ct.ThrowIfCancellationRequested();
+            if (budget.TryReserveNearMiss(reused))
+            {
+                reusedNearMiss = reused ? snapshot : null;
+                allCandidates.Add(nearMiss);
+                AnsiConsole.WriteLine($"Interior near-miss confirmation: one candidate, predicted gain {nearMiss.PredictedGainOverLine:G6}, reused={reused}.");
+            }
+            else
+                AnsiConsole.WriteLine("Interior near-miss confirmation skipped: conditional request budget exhausted.");
         }
 
         var deduped = allCandidates
@@ -1550,7 +1561,8 @@ public sealed class PredictionGuidedHybridSelectionService
         PrintCandidatePreviewTable(deduped, "Interior selected candidates preview");
 
         var quantBatch = deduped.Select(x => x.Prediction.Quant).DistinctBy(x => TensorConfigIdentity.ToKey((TensorConfig)x)).ToList();
-        var summary = await _quantizationService.ProcessHybridBatchAsync(
+        var summary = reusedNearMiss != null ? new SampleProcessingSummary { Skipped = 1 } :
+            await _quantizationService.ProcessHybridBatchAsync(
             quantBatch,
             new StageProgressOptions
             {
@@ -1565,7 +1577,7 @@ public sealed class PredictionGuidedHybridSelectionService
 
         foreach (var candidate in deduped)
         {
-            var snapshot = await _repository.LoadBenchmarkSnapshotAsync(candidate.Prediction.Config, ct);
+            var snapshot = reusedNearMiss ?? await _repository.LoadBenchmarkSnapshotAsync(candidate.Prediction.Config, ct);
             bool acceptedCandidate = snapshot != null &&
                                      snapshot.SizeBytes >= candidate.WindowMinSizeBytes &&
                                      snapshot.SizeBytes <= candidate.WindowMaxSizeBytes &&

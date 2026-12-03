@@ -66,7 +66,7 @@ These historical output differences are preserved for existing campaigns. `Outpu
 
 `readme.frontmatter` accepts arbitrary scalar/list metadata. Set `license`, `base_model`, and other provenance fields for the actual exported model; no model license is inferred for you.
 
-`candidate_selection.adaptive_restoration_enabled` defaults to `false`. When enabled, MagicQuant can try learned donor swaps around one measured low-bit frontier point. The controls `adaptive_restoration_max_singles` and `adaptive_restoration_max_pairs` default to 3 and 2. A stock starting point can require one additional full rebuild comparison. The optional `candidate_selection.conditional_discovery_max_new_requests` caps new requests shared by late isolation rescue and restoration. Existing compatible results are available at a zero cap. Valid full measurements are included in the measured frontier archive. See [Phase 4 research](research/phase4.md) for the proposal and stopping policy.
+`candidate_selection.adaptive_restoration_enabled` defaults to `false`. When enabled, MagicQuant can try learned donor swaps around one measured low-bit frontier point. The controls `adaptive_restoration_max_singles` and `adaptive_restoration_max_pairs` default to 3 and 2. A stock starting point can require one additional full rebuild comparison. The optional `candidate_selection.conditional_discovery_max_new_requests` caps new requests shared by interior near-miss confirmation, late isolation rescue and restoration. Existing compatible results are available at a zero cap. Valid full measurements are included in the measured frontier archive. See [Phase 4 research](research/phase4.md) for the proposal and stopping policy.
 
 The old `evolution`, `survival`, sensitivity-group, brain-layer, and collapse-penalty config surfaces had no active consumers and have been removed from the typed configuration. Old YAML containing them is tolerated with warnings unless `--strict-config` is selected; they do not tune the current algorithm. See `candidate_selection` and the research wiki for current selection policy.
 
@@ -112,7 +112,7 @@ The discovery anchor supplies the carrier for isolation learning. The source art
 
 ### Experimental interior confirmation
 
-Set `candidate_selection.interior_near_miss_tolerance` to a small positive KLD margin if you want one extra confirmation when the ordinary interior queue is empty. The default is `0.0`. The candidate still has to fit the actual byte window and beat the measured line. Stock anchors and near-anchor safeguards retain their existing policies.
+Set `candidate_selection.interior_near_miss_tolerance` to a small positive KLD margin if you want one extra confirmation when the ordinary interior queue is empty. The default is `0.0`. The candidate still has to fit the actual byte window and beat the measured line. New measurements consume the shared conditional budget. Compatible cached measurements can be used at a zero cap. Stock anchors and near-anchor safeguards retain their existing policies.
 
 ```yaml
 candidate_selection:

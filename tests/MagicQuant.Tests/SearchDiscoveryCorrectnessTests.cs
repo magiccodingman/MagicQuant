@@ -13,6 +13,24 @@ namespace MagicQuant.Tests;
 public sealed class SearchDiscoveryCorrectnessTests
 {
     [Fact]
+    public void Near_miss_shares_request_budget_and_compatible_reuse_remains_free()
+    {
+        var budget = new ConditionalDiscoveryBudget(1);
+        Assert.True(budget.TryReserveNearMiss(hasCompatibleMeasurement: true));
+        Assert.Equal(0, budget.NearMissRequests);
+        Assert.True(budget.TryReserveNearMiss(hasCompatibleMeasurement: false));
+        Assert.Equal(1, budget.NearMissRequests);
+        Assert.False(budget.TryReserve(restoration: false));
+        Assert.False(budget.TryReserve(restoration: true));
+        Assert.False(budget.TryReserveNearMiss(hasCompatibleMeasurement: false));
+        Assert.True(budget.TryReserveNearMiss(hasCompatibleMeasurement: true));
+
+        var exhausted = new ConditionalDiscoveryBudget(0);
+        Assert.False(exhausted.TryReserveNearMiss(hasCompatibleMeasurement: false));
+        Assert.True(exhausted.TryReserveNearMiss(hasCompatibleMeasurement: true));
+    }
+
+    [Fact]
     public void Late_conditional_mechanisms_share_new_request_allowance()
     {
         var budget = new ConditionalDiscoveryBudget(2);
