@@ -46,7 +46,7 @@ internal static class QualifiedComponentPayloadService
         {
             if (authoritativeMetadata.ProtectedTensors.ContainsKey(name))
                 throw new InvalidDataException($"Qualified tensor '{name}' conflicts with source-immutable ownership.");
-            if (!authoritativeMetadata.TensorTypes.ContainsKey(name) ||
+            if (!authoritativeMetadata.TensorShapes.TryGetValue(name, out var sourceShape) || sourceShape != tensor.Shape ||
                 !stagingMetadata.ProtectedTensors.TryGetValue(name, out var actual) ||
                 actual.Scheme != tensor.Scheme || actual.Shape != tensor.Shape || actual.ByteCount != tensor.ByteCount ||
                 !stagingMetadata.TensorPayloadBytes.TryGetValue(name, out long stagingLength) ||

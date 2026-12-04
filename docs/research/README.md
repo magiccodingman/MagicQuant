@@ -33,3 +33,5 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Qwen4 checkpoint and resource reassessment](qwen4-resource-reassessment.md) records the campaign boundary, residency and objective audit, and the proposed fixed-component qualification.
 
 - [Independently qualified components mechanism audit](qualified-components-audit.md) maps discovery, placement, construction, and cloning integration.
+
+- [Independent component qualification research](qualified-components.md) tracks request budgets, fidelity controls, and implementation status.

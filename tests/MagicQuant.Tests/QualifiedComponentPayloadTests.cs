@@ -38,7 +38,7 @@ public sealed class QualifiedComponentPayloadTests
         private static readonly string SourceHash = new('a', 64);
         private string Component => Path.Combine(_directory, "component");
         public string Staging => Path.Combine(_directory, "staging");
-        public GgufTensorReadResult Authoritative { get; } = new() { TensorTypes = new() { ["table"] = "BF16" } };
+        public GgufTensorReadResult Authoritative { get; } = new() { TensorShapes = new() { ["table"] = "128,2" } };
         public QualifiedComponentPayload Selection { get; }
 
         public TestFiles()

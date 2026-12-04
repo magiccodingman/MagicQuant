@@ -1,0 +1,78 @@
+using MagicQuant.Configuration;
+using MagicQuant.Helpers;
+using MagicQuant.Services;
+using MQ.DB;
+using Xunit;
+
+namespace MagicQuant.Tests;
+
+public sealed class QualifiedComponentFactAttribute : FactAttribute
+{
+    public QualifiedComponentFactAttribute()
+    {
+        foreach (string name in new[] { "MQ_SMOKE_RUNTIME_ROOT", "MQ_SMOKE_OUTPUT", "MQ_SMOKE_LLAMA_BIN",
+                     "MQ_SMOKE_COMPONENT_SOURCE", "MQ_SMOKE_COMPONENT_DONOR" })
+        {
+            if (Environment.GetEnvironmentVariable(name) == null)
+            {
+                Skip = $"Set {name} for the exact-map component construction fixture.";
+                break;
+            }
+        }
+    }
+}
+
+public sealed class QualifiedComponentArtifactSmokeTests
+{
+    [QualifiedComponentFact]
+    public async Task Exact_build_reconciles_component_and_total_bytes_on_existing_model()
+    {
+        string Required(string name) => Environment.GetEnvironmentVariable(name)!;
+        var previous = Config.Current;
+        var oldPaths = (Cache.ModelDirectory, Cache.ModelMagicQuantDirectory, Cache.MagicQuantDirectory, Cache.LlamaBin);
+        string root = Path.Combine(Required("MQ_SMOKE_OUTPUT"), "component-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var config = MagicQuantYamlConfig.CreateDefault();
+            config.Source.GgufPath = Required("MQ_SMOKE_COMPONENT_SOURCE");
+            Config.Load(config);
+            Cache.ModelDirectory = root;
+            Cache.ModelMagicQuantDirectory = Path.Combine(root, "MagicQuant");
+            Cache.MagicQuantDirectory = Required("MQ_SMOKE_RUNTIME_ROOT");
+            Cache.LlamaBin = Required("MQ_SMOKE_LLAMA_BIN");
+
+            const string name = "token_embd.weight";
+            var python = new PythonManager(Cache.MagicQuantDirectory);
+            var reader = new GgufMetadataReader(python);
+            var donorPath = Required("MQ_SMOKE_COMPONENT_DONOR");
+            var donor = await reader.ReadAsync(donorPath, root, protectedNames: [name]);
+            string sourceHash = await BenchmarkEvidenceService.HashFileAsync(config.Source.GgufPath);
+            var payload = new QualifiedComponentPayload(sourceHash, donor.ProtectedTensors, donor.ProtectedOptions);
+            var tensor = payload.Tensors[name];
+            // Synthetic observations only. This fixture exercises construction and provenance, not fidelity.
+            var qualification = new ComponentQualificationManifest(1, "embedding-fixture", sourceHash,
+                new string('b', 64), new string('c', 64), new(0, 0, 0, 0), [new("fixture", "fixture")],
+                [new("fixture", tensor.ByteCount, [new("fixture", "fixture", 0, 0, 0, 0, true, true)],
+                    ComponentQualificationManifest.PayloadIdentity(payload))], "fixture", payload);
+            var quantizer = new QuantizationService(new BenchmarkService(python));
+            string output = Path.Combine(root, "normalized.gguf");
+
+            var footprint = await quantizer.BuildQualifiedComponentArtifactAsync(donor.TensorTypes, output, "Q4_0",
+                donorPath, qualification);
+            var observed = await reader.ReadAsync(output, root, protectedNames: [name]);
+
+            Assert.Equal(tensor, observed.ProtectedTensors[name]);
+            Assert.Equal(new FileInfo(output).Length, footprint.SerializedBytes);
+            Assert.Equal(tensor.ByteCount, footprint.ExcludedComponentBytes);
+            Assert.Equal(footprint.SerializedBytes - tensor.ByteCount, footprint.OptimizationBytes);
+            var emittedReceipt = ComponentQualificationManifest.Read(await File.ReadAllTextAsync(output + ".qualification.json"));
+            Assert.Equal("fixture", emittedReceipt.SelectedConstructionIdentity);
+        }
+        finally
+        {
+            Config.Load(previous);
+            (Cache.ModelDirectory, Cache.ModelMagicQuantDirectory, Cache.MagicQuantDirectory, Cache.LlamaBin) = oldPaths;
+        }
+    }
+}

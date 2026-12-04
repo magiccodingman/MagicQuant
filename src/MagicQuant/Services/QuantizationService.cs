@@ -1372,6 +1372,106 @@ public class QuantizationService
         }
     }
 
+    internal async Task<ModelResourceFootprint> BuildQualifiedComponentArtifactAsync(
+        IReadOnlyDictionary<string, string> tensorTypes,
+        string outputPath,
+        string baseQuantName,
+        string componentPath,
+        ComponentQualificationManifest qualification,
+        CancellationToken ct = default)
+    {
+        using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
+        ct = runCancellation.Token;
+        string qualificationJson = qualification.Write();
+        var resourceObjective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
+        var payload = qualification.SelectedPayload
+            ?? throw new InvalidOperationException("Component qualification has no confirmed payload.");
+        foreach (var (name, tensor) in payload.Tensors)
+        {
+            if (!tensorTypes.TryGetValue(name, out string? requested)
+                || !string.Equals(NormalizeQuantName(requested), tensor.Scheme, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Exact tensor map does not request the qualified representation of '{name}'.");
+        }
+
+        outputPath = Path.GetFullPath(outputPath);
+        EnsureSeparateExportPath(outputPath);
+        var baseQuant = BaselineQuants.ResolveBuiltInStandardBaseline(baseQuantName)
+            ?? throw new ArgumentException("An exact-map component build requires a built-in carrier.", nameof(baseQuantName));
+        string directory = Path.GetDirectoryName(outputPath)!;
+        Directory.CreateDirectory(directory);
+        string stagingPath = Path.Combine(directory, $".qualified-component-{Guid.NewGuid():N}.gguf");
+        string receiptPath = stagingPath + ".qualification.json";
+        string finalReceiptPath = outputPath + ".qualification.json";
+        bool movedReceipt = false;
+        await _cpuQuantLock.WaitAsync(ct);
+        try
+        {
+            if (File.Exists(outputPath) || File.Exists(finalReceiptPath))
+                throw new IOException("A component artifact or qualification receipt already exists at the destination.");
+
+            string nativePath = await EnsureBaseModelFileAsync();
+            string nativeHash = await BenchmarkEvidenceService.HashFileAsync(nativePath, ct);
+            if (!string.Equals(nativeHash, qualification.AuthoritativeSourceSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Qualified component belongs to another authoritative checkpoint.");
+
+            var names = payload.Tensors.Keys.ToArray();
+            var source = await _ggufMetadataReader.ReadAsync(nativePath, directory, ct,
+                freezeFormats: Config.FreezeFormats, fingerprintProtectedPayloads: false);
+            foreach (var (name, tensor) in payload.Tensors)
+            {
+                if (source.ProtectedTensors.ContainsKey(name))
+                    throw new InvalidDataException($"Qualified tensor '{name}' overlaps source-immutable ownership.");
+                if (!source.TensorShapes.TryGetValue(name, out var shape) || shape != tensor.Shape)
+                    throw new InvalidDataException($"Qualified tensor '{name}' has a different authoritative shape.");
+            }
+
+            var component = await _ggufMetadataReader.ReadAsync(componentPath, directory, ct, protectedNames: names);
+            _ = ModelResourceFootprint.Measure(new FileInfo(componentPath).Length, component, payload.Tensors);
+            await RunLlamaQuantizeWithExactTensorMapAsync(nativePath, stagingPath, tensorTypes, baseQuant,
+                logPath: outputPath + ".quantize.log", metadataWorkingDirectory: directory, ct: ct);
+
+            var staging = await _ggufMetadataReader.ReadAsync(stagingPath, directory, ct, protectedNames: names);
+            await QualifiedComponentPayloadService.InsertAsync(componentPath, component, stagingPath, staging, source,
+                nativeHash, payload, ct);
+
+            var emitted = await _ggufMetadataReader.ReadAsync(stagingPath, directory, ct, protectedNames: names);
+            if (!System.Text.Json.JsonElement.DeepEquals(payload.TensorOptions, emitted.ProtectedOptions))
+                throw new InvalidDataException("Emitted component tensor options do not match the qualification.");
+            foreach (var (name, scheme) in tensorTypes)
+            {
+                if (!emitted.TensorTypes.TryGetValue(name, out string? actual)
+                    || !string.Equals(NormalizeQuantName(scheme), actual, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException($"Emitted tensor '{name}' violates the exact construction map.");
+            }
+
+            var footprint = resourceObjective.Measure(new FileInfo(stagingPath).Length, emitted);
+            await File.WriteAllTextAsync(receiptPath, qualificationJson, ct);
+            ct.ThrowIfCancellationRequested();
+            File.Move(receiptPath, finalReceiptPath);
+            movedReceipt = true;
+            File.Move(stagingPath, outputPath);
+            return footprint;
+        }
+        catch
+        {
+            if (movedReceipt)
+                await HardDeleteHelper.DeleteFileIfExistsAsync(finalReceiptPath);
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                await HardDeleteHelper.DeleteFileIfExistsAsync(stagingPath);
+                await HardDeleteHelper.DeleteFileIfExistsAsync(receiptPath);
+            }
+            finally
+            {
+                _cpuQuantLock.Release();
+            }
+        }
+    }
+
     public async Task<string> BuildExportArtifactAsync(
         HybridQuant quant,
         string outputPath,

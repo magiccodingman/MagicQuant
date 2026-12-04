@@ -33,6 +33,25 @@ public sealed class ComponentQualificationManifestTests
         Assert.Throws<InvalidDataException>(() => invalid.Write());
     }
 
+    [Fact]
+    public void Confirmed_objective_projects_normalized_estimates_and_reconciles_measured_bytes()
+    {
+        var manifest = Create();
+        var fixedComponent = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, manifest);
+        var conventional = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytes);
+        var metadata = new GgufTensorReadResult
+        {
+            ProtectedTensors = new(manifest.SelectedPayload!.Tensors),
+            TensorPayloadBytes = new() { ["table"] = 34 }
+        };
+
+        Assert.NotEqual(conventional.Identity, fixedComponent.Identity);
+        Assert.Equal(66, fixedComponent.ProjectNormalizedEstimate(100));
+        Assert.Equal(66, fixedComponent.Measure(100, metadata).OptimizationBytes);
+        Assert.Equal(100, conventional.Measure(100, new()).OptimizationBytes);
+        Assert.Throws<ArgumentOutOfRangeException>(() => fixedComponent.ProjectNormalizedEstimate(34));
+    }
+
     private static ComponentQualificationManifest Create()
     {
         var tensor = new ProtectedTensor("Q8_0", "32,1", 34, new string('d', 64));

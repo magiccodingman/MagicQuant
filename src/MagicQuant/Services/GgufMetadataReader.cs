@@ -130,6 +130,7 @@ internal sealed class GgufMetadataReader
                                       "TensorTypes": tensor_types,
                                       "TensorPayloadBytes": {t.name: int(t.n_bytes) for t in reader.tensors},
                                       "TensorPayloadOffsets": {t.name: int(t.data_offset) for t in reader.tensors},
+                                      "TensorShapes": {t.name: ",".join(map(str, t.shape)) for t in reader.tensors},
                                       "ProtectedTensors": fingerprints,
                                       "ProtectedOptions": protected_options,
                                       "HasUnprotectedMultidimensionalTensors": any(
