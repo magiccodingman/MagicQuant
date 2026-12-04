@@ -1,15 +1,28 @@
-# Using and developing MagicQuant
+# Using MagicQuant
 
-Start with the [project briefing and quick start](../README.md). These guides describe the application; the [research wiki](../wiki/index.md) explains its measurement and selection methodology. The [campaign research index](research/README.md) tracks experiments, mechanism rationale, and open questions.
+New to MagicQuant? Start with [Understanding MagicQuant](understanding-magicquant.md), a plain-language explanation of why different tensor recipes matter, how discovery works, and what the measurements mean. The [README](../README.md) gives the project overview and quick start.
 
-- [Setup](setup.md): NuGet installation, toolchain preparation, source builds, troubleshooting.
-- [Configuration](configuration.md): YAML profile, CLI overrides and path rules.
-- [Manifests and cloning](manifests-and-cloning.md): release upload layout, JSON evidence and cloning from other repositories.
-- [Commands](commands.md): discovery, clone/export and prediction validation.
-- [Best practices](best-practices.md): scratch disks, optional Unsloth baselines and reproducibility.
-- [Storage](storage.md): runtime/model directories, caches, scratch and provenance.
+## Get started
+
+- [Setup](setup.md): install from NuGet, prepare llama.cpp and Python, set up GPUs, or build from source.
+- [Configuration](configuration.md): create a YAML profile and choose your model, storage, discovery anchor, candidate families and preservation policy.
+- [Commands](commands.md): run discovery, clone/export and validate predictions.
+- [Best practices](best-practices.md): choose scratch disks, use optional external recipes and keep runs reproducible.
+
+## Reuse, publish and operate
+
+- [Manifests and cloning](manifests-and-cloning.md): publish a release, interpret its JSON evidence, or reuse compatible tensor recipes.
+- [Storage](storage.md): model directories, cached evidence, temporary artifacts and provenance.
+- [Measured model showcase](../wiki/showcase.md): published releases and pinned evidence.
+
+## Understand the science
+
+You don't need to read the research before using the CLI. When you want to understand why the engine makes particular decisions, the [technical and research wiki](../wiki/index.md) explains the methods. The [campaign research index](research/README.md) goes deeper into exact experiments, measured results, mechanism rationale, negative findings and open questions.
+
+## Develop or maintain MagicQuant
+
 - [Architecture](architecture.md): code map, service responsibilities and numerical invariants.
 - [Extending the code](extending.md): worked examples for contributors.
-- [Testing](testing.md): ordinary PR checks, package tests and opt-in model smoke.
+- [Testing](testing.md): PR checks, package tests and opt-in real-model smokes.
 - [Releases](releases.md): automatic versioning and trusted publishing setup.
 - [Migration](migration.md): legacy command/config compatibility and repository history.
