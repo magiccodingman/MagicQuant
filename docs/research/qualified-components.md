@@ -177,3 +177,9 @@ The rerun of the guarded CPU Gemma fixture passed. It verified BF16 query projec
 ### Offline discovery-context replay
 
 The bounded frontier can be rebuilt from its retained evidence using the standalone replay command. The derived context identity binds the resource objective, current observation, compatible retained measurements, and the replayed size threshold. The measurement identities remain the same when that threshold changes. A regression checks that replay is stable for the same inputs and that changing only the threshold changes the derived context while preserving the physical frontier rows. The command skips native toolchain startup and does not touch the original campaign DuckDB.
+
+### Cross-carrier restoration transfer
+
+The retained rehearsal now evaluates a simple cross-carrier prediction whenever there are matching measured control/restoration pairs in two built-in carriers. It applies the source pair's byte and reference-KLD differences to the target's unmodified carrier. It then reports the signed prediction error against the target restoration. The observed target result stays out of the predictor. The comparison requires a common component, corpus, reference, calibration and route, plus the same restored group and representation. It is an offline diagnostic and does not rank candidates or admit further work.
+
+The regression's source pair adds four optimization bytes and changes reference KLD by -0.03. The transfer predicts a target of 90 bytes and 0.07 KLD, against synthetic observed values of 89 bytes and 0.08. An incompatible offload observation cannot contribute. A real four-artifact Qwen4 panel remains pending.

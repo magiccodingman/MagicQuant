@@ -162,3 +162,5 @@ To measure a contextual restoration on the built-in anchor, set `restore_group` 
 The completed run also writes `qualified-frontier.json`. It combines retained measurements on the same resource objective and comparable evaluator, corpus, reference and runtime route. Each row shows both serialized bytes and the component-excluded footprint. The report can be reconstructed from the saved evidence after the corresponding scratch models have been deleted.
 
 The retained frontier also reports the size-only bad-trade gate against the current measurement. It shows the percentage under total serialized bytes and under the component-excluded objective. These comparisons are diagnostic and apply no pruning.
+
+When two compatible stock carriers each have an unmodified measurement and a measurement with the same group restored, replay also reports cross-carrier transfer error. It applies one carrier's measured size and reference-KLD changes to the other carrier and checks the result against that carrier's measured restoration.

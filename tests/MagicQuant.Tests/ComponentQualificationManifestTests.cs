@@ -290,6 +290,8 @@ public sealed class ComponentQualificationManifestTests
                 QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None));
             await File.WriteAllTextAsync(normalizedFile, savedRecipe);
 
+            _ = await Record("f-source-restored", BaselineQuants.Q4_0, 104, 0.17, 12, restoreGroup: "attn_q");
+            _ = await Record("a-wrong-context", BaselineQuants.Q4_0, 103, 0.01, 11, restoreGroup: "attn_q");
             string restored = await Record("e-restored", BaselineQuants.Q8_0, 123, 0.08, 12, restoreGroup: "attn_q");
             await QualifiedRehearsalArchive.WriteFrontierAsync(restored, qualification, objective, CancellationToken.None);
             using var restoredJson = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(restored, "qualified-frontier.json")));
@@ -297,6 +299,12 @@ public sealed class ComponentQualificationManifestTests
             Assert.Equal(86, comparison.GetProperty("CarrierOptimizationBytes").GetInt64());
             Assert.Equal(89, comparison.GetProperty("RestoredOptimizationBytes").GetInt64());
             Assert.Equal(-0.02, comparison.GetProperty("DeltaOfReferenceKld").GetDouble(), 10);
+            var transfer = Assert.Single(restoredJson.RootElement.GetProperty("RestorationTransferChecks").EnumerateArray());
+            Assert.Equal(90, transfer.GetProperty("PredictedOptimizationBytes").GetInt64());
+            Assert.Equal(89, transfer.GetProperty("MeasuredOptimizationBytes").GetInt64());
+            Assert.Equal(1, transfer.GetProperty("OptimizationBytesError").GetInt64());
+            Assert.Equal(0.07, transfer.GetProperty("PredictedReferenceKld").GetDouble(), 10);
+            Assert.Equal(-0.01, transfer.GetProperty("ReferenceKldError").GetDouble(), 10);
 
             // A metrics edit cannot reuse the previous receipt.
             await File.AppendAllTextAsync(Path.Combine(original, QualifiedRehearsalArchive.MetricsFile), "\n");

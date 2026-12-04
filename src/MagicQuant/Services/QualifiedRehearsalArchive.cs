@@ -82,10 +82,11 @@ internal static class QualifiedRehearsalArchive
             .Select(peer => CompareSizeGates(currentMeasurement, peer, footprints, sizeGate))
             .ToArray();
 
-        var carrier = currentMeasurement.IsHybrid
-            ? measurements.SingleOrDefault(peer => !peer.IsHybrid && peer.NormalizedRecipeIdentity == null &&
-                peer.Config.BaseQuant == currentMeasurement.Config.BaseQuant)
-            : null;
+        var stockCarriers = measurements.Where(peer => !peer.IsHybrid && peer.NormalizedRecipeIdentity == null)
+            .ToDictionary(peer => peer.Config.BaseQuant);
+        var carrier = currentMeasurement.IsHybrid ? stockCarriers.GetValueOrDefault(currentMeasurement.Config.BaseQuant) : null;
+        var transferChecks = carrier == null ? [] : CheckRestorationTransfer(currentMeasurement, carrier,
+            measurements, stockCarriers, footprints).ToArray();
         var restorationAgainstCarrier = carrier == null ? null : new
         {
             CarrierEvidenceIdentity = carrier.EvidenceIdentityHash,
@@ -118,12 +119,48 @@ internal static class QualifiedRehearsalArchive
             BadTradeSizeGateMaxPercent = sizeGate,
             SizeGatesAgainstCurrent = sizeGates,
             RestorationAgainstCarrier = restorationAgainstCarrier,
+            RestorationTransferChecks = transferChecks,
             Frontier = frontier.Select(row => new
             {
                 row.DisplayName, ConfigKey = TensorConfigIdentity.ToKey(row.Config), row.NormalizedRecipeIdentity, row.EvidenceIdentityHash,
                 SerializedBytes = row.SizeBytes, OptimizationBytes = footprints.GetOptimizationBytes(row), row.Kld, row.Ppl
             }).ToArray()
         }, ct);
+    }
+
+    private static IEnumerable<object> CheckRestorationTransfer(
+        BenchmarkSnapshotRecord measuredTarget, BenchmarkSnapshotRecord targetCarrier,
+        IReadOnlyList<BenchmarkSnapshotRecord> measurements, IReadOnlyDictionary<byte, BenchmarkSnapshotRecord> stockCarriers,
+        MeasuredDiscoveryFootprints footprints)
+    {
+        var targetRestoration = measuredTarget.Quant.Tensors.Single();
+        ulong targetCarrierBytes = footprints.GetOptimizationBytes(targetCarrier);
+        ulong measuredBytes = footprints.GetOptimizationBytes(measuredTarget);
+        foreach (var measuredSource in measurements.Where(row => row.IsHybrid && row.Config.BaseQuant != measuredTarget.Config.BaseQuant))
+        {
+            var sourceRestoration = measuredSource.Quant.Tensors.Single();
+            if (sourceRestoration.TGroup.UniqueId != targetRestoration.TGroup.UniqueId ||
+                sourceRestoration.ExactTensorScheme != targetRestoration.ExactTensorScheme ||
+                !stockCarriers.TryGetValue(measuredSource.Config.BaseQuant, out var sourceCarrier))
+                continue;
+
+            decimal sourceBytesDelta = (decimal)footprints.GetOptimizationBytes(measuredSource) - footprints.GetOptimizationBytes(sourceCarrier);
+            decimal predictedBytes = targetCarrierBytes + sourceBytesDelta;
+            double predictedKld = targetCarrier.Kld + (measuredSource.Kld - sourceCarrier.Kld);
+            yield return new
+            {
+                SourceCarrierEvidenceIdentity = sourceCarrier.EvidenceIdentityHash,
+                SourceRestorationEvidenceIdentity = measuredSource.EvidenceIdentityHash,
+                TargetCarrierEvidenceIdentity = targetCarrier.EvidenceIdentityHash,
+                TargetRestorationEvidenceIdentity = measuredTarget.EvidenceIdentityHash,
+                PredictedOptimizationBytes = predictedBytes,
+                MeasuredOptimizationBytes = measuredBytes,
+                OptimizationBytesError = predictedBytes - measuredBytes,
+                PredictedReferenceKld = predictedKld,
+                MeasuredReferenceKld = measuredTarget.Kld,
+                ReferenceKldError = predictedKld - measuredTarget.Kld
+            };
+        }
     }
 
     private static object CompareSizeGates(BenchmarkSnapshotRecord current, BenchmarkSnapshotRecord peer,
