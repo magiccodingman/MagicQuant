@@ -27,9 +27,11 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
         var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
         string directory = Path.Combine(Path.GetFullPath(evidenceRoot), objective.Identity, Guid.NewGuid().ToString("N"));
         string payloadIdentity = QualifiedCloneRequest.Identity(qualification);
-        await BenchmarkEvidenceService.CreateAsync(quant, string.Empty, directory, referenceLogitsDirectory,
+        var prerequisites = await BenchmarkEvidenceService.CreateAsync(quant, string.Empty, directory, referenceLogitsDirectory,
             ["general"], tokenTarget, allowIndependentGpuTopology: false, ct: linked.Token,
             corpusOverrides: new Dictionary<string, string> { ["general"] = corpusPath }, qualifiedPayloadIdentity: payloadIdentity);
+
+        await BenchmarkService.ResolveQualifiedReferenceOffloadAsync(prerequisites, referenceLogitsDirectory, linked.Token);
 
         var (lease, footprint, recipe) = await quantizer.BuildQualifiedRehearsalLeaseAsync(
             quant, componentPath, qualification, maximumArtifactBytes, donor, linked.Token);

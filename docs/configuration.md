@@ -139,7 +139,7 @@ For clone manifests with an artifact-level `componentQualification` receipt, pas
 
 ### Bounded qualified-candidate rehearsal
 
-An optional `qualified_rehearsal` section makes `pipeline` stop after one measured candidate under the configured discovery anchor. It uses the prepared source in `source.gguf_path` and requires an explicit `hardware.benchmark_gpu_index`. Bind the intended physical GPU in the launch environment. The rehearsal requires an existing matching GPU plan, frozen General corpus and reference logits with their evidence sidecar, and a previously confirmed component manifest. If imatrix is enabled, it can reuse compatible existing calibration. The rehearsal exits on a cache miss instead of starting hardware probes or rebuilding calibration.
+An optional `qualified_rehearsal` section makes `pipeline` stop after one measured candidate under the configured discovery anchor. It uses the prepared source in `source.gguf_path` and requires an explicit `hardware.benchmark_gpu_index`. Bind the intended physical GPU in the launch environment. The rehearsal requires an existing matching GPU plan, frozen General corpus and reference logits with an evidence sidecar that records the successful GPU and offload layer count, and a previously confirmed component manifest. If imatrix is enabled, it can reuse compatible existing calibration. The rehearsal exits on a cache miss instead of starting hardware probes or rebuilding calibration. It uses the recorded reference offload, bypassing the file-size estimate and lower-layer fallback for the comparison.
 
 ~~~yaml
 qualified_rehearsal:

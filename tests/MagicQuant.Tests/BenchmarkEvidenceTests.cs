@@ -22,6 +22,56 @@ public sealed class BenchmarkEvidenceTests
     }
 
     [Fact]
+    public void Qualified_route_uses_observed_loader_offload()
+    {
+        Assert.Equal(4, BenchmarkLogParser.ReadActualOffloadLayers(["load_tensors: offloaded 4/42 layers to GPU"]));
+        Assert.Null(BenchmarkLogParser.ReadActualOffloadLayers(["command requested -ngl 4"]));
+        Assert.Null(BenchmarkLogParser.ReadActualOffloadLayers(
+            ["load_tensors: offloaded 4/42 layers to GPU", "load_tensors: offloaded 3/42 layers to GPU"]));
+    }
+
+    [Fact]
+    public async Task Qualified_reference_requires_recorded_gpu_and_offload_route()
+    {
+        using var f = await EvidenceFixture.CreateAsync();
+        var candidate = await BenchmarkEvidenceService.CreateAsync(
+            f.Quant, f.CandidatePath, f.CandidateDir, f.LogitsDir, ["general"]);
+        await Assert.ThrowsAsync<InvalidDataException>(() => BenchmarkEvidenceService.ReadQualifiedReferenceOffloadAsync(
+            candidate, f.LogitsDir, "general", 0, CancellationToken.None));
+
+        var native = await BenchmarkEvidenceService.CreateAsync(
+            f.NativeQuant, f.NativePath, f.NativeDir, f.LogitsDir, ["general"], saveLogits: true);
+        await BenchmarkEvidenceService.WriteReferenceEvidenceAsync(native, f.LogitsDir, "general",
+            offloadLayers: 4, deviceIndices: [0]);
+        Assert.Equal(4, await BenchmarkEvidenceService.ReadQualifiedReferenceOffloadAsync(
+            candidate, f.LogitsDir, "general", 0, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidDataException>(() => BenchmarkEvidenceService.ReadQualifiedReferenceOffloadAsync(
+            candidate, f.LogitsDir, "general", 1, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Normalized_recipe_is_required_when_revalidating_measurement_inputs()
+    {
+        using var f = await EvidenceFixture.CreateAsync();
+        string payloadIdentity = new('a', 64);
+        string recipeIdentity = new('b', 64);
+        string[] domains = ["general"];
+        var evidence = await BenchmarkEvidenceService.CreateAsync(
+            f.Quant, f.CandidatePath, f.CandidateDir, f.LogitsDir, domains,
+            qualifiedPayloadIdentity: payloadIdentity, normalizedRecipeIdentity: recipeIdentity);
+
+        await BenchmarkEvidenceService.ValidateExecutionInputsAsync(
+            evidence, f.Quant, f.CandidatePath, f.CandidateDir, f.LogitsDir, domains, null,
+            CancellationToken.None, recipeIdentity);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => BenchmarkEvidenceService.ValidateExecutionInputsAsync(
+            evidence, f.Quant, f.CandidatePath, f.CandidateDir, f.LogitsDir, domains, null,
+            CancellationToken.None, new string('c', 64)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => BenchmarkEvidenceService.ValidateExecutionInputsAsync(
+            evidence, f.Quant, f.CandidatePath, f.CandidateDir, f.LogitsDir, domains, null,
+            CancellationToken.None));
+    }
+
+    [Fact]
     public async Task Identical_definition_reuses_after_transient_gguf_is_removed()
     {
         using var f = await EvidenceFixture.CreateAsync();

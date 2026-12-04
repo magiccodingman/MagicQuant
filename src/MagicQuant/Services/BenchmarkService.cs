@@ -1490,7 +1490,7 @@ public class BenchmarkService
 
                 if (saveLogits && !string.IsNullOrWhiteSpace(klLogitsDir))
                     await BenchmarkEvidenceService.WriteReferenceEvidenceAsync(evidence, klLogitsDir, domain,
-                        MagicQuant.Runtime.RunCancellation.Token);
+                        MagicQuant.Runtime.RunCancellation.Token, ReadActualPerplexityOffload(benchDir, domain), slot.DeviceIndices);
                 result.Perplexity[domain] = metrics;
                 result.LlamaBench.Ngl = runtimeNgl.LastSuccessfulNgl;
 
@@ -1550,10 +1550,27 @@ public class BenchmarkService
         lock (SlotSync)
         {
             if (_currentPlan == null || _currentPlanLazyMode != Config.Current.Hardware.BenchmarkLazyMode ||
-                _currentPlan.SharedProfile.Slots.Any(slot => slot.UsesGpu &&
-                    (slot.DeviceIndices.Length != 1 || slot.DeviceIndices[0] != device)))
+                _currentPlan.SharedProfile.Slots.Count == 0 ||
+                _currentPlan.SharedProfile.Slots.Any(slot =>
+                    slot.DeviceIndices.Length != 1 || slot.DeviceIndices[0] != device))
                 throw new InvalidOperationException("A qualified candidate sample requires a compatible single-device execution plan.");
         }
+    }
+
+    internal static async Task<int> ResolveQualifiedReferenceOffloadAsync(
+        BenchmarkEvidenceManifest evidence, string referenceLogitsDirectory, CancellationToken ct)
+    {
+        EnsureQualifiedCandidateBenchmarkRoute();
+        int device = Config.Current.Hardware.BenchmarkGpuIndex!.Value;
+        int layers = await BenchmarkEvidenceService.ReadQualifiedReferenceOffloadAsync(
+            evidence, referenceLogitsDirectory, "general", device, ct);
+        lock (SlotSync)
+        {
+            int maximum = _currentPlan!.MaxCandidateNgl > 0 ? _currentPlan.MaxCandidateNgl : _currentPlan.StaticNgl;
+            if (layers > maximum)
+                throw new InvalidDataException("The qualified reference offload exceeds the validated execution plan.");
+        }
+        return layers;
     }
 
     internal async Task<BenchmarkResult> RunQualifiedCandidateBenchmarkAsync(
@@ -1569,9 +1586,10 @@ public class BenchmarkService
 
         var evidence = await PrepareBenchmarkEvidenceAsync(quant, modelPath, benchDir, referenceLogitsDirectory,
             domains, tokenTarget, saveLogits: false, allowIndependentGpuTopology: false, corpus, qualifiedPayloadIdentity, normalizedRecipeIdentity);
+        int fixedNgl = await ResolveQualifiedReferenceOffloadAsync(evidence, referenceLogitsDirectory, MagicQuant.Runtime.RunCancellation.Token);
         return await RunAllBenchmarksTransientAsync(quant, modelPath, benchDir, tokenTarget, referenceLogitsDirectory,
             saveLogits: false, domains, requireKld: true, allowIndependentGpuTopology: false, evidence,
-            forceRebenchmark: true, corpus);
+            forceRebenchmark: true, corpus, normalizedRecipeIdentity, fixedNgl);
     }
 
     private async Task<BenchmarkResult> RunAllBenchmarksTransientAsync(
@@ -1586,7 +1604,8 @@ public class BenchmarkService
         bool allowIndependentGpuTopology,
         BenchmarkEvidenceManifest evidence,
         bool forceRebenchmark,
-        IReadOnlyDictionary<string, string>? corpusOverrides)
+        IReadOnlyDictionary<string, string>? corpusOverrides,
+        string? normalizedRecipeIdentity = null, int? fixedNgl = null)
     {
         var reused = forceRebenchmark ? null : await BenchmarkEvidenceService.TryReadCompatibleResultAsync(
             quantConfig, modelPath, benchDir, klLogitsDir, requestedDomains, tokenTarget,
@@ -1609,7 +1628,7 @@ public class BenchmarkService
         gpuQueueClock.Stop();
         var slot = slotLease.Slot;
 
-        int initialNgl = ResolveDynamicNglForModel(modelSizeBytes, slot);
+        int initialNgl = fixedNgl ?? ResolveDynamicNglForModel(modelSizeBytes, slot);
         var runtimeNgl = new RuntimeNglState
         {
             CurrentNgl = initialNgl,
@@ -1647,15 +1666,20 @@ public class BenchmarkService
                 $"[yellow]Running transient Perplexity ({Markup.Escape(domain)})[/] [grey]({Markup.Escape(slot.DisplayName)}, ngl={runtimeNgl.CurrentNgl})[/]");
 
             var processClock = Stopwatch.StartNew();
-            var metrics = await RunPplBenchmarkWithNglFallbackAsync(
-                modelPath: modelPath,
-                benchDir: benchDir,
-                domain: domain,
-                corpusPath: corpusPath,
-                slot: slot,
-                runtimeNgl: runtimeNgl,
-                klLogitsDir: klLogitsDir,
-                saveLogits: saveLogits);
+            var metrics = fixedNgl is int pinned
+                ? await RunPplBenchmarkAsync(modelPath, benchDir, domain, corpusPath, pinned, slot, klLogitsDir, saveLogits)
+                : await RunPplBenchmarkWithNglFallbackAsync(
+                    modelPath: modelPath,
+                    benchDir: benchDir,
+                    domain: domain,
+                    corpusPath: corpusPath,
+                    slot: slot,
+                    runtimeNgl: runtimeNgl,
+                    klLogitsDir: klLogitsDir,
+                    saveLogits: saveLogits);
+
+            if (fixedNgl is int expectedLayers && ReadActualPerplexityOffload(benchDir, domain) != expectedLayers)
+                throw new InvalidOperationException("Qualified candidate log did not confirm the reference GPU layer count.");
 
             if (requireKld && !HasMeaningfulKld(metrics.Kld))
             {
@@ -1667,13 +1691,16 @@ public class BenchmarkService
             result.StageMilliseconds[$"perplexity_{domain}_process_total"] = processClock.Elapsed.TotalMilliseconds;
             if (saveLogits && !string.IsNullOrWhiteSpace(klLogitsDir))
                 await BenchmarkEvidenceService.WriteReferenceEvidenceAsync(evidence, klLogitsDir, domain,
-                    MagicQuant.Runtime.RunCancellation.Token);
+                    MagicQuant.Runtime.RunCancellation.Token, ReadActualPerplexityOffload(benchDir, domain), slot.DeviceIndices);
             result.Perplexity[domain] = metrics;
             result.LlamaBench.Ngl = runtimeNgl.LastSuccessfulNgl;
         }
 
         await BenchmarkEvidenceService.ValidateExecutionInputsAsync(evidence, quantConfig, modelPath,
-            benchDir, klLogitsDir, requestedDomains, corpusOverrides, MagicQuant.Runtime.RunCancellation.Token);
+            benchDir, klLogitsDir, requestedDomains, corpusOverrides, MagicQuant.Runtime.RunCancellation.Token, normalizedRecipeIdentity);
+        if (fixedNgl is int expectedNgl && await ResolveQualifiedReferenceOffloadAsync(
+                evidence, klLogitsDir!, MagicQuant.Runtime.RunCancellation.Token) != expectedNgl)
+            throw new InvalidOperationException("Qualified reference routing changed during measurement.");
         await WriteMetricsJsonAsync(benchDir, result);
         return result;
     }
@@ -2149,6 +2176,9 @@ public class BenchmarkService
 
         return parsed;
     }
+
+    private static int? ReadActualPerplexityOffload(string benchDir, string domain) =>
+        BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(Path.Combine(benchDir, $"perplexity_{domain}.log")));
 
     private async Task<PplMetrics> RunPplBenchmarkAsync(
         string modelPath,

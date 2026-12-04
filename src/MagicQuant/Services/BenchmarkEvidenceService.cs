@@ -353,24 +353,40 @@ public static class BenchmarkEvidenceService
     }
 
     public static async Task WriteReferenceEvidenceAsync(BenchmarkEvidenceManifest manifest,
-        string logitsDir, string domain, CancellationToken ct = default)
+        string logitsDir, string domain, CancellationToken ct = default,
+        int? offloadLayers = null, int[]? deviceIndices = null)
     {
         var reference = new NativeReferenceEvidence
         {
             DefinitionHash = manifest.Domains[domain].ReferenceDefinitionHash,
+            OffloadLayers = offloadLayers, DeviceIndices = deviceIndices,
             LogitsSha256 = await HashFileAsync(Path.Combine(logitsDir, $"kld_logits_{domain}.bin"), ct)
         };
         await AtomicWriteAsync(Path.Combine(logitsDir, $"kld_logits_{domain}.evidence.json"), reference, ct);
     }
 
+    internal static async Task<int> ReadQualifiedReferenceOffloadAsync(
+        BenchmarkEvidenceManifest manifest, string logitsDir, string domain, int deviceIndex, CancellationToken ct)
+    {
+        string path = Path.Combine(logitsDir, $"kld_logits_{domain}.evidence.json");
+        var reference = JsonSerializer.Deserialize<NativeReferenceEvidence>(await File.ReadAllTextAsync(path, ct));
+        var expected = manifest.Domains[domain];
+        if (reference == null || reference.DefinitionHash != expected.ReferenceDefinitionHash ||
+            reference.LogitsSha256 != expected.ReferenceLogitsSha256 ||
+            reference.OffloadLayers is not int layers || layers <= 0 ||
+            reference.DeviceIndices is not [int referenceDevice] || referenceDevice != deviceIndex)
+            throw new InvalidDataException("Qualified rehearsal requires a reference with recorded offload layers on its selected GPU.");
+        return layers;
+    }
+
     internal static async Task ValidateExecutionInputsAsync(BenchmarkEvidenceManifest started,
         HybridQuant quant, string modelPath, string benchDir, string? logitsDir,
         IReadOnlyCollection<string> domains, IReadOnlyDictionary<string, string>? corpusOverrides,
-        CancellationToken ct)
+        CancellationToken ct, string? normalizedRecipeIdentity = null)
     {
         var completed = await CreateAsync(quant, modelPath, benchDir, logitsDir, domains,
             started.TokenTarget, started.SaveLogits, started.AllowIndependentGpuTopology, ct, corpusOverrides,
-            started.QualifiedPayloadIdentity);
+            started.QualifiedPayloadIdentity, normalizedRecipeIdentity);
         if (!IsCompatible(started, completed))
             throw new InvalidOperationException("Artifact or evaluation inputs changed during measurement. No current evidence was saved.");
     }
@@ -463,5 +479,7 @@ public static class BenchmarkEvidenceService
     {
         public string DefinitionHash { get; set; } = string.Empty;
         public string LogitsSha256 { get; set; } = string.Empty;
+        public int? OffloadLayers { get; set; }
+        public int[]? DeviceIndices { get; set; }
     }
 }

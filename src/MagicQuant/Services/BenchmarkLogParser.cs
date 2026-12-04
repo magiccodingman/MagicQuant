@@ -66,6 +66,24 @@ public static class BenchmarkLogParser
         return metrics;
     }
 
+    internal static int? ReadActualOffloadLayers(IEnumerable<string> logLines)
+    {
+        int? layers = null;
+        foreach (string line in logLines)
+        {
+            var match = Regex.Match(line, @"\boffloaded (?<actual>[0-9]+)/(?<total>[0-9]+) layers to GPU\b",
+                RegexOptions.CultureInvariant);
+            if (!match.Success)
+                continue;
+            if (!int.TryParse(match.Groups["actual"].Value, out int actual) ||
+                !int.TryParse(match.Groups["total"].Value, out int total) || actual > total ||
+                (layers.HasValue && layers != actual))
+                return null;
+            layers = actual;
+        }
+        return layers;
+    }
+
     public static PplMetrics ParsePerplexity(string logPath, bool allowMissingKld)
     {
         var metrics = new PplMetrics { LogPath = Path.GetFileName(logPath) };
