@@ -76,3 +76,12 @@ See [testing](testing.md) for the opt-in real-model workflow.
 ## Qualified-candidate rehearsal
 
 Set `qualified_rehearsal` in a pipeline profile to measure one candidate and produce retained benchmark, footprint, and frontier records. Use strict `--check-config` to validate the profile and required paths before runtime setup. Execution needs an existing compatible device plan, reference evidence and confirmed component manifest. When using imatrix it also needs compatible existing calibration. The command releases the scratch model after the measurement. Set `external_recipe_path` and `external_recipe_carrier` to rehearse a previously learned and eligible donor map with the same qualified component. [Configuration](configuration.md#bounded-qualified-candidate-rehearsal).
+
+
+Replay a completed rehearsal from its existing evidence directory even after scratch cleanup.
+
+```bash
+magicquant replay-qualified-rehearsal --measurement-dir /data/evidence/measurement --qualification /data/evidence/qualification.json
+```
+
+This rewrites `qualified-frontier.json` from compatible retained evidence. The command leaves benchmark receipts intact and requires no model weights, runtime initialization, or GPU access. Use `--max-small-gain-percent` to replay a custom threshold. The default is 4%. The derived context identity changes with the objective, selected measurements, and threshold.

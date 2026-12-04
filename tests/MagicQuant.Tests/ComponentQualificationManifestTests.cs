@@ -261,6 +261,28 @@ public sealed class ComponentQualificationManifestTests
             Assert.Equal(100d * 4 / 120, changedGate.GetProperty("TotalGainPercent").GetDouble(), 10);
             Assert.Equal(100d * 4 / 86, changedGate.GetProperty("ObjectiveGainPercent").GetDouble(), 10);
 
+            string qualificationPath = Path.Combine(root, "qualification.json");
+            await File.WriteAllTextAsync(qualificationPath, qualification.Write());
+            var replay = new MagicQuant.Commands.ReplayQualifiedRehearsal();
+            await replay.Run([
+                new() { Name = "measurement-dir", Value = current + Path.DirectorySeparatorChar },
+                new() { Name = "qualification", Value = qualificationPath }
+            ]);
+            string frontierPath = Path.Combine(current, "qualified-frontier.json");
+            using var unchanged = JsonDocument.Parse(await File.ReadAllTextAsync(frontierPath));
+            string? contextIdentity = json.RootElement.GetProperty("DiscoveryContextIdentity").GetString();
+            Assert.Equal(contextIdentity, unchanged.RootElement.GetProperty("DiscoveryContextIdentity").GetString());
+
+            await replay.Run([
+                new() { Name = "measurement-dir", Value = current },
+                new() { Name = "qualification", Value = qualificationPath },
+                new() { Name = "max-small-gain-percent", Value = "5" }
+            ]);
+            using var changed = JsonDocument.Parse(await File.ReadAllTextAsync(frontierPath));
+            Assert.NotEqual(contextIdentity, changed.RootElement.GetProperty("DiscoveryContextIdentity").GetString());
+            Assert.Equal(5, changed.RootElement.GetProperty("BadTradeSizeGateMaxPercent").GetDouble());
+            Assert.Equal(json.RootElement.GetProperty("Frontier").GetRawText(), changed.RootElement.GetProperty("Frontier").GetRawText());
+
             string normalizedFile = Path.Combine(external, QualifiedRehearsalArchive.NormalizedRecipeFile);
             string savedRecipe = await File.ReadAllTextAsync(normalizedFile);
             await File.WriteAllTextAsync(normalizedFile, savedRecipe.Replace("BF16", "Q4_0", StringComparison.Ordinal));

@@ -65,6 +65,12 @@ try
         return;
     }
 
+    if (commandInput.Equals("replay-qualified-rehearsal", StringComparison.OrdinalIgnoreCase))
+    {
+        await commandInfo.Factory().Run(parsedArgs);
+        return;
+    }
+
     CliOptionValidator.Validate(parsedArgs);
     var loaded = MagicQuantYamlLoader.Read(parsedArgs);
     CommandPreflight.Validate(commandInput, loaded.Settings, parsedArgs);

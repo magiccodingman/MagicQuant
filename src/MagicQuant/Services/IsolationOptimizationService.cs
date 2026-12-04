@@ -1110,10 +1110,13 @@ public class IsolationOptimizationService
         };
     }
 
-    internal static bool HasSmallSizeGain(ulong anchorBytes, ulong candidateBytes, out double gainPercent)
+    private static bool HasSmallSizeGain(ulong anchorBytes, ulong candidateBytes, out double gainPercent) =>
+        HasSmallSizeGain(anchorBytes, candidateBytes, IsolationPruningConfig.BadTradeMaxSizeDeltaPercent, out gainPercent);
+
+    internal static bool HasSmallSizeGain(ulong anchorBytes, ulong candidateBytes, double maximumPercent, out double gainPercent)
     {
         gainPercent = SizeReductionRatio(anchorBytes, candidateBytes) * 100d;
-        return anchorBytes > candidateBytes && !(gainPercent > IsolationPruningConfig.BadTradeMaxSizeDeltaPercent);
+        return anchorBytes > candidateBytes && !(gainPercent > maximumPercent);
     }
 
     internal static double SizeReductionRatio(ulong baselineBytes, ulong candidateBytes)

@@ -25,8 +25,10 @@ internal static class QualifiedRehearsalArchive
 
     internal static async Task WriteFrontierAsync(
         string currentDirectory, ComponentQualificationManifest qualification,
-        DiscoveryResourceObjective objective, CancellationToken ct)
+        DiscoveryResourceObjective objective, CancellationToken ct, double? maximumSmallGainPercent = null)
     {
+        currentDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(currentDirectory));
+        double sizeGate = maximumSmallGainPercent ?? IsolationPruningConfig.BadTradeMaxSizeDeltaPercent;
         string root = Path.GetDirectoryName(currentDirectory)!;
         var current = await ReadAsync(currentDirectory, ct);
         if (!IsSameEvaluation(current.Result, current.Result))
@@ -77,7 +79,7 @@ internal static class QualifiedRehearsalArchive
         var currentMeasurement = snapshots.Last();
         var sizeGates = measurements
             .Where(peer => peer.CandidateIdentity != currentMeasurement.CandidateIdentity)
-            .Select(peer => CompareSizeGates(currentMeasurement, peer, footprints))
+            .Select(peer => CompareSizeGates(currentMeasurement, peer, footprints, sizeGate))
             .ToArray();
 
         var carrier = currentMeasurement.IsHybrid
@@ -93,12 +95,27 @@ internal static class QualifiedRehearsalArchive
             DeltaOfReferenceKld = currentMeasurement.Kld - carrier.Kld
         };
 
+        string contextIdentity = BenchmarkEvidenceService.HashJson(new
+        {
+            Schema = 1,
+            Objective = objective.Identity,
+            Current = currentMeasurement.EvidenceIdentityHash,
+            ComparableCount = snapshots.Count,
+            SizeGate = sizeGate,
+            Measurements = measurements.OrderBy(row => row.CandidateIdentity, StringComparer.Ordinal).Select(row => new
+            {
+                Candidate = row.CandidateIdentity, row.EvidenceIdentityHash,
+                Bytes = footprints.GetOptimizationBytes(row), row.Kld, row.Ppl
+            }).ToArray()
+        });
+
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(currentDirectory, "qualified-frontier.json"), new
         {
             SchemaVersion = 1,
             ObjectiveIdentity = objective.Identity,
+            DiscoveryContextIdentity = contextIdentity,
             ComparableMeasurements = snapshots.Count,
-            BadTradeSizeGateMaxPercent = IsolationPruningConfig.BadTradeMaxSizeDeltaPercent,
+            BadTradeSizeGateMaxPercent = sizeGate,
             SizeGatesAgainstCurrent = sizeGates,
             RestorationAgainstCarrier = restorationAgainstCarrier,
             Frontier = frontier.Select(row => new
@@ -110,15 +127,15 @@ internal static class QualifiedRehearsalArchive
     }
 
     private static object CompareSizeGates(BenchmarkSnapshotRecord current, BenchmarkSnapshotRecord peer,
-        MeasuredDiscoveryFootprints footprints)
+        MeasuredDiscoveryFootprints footprints, double maximumPercent)
     {
         var (anchor, candidate) = current.SizeBytes >= peer.SizeBytes ? (current, peer) : (peer, current);
         ulong anchorBytes = footprints.GetOptimizationBytes(anchor);
         ulong candidateBytes = footprints.GetOptimizationBytes(candidate);
         bool totalSmallGain = IsolationOptimizationService.HasSmallSizeGain(
-            anchor.SizeBytes, candidate.SizeBytes, out double totalGainPercent);
+            anchor.SizeBytes, candidate.SizeBytes, maximumPercent, out double totalGainPercent);
         bool objectiveSmallGain = IsolationOptimizationService.HasSmallSizeGain(
-            anchorBytes, candidateBytes, out double objectiveGainPercent);
+            anchorBytes, candidateBytes, maximumPercent, out double objectiveGainPercent);
         return new
         {
             AnchorEvidenceIdentity = anchor.EvidenceIdentityHash,
