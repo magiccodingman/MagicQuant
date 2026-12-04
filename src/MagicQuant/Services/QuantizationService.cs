@@ -1403,16 +1403,54 @@ public class QuantizationService
         string outputPath,
         string componentPath,
         ComponentQualificationManifest qualification,
-        CancellationToken ct = default)
+        CancellationToken ct = default, string? logPath = null)
     {
         var (carrier, learnedOverrides) = ResolveExportCarrier(quant);
         var payload = qualification.SelectedPayload
             ?? throw new InvalidOperationException("Component qualification has no confirmed payload.");
         return BuildWithQualifiedPayloadAsync(outputPath, componentPath, qualification,
             (source, staging, directory, token) => RunLlamaQuantizeAsync(
-                source, staging, carrier, learnedOverrides, logPath: Path.GetFullPath(outputPath) + ".quantize.log",
+                source, staging, carrier, learnedOverrides, logPath: logPath ?? Path.GetFullPath(outputPath) + ".quantize.log",
                 metadataWorkingDirectory: directory, ct: token, qualifiedTensors: payload.Tensors),
             exactTensorTypes: null, ct);
+    }
+
+    internal async Task<(ScratchArtifactLease Lease, ModelResourceFootprint Footprint)> BuildQualifiedCandidateLeaseAsync(
+        HybridQuant quant,
+        string componentPath,
+        ComponentQualificationManifest qualification,
+        long maximumArtifactBytes,
+        CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumArtifactBytes);
+        using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
+        ct = runCancellation.Token;
+        ct.ThrowIfCancellationRequested();
+        var kind = quant.BaseQuant.IsExternalRepositoryBaseline
+            ? ScratchArtifactKind.ExternalBaselineNormalizedSample
+            : ScratchArtifactKind.QuantizedSample;
+        bool overlap = Config.Current.Hardware.ExperimentalScratchOverlap &&
+                       kind == ScratchArtifactKind.QuantizedSample;
+        var lease = await _scratchStorage.AcquireAsync(kind, GenerateHybridName(quant), ct: ct,
+            reservationBytes: overlap ? maximumArtifactBytes : 0);
+        try
+        {
+            if (maximumArtifactBytes > new DriveInfo(lease.ScratchRoot).AvailableFreeSpace)
+                throw new IOException("Insufficient scratch space for the qualified candidate.");
+
+            var footprint = await BuildQualifiedCandidateArtifactAsync(
+                quant, lease.GgufPath, componentPath, qualification, ct, logPath: lease.PrimaryLogPath);
+            if (footprint.SerializedBytes > maximumArtifactBytes)
+                throw new InvalidDataException("The qualified candidate exceeded its declared byte budget.");
+
+            await lease.PublishForEvaluationAsync(ct);
+            return (lease, footprint);
+        }
+        catch
+        {
+            await lease.DisposeAsync();
+            throw;
+        }
     }
 
     private async Task<ModelResourceFootprint> BuildWithQualifiedPayloadAsync(

@@ -1543,6 +1543,37 @@ public class BenchmarkService
     }
 
 
+    internal static void EnsureQualifiedCandidateBenchmarkRoute()
+    {
+        int device = Config.Current.Hardware.BenchmarkGpuIndex
+            ?? throw new InvalidOperationException("A qualified candidate sample requires an explicit benchmark GPU selection.");
+        lock (SlotSync)
+        {
+            if (_currentPlan == null || _currentPlanLazyMode != Config.Current.Hardware.BenchmarkLazyMode ||
+                _currentPlan.SharedProfile.Slots.Any(slot => slot.UsesGpu &&
+                    (slot.DeviceIndices.Length != 1 || slot.DeviceIndices[0] != device)))
+                throw new InvalidOperationException("A qualified candidate sample requires a compatible single-device execution plan.");
+        }
+    }
+
+    internal async Task<BenchmarkResult> RunQualifiedCandidateBenchmarkAsync(
+        HybridQuant quant, string modelPath, string benchDir, string referenceLogitsDirectory,
+        string corpusPath, int tokenTarget)
+    {
+        EnsureQualifiedCandidateBenchmarkRoute();
+        Directory.CreateDirectory(benchDir);
+        var domains = new[] { "general" };
+        var corpus = new Dictionary<string, string> { ["general"] = corpusPath };
+        if (!BenchmarkEvidenceService.RequiresComparison(quant, referenceLogitsDirectory, saveLogits: false))
+            throw new InvalidOperationException("A qualified candidate comparison needs a matched numerical reference.");
+
+        var evidence = await PrepareBenchmarkEvidenceAsync(quant, modelPath, benchDir, referenceLogitsDirectory,
+            domains, tokenTarget, saveLogits: false, allowIndependentGpuTopology: false, corpus);
+        return await RunAllBenchmarksTransientAsync(quant, modelPath, benchDir, tokenTarget, referenceLogitsDirectory,
+            saveLogits: false, domains, requireKld: true, allowIndependentGpuTopology: false, evidence,
+            forceRebenchmark: true, corpus);
+    }
+
     private async Task<BenchmarkResult> RunAllBenchmarksTransientAsync(
         HybridQuant quantConfig,
         string modelPath,

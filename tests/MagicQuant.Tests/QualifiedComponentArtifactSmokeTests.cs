@@ -30,6 +30,7 @@ public sealed class QualifiedComponentArtifactSmokeTests
     {
         string Required(string name) => Environment.GetEnvironmentVariable(name)!;
         var previous = Config.Current;
+        var oldScratch = Cache.ScratchRoots;
         var oldPaths = (Cache.ModelDirectory, Cache.ModelMagicQuantDirectory, Cache.MagicQuantDirectory, Cache.LlamaBin);
         string root = Path.Combine(Required("MQ_SMOKE_OUTPUT"), "component-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -42,6 +43,7 @@ public sealed class QualifiedComponentArtifactSmokeTests
             Cache.ModelMagicQuantDirectory = Path.Combine(root, "MagicQuant");
             Cache.MagicQuantDirectory = Required("MQ_SMOKE_RUNTIME_ROOT");
             Cache.LlamaBin = Required("MQ_SMOKE_LLAMA_BIN");
+            Cache.ScratchRoots = [root];
 
             const string name = "token_embd.weight";
             var python = new PythonManager(Cache.MagicQuantDirectory);
@@ -82,25 +84,28 @@ public sealed class QualifiedComponentArtifactSmokeTests
             Assert.Equal("fixture", emittedReceipt.SelectedConstructionIdentity);
             File.Delete(output);
 
-            string candidate = Path.Combine(root, "qualified-candidate.gguf");
-            var candidateFootprint = await quantizer.BuildQualifiedCandidateArtifactAsync(
-                HybridQuant.CreatePureBaseline(BaselineQuants.Q8_0), candidate, donorPath, qualification);
-            var candidateMetadata = await reader.ReadAsync(candidate, root, protectedNames: [name]);
-            Assert.Equal(tensor, candidateMetadata.ProtectedTensors[name]);
-            Assert.Contains(candidateMetadata.TensorTypes, pair => pair.Key != name && pair.Value == "Q8_0");
-            Assert.Equal(tensor.ByteCount, candidateFootprint.ExcludedComponentBytes);
-            Assert.Equal(new FileInfo(candidate).Length, candidateFootprint.SerializedBytes);
+            var (lease, candidateFootprint) = await quantizer.BuildQualifiedCandidateLeaseAsync(
+                HybridQuant.CreatePureBaseline(BaselineQuants.Q8_0), donorPath, qualification, 2L * 1024 * 1024 * 1024);
+            await using (lease)
+            {
+                var candidateMetadata = await reader.ReadAsync(lease.GgufPath, root, protectedNames: [name]);
+                Assert.Equal(tensor, candidateMetadata.ProtectedTensors[name]);
+                Assert.Contains(candidateMetadata.TensorTypes, pair => pair.Key != name && pair.Value == "Q8_0");
+                Assert.Equal(tensor.ByteCount, candidateFootprint.ExcludedComponentBytes);
+                Assert.Equal(new FileInfo(lease.GgufPath).Length, candidateFootprint.SerializedBytes);
+                Assert.True(File.Exists(lease.GgufPath + ".qualification.json"));
+            }
+            Assert.False(Directory.Exists(lease.LeaseDirectory));
+            Assert.True(File.Exists(lease.PrimaryLogPath));
         }
         finally
         {
             Config.Load(previous);
+            Cache.ScratchRoots = oldScratch;
             (Cache.ModelDirectory, Cache.ModelMagicQuantDirectory, Cache.MagicQuantDirectory, Cache.LlamaBin) = oldPaths;
-            foreach (string name in new[] { "normalized.gguf", "qualified-candidate.gguf" })
-            {
-                string artifact = Path.Combine(root, name);
-                if (File.Exists(artifact))
-                    File.Delete(artifact);
-            }
+            string artifact = Path.Combine(root, "normalized.gguf");
+            if (File.Exists(artifact))
+                File.Delete(artifact);
         }
     }
 }

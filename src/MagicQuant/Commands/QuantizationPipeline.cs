@@ -130,8 +130,11 @@ public class QuantizationPipeline : ICommand
         }
 
         var sidecarService = new ModelSidecarArtifactService(pyManager);
-        MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        await sidecarService.EnsureMmprojArtifactAvailableAsync();
+        if (Config.Current.QualifiedRehearsal == null)
+        {
+            MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
+            await sidecarService.EnsureMmprojArtifactAvailableAsync();
+        }
 
         // Review the active regex profile against the native/BF16 tensor list before
         // architecture/profile-scoped learning truth is persisted or reused. This is
@@ -150,19 +153,6 @@ public class QuantizationPipeline : ICommand
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         await tensorGroupProfileService.EnsureCurrentProfileAsync();
 
-        var customBaselineService = new HuggingFaceBaselineService(pyManager);
-        MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        var resolvedCustomBaselines = await customBaselineService.PrecheckAndRegisterConfiguredBaselinesAsync();
-
-        if (Config.Current.Baselines.CustomRepositories.Any(x => x.Enabled) && resolvedCustomBaselines.Count == 0)
-        {
-            throw new InvalidOperationException(
-                "Custom baseline repositories were enabled, but no custom baselines resolved into the runtime registry.");
-        }
-
-        MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        await new TargetedRelearnService().PlanConfirmAndExecuteAsync(resolvedCustomBaselines);
-
         var imatrixRequest = new ImatrixRequest
         {
             UseImatrix = Cache.UseImatrix,
@@ -175,6 +165,41 @@ public class QuantizationPipeline : ICommand
             ModelDirectory = Cache.ModelDirectory!,
             MagicQuantDirectory = Cache.ModelMagicQuantDirectory!
         };
+
+        if (Config.Current.QualifiedRehearsal is { } rehearsal)
+        {
+            var ct = MagicQuant.Runtime.RunCancellation.Token;
+            var qualification = ComponentQualificationManifest.Read(await File.ReadAllTextAsync(rehearsal.QualificationPath, ct));
+            string nativePrecision = (Cache.TorchType ?? Cache.MainTorchType.BF16).ToString();
+            var calibration = await imatrixService.EnsureImatrixAsync(imatrixRequest, ct, reuseOnly: true);
+            var carrier = BaselineQuants.DiscoveryAnchor;
+            if (carrier.RequiresImatrix && !calibration.Enabled)
+                throw new InvalidOperationException("The qualified rehearsal carrier requires a compatible imatrix.");
+            if (!await benchmarkService.TryInitializeDynamicExecutionPlanFromCacheAsync(
+                    q8QuantizationKey: q8QuantizationKey, nativeModelPath: bf16ModelGgufPath,
+                    nativeQuantizationKey: nativePrecision, ct: ct))
+                throw new InvalidOperationException("Qualified rehearsal needs a compatible existing benchmark plan.");
+
+            await new QualifiedCandidateSampleService(quantizationService, benchmarkService).RunAsync(
+                HybridQuant.CreatePureBaseline(carrier), qualification, rehearsal.ComponentGgufPath,
+                Cache.OutputDirectory!, rehearsal.CorpusPath, rehearsal.ReferenceLogitsDirectory,
+                rehearsal.MaximumArtifactBytes, rehearsal.TokenTarget, ct);
+            AnsiConsole.WriteLine("Qualified rehearsal completed one measured candidate.");
+            return;
+        }
+
+        var customBaselineService = new HuggingFaceBaselineService(pyManager);
+        MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
+        var resolvedCustomBaselines = await customBaselineService.PrecheckAndRegisterConfiguredBaselinesAsync();
+
+        if (Config.Current.Baselines.CustomRepositories.Any(x => x.Enabled) && resolvedCustomBaselines.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "Custom baseline repositories were enabled, but no custom baselines resolved into the runtime registry.");
+        }
+
+        MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
+        await new TargetedRelearnService().PlanConfirmAndExecuteAsync(resolvedCustomBaselines);
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         var imatrixEnsureResult = await imatrixService.EnsureImatrixAsync(imatrixRequest, ct: MagicQuant.Runtime.RunCancellation.Token);

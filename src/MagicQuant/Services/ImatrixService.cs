@@ -17,7 +17,7 @@ public sealed class ImatrixService
         WriteIndented = true
     };
 
-    public async Task<ImatrixEnsureResult> EnsureImatrixAsync(ImatrixRequest request, CancellationToken ct = default)
+    public async Task<ImatrixEnsureResult> EnsureImatrixAsync(ImatrixRequest request, CancellationToken ct = default, bool reuseOnly = false)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -52,6 +52,8 @@ public sealed class ImatrixService
 
         if (request.ForceRebuild)
         {
+            if (reuseOnly)
+                throw new InvalidOperationException("This run requires an existing compatible imatrix.");
             AnsiConsole.MarkupLine("[yellow]Imatrix: force rebuild enabled, cleaning prior canonical artifacts...[/]");
             await CleanupArtifactsAsync(datPath, successPath, metadataPath, buildLogPath);
         }
@@ -60,6 +62,8 @@ public sealed class ImatrixService
 
         if (shouldRebuild)
         {
+            if (reuseOnly)
+                throw new InvalidOperationException("This run requires an existing compatible imatrix.");
             AnsiConsole.MarkupLine("[grey]Imatrix: canonical artifacts missing/stale/mismatched; rebuilding now...[/]");
             await CleanupArtifactsAsync(datPath, successPath, metadataPath, buildLogPath);
             await AcquireImatrixAsync(request, sourceKind, sourceIdentity, localDatasetHash, datPath, metadataPath, successPath, buildLogPath, ct);

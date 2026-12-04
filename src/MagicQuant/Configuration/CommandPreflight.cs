@@ -23,6 +23,25 @@ public static class CommandPreflight
             if (!Directory.Exists(custom[0]) || !Directory.Exists(custom[1]) || !File.Exists(custom[2]))
                 throw new InvalidOperationException("One or more custom llama.cpp paths do not exist.");
         }
+        if (config.QualifiedRehearsal is { } rehearsal)
+        {
+            if (!command.Equals("pipeline", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("qualified_rehearsal is only available through pipeline.");
+            if (config.Source.GgufPath == null || config.Hardware.BenchmarkGpuIndex == null)
+                throw new InvalidOperationException("qualified_rehearsal requires a prepared source GGUF and an explicit benchmark GPU selection.");
+            if (rehearsal.MaximumArtifactBytes <= 0 || rehearsal.TokenTarget <= 0)
+                throw new InvalidOperationException("qualified_rehearsal requires a positive artifact byte budget and token target.");
+            if (config.Flags.ForceRefreshHardwareProbe || config.Flags.ForceImatrixRebuild)
+                throw new InvalidOperationException("qualified_rehearsal reuses existing hardware and calibration evidence.");
+            foreach (string path in new[] { rehearsal.QualificationPath, rehearsal.ComponentGgufPath, rehearsal.CorpusPath })
+                if (!File.Exists(path))
+                    throw new FileNotFoundException("A qualified_rehearsal input file is missing.", path);
+            foreach (string name in new[] { "kld_logits_general.bin", "kld_logits_general.evidence.json" })
+                if (!File.Exists(Path.Combine(rehearsal.ReferenceLogitsDirectory, name)))
+                    throw new FileNotFoundException("qualified_rehearsal requires general reference logits and their evidence sidecar.", name);
+            if (ComponentQualificationManifest.Read(File.ReadAllText(rehearsal.QualificationPath)).SelectedPayload == null)
+                throw new InvalidDataException("qualified_rehearsal requires a confirmed component qualification.");
+        }
         if (command.Equals("initialize-llama-cpp", StringComparison.OrdinalIgnoreCase)) return;
         string model = config.Paths.ModelDir ?? "";
         if (string.IsNullOrWhiteSpace(model) || !Directory.Exists(model))

@@ -6,6 +6,7 @@ public sealed class MagicQuantYamlConfig
 {
     public RuntimeDiscoveryConfig Discovery { get; set; } = new();
     public RuntimeSourceConfig Source { get; set; } = new();
+    public RuntimeQualifiedRehearsalConfig? QualifiedRehearsal { get; set; }
     public RuntimePathConfig Paths { get; set; } = new();
     public RuntimeFlagConfig Flags { get; set; } = new();
     public RuntimeReadmeConfig Readme { get; set; } = new();
@@ -29,6 +30,16 @@ public sealed class RuntimeDiscoveryConfig
     public int? AnchorBitRange { get; set; }
     public string? AnchorBaseline { get; set; }
     public int? CandidateMaxBitRange { get; set; }
+}
+
+public sealed class RuntimeQualifiedRehearsalConfig
+{
+    public string QualificationPath { get; set; } = string.Empty;
+    public string ComponentGgufPath { get; set; } = string.Empty;
+    public string CorpusPath { get; set; } = string.Empty;
+    public string ReferenceLogitsDirectory { get; set; } = string.Empty;
+    public long MaximumArtifactBytes { get; set; }
+    public int TokenTarget { get; set; }
 }
 
 public sealed class RuntimeSourceConfig

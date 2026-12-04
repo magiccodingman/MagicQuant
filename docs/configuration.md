@@ -136,3 +136,19 @@ python scripts/score_reference.py /path/to/llama/bin reference.gguf corpus.txt n
 ### Reconstructing a qualified component from a clone manifest
 
 For clone manifests with an artifact-level `componentQualification` receipt, pass `--qualified-component-gguf` to `clone-repository-quants`. Supply a local GGUF carrying all declared component tensors and keep it outside the clone output directory. The command checks the authoritative checkpoint, complete tensor map, exact component bytes, companion tensor options, and source-immutable ownership. A normal exact-map clone can use a compatible architecture. This qualified transfer requires the original authoritative checkpoint. Use a MagicQuant version that supports component qualification to reconstruct these files.
+
+### Bounded qualified-candidate rehearsal
+
+An optional `qualified_rehearsal` section makes `pipeline` stop after one measured candidate under the configured discovery anchor. It uses the prepared source in `source.gguf_path` and requires an explicit `hardware.benchmark_gpu_index`. Bind the intended physical GPU in the launch environment. The rehearsal requires an existing matching GPU plan, frozen General corpus and reference logits with their evidence sidecar, and a previously confirmed component manifest. If imatrix is enabled, it can reuse compatible existing calibration. The rehearsal exits on a cache miss instead of starting hardware probes or rebuilding calibration.
+
+~~~yaml
+qualified_rehearsal:
+  qualification_path: /data/evidence/qualification.json
+  component_gguf_path: /data/models/qualified-component-carrier.gguf
+  corpus_path: /data/evidence/general.txt
+  reference_logits_directory: /data/evidence/native-reference
+  maximum_artifact_bytes: 64000000000
+  token_target: 2048
+~~~
+
+Size and token limits in this example are illustrative. Set them for the authorized workload. The artifact byte budget is checked at admission and verified before benchmarking. Keep the candidate on a managed scratch root. A successful rehearsal retains the numerical evidence and a resource footprint under the configured output directory and cleans the leased GGUF.

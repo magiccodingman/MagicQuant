@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MagicQuant.Services;
 using MagicQuant.Models;
+using MagicQuant.Configuration;
 using MQ.DB.Models;
 using Xunit;
 
@@ -125,6 +126,52 @@ public sealed class ComponentQualificationManifestTests
         Assert.Equal(105UL, DiscoveryResourceObjective.ApplySerializedGrowthLimit(100, 5));
         Assert.Equal(100UL, objective.ApplyNormalizedGrowthLimit(100, 0));
         Assert.Equal(ulong.MaxValue, objective.ApplyNormalizedGrowthLimit(ulong.MaxValue - 1, 5));
+    }
+
+    [Fact]
+    public void Qualified_rehearsal_preflight_requires_a_bounded_explicit_request()
+    {
+        string directory = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string model = Directory.CreateDirectory(Path.Combine(directory, "model")).FullName;
+            string artifact = Path.Combine(directory, "prepared.gguf");
+            string corpus = Path.Combine(directory, "corpus.txt");
+            string qualification = Path.Combine(directory, "qualification.json");
+            string logits = Directory.CreateDirectory(Path.Combine(directory, "reference")).FullName;
+            File.WriteAllText(Path.Combine(logits, "kld_logits_general.bin"), "fixture logits");
+            File.WriteAllText(Path.Combine(logits, "kld_logits_general.evidence.json"), "{}");
+            File.WriteAllText(artifact, "fixture");
+            File.WriteAllText(corpus, "fixture corpus");
+            File.WriteAllText(qualification, Create().Write());
+            File.WriteAllText(Path.Combine(model, "weights.safetensors"), "fixture");
+            File.WriteAllText(Path.Combine(model, "config.json"), "{}");
+
+            var config = MagicQuantYamlConfig.CreateDefault();
+            config.Paths.ModelDir = model;
+            config.Identity.ArchitectureFamilyName = "fixture";
+            config.Source.GgufPath = artifact;
+            config.Output.OutputDir = Path.Combine(directory, "output");
+            config.Hardware.BenchmarkGpuIndex = 0;
+            config.QualifiedRehearsal = new()
+            {
+                QualificationPath = qualification, ComponentGgufPath = artifact, CorpusPath = corpus,
+                ReferenceLogitsDirectory = logits, MaximumArtifactBytes = 1024, TokenTarget = 256
+            };
+
+            CommandPreflight.Validate("pipeline", config, []);
+            Assert.False(Directory.Exists(config.Output.OutputDir));
+
+            config.Flags.ForceRefreshHardwareProbe = true;
+            Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("pipeline", config, []));
+            config.Flags.ForceRefreshHardwareProbe = false;
+            config.QualifiedRehearsal.MaximumArtifactBytes = 0;
+            Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("pipeline", config, []));
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
     }
 
     private static ComponentQualificationManifest Create()
