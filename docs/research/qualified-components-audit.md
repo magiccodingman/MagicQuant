@@ -1,6 +1,6 @@
 # Independently qualified components: mechanism audit
 
-**Status:** source audit and implementation checkpoint. Model experiments have a separate request ledger. The repository currently has useful building blocks for exact tensor maps, immutable-format preservation, measured artifact sizes, evidence identity, and cloning. It does not yet implement an independently qualified component policy, exact component payload assembly, a component qualification manifest, or resource-axis-aware discovery.
+**Status:** source audit and implementation checkpoint. Model experiments have a separate request ledger. The repository has exact tensor maps, immutable-format preservation, a versioned component qualification record, and source-bound component assembly for clones. The measured frontier can consume verified resource facts explicitly. Main-pipeline normalization and end-to-end propagation of the alternate resource axis remain open.
 
 **Scope:** assess current source behavior against the component-qualification initiative, using the Qwen4 Engram table as the concrete case. “Pending” means the initiative requires a design, implementation, regression, or empirical qualification that is not present in the inspected source. Historical observations and hypotheses are not treated as current measured qualification.
 
@@ -8,12 +8,12 @@
 
 | Area | Existing mechanism that can be reused | Audit disposition |
 |---|---|---|
-| Size and optimization objective | Actual GGUF file sizes feed discovery, selection, frontier, and export records; an in-progress `ModelResourceFootprint` helper can subtract hash- and byte-verified excluded tensors. | **Partial / pending propagation:** the helper is not referenced by production callers, so discovery still uses total encoded file size; no component-subtracted accelerator footprint is carried through discovery or export. |
+| Size and optimization objective | Actual GGUF file sizes feed discovery, selection, frontier, and export records; an in-progress `ModelResourceFootprint` helper can subtract hash- and byte-verified excluded tensors. | **Partial:** qualified clone benchmarks verify and export a component-excluded byte count. The main discovery command still uses total encoded size. Artifact byte counts remain distinct from accelerator-resident weights and runtime memory. |
 | Discovery and recipe eligibility | Baseline definitions, learned external tensor maps, group eligibility, exact-map discovery, bounded selection. | **Partial:** external recipe learning and maps exist, but no separate component eligibility/qualification/normalization contract exists. Engram remains in BaseQuant in the historical Qwen4 audit. |
-| Hardware and placement | GPU planning, benchmark route selection, runtime evidence identity, actual benchmark telemetry. | **Partial:** general GPU planning exists; no component-specific host admission, lazy-map residency contract, or offloadable-weight accounting exists. |
-| Construction and preservation | Exact tensor map construction and source-format freezing. | **Partial:** exact qtype maps and immutable format protection exist; neither proves exact bytes for a separately qualified component copied into every candidate. |
+| Hardware and placement | GPU planning, benchmark route selection, runtime evidence identity, actual benchmark telemetry. | **Partial:** explicit benchmark lazy mode scopes hardware and numerical evidence. Component-specific host admission and offloadable-weight accounting remain open. |
+| Construction and preservation | Exact tensor map construction and source-format freezing. | **Partial:** the exact-map clone route checks the component byte identity, authoritative source and companion options. Normalized discovery candidates still require this construction contract. |
 | Evidence and qualification | Benchmark identity manifests, hashes, measured outcomes, research record conventions. | **Partial:** compatible benchmark evidence is rigorously scoped, but a strict multi-context selection primitive exists, and production qualification records and evaluator plumbing remain pending. |
-| Clone and export | Clone schema carries exact per-tensor qtypes; clone rebuild reads emitted qtypes and rebenchmarks. | **Partial:** qtype reconstruction is supported; component identity, source payload identity, exact component-byte transfer, requalification-on-new-weights, and separate component manifest are absent. |
+| Clone and export | Clone schema carries exact per-tensor qtypes; clone rebuild reads emitted qtypes and rebenchmarks. | **Partial:** qualified clones require a compatible local carrier and original source, carry a qualification receipt, and report measured component bytes. Independently qualified exports and a real public-path clone rehearsal remain open. |
 
 ## Audit ledger
 

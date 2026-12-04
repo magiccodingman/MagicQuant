@@ -61,6 +61,16 @@ public sealed class QualifiedComponentArtifactSmokeTests
             var footprint = await quantizer.BuildQualifiedComponentArtifactAsync(donor.TensorTypes, output, "Q4_0",
                 donorPath, qualification);
             var observed = await reader.ReadAsync(output, root, protectedNames: [name]);
+            var evidence = new MQ.DB.Models.BenchmarkEvidenceManifest
+            {
+                ModelSha256 = await BenchmarkEvidenceService.HashFileAsync(output),
+                NativeSourceSha256 = sourceHash
+            };
+            evidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(evidence);
+            var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
+            var measured = await new MeasuredDiscoveryFootprints(objective).CaptureAsync(
+                evidence, output, reader, root, CancellationToken.None);
+            Assert.Equal(footprint, measured);
 
             Assert.Equal(tensor, observed.ProtectedTensors[name]);
             Assert.Equal(new FileInfo(output).Length, footprint.SerializedBytes);
@@ -74,6 +84,9 @@ public sealed class QualifiedComponentArtifactSmokeTests
         {
             Config.Load(previous);
             (Cache.ModelDirectory, Cache.ModelMagicQuantDirectory, Cache.MagicQuantDirectory, Cache.LlamaBin) = oldPaths;
+            string completedArtifact = Path.Combine(root, "normalized.gguf");
+            if (File.Exists(completedArtifact))
+                File.Delete(completedArtifact);
         }
     }
 }
