@@ -8,14 +8,35 @@ namespace MagicQuant.Services;
 /// <summary>One bounded construction and measurement, with durable evidence outside the leased GGUF.</summary>
 internal sealed class QualifiedCandidateSampleService(QuantizationService quantizer, BenchmarkService benchmarker)
 {
+    internal static HybridQuant CreateCandidate(BaselineQuants carrier, string? restoreGroup, string? restoreScheme)
+    {
+        var candidate = HybridQuant.CreatePureBaseline(carrier);
+        if (restoreGroup == null)
+            return candidate;
+        var group = TReg.All.SingleOrDefault(group => string.Equals(group.Name, restoreGroup, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidDataException($"Unknown qualified rehearsal restoration group '{restoreGroup}'.");
+        var scheme = restoreScheme switch
+        {
+            "BF16" => TensorWeightScheme.BF16,
+            "F16" => TensorWeightScheme.F16,
+            "F32" when TensorWeightScheme.GetCurrentNativePrecisionScheme() == TensorWeightScheme.F32 => TensorWeightScheme.F32,
+            _ => throw new InvalidDataException($"Unsupported qualified restoration scheme '{restoreScheme}'.")
+        };
+        candidate.SetExactOverride(group, scheme);
+        return candidate;
+    }
+
     internal async Task<BenchmarkResult> RunAsync(
         HybridQuant quant, ComponentQualificationManifest qualification, string componentPath,
         string evidenceRoot, string corpusPath, string referenceLogitsDirectory,
         long maximumArtifactBytes, int tokenTarget, CancellationToken cancellationToken, ExternalComponentRecipe? donor = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tokenTarget);
-        if ((quant.Tensors?.Count ?? 0) != 0 || quant.BaseQuant.IsExternalRepositoryBaseline)
-            throw new InvalidOperationException("The qualified rehearsal currently accepts a built-in carrier.");
+        if (quant.BaseQuant.IsExternalRepositoryBaseline || quant.Tensors.Count > 1 ||
+            quant.Tensors.Any(tensor => tensor.OverrideMode != HybridTensorOverrideMode.ExactTensorScheme) ||
+            (donor != null && quant.Tensors.Count != 0))
+            throw new InvalidOperationException("The qualified rehearsal accepts one exact group restoration on a built-in candidate.");
+        var restoration = quant.Tensors.SingleOrDefault();
         if (!File.Exists(corpusPath))
             throw new FileNotFoundException("Qualified candidate corpus is missing.", corpusPath);
         if (!Directory.Exists(referenceLogitsDirectory))
@@ -56,7 +77,8 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
             evidence.ImatrixApplied ? await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync(linked.Token) : null,
             footprint.SerializedBytes, footprint.ExcludedComponentBytes, footprint.OptimizationBytes,
             footprint.NonComponentTensorPayloadBytes, footprint.SerializedOverheadBytes, recipe?.Identity,
-            donor == null ? null : BenchmarkEvidenceService.HashJson(donor));
+            donor == null ? null : BenchmarkEvidenceService.HashJson(donor),
+            restoration?.TGroup.Name, restoration?.ExactTensorScheme?.Names[0]);
         if (recipe != null)
         {
             await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.OriginalRecipeFile), donor!, linked.Token);

@@ -186,8 +186,10 @@ public class QuantizationPipeline : ICommand
             var donor = rehearsal.ExternalRecipePath is string recipePath
                 ? ComponentRecipeNormalization.ReadDiscoveryDonor(await File.ReadAllTextAsync(recipePath, ct))
                 : null;
+            var candidate = QualifiedCandidateSampleService.CreateCandidate(carrier, rehearsal.RestoreGroup,
+                TensorWeightScheme.GetCurrentNativePrecisionScheme().Names[0]);
             await new QualifiedCandidateSampleService(quantizationService, benchmarkService).RunAsync(
-                HybridQuant.CreatePureBaseline(carrier), qualification, rehearsal.ComponentGgufPath,
+                candidate, qualification, rehearsal.ComponentGgufPath,
                 Cache.OutputDirectory!, rehearsal.CorpusPath, rehearsal.ReferenceLogitsDirectory,
                 rehearsal.MaximumArtifactBytes, rehearsal.TokenTarget, ct, donor);
             AnsiConsole.WriteLine("Qualified rehearsal completed one measured candidate.");

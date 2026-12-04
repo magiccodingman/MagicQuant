@@ -157,6 +157,8 @@ To rehearse one normalized external recipe, set `external_recipe_path` and `exte
 
 For a split donor, also supply `originalShards` with each shard's repository-relative `path`, `bytes`, and `sha256`. The split artifact identity is the SHA-256 of compact JSON containing `Schema` set to 1 and `Shards` sorted by path using ordinal comparison. Each entry has `Path`, `Bytes`, and lowercase `Sha256` fields in that order. This identifies the declared shard set. It does not establish that the bytes were downloaded and verified.
 
+To measure a contextual restoration on the built-in anchor, set `restore_group` to one semantic group such as `attn_q`. This produces one candidate with the group's mutable tensors restored to the source precision. Source-immutable tensors and the qualified component retain their payloads. The setting cannot be combined with an external recipe. Run the unmodified anchor separately under the same evaluation conditions to obtain a matched comparison. The archive reports the difference between two KLD scores against the shared reference.
+
 The completed run also writes `qualified-frontier.json`. It combines retained measurements on the same resource objective and comparable evaluator, corpus, reference and runtime route. Each row shows both serialized bytes and the component-excluded footprint. The report can be reconstructed from the saved evidence after the corresponding scratch models have been deleted.
 
 The retained frontier also reports the size-only bad-trade gate against the current measurement. It shows the percentage under total serialized bytes and under the component-excluded objective. These comparisons are diagnostic and apply no pruning.

@@ -38,6 +38,9 @@ public static class CommandPreflight
                     throw new FileNotFoundException("A qualified_rehearsal input file is missing.", path);
             if ((rehearsal.ExternalRecipePath == null) != (rehearsal.ExternalRecipeCarrier == null))
                 throw new InvalidOperationException("Set both external_recipe_path and external_recipe_carrier for a normalized rehearsal.");
+            if (rehearsal.RestoreGroup != null &&
+                (string.IsNullOrWhiteSpace(rehearsal.RestoreGroup) || rehearsal.ExternalRecipePath != null))
+                throw new InvalidOperationException("restore_group requires a semantic group name and a built-in candidate.");
             if (rehearsal.ExternalRecipePath is string recipePath)
             {
                 if (BaselineQuants.ResolveBuiltInStandardBaseline(rehearsal.ExternalRecipeCarrier!) == null)

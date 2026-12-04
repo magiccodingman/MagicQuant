@@ -196,7 +196,7 @@ public sealed class ComponentQualificationManifestTests
         {
             var qualification = Create();
             var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
-            async Task<string> Record(string name, BaselineQuants carrier, ulong bytes, double kld, int ngl, bool external = false)
+            async Task<string> Record(string name, BaselineQuants carrier, ulong bytes, double kld, int ngl, bool external = false, string? restoreGroup = null)
             {
                 string directory = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
                 var evidence = new BenchmarkEvidenceManifest
@@ -227,6 +227,8 @@ public sealed class ComponentQualificationManifestTests
                     await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.OriginalRecipeFile), donor);
                     await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.NormalizedRecipeFile), normalized);
                 }
+                var candidate = QualifiedCandidateSampleService.CreateCandidate(carrier, restoreGroup, "BF16");
+                evidence.QualifiedRestorationIdentity = BenchmarkEvidenceService.GetQualifiedRestorationIdentity(candidate);
                 evidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(evidence);
                 string metrics = Path.Combine(directory, QualifiedRehearsalArchive.MetricsFile);
                 await BenchmarkEvidenceService.AtomicWriteAsync(metrics, new BenchmarkResult
@@ -237,8 +239,8 @@ public sealed class ComponentQualificationManifestTests
                 var receipt = new QualifiedSampleReceipt(1, Guid.NewGuid(), objective.Identity,
                     QualifiedCloneRequest.Identity(qualification), evidence.IdentityHash, evidence.ModelSha256,
                     await BenchmarkEvidenceService.HashFileAsync(metrics), carrier.Names[0],
-                    TensorConfigIdentity.ToKey((TensorConfig)HybridQuant.CreatePureBaseline(carrier)), null,
-                    (long)bytes, 34, (long)bytes - 34, null, null, normalizedIdentity, originalRecipeHash);
+                    TensorConfigIdentity.ToKey((TensorConfig)candidate), null,
+                    (long)bytes, 34, (long)bytes - 34, null, null, normalizedIdentity, originalRecipeHash, restoreGroup, restoreGroup == null ? null : "BF16");
                 await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.ReceiptFile), receipt);
                 return directory;
             }
@@ -265,6 +267,14 @@ public sealed class ComponentQualificationManifestTests
             await Assert.ThrowsAsync<InvalidDataException>(() =>
                 QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None));
             await File.WriteAllTextAsync(normalizedFile, savedRecipe);
+
+            string restored = await Record("e-restored", BaselineQuants.Q8_0, 123, 0.08, 12, restoreGroup: "attn_q");
+            await QualifiedRehearsalArchive.WriteFrontierAsync(restored, qualification, objective, CancellationToken.None);
+            using var restoredJson = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(restored, "qualified-frontier.json")));
+            var comparison = restoredJson.RootElement.GetProperty("RestorationAgainstCarrier");
+            Assert.Equal(86, comparison.GetProperty("CarrierOptimizationBytes").GetInt64());
+            Assert.Equal(89, comparison.GetProperty("RestoredOptimizationBytes").GetInt64());
+            Assert.Equal(-0.02, comparison.GetProperty("DeltaOfReferenceKld").GetDouble(), 10);
 
             // A metrics edit cannot reuse the previous receipt.
             await File.AppendAllTextAsync(Path.Combine(original, QualifiedRehearsalArchive.MetricsFile), "\n");

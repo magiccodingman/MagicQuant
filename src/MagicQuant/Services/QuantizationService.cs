@@ -1437,7 +1437,7 @@ public class QuantizationService
             (source, staging, directory, token) => RunLlamaQuantizeAsync(
                 source, staging, carrier, learnedOverrides, logPath: logPath ?? Path.GetFullPath(outputPath) + ".quantize.log",
                 metadataWorkingDirectory: directory, ct: token, qualifiedTensors: payload.Tensors),
-            exactTensorTypes: null, ct);
+            exactTensorTypes: null, ct, restoredGroup: quant.Tensors.SingleOrDefault()?.TGroup.Name);
     }
 
     internal async Task<(ScratchArtifactLease Lease, ModelResourceFootprint Footprint, NormalizedComponentRecipe? Recipe)>
@@ -1489,7 +1489,7 @@ public class QuantizationService
     private async Task<ModelResourceFootprint> BuildWithQualifiedPayloadAsync(
         string outputPath, string componentPath, ComponentQualificationManifest qualification,
         Func<string, string, string, CancellationToken, Task<QuantizationExecutionReport>> construct,
-        IReadOnlyDictionary<string, string>? exactTensorTypes, CancellationToken ct)
+        IReadOnlyDictionary<string, string>? exactTensorTypes, CancellationToken ct, string? restoredGroup = null)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -1529,7 +1529,10 @@ public class QuantizationService
 
             var component = await _ggufMetadataReader.ReadAsync(componentPath, directory, ct, protectedNames: names);
             _ = resourceObjective.Measure(new FileInfo(componentPath).Length, component);
-            await construct(nativePath, stagingPath, directory, ct);
+            var construction = await construct(nativePath, stagingPath, directory, ct);
+            if (restoredGroup != null)
+                exactTensorTypes = construction.ResolvedOverrides.Where(item => item.GroupName == restoredGroup)
+                    .ToDictionary(item => item.TensorName, item => item.SchemeName, StringComparer.Ordinal);
 
             var staging = await _ggufMetadataReader.ReadAsync(stagingPath, directory, ct, protectedNames: names);
             await QualifiedComponentPayloadService.InsertAsync(componentPath, component, stagingPath, staging, source,
@@ -1855,16 +1858,23 @@ public class QuantizationService
         string metadataDir = metadataWorkingDirectory ?? Path.GetDirectoryName(outputFile)!;
         var inputTensorMetadata = await _ggufMetadataReader.ReadAsync(inputFile, metadataDir, ct,
             freezeFormats: Config.FreezeFormats);
-        var requestedOverrides =
-            BuildRequestedTensorOverrides(quant, inputTensorMetadata.TensorNames, temporaryCarrierOverrides);
+        bool stockQualifiedCarrier = qualifiedTensors != null && !quant.BaseQuant.IsExternalRepositoryBaseline &&
+            temporaryCarrierOverrides == null;
+        var requestedOverrides = BuildRequestedTensorOverrides(
+            quant, inputTensorMetadata.TensorNames, temporaryCarrierOverrides, stockQualifiedCarrier);
         var concreteOverrides = ResolveConcreteTensorOverrides(
             allTensorNames: inputTensorMetadata.TensorNames,
             requestedOverrides: requestedOverrides);
 
         ApplyProtectedOverrides(inputTensorMetadata.ProtectedTensors, concreteOverrides, exact: false);
         if (qualifiedTensors != null)
+        {
             ApplyQualifiedOverrides(qualifiedTensors, inputTensorMetadata, concreteOverrides);
-        bool shouldRequireFullLearnedCoverage = ShouldApplyLearnedBaseCarrierBlanket(quant, temporaryCarrierOverrides);
+            foreach (var group in quant.Tensors)
+                if (!concreteOverrides.Any(item => item.GroupName == group.TGroup.Name && !item.IsProtected))
+                    throw new InvalidOperationException($"Qualified restoration has no mutable tensors in '{group.TGroup.Name}'.");
+        }
+        bool shouldRequireFullLearnedCoverage = !stockQualifiedCarrier && ShouldApplyLearnedBaseCarrierBlanket(quant, temporaryCarrierOverrides);
 
         if (requestedOverrides.Count > 0 && concreteOverrides.Count == 0)
         {
@@ -2705,31 +2715,27 @@ public class QuantizationService
     private List<RequestedTensorOverride> BuildRequestedTensorOverrides(
         HybridQuant quant,
         IReadOnlyCollection<string> sourceTensorNames,
-        IReadOnlyDictionary<string, string>? temporaryCarrierOverrides = null)
+        IReadOnlyDictionary<string, string>? temporaryCarrierOverrides = null,
+        bool stockQualifiedCarrier = false)
     {
         var result = new List<RequestedTensorOverride>();
-
-        bool hasTemporaryCarrierOverrides = temporaryCarrierOverrides != null && temporaryCarrierOverrides.Count > 0;
         bool hasExplicitGroupOverrides = quant.Tensors != null && quant.Tensors.Count > 0;
-        bool shouldApplyBaseCarrierBlanket = ShouldApplyLearnedBaseCarrierBlanket(quant, temporaryCarrierOverrides);
-
-        if (!shouldApplyBaseCarrierBlanket)
-            return result;
-
+        bool shouldApplyBaseCarrierBlanket = !stockQualifiedCarrier &&
+            ShouldApplyLearnedBaseCarrierBlanket(quant, temporaryCarrierOverrides);
         var baseScheme = TryResolveBaseTensorScheme(quant.BaseQuant);
-        var blanket = LoadBaseCarrierTensorMappingsOrThrow(
-            quant: quant,
-            temporaryCarrierOverrides: temporaryCarrierOverrides,
-            requireFullCoverage: shouldApplyBaseCarrierBlanket);
-
-        foreach (var kv in blanket.OrderBy(x => x.Key, StringComparer.Ordinal))
+        if (shouldApplyBaseCarrierBlanket)
         {
-            result.Add(new RequestedTensorOverride
+            var blanket = LoadBaseCarrierTensorMappingsOrThrow(
+                quant, temporaryCarrierOverrides, requireFullCoverage: true);
+            foreach (var kv in blanket.OrderBy(x => x.Key, StringComparer.Ordinal))
             {
-                GroupName = "base_carrier",
-                TensorName = kv.Key,
-                SchemeName = kv.Value
-            });
+                result.Add(new RequestedTensorOverride
+                {
+                    GroupName = "base_carrier",
+                    TensorName = kv.Key,
+                    SchemeName = kv.Value
+                });
+            }
         }
 
         if (quant.Tensors == null || !hasExplicitGroupOverrides)

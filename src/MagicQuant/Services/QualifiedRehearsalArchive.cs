@@ -12,7 +12,8 @@ internal sealed record QualifiedSampleReceipt(
     string Baseline, string ConfigKey, string? AppliedImatrixSha256,
     long SerializedBytes, long ExcludedComponentBytes, long OptimizationBytes,
     long? NonComponentTensorPayloadBytes, long? SerializedOverheadBytes,
-    string? NormalizedRecipeIdentity = null, string? OriginalRecipeHash = null);
+    string? NormalizedRecipeIdentity = null, string? OriginalRecipeHash = null,
+    string? RestoredGroup = null, string? RestoredScheme = null);
 
 /// <summary>Replays comparable, retained measurements without reconstructing scratch artifacts.</summary>
 internal static class QualifiedRehearsalArchive
@@ -49,9 +50,10 @@ internal static class QualifiedRehearsalArchive
 
             var baseline = BaselineQuants.ResolveBuiltInStandardBaseline(receipt.Baseline)
                 ?? throw new InvalidDataException("The qualified rehearsal receipt uses an unknown built-in baseline.");
-            var quant = HybridQuant.CreatePureBaseline(baseline);
+            var quant = QualifiedCandidateSampleService.CreateCandidate(baseline, receipt.RestoredGroup, receipt.RestoredScheme);
             var config = (TensorConfig)quant;
-            if (receipt.ConfigKey != TensorConfigIdentity.ToKey(config))
+            if (receipt.ConfigKey != TensorConfigIdentity.ToKey(config) ||
+                result.Evidence!.QualifiedRestorationIdentity != BenchmarkEvidenceService.GetQualifiedRestorationIdentity(quant))
                 throw new InvalidDataException("The qualified rehearsal receipt does not describe its recorded carrier.");
 
             footprints.AddRetained(result.Evidence!, receipt, QualifiedCloneRequest.Identity(qualification));
@@ -60,8 +62,11 @@ internal static class QualifiedRehearsalArchive
                 EvidenceIdentityHash = receipt.EvidenceIdentityHash, Config = config, Quant = quant,
                 NormalizedRecipeIdentity = receipt.NormalizedRecipeIdentity,
                 DisplayName = receipt.NormalizedRecipeIdentity is string recipeIdentity
-                    ? $"{baseline.Names[0]} (normalized recipe {recipeIdentity[..12]})" : baseline.Names[0],
+                    ? $"{baseline.Names[0]} (normalized recipe {recipeIdentity[..12]})"
+                    : receipt.RestoredGroup is string group
+                        ? $"{baseline.Names[0]} ({group} restored to {receipt.RestoredScheme})" : baseline.Names[0],
                 SizeBytes = result.ModelSizeBytes!.Value,
+                IsHybrid = receipt.RestoredGroup != null,
                 Kld = result.Perplexity["general"].Kld!.Value, Ppl = result.Perplexity["general"].Ppl
             });
         }
@@ -75,6 +80,19 @@ internal static class QualifiedRehearsalArchive
             .Select(peer => CompareSizeGates(currentMeasurement, peer, footprints))
             .ToArray();
 
+        var carrier = currentMeasurement.IsHybrid
+            ? measurements.SingleOrDefault(peer => !peer.IsHybrid && peer.NormalizedRecipeIdentity == null &&
+                peer.Config.BaseQuant == currentMeasurement.Config.BaseQuant)
+            : null;
+        var restorationAgainstCarrier = carrier == null ? null : new
+        {
+            CarrierEvidenceIdentity = carrier.EvidenceIdentityHash,
+            RestoredEvidenceIdentity = currentMeasurement.EvidenceIdentityHash,
+            CarrierOptimizationBytes = footprints.GetOptimizationBytes(carrier),
+            RestoredOptimizationBytes = footprints.GetOptimizationBytes(currentMeasurement),
+            DeltaOfReferenceKld = currentMeasurement.Kld - carrier.Kld
+        };
+
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(currentDirectory, "qualified-frontier.json"), new
         {
             SchemaVersion = 1,
@@ -82,6 +100,7 @@ internal static class QualifiedRehearsalArchive
             ComparableMeasurements = snapshots.Count,
             BadTradeSizeGateMaxPercent = IsolationPruningConfig.BadTradeMaxSizeDeltaPercent,
             SizeGatesAgainstCurrent = sizeGates,
+            RestorationAgainstCarrier = restorationAgainstCarrier,
             Frontier = frontier.Select(row => new
             {
                 row.DisplayName, ConfigKey = TensorConfigIdentity.ToKey(row.Config), row.NormalizedRecipeIdentity, row.EvidenceIdentityHash,
@@ -130,6 +149,10 @@ internal static class QualifiedRehearsalArchive
             (evidence.ImatrixApplied ? !IsDigest(receipt.AppliedImatrixSha256) : receipt.AppliedImatrixSha256 != null) ||
             receipt.SerializedBytes <= 0 || result.ModelSizeBytes != (ulong)receipt.SerializedBytes)
             throw new InvalidDataException("The retained benchmark and qualified footprint receipt do not agree.");
+
+        if ((receipt.RestoredGroup == null) != (receipt.RestoredScheme == null) ||
+            (receipt.RestoredGroup != null && receipt.NormalizedRecipeIdentity != null))
+            throw new InvalidDataException("The qualified rehearsal receipt has incompatible restoration and donor identities.");
 
         if (receipt.NormalizedRecipeIdentity is string expectedIdentity)
         {

@@ -87,6 +87,19 @@ public static class BenchmarkEvidenceService
         return BindQualifiedRecipe(HashJson(new { Recipe = recipeIdentity, Carrier = carrierCanonicalKey }), payloadIdentity);
     }
 
+    internal static string? GetQualifiedRestorationIdentity(HybridQuant candidate)
+    {
+        if (candidate.Tensors.Count == 0)
+            return null;
+        var restoration = candidate.Tensors.Single();
+        return HashJson(new
+        {
+            Carrier = candidate.BaseQuant.CanonicalKey,
+            Group = restoration.TGroup.Name,
+            Scheme = restoration.ExactTensorScheme!.Names[0]
+        });
+    }
+
     public static string ComputeIdentityHash(BenchmarkEvidenceManifest manifest)
     {
         string identity = HashJson(new
@@ -100,8 +113,10 @@ public static class BenchmarkEvidenceService
                 Domain = x.Key, x.Value.CorpusSha256, x.Value.ReferenceDefinitionHash, x.Value.ReferenceLogitsSha256
             }).ToArray()
         });
-        return manifest.QualifiedPayloadIdentity == null ? identity
-            : HashJson(new { Evidence = identity, QualifiedPayload = manifest.QualifiedPayloadIdentity });
+        if (manifest.QualifiedPayloadIdentity != null)
+            identity = HashJson(new { Evidence = identity, QualifiedPayload = manifest.QualifiedPayloadIdentity });
+        return manifest.QualifiedRestorationIdentity == null ? identity
+            : HashJson(new { Evidence = identity, Restoration = manifest.QualifiedRestorationIdentity });
     }
 
     /// <summary>Subset domains may reuse a completed superset; an output digest is checked whenever
@@ -112,6 +127,7 @@ public static class BenchmarkEvidenceService
             !IsSha256(stored.ModelSha256) || !IsSha256(stored.RecipeHash) ||
             stored.IdentityHash != ComputeIdentityHash(stored) ||
             stored.RecipeHash != expected.RecipeHash || stored.QualifiedPayloadIdentity != expected.QualifiedPayloadIdentity ||
+            stored.QualifiedRestorationIdentity != expected.QualifiedRestorationIdentity ||
             stored.NativeSourceSha256 != expected.NativeSourceSha256 ||
             stored.EvaluatorHash != expected.EvaluatorHash || stored.TokenTarget != expected.TokenTarget ||
             stored.ExecutionPolicyHash != expected.ExecutionPolicyHash ||
@@ -259,7 +275,8 @@ public static class BenchmarkEvidenceService
             }).ToArray(),
             Rules = TReg.All.Select(x => new { x.Name, Patterns = x.Tensors.ToArray() }).ToArray(),
             Exceptions = TReg.GetBaseQuantExceptionPatterns().ToArray(),
-            Learned = await LearnedRecipeInputsAsync(quant, ct)
+            Learned = qualifiedPayloadIdentity != null && !quant.BaseQuant.IsExternalRepositoryBaseline
+                ? [] : await LearnedRecipeInputsAsync(quant, ct)
         };
         string recipeHash = Config.FreezeFormats.Length == 0 ? HashJson(recipe)
             : HashJson(new { Recipe = recipe, PreserveSourceFormats = Config.FreezeFormats });
@@ -268,7 +285,9 @@ public static class BenchmarkEvidenceService
             RecipeHash = normalizedRecipeIdentity == null
                 ? BindQualifiedRecipe(recipeHash, qualifiedPayloadIdentity)
                 : BindNormalizedRecipe(normalizedRecipeIdentity, quant.BaseQuant.CanonicalKey, qualifiedPayloadIdentity),
-            QualifiedPayloadIdentity = qualifiedPayloadIdentity, NativeSourceSha256 = nativeHash,
+            QualifiedPayloadIdentity = qualifiedPayloadIdentity,
+            QualifiedRestorationIdentity = qualifiedPayloadIdentity == null ? null : GetQualifiedRestorationIdentity(quant),
+            NativeSourceSha256 = nativeHash,
             EvaluatorHash = evaluatorHash, TokenTarget = tokenTarget, SaveLogits = saveLogits,
             CompareLogits = compareLogits,
             ExecutionPolicyHash = executionPolicyHash,

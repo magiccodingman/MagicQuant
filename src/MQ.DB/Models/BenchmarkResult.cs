@@ -26,6 +26,7 @@ public sealed class BenchmarkEvidenceManifest
     public string RecipeHash { get; set; } = string.Empty;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? QualifiedPayloadIdentity { get; set; }
+    public string? QualifiedRestorationIdentity { get; set; }
     public string NativeSourceSha256 { get; set; } = string.Empty;
     public string EvaluatorHash { get; set; } = string.Empty;
     public string ExecutionPolicyHash { get; set; } = string.Empty;
