@@ -84,6 +84,7 @@ internal static class QualifiedRehearsalArchive
         if (receipt.SchemaVersion != 1 || receipt.ScratchLeaseId == Guid.Empty ||
             !string.Equals(receipt.MetricsSha256, Convert.ToHexStringLower(SHA256.HashData(metrics)), StringComparison.Ordinal) ||
             result?.Evidence is not { } evidence || evidence.IdentityHash != receipt.EvidenceIdentityHash ||
+            evidence.QualifiedPayloadIdentity != receipt.PayloadIdentity ||
             evidence.ModelSha256 != receipt.ArtifactSha256 || evidence.SchemaVersion != BenchmarkEvidenceService.SchemaVersion ||
             evidence.Domains == null || evidence.Domains.Values.Any(domain => domain == null) ||
             evidence.IdentityHash != BenchmarkEvidenceService.ComputeIdentityHash(evidence) ||

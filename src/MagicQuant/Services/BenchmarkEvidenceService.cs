@@ -71,17 +71,31 @@ public static class BenchmarkEvidenceService
     internal static string HashJson<T>(T value) => Convert.ToHexString(
         SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value)))).ToLowerInvariant();
 
-    public static string ComputeIdentityHash(BenchmarkEvidenceManifest manifest) => HashJson(new
+    internal static string BindQualifiedRecipe(string recipeHash, string? payloadIdentity)
     {
-        manifest.SchemaVersion, manifest.RecipeHash, manifest.NativeSourceSha256,
-        manifest.EvaluatorHash, manifest.ExecutionPolicyHash, manifest.ModelSha256, manifest.TokenTarget, manifest.SaveLogits, manifest.CompareLogits,
-        manifest.QuantizerThreadCount, manifest.ScratchWriterCapacity, manifest.ImatrixApplied,
-        manifest.AllowIndependentGpuTopology, manifest.EquivalentSourceEvidenceHash,
-        Domains = manifest.Domains.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new
+        if (payloadIdentity == null)
+            return recipeHash;
+        if (!IsSha256(payloadIdentity))
+            throw new InvalidDataException("Qualified benchmark payload identity is invalid.");
+        return HashJson(new { Recipe = recipeHash, QualifiedPayload = payloadIdentity });
+    }
+
+    public static string ComputeIdentityHash(BenchmarkEvidenceManifest manifest)
+    {
+        string identity = HashJson(new
         {
-            Domain = x.Key, x.Value.CorpusSha256, x.Value.ReferenceDefinitionHash, x.Value.ReferenceLogitsSha256
-        }).ToArray()
-    });
+            manifest.SchemaVersion, manifest.RecipeHash, manifest.NativeSourceSha256,
+            manifest.EvaluatorHash, manifest.ExecutionPolicyHash, manifest.ModelSha256, manifest.TokenTarget, manifest.SaveLogits, manifest.CompareLogits,
+            manifest.QuantizerThreadCount, manifest.ScratchWriterCapacity, manifest.ImatrixApplied,
+            manifest.AllowIndependentGpuTopology, manifest.EquivalentSourceEvidenceHash,
+            Domains = manifest.Domains.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new
+            {
+                Domain = x.Key, x.Value.CorpusSha256, x.Value.ReferenceDefinitionHash, x.Value.ReferenceLogitsSha256
+            }).ToArray()
+        });
+        return manifest.QualifiedPayloadIdentity == null ? identity
+            : HashJson(new { Evidence = identity, QualifiedPayload = manifest.QualifiedPayloadIdentity });
+    }
 
     /// <summary>Subset domains may reuse a completed superset; an output digest is checked whenever
     /// the output exists. Missing identity, changed budget or changed contents always miss.</summary>
@@ -90,7 +104,8 @@ public static class BenchmarkEvidenceService
         if (stored == null || stored.Domains == null || stored.Domains.Values.Any(x => x == null) || stored.SchemaVersion != SchemaVersion ||
             !IsSha256(stored.ModelSha256) || !IsSha256(stored.RecipeHash) ||
             stored.IdentityHash != ComputeIdentityHash(stored) ||
-            stored.RecipeHash != expected.RecipeHash || stored.NativeSourceSha256 != expected.NativeSourceSha256 ||
+            stored.RecipeHash != expected.RecipeHash || stored.QualifiedPayloadIdentity != expected.QualifiedPayloadIdentity ||
+            stored.NativeSourceSha256 != expected.NativeSourceSha256 ||
             stored.EvaluatorHash != expected.EvaluatorHash || stored.TokenTarget != expected.TokenTarget ||
             stored.ExecutionPolicyHash != expected.ExecutionPolicyHash ||
             stored.SaveLogits != expected.SaveLogits ||
@@ -172,9 +187,9 @@ public static class BenchmarkEvidenceService
         string benchDir, string? klLogitsDir, IReadOnlyCollection<string> domains,
         int tokenTarget = DefaultTokenTarget, bool saveLogits = false,
         bool allowIndependentGpuTopology = true, CancellationToken ct = default,
-        IReadOnlyDictionary<string, string>? corpusOverrides = null)
+        IReadOnlyDictionary<string, string>? corpusOverrides = null, string? qualifiedPayloadIdentity = null)
         => CreateCoreAsync(quant, modelPath, benchDir, klLogitsDir, domains, tokenTarget,
-            saveLogits, allowIndependentGpuTopology, ct, corpusOverrides, recordedPolicy: null);
+            saveLogits, allowIndependentGpuTopology, ct, corpusOverrides, recordedPolicy: null, qualifiedPayloadIdentity);
 
     internal static string? SelectRecordedExecutionPolicy(string? recorded, string plan, bool diagnostic) =>
         diagnostic || plan == "undiscovered" ? recorded : null;
@@ -182,7 +197,7 @@ public static class BenchmarkEvidenceService
     private static async Task<BenchmarkEvidenceManifest> CreateCoreAsync(HybridQuant quant, string modelPath,
         string benchDir, string? klLogitsDir, IReadOnlyCollection<string> domains, int tokenTarget, bool saveLogits,
         bool allowIndependentGpuTopology, CancellationToken ct, IReadOnlyDictionary<string, string>? corpusOverrides,
-        BenchmarkEvidenceManifest? recordedPolicy)
+        BenchmarkEvidenceManifest? recordedPolicy, string? qualifiedPayloadIdentity = null)
     {
         if (tokenTarget <= 0) throw new ArgumentOutOfRangeException(nameof(tokenTarget));
         var paths = new ModelArtifactPathService();
@@ -238,9 +253,12 @@ public static class BenchmarkEvidenceService
             Exceptions = TReg.GetBaseQuantExceptionPatterns().ToArray(),
             Learned = await LearnedRecipeInputsAsync(quant, ct)
         };
+        string recipeHash = Config.FreezeFormats.Length == 0 ? HashJson(recipe)
+            : HashJson(new { Recipe = recipe, PreserveSourceFormats = Config.FreezeFormats });
         var manifest = new BenchmarkEvidenceManifest
         {
-            RecipeHash = Config.FreezeFormats.Length == 0 ? HashJson(recipe) : HashJson(new { Recipe = recipe, PreserveSourceFormats = Config.FreezeFormats }), NativeSourceSha256 = nativeHash,
+            RecipeHash = BindQualifiedRecipe(recipeHash, qualifiedPayloadIdentity),
+            QualifiedPayloadIdentity = qualifiedPayloadIdentity, NativeSourceSha256 = nativeHash,
             EvaluatorHash = evaluatorHash, TokenTarget = tokenTarget, SaveLogits = saveLogits,
             CompareLogits = compareLogits,
             ExecutionPolicyHash = executionPolicyHash,
@@ -341,7 +359,8 @@ public static class BenchmarkEvidenceService
         CancellationToken ct)
     {
         var completed = await CreateAsync(quant, modelPath, benchDir, logitsDir, domains,
-            started.TokenTarget, started.SaveLogits, started.AllowIndependentGpuTopology, ct, corpusOverrides);
+            started.TokenTarget, started.SaveLogits, started.AllowIndependentGpuTopology, ct, corpusOverrides,
+            started.QualifiedPayloadIdentity);
         if (!IsCompatible(started, completed))
             throw new InvalidOperationException("Artifact or evaluation inputs changed during measurement. No current evidence was saved.");
     }

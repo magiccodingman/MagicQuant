@@ -109,6 +109,12 @@ A discovery campaign produces a curated set of useful quantization options rathe
 
 Discovery is an offline research/build workload, not a requirement for ordinary inference. It can take substantial compute and temporary storage. MagicQuant measures hardware scheduling options and reuses compatible evidence; use dedicated scratch space and plan for repeated writes. [Storage](storage.md) · [Hardware best practices](best-practices.md).
 
+## Why a smaller download may fit the same GPU
+
+A Qwen4 file contains a large Engram lookup table. With the tested lazy-loading runtime, that table is mapped on the host, and selected rows are read during inference. Shrinking it changes the download size while the GPU can still load the same model weights. Host memory, disk behavior, and runtime GPU memory each answer separate deployment questions.
+
+MagicQuant's component workflow asks how much this table can shrink while keeping its behavior close to BF16. It uses matching model pairs so the table is the only change. Once a representation qualifies, all competing recipes use the exact same table. That makes comparisons about the surrounding weights fair, including comparisons with locally rebuilt recipes learned from an external provider. The original BF16 model stays available as the overall quality reference. [Methods and current evidence](../wiki/qualified-components.md).
+
 ## What's supported versus what's being researched?
 
 | Capability | Current status on main |

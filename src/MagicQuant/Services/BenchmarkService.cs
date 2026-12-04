@@ -1558,7 +1558,7 @@ public class BenchmarkService
 
     internal async Task<BenchmarkResult> RunQualifiedCandidateBenchmarkAsync(
         HybridQuant quant, string modelPath, string benchDir, string referenceLogitsDirectory,
-        string corpusPath, int tokenTarget)
+        string corpusPath, int tokenTarget, string qualifiedPayloadIdentity)
     {
         EnsureQualifiedCandidateBenchmarkRoute();
         Directory.CreateDirectory(benchDir);
@@ -1568,7 +1568,7 @@ public class BenchmarkService
             throw new InvalidOperationException("A qualified candidate comparison needs a matched numerical reference.");
 
         var evidence = await PrepareBenchmarkEvidenceAsync(quant, modelPath, benchDir, referenceLogitsDirectory,
-            domains, tokenTarget, saveLogits: false, allowIndependentGpuTopology: false, corpus);
+            domains, tokenTarget, saveLogits: false, allowIndependentGpuTopology: false, corpus, qualifiedPayloadIdentity);
         return await RunAllBenchmarksTransientAsync(quant, modelPath, benchDir, tokenTarget, referenceLogitsDirectory,
             saveLogits: false, domains, requireKld: true, allowIndependentGpuTopology: false, evidence,
             forceRebenchmark: true, corpus);
@@ -2080,7 +2080,7 @@ public class BenchmarkService
     private async Task<BenchmarkEvidenceManifest> PrepareBenchmarkEvidenceAsync(
         HybridQuant quant, string modelPath, string benchDir, string? logitsDir,
         IReadOnlyCollection<string> domains, int tokenTarget, bool saveLogits, bool allowIndependentGpuTopology,
-        IReadOnlyDictionary<string, string>? corpusOverrides)
+        IReadOnlyDictionary<string, string>? corpusOverrides, string? qualifiedPayloadIdentity = null)
     {
         string corpusRoot = Path.Combine(Path.GetDirectoryName(benchDir)!, "_ppl_corpora");
         Directory.CreateDirectory(corpusRoot);
@@ -2093,7 +2093,7 @@ public class BenchmarkService
                 await PreparePplCorpusAsync(domain, corpus, tokenTarget);
         }
         return await BenchmarkEvidenceService.CreateAsync(quant, modelPath, benchDir, logitsDir, domains,
-            tokenTarget, saveLogits, allowIndependentGpuTopology, MagicQuant.Runtime.RunCancellation.Token, corpusOverrides);
+            tokenTarget, saveLogits, allowIndependentGpuTopology, MagicQuant.Runtime.RunCancellation.Token, corpusOverrides, qualifiedPayloadIdentity);
     }
 
     private bool TryReadExistingLlamaBenchLog(string logPath, out LlamaBenchMetrics metrics)

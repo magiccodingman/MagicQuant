@@ -72,3 +72,7 @@ The host returns `0` on normal completion/help, `2` for an unknown command, `130
 Use `--check-config` on a normal command to validate local inputs without running it.
 Use `--strict-config` to reject unknown/inactive YAML settings rather than warning.
 See [testing](testing.md) for the opt-in real-model workflow.
+
+## Qualified-candidate rehearsal
+
+Set `qualified_rehearsal` in a pipeline profile to measure one candidate and produce retained benchmark, footprint, and frontier records. Use strict `--check-config` to validate the profile and required paths before runtime setup. Execution needs an existing compatible device plan, reference evidence and confirmed component manifest. When using imatrix it also needs compatible existing calibration. The command releases the scratch model after the measurement. [Configuration](configuration.md#bounded-qualified-candidate-rehearsal).

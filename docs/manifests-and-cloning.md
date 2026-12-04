@@ -124,3 +124,9 @@ You can upload that new export layout to your own Hugging Face model repository.
 | Tensor mismatch | Verify source/target model compatibility before considering subset overrides. |
 | Missing imatrix or unsupported quant type | Check target calibration settings and the installed llama.cpp version. |
 | Unexpected copied source metrics | Compare the fresh `magicquant.clone-benchmarks.json`; archived discovery reports belong to the source. |
+
+## Component-aware cloning
+
+A clone manifest can carry an artifact-level `componentQualification` receipt. Use `--qualified-component-gguf` with a local carrier containing the exact qualified payloads. The original authoritative checkpoint, complete tensor map, companion options, and component byte identities must agree. This preserves the reference model's numerical authority and the common component used in the original normalized comparison. The generated clone card reports serialized bytes excluding the verified component alongside the total download size.
+
+A recipe can be meaningful on another compatible model. Transferring numerical payloads requires the same authoritative checkpoint and valid qualification. Preserve original donor assignments separately from any derived normalized recipe. [Configuration](configuration.md#reconstructing-a-qualified-component-from-a-clone-manifest) · [Component methodology](../wiki/qualified-components.md).

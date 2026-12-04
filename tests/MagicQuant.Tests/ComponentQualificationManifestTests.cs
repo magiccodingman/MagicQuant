@@ -189,6 +189,7 @@ public sealed class ComponentQualificationManifestTests
                 {
                     ModelSha256 = new(name[0], 64), RecipeHash = new('a', 64),
                     NativeSourceSha256 = NativeHash, EvaluatorHash = "evaluator", ExecutionPolicyHash = "route",
+                    QualifiedPayloadIdentity = QualifiedCloneRequest.Identity(qualification),
                     TokenTarget = 256, CompareLogits = true,
                     Domains = new()
                     {
@@ -229,6 +230,24 @@ public sealed class ComponentQualificationManifestTests
         {
             Directory.Delete(root, true);
         }
+    }
+
+    [Fact]
+    public void Normalized_recipe_scope_cannot_reuse_original_external_comparison()
+    {
+        string originalHash = new('a', 64);
+        var original = new BenchmarkEvidenceManifest { RecipeHash = originalHash, ModelSha256 = new('b', 64) };
+        original.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(original);
+        string payload = QualifiedCloneRequest.Identity(Create());
+        var normalized = new BenchmarkEvidenceManifest
+        {
+            RecipeHash = BenchmarkEvidenceService.BindQualifiedRecipe(originalHash, payload),
+            QualifiedPayloadIdentity = payload
+        };
+
+        Assert.Equal(originalHash, BenchmarkEvidenceService.BindQualifiedRecipe(originalHash, null));
+        Assert.False(BenchmarkEvidenceService.IsCompatible(original, normalized));
+        Assert.NotEqual(normalized.RecipeHash, BenchmarkEvidenceService.BindQualifiedRecipe(originalHash, new string('c', 64)));
     }
 
     private static ComponentQualificationManifest Create()

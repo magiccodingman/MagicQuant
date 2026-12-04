@@ -17,6 +17,8 @@ New to MagicQuant? Start with [Understanding MagicQuant](understanding-magicquan
 
 ## Understand the science
 
+- [Independent components](../wiki/qualified-components.md) explains qualification, resource accounting, and fair external comparisons.
+
 You don't need to read the research before using the CLI. When you want to understand why the engine makes particular decisions, the [technical and research wiki](../wiki/index.md) explains the methods. The [campaign research index](research/README.md) goes deeper into exact experiments, measured results, mechanism rationale, negative findings and open questions.
 
 ## Develop or maintain MagicQuant

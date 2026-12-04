@@ -26,9 +26,10 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
         using var cancellationScope = RunCancellation.Use(linked.Token);
         var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
         string directory = Path.Combine(Path.GetFullPath(evidenceRoot), objective.Identity, Guid.NewGuid().ToString("N"));
+        string payloadIdentity = QualifiedCloneRequest.Identity(qualification);
         await BenchmarkEvidenceService.CreateAsync(quant, string.Empty, directory, referenceLogitsDirectory,
             ["general"], tokenTarget, allowIndependentGpuTopology: false, ct: linked.Token,
-            corpusOverrides: new Dictionary<string, string> { ["general"] = corpusPath });
+            corpusOverrides: new Dictionary<string, string> { ["general"] = corpusPath }, qualifiedPayloadIdentity: payloadIdentity);
 
         var (lease, footprint) = await quantizer.BuildQualifiedCandidateLeaseAsync(
             quant, componentPath, qualification, maximumArtifactBytes, linked.Token);
@@ -38,7 +39,7 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
 
         string artifactSha256 = await BenchmarkEvidenceService.HashFileAsync(lease.GgufPath, linked.Token);
         var result = await benchmarker.RunQualifiedCandidateBenchmarkAsync(
-            quant, lease.GgufPath, directory, referenceLogitsDirectory, corpusPath, tokenTarget);
+            quant, lease.GgufPath, directory, referenceLogitsDirectory, corpusPath, tokenTarget, payloadIdentity);
         var evidence = result.Evidence ?? throw new InvalidDataException("Qualified candidate benchmark lacks numerical evidence.");
         objective.ValidateAuthoritativeSource(evidence.NativeSourceSha256);
         if (!string.Equals(evidence.ModelSha256, artifactSha256, StringComparison.Ordinal) ||
@@ -48,7 +49,7 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
         string metricsHash = await BenchmarkEvidenceService.HashFileAsync(
             Path.Combine(directory, QualifiedRehearsalArchive.MetricsFile), linked.Token);
         var receipt = new QualifiedSampleReceipt(1, lease.LeaseId, objective.Identity,
-            QualifiedCloneRequest.Identity(qualification), evidence.IdentityHash, evidence.ModelSha256, metricsHash,
+            payloadIdentity, evidence.IdentityHash, evidence.ModelSha256, metricsHash,
             quant.BaseQuant.Names[0], TensorConfigIdentity.ToKey((TensorConfig)quant),
             evidence.ImatrixApplied ? await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync(linked.Token) : null,
             footprint.SerializedBytes, footprint.ExcludedComponentBytes, footprint.OptimizationBytes,

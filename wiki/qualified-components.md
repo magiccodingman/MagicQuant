@@ -1,0 +1,61 @@
+# Independently qualified components and resource-aware discovery
+
+Some model components warrant their own controlled comparison. Qwen4's Engram lookup table can account for many gigabytes of a download. Under the tested lazy-loading policy, llama.cpp mapped it on the host and allocated the same GPU weight buffer for two very different table sizes. Component qualification asks how much table storage can shrink within a strict fidelity envelope. Main-model discovery then compares the surrounding weights with that component held fixed.
+
+The current draft supports bounded rehearsals and source-bound cloning. Full resource-aware production discovery and a release-qualified Qwen4 profile remain open.
+
+## Keep the model identities separate
+
+| Model or component | Role |
+| --- | --- |
+| Original authoritative BF16 model and Engram | The numerical source for construction and the overall fidelity reference. |
+| Matched BF16 Engram control | A particular trunk with the authoritative BF16 table. Compare a table candidate to this artifact with all other bytes held fixed. |
+| Selected qualified Engram payload | Exact encoded bytes held common across normalized baselines after confirmation. |
+| Contextual discovery carriers | Distinct main-model compression settings for isolation and prediction. Each carries the same selected payload during normalized discovery. |
+| Original external-derived reconstructions | Local rebuilds of a provider's original tensor assignments, including its original table type. These remain separate historical comparisons. |
+
+Identify the component by source checkpoint, tensor name and shape, type, payload digest, and companion options. For Qwen4 the table is `per_layer_token_embd.weight` with shape 128 × 160,003,584. PLE projections and normalization have distinct roles and need their own placement and sensitivity evidence.
+
+## Qualify before optimizing size
+
+Build pairs with a byte-identical trunk. Match the rendered input, ordered token IDs, evaluated positions, chunk boundaries, evaluator version, and numerical execution route. Repeat the same-artifact control to estimate resolution. Before independent confirmation, specify the required contexts and domains, tail and mean fidelity limits, practical checks, and how to handle outliers. Keep the development observations separate from held-out results.
+
+Choose the smallest actual payload that meets every required limit. Keep authoritative BF16 as the conservative control until the evidence supports a compressed representation. A byte saving never compensates for exceeding the fidelity envelope. Nominal format names do not prove monotonic quality.
+
+## Name the reference with every comparison
+
+1. **Absolute fidelity.** Measure KLD against the original authoritative BF16 model.
+2. **Component-local fidelity.** Measure KLD directly against the identical trunk containing authoritative BF16 Engram. This isolates the table change in that context.
+3. **Normalized main-model fidelity.** Compare trunk compression to a high-precision trunk carrying the selected exact Engram payload. Keep the original BF16 comparison alongside it.
+4. **Contextual isolation and prediction.** Identify the measured carrier, changed tensor group, fixed payload, and exact evaluation. Use this evidence to predict or validate discovery trade-offs within its qualified scope.
+
+A difference between two absolute KLD values does not establish direct component-local divergence. Record mean and tail KLD together. Report perplexity and practical behavior as separate observations, with their own controls.
+
+## Preserve donor recipes before normalizing them
+
+Extract original tensor assignments and preserve the provider attribution, source artifact identity, and original Engram type. A recipe family can describe the carrier even when the actual table uses another quantization. A component-only donor can suggest a table representation without entering the main discovery space.
+
+Normalize the competing reconstructions around the same exact qualified table. Use authoritative original weights for mutable tensors and preserve source-immutable payloads. Keep normalized identities separate from original artifacts and their local reconstructions. An improvement from normalizing the table must not be attributed to main-model discovery.
+
+Historical scores remain useful for understanding the original assignments. Reuse for a normalized candidate requires compatible physical construction, table payload, reference, corpus, and numerical execution. A nominal quantization label or matching tensor map alone does not identify an encoded artifact.
+
+## Separate storage, optimization, and runtime memory
+
+- **Total GGUF bytes** measure the download, including format overhead and every serialized component.
+- **Engram bytes** measure the encoded table payload.
+- **Other model bytes** measure the remaining payload. The current component-excluded serialized objective also includes header and alignment overhead.
+- **Observed runtime memory** measures placement and allocations for a specified context, batch, backend, and offload route. Device weights, KV/state, compute buffers, mapped ranges, resident host pages, and storage reads are separate facts.
+
+A fixed payload cancels out of absolute size differences. Percentage limits and relative resource budgets still need an explicit denominator. Physical GPU fit requires runtime evidence and depends on which of the remaining weights are actually offloaded.
+
+## Revisit calibration when the selected payload changes
+
+The pinned collector samples inputs to downstream matrix multiplication, including routed expert operations. It does not collect the lookup table's selected rows through Engram's row-read operation. Changing Engram can still perturb activations and routing that the imatrix records downstream.
+
+Retain the original BF16 matrix as a reference and recovery artifact. If exact BF16 Engram and the calibration protocol remain the same, there is no component-driven reason to rebuild. For a different qualified payload, compare calibration stats from matched high-precision trunks with identical token streams and then test identical main-model quantization maps with the original and remeasured matrices. Use the same fixed table and held-out evaluation across the paired builds. [Calibration guidance](docs/Imatrix-Dataset.md).
+
+## Preserve numerical authority in clones
+
+A conventional clone transfers tensor assignments. A qualified clone additionally verifies the source checkpoint, exact selected payload, compatible tensor map, and companion options against a local carrier. This recovers the common component used in the normalized comparison. Rebuild from the authoritative source for all mutable tensors and verify the emitted artifact before benchmarking. A different checkpoint needs its own source-bound component qualification.
+
+For the workflow and evidence boundaries, see the [configuration](../docs/configuration.md#bounded-qualified-candidate-rehearsal), [learning guide](docs/Learning-From-Existing-Quantizations.md), and [clone guide](../docs/manifests-and-cloning.md). The [Qwen4 research record](../docs/research/qualified-components.md) preserves measurements, controls, and outstanding gates.
