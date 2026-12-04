@@ -386,6 +386,10 @@ base_quant_exceptions:
     - "^per_layer_token_embd\\.weight$"
     - "^rope_freqs\\.weight$"
 
+    # Qwen4 recurrent and PLE helpers inherit the carrier in the runtime registry.
+    - "^blk\\.[0-9]+\\.ssm_beta_alpha\\.weight$"
+    - "^blk\\.[0-9]+\\.ple_conv1d\\.weight$"
+
     # Qwen4 hyper-connection helpers stay under the carrier's base recipe.
     - "^blk\\.[0-9]+\\.hc_(?:attn|ffn)_(?:down_inject|up)\\.weight$"
     - "^output_hc_(?:down|up)\\.weight$"

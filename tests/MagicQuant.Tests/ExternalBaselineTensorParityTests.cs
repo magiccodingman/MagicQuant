@@ -11,6 +11,9 @@ public class ExternalBaselineTensorParityTests
     [Fact]
     public void Qwen4FusedAttentionAndHyperConnectionsHaveExplicitGrouping()
     {
+        Assert.True(TReg.IsBaseQuantException("blk.0.ssm_beta_alpha.weight"));
+        Assert.True(TReg.IsBaseQuantException("blk.1.ple_conv1d.weight"));
+
         const string fusedAttention = "blk.3.attn_qkv_gate.weight";
         string[] helpers =
         [
