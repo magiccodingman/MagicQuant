@@ -42,6 +42,7 @@ public sealed class RuntimeQualifiedRehearsalConfig
     public string CorpusPath { get; set; } = string.Empty;
     public string ReferenceLogitsDirectory { get; set; } = string.Empty;
     public long MaximumArtifactBytes { get; set; }
+    public long? MaximumOptimizationBytes { get; set; }
     public int TokenTarget { get; set; }
 }
 

@@ -50,8 +50,9 @@ public static class CommandPreflight
             foreach (string name in new[] { "kld_logits_general.bin", "kld_logits_general.evidence.json" })
                 if (!File.Exists(Path.Combine(rehearsal.ReferenceLogitsDirectory, name)))
                     throw new FileNotFoundException("qualified_rehearsal requires general reference logits and their evidence sidecar.", name);
-            if (ComponentQualificationManifest.Read(File.ReadAllText(rehearsal.QualificationPath)).SelectedPayload == null)
-                throw new InvalidDataException("qualified_rehearsal requires a confirmed component qualification.");
+            var qualification = ComponentQualificationManifest.Read(File.ReadAllText(rehearsal.QualificationPath));
+            var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
+            _ = objective.ResolveSerializedCeiling(rehearsal.MaximumArtifactBytes, rehearsal.MaximumOptimizationBytes);
         }
         if (command.Equals("initialize-llama-cpp", StringComparison.OrdinalIgnoreCase)) return;
         string model = config.Paths.ModelDir ?? "";

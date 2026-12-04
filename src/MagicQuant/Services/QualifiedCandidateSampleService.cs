@@ -29,7 +29,8 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
     internal async Task<BenchmarkResult> RunAsync(
         HybridQuant quant, ComponentQualificationManifest qualification, string componentPath,
         string evidenceRoot, string corpusPath, string referenceLogitsDirectory,
-        long maximumArtifactBytes, int tokenTarget, CancellationToken cancellationToken, ExternalComponentRecipe? donor = null)
+        long maximumArtifactBytes, int tokenTarget, CancellationToken cancellationToken, ExternalComponentRecipe? donor = null,
+        long? maximumOptimizationBytes = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tokenTarget);
         if (quant.BaseQuant.IsExternalRepositoryBaseline || quant.Tensors.Count > 1 ||
@@ -46,6 +47,7 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, RunCancellation.Token);
         using var cancellationScope = RunCancellation.Use(linked.Token);
         var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
+        long serializedCeiling = objective.ResolveSerializedCeiling(maximumArtifactBytes, maximumOptimizationBytes);
         string directory = Path.Combine(Path.GetFullPath(evidenceRoot), objective.Identity, Guid.NewGuid().ToString("N"));
         string payloadIdentity = QualifiedCloneRequest.Identity(qualification);
         var prerequisites = await BenchmarkEvidenceService.CreateAsync(quant, string.Empty, directory, referenceLogitsDirectory,
@@ -55,7 +57,7 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
         await BenchmarkService.ResolveQualifiedReferenceOffloadAsync(prerequisites, referenceLogitsDirectory, linked.Token);
 
         var (lease, footprint, recipe) = await quantizer.BuildQualifiedRehearsalLeaseAsync(
-            quant, componentPath, qualification, maximumArtifactBytes, donor, linked.Token);
+            quant, componentPath, qualification, serializedCeiling, donor, linked.Token);
         await using var artifactLifetime = lease;
         if (PathSafety.Contains(lease.LeaseDirectory, directory))
             throw new InvalidOperationException("Qualified measurements must be retained outside the candidate lease.");
@@ -87,7 +89,7 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
             footprint.SerializedBytes, footprint.ExcludedComponentBytes, footprint.OptimizationBytes,
             footprint.NonComponentTensorPayloadBytes, footprint.SerializedOverheadBytes, recipe?.Identity,
             donor == null ? null : BenchmarkEvidenceService.HashJson(donor),
-            restoration?.TGroup.Name, restoration?.ExactTensorScheme?.Names[0], placementHash);
+            restoration?.TGroup.Name, restoration?.ExactTensorScheme?.Names[0], placementHash, maximumArtifactBytes, maximumOptimizationBytes);
         if (recipe != null)
         {
             await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.OriginalRecipeFile), donor!, linked.Token);

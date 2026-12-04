@@ -13,7 +13,8 @@ internal sealed record QualifiedSampleReceipt(
     long SerializedBytes, long ExcludedComponentBytes, long OptimizationBytes,
     long? NonComponentTensorPayloadBytes, long? SerializedOverheadBytes,
     string? NormalizedRecipeIdentity = null, string? OriginalRecipeHash = null,
-    string? RestoredGroup = null, string? RestoredScheme = null, string? PlacementReceiptSha256 = null);
+    string? RestoredGroup = null, string? RestoredScheme = null, string? PlacementReceiptSha256 = null,
+    long? MaximumArtifactBytes = null, long? MaximumOptimizationBytes = null);
 
 internal sealed record QualifiedLoaderPlacementReceipt(
     string BenchmarkEvidenceIdentity, string ArtifactSha256, string LogSha256, int OffloadLayers, LoaderPlacement Observations);
@@ -206,7 +207,9 @@ internal static class QualifiedRehearsalArchive
             !BenchmarkEvidenceService.HasValidMetrics(result, ["general"], requireKld: true) ||
             !IsDigest(evidence.ModelSha256) || !IsDigest(evidence.RecipeHash) ||
             (evidence.ImatrixApplied ? !IsDigest(receipt.AppliedImatrixSha256) : receipt.AppliedImatrixSha256 != null) ||
-            receipt.SerializedBytes <= 0 || result.ModelSizeBytes != (ulong)receipt.SerializedBytes)
+            receipt.SerializedBytes <= 0 || result.ModelSizeBytes != (ulong)receipt.SerializedBytes ||
+            (receipt.MaximumArtifactBytes is long artifactLimit && artifactLimit < receipt.SerializedBytes) ||
+            (receipt.MaximumOptimizationBytes is long optimizationLimit && optimizationLimit < receipt.OptimizationBytes))
             throw new InvalidDataException("The retained benchmark and qualified footprint receipt do not agree.");
 
         if (receipt.PlacementReceiptSha256 is string placementHash)

@@ -162,6 +162,12 @@ public sealed class ComponentQualificationManifestTests
         var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, Create());
 
         Assert.Equal(103UL, objective.ApplyNormalizedGrowthLimit(100, 5));
+        Assert.Equal(94, objective.ResolveSerializedCeiling(100, 60));
+        Assert.Equal(100, objective.ResolveSerializedCeiling(100, 200));
+        Assert.Equal(100, objective.ResolveSerializedCeiling(100, null));
+        Assert.Equal(long.MaxValue, objective.ResolveSerializedCeiling(long.MaxValue, long.MaxValue));
+        Assert.Throws<InvalidDataException>(() => objective.ResolveSerializedCeiling(34, 60));
+        Assert.Throws<ArgumentOutOfRangeException>(() => objective.ResolveSerializedCeiling(100, 0));
         Assert.Equal(105UL, DiscoveryResourceObjective.ApplySerializedGrowthLimit(100, 5));
         Assert.Equal(100UL, objective.ApplyNormalizedGrowthLimit(100, 0));
         Assert.Equal(ulong.MaxValue, objective.ApplyNormalizedGrowthLimit(ulong.MaxValue - 1, 5));
