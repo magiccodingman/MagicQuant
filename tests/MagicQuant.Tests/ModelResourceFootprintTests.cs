@@ -20,8 +20,9 @@ public sealed class ModelResourceFootprintTests
         var payload = new ProtectedTensor("Q8_0", "128,32", 80, new string('a', 64));
         var metadata = new GgufTensorReadResult
         {
+            TensorNames = ["table", "trunk"],
             ProtectedTensors = new() { ["table"] = payload },
-            TensorPayloadBytes = new() { ["table"] = 80 }
+            TensorPayloadBytes = new() { ["table"] = 80, ["trunk"] = 20 }
         };
         var policy = new Dictionary<string, ProtectedTensor> { ["table"] = payload };
         var baseline = ModelResourceFootprint.Measure(120, metadata, policy);
@@ -30,6 +31,8 @@ public sealed class ModelResourceFootprintTests
         Assert.Equal(10, baseline.OptimizationBytes - candidate.OptimizationBytes);
         Assert.Equal(0.25, (double)(baseline.OptimizationBytes - candidate.OptimizationBytes) / baseline.OptimizationBytes);
         Assert.Equal(110, candidate.SerializedBytes);
+        Assert.Equal(20, candidate.NonComponentTensorPayloadBytes);
+        Assert.Equal(10, candidate.SerializedOverheadBytes);
     }
 
     [Fact]

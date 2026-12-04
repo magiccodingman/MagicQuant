@@ -66,6 +66,7 @@ public sealed class QualifiedComponentArtifactSmokeTests
             Assert.Equal(new FileInfo(output).Length, footprint.SerializedBytes);
             Assert.Equal(tensor.ByteCount, footprint.ExcludedComponentBytes);
             Assert.Equal(footprint.SerializedBytes - tensor.ByteCount, footprint.OptimizationBytes);
+            Assert.Equal(footprint.OptimizationBytes, footprint.NonComponentTensorPayloadBytes + footprint.SerializedOverheadBytes);
             var emittedReceipt = ComponentQualificationManifest.Read(await File.ReadAllTextAsync(output + ".qualification.json"));
             Assert.Equal("fixture", emittedReceipt.SelectedConstructionIdentity);
         }

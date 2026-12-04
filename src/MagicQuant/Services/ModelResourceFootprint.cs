@@ -6,11 +6,15 @@ internal sealed record ModelResourceFootprint
     public long SerializedBytes { get; }
     public long ExcludedComponentBytes { get; }
     public long OptimizationBytes => SerializedBytes - ExcludedComponentBytes;
+    public long? NonComponentTensorPayloadBytes { get; }
+    public long? SerializedOverheadBytes { get; }
 
-    private ModelResourceFootprint(long serializedBytes, long excludedComponentBytes)
+    private ModelResourceFootprint(long serializedBytes, long excludedComponentBytes, long? tensorPayloadBytes)
     {
         SerializedBytes = serializedBytes;
         ExcludedComponentBytes = excludedComponentBytes;
+        NonComponentTensorPayloadBytes = tensorPayloadBytes - excludedComponentBytes;
+        SerializedOverheadBytes = serializedBytes - tensorPayloadBytes;
     }
 
     public static ModelResourceFootprint Measure(
@@ -19,8 +23,20 @@ internal sealed record ModelResourceFootprint
         IReadOnlyDictionary<string, ProtectedTensor> excludedTensors)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(serializedBytes);
+        long? tensorPayloadBytes = null;
+        if (metadata.TensorNames.Count > 0 &&
+            metadata.TensorNames.Count == metadata.TensorPayloadBytes.Count &&
+            metadata.TensorNames.ToHashSet(StringComparer.Ordinal).SetEquals(metadata.TensorPayloadBytes.Keys))
+        {
+            if (metadata.TensorPayloadBytes.Values.Any(length => length <= 0))
+                throw new InvalidDataException("Tensor payload inventory includes nonpositive lengths.");
+            tensorPayloadBytes = metadata.TensorPayloadBytes.Values.Sum();
+            if (tensorPayloadBytes > serializedBytes)
+                throw new InvalidDataException("Tensor payload inventory exceeds the serialized artifact.");
+        }
+
         if (excludedTensors.Count == 0)
-            return new ModelResourceFootprint(serializedBytes, 0);
+            return new ModelResourceFootprint(serializedBytes, 0, tensorPayloadBytes);
 
         long excludedBytes = 0;
         foreach (var (name, expected) in excludedTensors)
@@ -42,6 +58,6 @@ internal sealed record ModelResourceFootprint
         if (excludedBytes >= serializedBytes)
             throw new InvalidDataException("Excluded tensor payloads must occupy less than the serialized artifact.");
 
-        return new ModelResourceFootprint(serializedBytes, excludedBytes);
+        return new ModelResourceFootprint(serializedBytes, excludedBytes, tensorPayloadBytes);
     }
 }
