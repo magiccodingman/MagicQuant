@@ -1,0 +1,20 @@
+{
+  "scope": "native BF16 self comparison, existing logits",
+  "result": "watchdog stop before KLD result",
+  "exitCode": 75,
+  "gpu": "physical GPU 0 / PCI 0000:03:00.0",
+  "offloadLayers": 4,
+  "context": 256,
+  "weightAllocationMiB": 4217.3,
+  "mappedEngramMiB": 39063.38,
+  "startedUtc": "2026-12-04T22:43:02.473808+00:00",
+  "stoppedUtc": "2026-12-04T22:43:11.476252+00:00",
+  "availableHostMiBStart": 73229,
+  "availableHostMiBStop": 75955,
+  "memoryFullPressureStart": 0.69,
+  "memoryFullPressureStop": 7.95,
+  "minimumGpuFreeMiB": 22082,
+  "hostSwapoutPagesDuringWindow": 7806,
+  "scopeSwapLimitBytes": 0,
+  "newModelOrLogitsBytes": 0
+}
