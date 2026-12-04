@@ -8,6 +8,33 @@ namespace MagicQuant.Tests;
 public sealed class QualifiedComponentPayloadTests
 {
     [Fact]
+    public void Qualified_candidate_replaces_only_the_selected_tensor_override()
+    {
+        var tensor = new ProtectedTensor("Q8_0", "128,2", 272, new string('a', 64));
+        var metadata = new GgufTensorReadResult
+        {
+            TensorShapes = new() { ["embedding.weight"] = tensor.Shape }
+        };
+        var overrides = new List<QuantizationService.ConcreteTensorOverride>
+        {
+            new() { TensorName = "embedding.weight", SchemeName = "Q4_0" },
+            new() { TensorName = "other.embedding.weight", SchemeName = "Q4_0" }
+        };
+        var selected = new Dictionary<string, ProtectedTensor> { ["embedding.weight"] = tensor };
+
+        QuantizationService.ApplyQualifiedOverrides(selected, metadata, overrides);
+
+        Assert.Equal(2, overrides.Count);
+        Assert.Equal("embedding.weight", overrides[0].TensorName);
+        Assert.Equal("Q8_0", overrides[0].SchemeName);
+        Assert.True(overrides[0].RequiresExactName);
+        Assert.Equal("Q4_0", overrides[1].SchemeName);
+        metadata.ProtectedTensors.Add("embedding.weight", tensor);
+        Assert.Throws<InvalidDataException>(() =>
+            QuantizationService.ApplyQualifiedOverrides(selected, metadata, overrides));
+    }
+
+    [Fact]
     public async Task Insertion_changes_only_the_verified_tensor_region()
     {
         using var files = new TestFiles();

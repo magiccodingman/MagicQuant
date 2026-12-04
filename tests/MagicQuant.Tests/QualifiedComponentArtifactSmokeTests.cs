@@ -2,6 +2,7 @@ using MagicQuant.Configuration;
 using MagicQuant.Helpers;
 using MagicQuant.Services;
 using MQ.DB;
+using MQ.DB.Models;
 using Xunit;
 
 namespace MagicQuant.Tests;
@@ -79,14 +80,27 @@ public sealed class QualifiedComponentArtifactSmokeTests
             Assert.Equal(footprint.OptimizationBytes, footprint.NonComponentTensorPayloadBytes + footprint.SerializedOverheadBytes);
             var emittedReceipt = ComponentQualificationManifest.Read(await File.ReadAllTextAsync(output + ".qualification.json"));
             Assert.Equal("fixture", emittedReceipt.SelectedConstructionIdentity);
+            File.Delete(output);
+
+            string candidate = Path.Combine(root, "qualified-candidate.gguf");
+            var candidateFootprint = await quantizer.BuildQualifiedCandidateArtifactAsync(
+                HybridQuant.CreatePureBaseline(BaselineQuants.Q8_0), candidate, donorPath, qualification);
+            var candidateMetadata = await reader.ReadAsync(candidate, root, protectedNames: [name]);
+            Assert.Equal(tensor, candidateMetadata.ProtectedTensors[name]);
+            Assert.Contains(candidateMetadata.TensorTypes, pair => pair.Key != name && pair.Value == "Q8_0");
+            Assert.Equal(tensor.ByteCount, candidateFootprint.ExcludedComponentBytes);
+            Assert.Equal(new FileInfo(candidate).Length, candidateFootprint.SerializedBytes);
         }
         finally
         {
             Config.Load(previous);
             (Cache.ModelDirectory, Cache.ModelMagicQuantDirectory, Cache.MagicQuantDirectory, Cache.LlamaBin) = oldPaths;
-            string completedArtifact = Path.Combine(root, "normalized.gguf");
-            if (File.Exists(completedArtifact))
-                File.Delete(completedArtifact);
+            foreach (string name in new[] { "normalized.gguf", "qualified-candidate.gguf" })
+            {
+                string artifact = Path.Combine(root, name);
+                if (File.Exists(artifact))
+                    File.Delete(artifact);
+            }
         }
     }
 }
