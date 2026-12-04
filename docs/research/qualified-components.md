@@ -92,3 +92,7 @@ Retain the partial calibration without restarting it. Full campaign admissions r
 ## Remaining gates
 
 Independent development and confirmation, practical checks, placement and aggregate host/accelerator admission, per-artifact objective propagation, external donor learning in the ordinary workflow, end-to-end bounded rehearsal, generated component model cards, clone and restart qualification, and a validated publication profile remain open. The current state warrants a draft and further bounded qualification.
+
+## Qualified clone workflow integration
+
+The clone command now accepts an artifact-level `componentQualification` receipt and a locally supplied `--qualified-component-gguf`. It checks the authoritative checkpoint, complete exact tensor map, source ownership, carrier bytes and tensor options before cleaning the output directory. Clone reuse binds the selected payload digest to the request. An emitted or reused qualified artifact carries its qualification receipt and its generated clone card reports serialized bytes excluding the component. Existing manifests omit this opt-in. This integration has contract-level test coverage. A component-aware production discovery/export run and a real end-to-end clone through the new command still require rehearsal.

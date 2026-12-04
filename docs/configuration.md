@@ -132,3 +132,7 @@ The research command below uses a prepared GGUF solely for reference logits. Pro
 ```sh
 python scripts/score_reference.py /path/to/llama/bin reference.gguf corpus.txt new-evidence candidate.gguf
 ```
+
+### Reconstructing a qualified component from a clone manifest
+
+For clone manifests with an artifact-level `componentQualification` receipt, pass `--qualified-component-gguf` to `clone-repository-quants`. Supply a local GGUF carrying all declared component tensors and keep it outside the clone output directory. The command checks the authoritative checkpoint, complete tensor map, exact component bytes, companion tensor options, and source-immutable ownership. A normal exact-map clone can use a compatible architecture. This qualified transfer requires the original authoritative checkpoint. Use a MagicQuant version that supports component qualification to reconstruct these files.

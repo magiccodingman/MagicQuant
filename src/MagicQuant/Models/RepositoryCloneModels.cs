@@ -27,6 +27,9 @@ public sealed class MagicQuantCloneArtifact
     public bool IsHybrid { get; set; }
     public bool UsedImatrix { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public System.Text.Json.JsonElement? ComponentQualification { get; set; }
+
     public double? SourceKld { get; set; }
     public double? SourcePpl { get; set; }
     public double? SourcePplDeltaPercent { get; set; }

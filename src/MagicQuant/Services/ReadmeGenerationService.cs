@@ -109,6 +109,7 @@ public sealed class ReadmeGenerationService
                     Ppl = record.Ppl,
                     PplDeltaPercent = record.PplDeltaPercent,
                     SizeBytes = record.ActualSizeBytes,
+                    QualifiedComponentBytes = QualifiedCloneRequest.Read(artifact)?.SelectedPayload?.Tensors.Values.Sum(t => t.ByteCount),
                     DownloadTarget = MagicQuantManifestPathService.HuggingFaceGgufResolvePath(artifact.FileName)
                 };
             })
@@ -181,6 +182,25 @@ public sealed class ReadmeGenerationService
         sb.AppendLine();
         AppendDownloadTable(sb, rows);
         sb.AppendLine();
+
+        var qualifiedRows = rows.Where(row => row.QualifiedComponentBytes.HasValue).ToArray();
+        if (qualifiedRows.Length > 0)
+        {
+            sb.AppendLine("### Qualified component footprints");
+            sb.AppendLine();
+            sb.AppendLine("| Artifact | Qualified component bytes | GGUF bytes excluding component |");
+            sb.AppendLine("| --- | ---: | ---: |");
+            foreach (var row in qualifiedRows)
+            {
+                ulong component = checked((ulong)row.QualifiedComponentBytes!.Value);
+                if (component >= row.SizeBytes)
+                    throw new InvalidDataException("Qualified component byte count exceeds the clone artifact footprint.");
+                sb.AppendLine(FormattableString.Invariant($"| {row.NameCell} | {component:N0} | {row.SizeBytes - component:N0} |"));
+            }
+            sb.AppendLine();
+            sb.AppendLine("The component-excluded footprint includes GGUF metadata and padding. Runtime memory depends on placement and context.");
+            sb.AppendLine();
+        }
 
         //if (cloneContext == null)
         //{
@@ -716,6 +736,7 @@ public sealed class ReadmeGenerationService
         public double? Ppl { get; init; }
         public double? PplDeltaPercent { get; init; }
         public ulong SizeBytes { get; init; }
+        public long? QualifiedComponentBytes { get; init; }
         public string DownloadTarget { get; init; } = string.Empty;
     }
 

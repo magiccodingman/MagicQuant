@@ -145,8 +145,12 @@ public sealed class RepositoryCloneManifestService
             if (string.IsNullOrWhiteSpace(artifact.FileName))
                 throw new InvalidOperationException("Clone manifest artifact is missing fileName.");
 
+            PathSafety.ValidateFolderName(artifact.FileName, "Clone artifact fileName");
+
             if (!artifact.FileName.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"Clone manifest artifact fileName must end with .gguf: {artifact.FileName}");
+
+            _ = QualifiedCloneRequest.Read(artifact);
 
             if (artifact.TensorTypes.Count == 0)
                 throw new InvalidOperationException($"Clone manifest artifact '{artifact.FileName}' has no tensorTypes map.");

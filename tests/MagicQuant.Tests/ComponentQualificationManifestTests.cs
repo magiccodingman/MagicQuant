@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MagicQuant.Services;
+using MagicQuant.Models;
 using Xunit;
 
 namespace MagicQuant.Tests;
@@ -50,6 +51,35 @@ public sealed class ComponentQualificationManifestTests
         Assert.Equal(66, fixedComponent.Measure(100, metadata).OptimizationBytes);
         Assert.Equal(100, conventional.Measure(100, new()).OptimizationBytes);
         Assert.Throws<ArgumentOutOfRangeException>(() => fixedComponent.ProjectNormalizedEstimate(34));
+    }
+
+    [Fact]
+    public async Task Clone_binds_component_identity_and_reports_excluded_bytes()
+    {
+        var manifest = Create();
+        var artifact = new MagicQuantCloneArtifact
+        {
+            FileName = "qualified.gguf",
+            TensorTypes = new() { ["table"] = "Q8_0" },
+            ComponentQualification = JsonSerializer.Deserialize<JsonElement>(manifest.Write())
+        };
+        var parsed = QualifiedCloneRequest.Read(artifact);
+        Assert.Equal("legacy", QualifiedCloneRequest.Bind("legacy", null));
+        Assert.NotEqual("legacy", QualifiedCloneRequest.Bind("legacy", parsed));
+        string directory = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string card = await new ReadmeGenerationService().GenerateCloneAsync(directory,
+                "sample", "local map", false, [new() { ManifestArtifact = artifact, ActualSizeBytes = 100 }]);
+            Assert.Contains("| 34 | 66 |", await File.ReadAllTextAsync(card));
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+
+        artifact.TensorTypes["table"] = "BF16";
+        Assert.Throws<InvalidDataException>(() => QualifiedCloneRequest.Read(artifact));
     }
 
     private static ComponentQualificationManifest Create()

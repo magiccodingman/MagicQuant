@@ -47,6 +47,7 @@ public static class CliOptionValidator
         "architecture-family",
         "benchmark-corpus",
         "clone-json",
+        "qualified-component-gguf",
         "clone-repo",
         "config",
         "convert-script",
