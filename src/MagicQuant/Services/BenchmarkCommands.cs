@@ -6,17 +6,18 @@ namespace MagicQuant.Services;
 /// <summary>Native benchmark arguments, separated from scheduling and measured-truth persistence.</summary>
 internal static class BenchmarkCommands
 {
-    public static NativeCommand Bench(string executable, string model, bool gpu, int ngl, string tensorSplit)
+    public static NativeCommand Bench(string executable, string model, bool gpu, int ngl, string tensorSplit, string? lazyMode = null)
     {
         List<string> args = ["-m", model, "-p", "8", "-t", "16"];
         if (gpu) args.AddRange(["-ngl", ngl.ToString(CultureInfo.InvariantCulture), .. SplitArgs(tensorSplit)]);
         else args.AddRange(["-ngl", "0"]);
         args.AddRange(["-o", "md"]);
+        if (lazyMode != null) args.AddRange(["--lazy-mode", lazyMode]);
         return new NativeCommand(executable, args);
     }
 
     public static NativeCommand Perplexity(string executable, string model, string corpus, bool gpu,
-        int ngl, string tensorSplit, string? logitsFile = null, bool compareLogits = false)
+        int ngl, string tensorSplit, string? logitsFile = null, bool compareLogits = false, string? lazyMode = null)
     {
         List<string> args = ["-m", model, "-ngl", (gpu ? ngl : 0).ToString(CultureInfo.InvariantCulture)];
         if (gpu) args.AddRange(SplitArgs(tensorSplit));
@@ -26,8 +27,12 @@ internal static class BenchmarkCommands
             args.AddRange(["--kl-divergence-base", logitsFile]);
             if (compareLogits) args.Add("--kl-divergence");
         }
+        if (lazyMode != null) args.AddRange(["--lazy-mode", lazyMode]);
         return new NativeCommand(executable, args);
     }
+
+    internal static string WithPlacementIdentity(string identity, string? lazyMode) =>
+        lazyMode == null ? identity : $"{identity}|lazy-mode:{lazyMode}";
 
     // This fragment is emitted only by LlamaGpuArgumentBuilder (flag + numeric vector).
     private static string[] SplitArgs(string tensorSplit) => tensorSplit.Split(' ', StringSplitOptions.RemoveEmptyEntries);

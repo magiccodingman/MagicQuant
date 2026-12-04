@@ -15,6 +15,18 @@ public sealed class BenchmarkContractTests
         Assert.DoesNotContain("--kl-divergence", BenchmarkCommands.Perplexity("ppl", "model", "corpus", false, 32, "", "logits", false).Arguments);
     }
 
+    [Fact]
+    public void Explicit_lazy_mode_reaches_both_tools_and_has_a_separate_identity()
+    {
+        Assert.Equal(new[] { "--lazy-mode", "on" },
+            BenchmarkCommands.Bench("bench", "model", true, 12, "", lazyMode: "on").Arguments.TakeLast(2));
+        Assert.Equal(new[] { "--lazy-mode", "off" }, BenchmarkCommands.Perplexity(
+            "ppl", "model", "corpus", true, 12, "", lazyMode: "off").Arguments.TakeLast(2));
+        Assert.Equal("hardware", BenchmarkCommands.WithPlacementIdentity("hardware", null));
+        Assert.NotEqual(BenchmarkCommands.WithPlacementIdentity("hardware", "on"),
+            BenchmarkCommands.WithPlacementIdentity("hardware", "off"));
+    }
+
     [Theory]
     [InlineData("PPL = 12.5 +/- 0.2\nMean KLD: 1.2e-3", 12.5, 0.0012)]
     [InlineData("\u001b[32mMean PPL(Q) : 8.1 ± 0.1\u001b[0m\nKL-divergence = 0.02", 8.1, 0.02)]

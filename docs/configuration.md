@@ -46,6 +46,8 @@ Built-in `standard_baselines_mode` is `all`, `selected`, or `none`. `selected` u
 
 `hardware.benchmark_gpu_index` restricts measured benchmark slots to one backend device ordinal. For a GPU-0-only ROCm campaign, set it to `0` and also launch with `ROCR_VISIBLE_DEVICES=0 HIP_VISIBLE_DEVICES=0` to cover calibration and other native tools. Omit the setting to let MagicQuant discover shared and independent GPU slots.
 
+`hardware.benchmark_lazy_mode` optionally passes `--lazy-mode` to llama.cpp benchmark and GPU probe commands. Use quoted `"on"`, `"off"`, or `"auto"` with a runtime that supports the option. Omission leaves the runtime default in place and keeps existing evidence identities. Explicit values scope execution-plan caching and benchmark evidence. The setting requests a placement policy. Confirm actual buffer placement in runtime logs. Calibration placement is configured separately.
+
 Local imatrix datasets are identified by their contents as well as their path and split. Editing a JSON or JSONL dataset in place rebuilds its imatrix. A cached local imatrix created before dataset hashes were recorded also rebuilds once.
 
 ## Path contracts

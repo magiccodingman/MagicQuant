@@ -51,13 +51,18 @@ public class BenchmarkService
     private static readonly object SlotSync = new();
 
     private static BenchmarkExecutionPlan? _currentPlan;
+    private static string? _currentPlanLazyMode;
     private static string _currentPlanQuantizationKey = "Q8_0";
     private static GpuResourceScheduler _resourceScheduler = new();
 
     internal static string CurrentExecutionPlanFingerprint()
     {
         lock (SlotSync)
-            return _currentPlan == null ? "undiscovered" : _currentPlan.MeasurementFingerprint();
+        {
+            string? mode = Config.Current.Hardware.BenchmarkLazyMode;
+            string plan = _currentPlan == null || _currentPlanLazyMode != mode ? "undiscovered" : _currentPlan.MeasurementFingerprint();
+            return BenchmarkCommands.WithPlacementIdentity(plan, mode);
+        }
     }
 
     public int CurrentParallelSlotCount
@@ -138,6 +143,7 @@ public class BenchmarkService
 
         if (!forceRediscovery &&
             _currentPlan != null &&
+            _currentPlanLazyMode == Config.Current.Hardware.BenchmarkLazyMode &&
             string.Equals(_currentPlanQuantizationKey, normalizedQuantizationKey, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(_currentPlan.PlanModelPath, normalizedPath, StringComparison.OrdinalIgnoreCase))
         {
@@ -149,6 +155,7 @@ public class BenchmarkService
         {
             if (!forceRediscovery &&
                 _currentPlan != null &&
+                _currentPlanLazyMode == Config.Current.Hardware.BenchmarkLazyMode &&
                 string.Equals(_currentPlanQuantizationKey, normalizedQuantizationKey, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(_currentPlan.PlanModelPath, normalizedPath, StringComparison.OrdinalIgnoreCase))
             {
@@ -184,6 +191,7 @@ public class BenchmarkService
             lock (SlotSync)
             {
                 _currentPlan = plan;
+                _currentPlanLazyMode = Config.Current.Hardware.BenchmarkLazyMode;
                 _currentPlanQuantizationKey = normalizedQuantizationKey;
                 _resourceScheduler = new GpuResourceScheduler();
             }
@@ -280,6 +288,7 @@ public class BenchmarkService
         lock (SlotSync)
         {
             _currentPlan = plan;
+            _currentPlanLazyMode = Config.Current.Hardware.BenchmarkLazyMode;
             _currentPlanQuantizationKey = normalizedQuantizationKey;
             _resourceScheduler = new GpuResourceScheduler();
         }
@@ -738,7 +747,7 @@ public class BenchmarkService
             $"probe_ppl_{phase}_{slot.ProfileName}_gpu{devices}_ngl{fixedNgl}.log");
 
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
-            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli));
+            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), lazyMode: Config.Current.Hardware.BenchmarkLazyMode);
 
         var stopwatch = Stopwatch.StartNew();
         var result = await RunNativeCommandAsync(cmd, logFile, slot.BuildProcessEnv());
@@ -991,10 +1000,12 @@ public class BenchmarkService
                 $"llama:{BuildLlamaRuntimeFingerprint()}"
             });
 
+        if (Config.Current.Hardware.BenchmarkGpuIndex is int selectedIndex)
+            hardwareFingerprint += $"|benchmark-gpu:{selectedIndex}";
+        hardwareFingerprint = BenchmarkCommands.WithPlacementIdentity(hardwareFingerprint, Config.Current.Hardware.BenchmarkLazyMode);
+
         return new ExecutionPlanCacheKey(
-            Config.Current.Hardware.BenchmarkGpuIndex is int selectedIndex
-                ? $"{hardwareFingerprint}|benchmark-gpu:{selectedIndex}"
-                : hardwareFingerprint,
+            hardwareFingerprint,
             quantizedModelFingerprint,
             quantizationKey,
             discoveryTokenTarget,
@@ -1090,7 +1101,7 @@ public class BenchmarkService
             $"probe_llamabench_slot{slot.SlotId}_g{slot.DeviceCount}_ngl{fixedNgl}.md");
 
         var cmd = BenchmarkCommands.Bench(_bins.Bench, modelPath, slot.UsesGpu,
-            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.LlamaBench));
+            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.LlamaBench), lazyMode: Config.Current.Hardware.BenchmarkLazyMode);
 
         var result = await RunNativeCommandAsync(cmd, logFile, slot.BuildProcessEnv());
 
@@ -1120,7 +1131,7 @@ public class BenchmarkService
             $"probe_ppl_general_slot{slot.SlotId}_g{slot.DeviceCount}_ngl{fixedNgl}.log");
 
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
-            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli));
+            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), lazyMode: Config.Current.Hardware.BenchmarkLazyMode);
 
         var result = await RunNativeCommandAsync(cmd, logFile, slot.BuildProcessEnv());
 
@@ -2087,7 +2098,7 @@ public class BenchmarkService
         string logFile = Path.Combine(benchDir, "llamabench.md");
 
         var cmd = BenchmarkCommands.Bench(_bins.Bench, modelPath, slot.UsesGpu,
-            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.LlamaBench));
+            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.LlamaBench), lazyMode: Config.Current.Hardware.BenchmarkLazyMode);
 
         await RunFixedCommandWithRetryAsync(
             label: "llama-bench",
@@ -2139,7 +2150,7 @@ public class BenchmarkService
         }
 
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
-            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), logitsPath, expectKld);
+            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), logitsPath, expectKld, Config.Current.Hardware.BenchmarkLazyMode);
 
         await RunFixedCommandWithRetryAsync(
             label: $"perplexity-{domain}",
