@@ -20,7 +20,11 @@ internal static class MeasuredFrontierArchive
             .ToList();
 
     public static IReadOnlyList<BenchmarkSnapshotRecord> Frontier(IEnumerable<BenchmarkSnapshotRecord> snapshots) =>
-        new FinalRealBenchmarkEliminationService().Eliminate(Measurements(snapshots).ToList()).Survivors;
+        new FinalRealBenchmarkEliminationService().Eliminate(Measurements(snapshots)).Survivors;
+
+    internal static IReadOnlyList<BenchmarkSnapshotRecord> Frontier(
+        IEnumerable<BenchmarkSnapshotRecord> snapshots, MeasuredDiscoveryFootprints footprints) =>
+        new FinalRealBenchmarkEliminationService().Eliminate(Measurements(snapshots), footprints).Survivors;
 }
 
 internal sealed record ContextualEvidenceResolution(

@@ -93,6 +93,8 @@ public sealed class ReadmeGenerationService
             .Select(record =>
             {
                 var artifact = record.ManifestArtifact;
+                if ((QualifiedCloneRequest.Read(artifact) != null) != record.MeasuredComponentBytes.HasValue)
+                    throw new InvalidDataException("The clone card's measured component footprint does not match its manifest policy.");
                 string rawName = string.IsNullOrWhiteSpace(artifact.ShortName)
                     ? Path.GetFileNameWithoutExtension(artifact.FileName)
                     : artifact.ShortName;
@@ -109,7 +111,7 @@ public sealed class ReadmeGenerationService
                     Ppl = record.Ppl,
                     PplDeltaPercent = record.PplDeltaPercent,
                     SizeBytes = record.ActualSizeBytes,
-                    QualifiedComponentBytes = QualifiedCloneRequest.Read(artifact)?.SelectedPayload?.Tensors.Values.Sum(t => t.ByteCount),
+                    QualifiedComponentBytes = record.MeasuredComponentBytes,
                     DownloadTarget = MagicQuantManifestPathService.HuggingFaceGgufResolvePath(artifact.FileName)
                 };
             })
@@ -192,7 +194,7 @@ public sealed class ReadmeGenerationService
             sb.AppendLine("| --- | ---: | ---: |");
             foreach (var row in qualifiedRows)
             {
-                ulong component = checked((ulong)row.QualifiedComponentBytes!.Value);
+                ulong component = row.QualifiedComponentBytes!.Value;
                 if (component >= row.SizeBytes)
                     throw new InvalidDataException("Qualified component byte count exceeds the clone artifact footprint.");
                 sb.AppendLine(FormattableString.Invariant($"| {row.NameCell} | {component:N0} | {row.SizeBytes - component:N0} |"));
@@ -736,7 +738,7 @@ public sealed class ReadmeGenerationService
         public double? Ppl { get; init; }
         public double? PplDeltaPercent { get; init; }
         public ulong SizeBytes { get; init; }
-        public long? QualifiedComponentBytes { get; init; }
+        public ulong? QualifiedComponentBytes { get; init; }
         public string DownloadTarget { get; init; } = string.Empty;
     }
 

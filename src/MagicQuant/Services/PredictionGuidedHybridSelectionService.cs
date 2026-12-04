@@ -1006,7 +1006,7 @@ public sealed class PredictionGuidedHybridSelectionService
             }
 
             ulong realMin = lowerSizeHigherDamage.SizeBytes;
-            ulong realMax = AddPercent(realMin, Config.SelectionNearBaselineMaxSizeGrowthPercent);
+            ulong realMax = DiscoveryResourceObjective.ApplySerializedGrowthLimit(realMin, Config.SelectionNearBaselineMaxSizeGrowthPercent);
 
             if (realMax > upperSizeLowerDamage.SizeBytes)
                 realMax = upperSizeLowerDamage.SizeBytes;
@@ -1043,7 +1043,7 @@ public sealed class PredictionGuidedHybridSelectionService
             }
 
             ulong predictionMin = predictedLowerSizeHigherDamage.PredictedSizeBytes;
-            ulong predictionMax = AddPercent(predictionMin, Config.SelectionNearBaselineMaxSizeGrowthPercent);
+            ulong predictionMax = DiscoveryResourceObjective.ApplySerializedGrowthLimit(predictionMin, Config.SelectionNearBaselineMaxSizeGrowthPercent);
 
             if (predictionMax > predictedUpperSizeLowerDamage.PredictedSizeBytes)
                 predictionMax = predictedUpperSizeLowerDamage.PredictedSizeBytes;
@@ -3236,19 +3236,6 @@ public sealed class PredictionGuidedHybridSelectionService
         ulong min = Math.Max(firstMin, secondMin);
         ulong max = Math.Min(firstMax, secondMax);
         return max < min ? null : (min, max);
-    }
-
-    private static ulong AddPercent(ulong bytes, double percent)
-    {
-        if (percent <= 0d)
-            return bytes;
-
-        double multiplier = 1d + (percent / 100d);
-        double result = bytes * multiplier;
-        if (result >= ulong.MaxValue)
-            return ulong.MaxValue;
-
-        return (ulong)Math.Round(result, MidpointRounding.AwayFromZero);
     }
 
     private static ulong Distance(ulong left, ulong right) => left >= right ? left - right : right - left;

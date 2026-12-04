@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MagicQuant.Services;
 using MagicQuant.Models;
+using MQ.DB.Models;
 using Xunit;
 
 namespace MagicQuant.Tests;
@@ -43,6 +44,7 @@ public sealed class ComponentQualificationManifestTests
         var metadata = new GgufTensorReadResult
         {
             ProtectedTensors = new(manifest.SelectedPayload!.Tensors),
+            ProtectedOptions = manifest.SelectedPayload.TensorOptions,
             TensorPayloadBytes = new() { ["table"] = 34 }
         };
 
@@ -70,7 +72,7 @@ public sealed class ComponentQualificationManifestTests
         try
         {
             string card = await new ReadmeGenerationService().GenerateCloneAsync(directory,
-                "sample", "local map", false, [new() { ManifestArtifact = artifact, ActualSizeBytes = 100 }]);
+                "sample", "local map", false, [new() { ManifestArtifact = artifact, ActualSizeBytes = 100, MeasuredComponentBytes = 34 }]);
             Assert.Contains("| 34 | 66 |", await File.ReadAllTextAsync(card));
         }
         finally
@@ -80,6 +82,49 @@ public sealed class ComponentQualificationManifestTests
 
         artifact.TensorTypes["table"] = "BF16";
         Assert.Throws<InvalidDataException>(() => QualifiedCloneRequest.Read(artifact));
+    }
+
+    [Fact]
+    public void Reconciled_frontier_rejects_wrong_artifact_and_preserves_physical_bytes()
+    {
+        var manifest = Create();
+        var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, manifest);
+        var measurement = new MeasuredDiscoveryFootprints(objective);
+        var evidence = new BenchmarkEvidenceManifest
+        {
+            ModelSha256 = new string('f', 64),
+            NativeSourceSha256 = NativeHash
+        };
+        evidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(evidence);
+        var metadata = new GgufTensorReadResult
+        {
+            ProtectedTensors = new(manifest.SelectedPayload!.Tensors),
+            ProtectedOptions = manifest.SelectedPayload.TensorOptions,
+            TensorPayloadBytes = new() { ["table"] = 34 }
+        };
+        var quant = HybridQuant.CreatePureBaseline(BaselineQuants.Q8_0);
+        var snapshot = new BenchmarkSnapshotRecord
+        {
+            Config = (TensorConfig)quant, Quant = quant, SizeBytes = 100, Kld = 0.005, Ppl = 2,
+            EvidenceIdentityHash = evidence.IdentityHash
+        };
+
+        Assert.Throws<InvalidDataException>(() => MeasuredFrontierArchive.Frontier([snapshot], measurement));
+        Assert.Throws<InvalidDataException>(() => measurement.Add(evidence, NativeHash, 100, metadata));
+        measurement.Add(evidence, evidence.ModelSha256, 100, metadata);
+        Assert.Equal(66UL, measurement.GetOptimizationBytes(snapshot));
+        Assert.Equal(100UL, Assert.Single(MeasuredFrontierArchive.Frontier([snapshot], measurement)).SizeBytes);
+    }
+
+    [Fact]
+    public void Fixed_payload_does_not_inflate_percent_growth_allowance()
+    {
+        var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, Create());
+
+        Assert.Equal(103UL, objective.ApplyNormalizedGrowthLimit(100, 5));
+        Assert.Equal(105UL, DiscoveryResourceObjective.ApplySerializedGrowthLimit(100, 5));
+        Assert.Equal(100UL, objective.ApplyNormalizedGrowthLimit(100, 0));
+        Assert.Equal(ulong.MaxValue, objective.ApplyNormalizedGrowthLimit(ulong.MaxValue - 1, 5));
     }
 
     private static ComponentQualificationManifest Create()

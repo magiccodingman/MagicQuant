@@ -14,6 +14,7 @@ internal sealed class DiscoveryResourceObjective
 
     public DiscoveryResourceAxis Axis { get; }
     public string Identity { get; }
+    internal IReadOnlyCollection<string> ExcludedTensorNames => _component?.Tensors.Keys.ToArray() ?? [];
 
     public DiscoveryResourceObjective(DiscoveryResourceAxis axis, ComponentQualificationManifest? qualification = null)
     {
@@ -40,15 +41,45 @@ internal sealed class DiscoveryResourceObjective
         }
     }
 
-    public ModelResourceFootprint Measure(long serializedBytes, GgufTensorReadResult metadata) =>
-        ModelResourceFootprint.Measure(serializedBytes, metadata,
-            _component?.Tensors ?? EmptyComponent);
+    internal void ValidateAuthoritativeSource(string sourceSha256)
+    {
+        if (_component != null && !string.Equals(
+                _component.AuthoritativeSourceSha256, sourceSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The resource objective belongs to another authoritative checkpoint.");
+    }
+
+    public ModelResourceFootprint Measure(long serializedBytes, GgufTensorReadResult metadata)
+    {
+        if (_component != null && !System.Text.Json.JsonElement.DeepEquals(_component.TensorOptions, metadata.ProtectedOptions))
+            throw new InvalidDataException("The measured component options differ from the qualification receipt.");
+        return ModelResourceFootprint.Measure(serializedBytes, metadata, _component?.Tensors ?? EmptyComponent);
+    }
 
     public long ProjectNormalizedEstimate(long normalizedSerializedBytes)
     {
         if (normalizedSerializedBytes <= _excludedBytes)
             throw new ArgumentOutOfRangeException(nameof(normalizedSerializedBytes), "Size estimate must exceed the excluded bytes.");
         return normalizedSerializedBytes - _excludedBytes;
+    }
+
+    internal ulong ApplyNormalizedGrowthLimit(ulong normalizedSerializedBytes, double percent) =>
+        ApplyGrowthLimit(normalizedSerializedBytes, percent, checked((ulong)_excludedBytes));
+
+    internal static ulong ApplySerializedGrowthLimit(ulong serializedBytes, double percent) =>
+        ApplyGrowthLimit(serializedBytes, percent, 0);
+
+    private static ulong ApplyGrowthLimit(ulong serializedBytes, double percent, ulong excludedBytes)
+    {
+        if (excludedBytes > 0 && serializedBytes <= excludedBytes)
+            throw new ArgumentOutOfRangeException(nameof(serializedBytes), "Size estimate must exceed the excluded bytes.");
+        if (percent <= 0d)
+            return serializedBytes;
+
+        double limit = (serializedBytes - excludedBytes) * (1d + percent / 100d);
+        if (limit >= ulong.MaxValue - excludedBytes)
+            return ulong.MaxValue;
+
+        return (ulong)Math.Round(limit, MidpointRounding.AwayFromZero) + excludedBytes;
     }
 
     private static readonly IReadOnlyDictionary<string, ProtectedTensor> EmptyComponent =

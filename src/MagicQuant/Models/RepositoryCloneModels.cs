@@ -49,6 +49,8 @@ public sealed class CloneArtifactBuildRecord
     public MagicQuantCloneArtifact ManifestArtifact { get; init; } = default!;
     public string OutputPath { get; init; } = string.Empty;
     public ulong ActualSizeBytes { get; set; }
+    public ulong? MeasuredComponentBytes { get; init; }
+    public string? ResourceObjectiveIdentity { get; init; }
     public double? Kld { get; set; }
     public double? Ppl { get; set; }
     public double? PplDeltaPercent { get; set; }

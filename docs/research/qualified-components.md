@@ -96,3 +96,9 @@ Independent development and confirmation, practical checks, placement and aggreg
 ## Qualified clone workflow integration
 
 The clone command now accepts an artifact-level `componentQualification` receipt and a locally supplied `--qualified-component-gguf`. It checks the authoritative checkpoint, complete exact tensor map, source ownership, carrier bytes and tensor options before cleaning the output directory. Clone reuse binds the selected payload digest to the request. An emitted or reused qualified artifact carries its qualification receipt and its generated clone card reports serialized bytes excluding the component. Existing manifests omit this opt-in. This integration has contract-level test coverage. A component-aware production discovery/export run and a real end-to-end clone through the new command still require rehearsal.
+
+## Measured frontier and resource evidence binding
+
+A verified component footprint is bound to the same artifact hash and authoritative checkpoint as the numerical benchmark. An explicit resource-aware frontier rejects missing facts and retained size mismatches. Physical bytes stay on the original snapshot. A qualified clone's benchmark summary and card use a measured component footprint. Numerical benchmark identity stays independent of the derived resource objective.
+
+A translated growth-window calculation keeps predicted store bounds in serialized coordinates while applying a percentage to component-excluded bytes. For a 100-byte artifact with a 34-byte verified fixed component, a 5% growth allowance gives a serialized limit of 103 bytes rather than 105. Pure dominance and gaps measured as a fraction of total span are invariant for a common fixed byte offset. The main discovery command continues to use its existing size objective until normalized construction, compatible resource evidence and pruning are connected throughout the campaign.

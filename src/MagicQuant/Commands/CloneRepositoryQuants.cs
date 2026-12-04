@@ -372,12 +372,29 @@ public sealed class CloneRepositoryQuants : ICommand
                     corpusOverrides: corpusOverrides);
 
                 var general = bench.Perplexity.TryGetValue("general", out var ppl) ? ppl : null;
+                ulong? measuredComponentBytes = null;
+                string? resourceObjectiveIdentity = null;
+                if (qualification != null)
+                {
+                    var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
+                    var footprints = new MeasuredDiscoveryFootprints(objective);
+                    var footprint = await footprints.CaptureAsync(
+                        bench.Evidence ?? throw new InvalidDataException("The qualified clone has no numerical benchmark evidence."),
+                        outputFile, new GgufMetadataReader(pyManager), artifactBenchDir,
+                        MagicQuant.Runtime.RunCancellation.Token);
+                    if (bench.ModelSizeBytes != checked((ulong)footprint.SerializedBytes))
+                        throw new InvalidDataException("The qualified clone benchmark and artifact report different serialized sizes.");
+                    measuredComponentBytes = checked((ulong)footprint.ExcludedComponentBytes);
+                    resourceObjectiveIdentity = objective.Identity;
+                }
 
                 records.Add(new CloneArtifactBuildRecord
                 {
                     ManifestArtifact = artifact,
                     OutputPath = outputFile,
                     ActualSizeBytes = File.Exists(outputFile) ? (ulong)new FileInfo(outputFile).Length : 0UL,
+                    MeasuredComponentBytes = measuredComponentBytes,
+                    ResourceObjectiveIdentity = resourceObjectiveIdentity,
                     Kld = general?.Kld,
                     Ppl = general?.Ppl,
                     PplDeltaPercent = null,
@@ -960,6 +977,8 @@ public sealed class CloneRepositoryQuants : ICommand
                 Ppl = x.Ppl,
                 PplDeltaPercent = x.PplDeltaPercent,
                 SizeBytes = x.ActualSizeBytes,
+                MeasuredComponentBytes = x.MeasuredComponentBytes,
+                ResourceObjectiveIdentity = x.ResourceObjectiveIdentity,
                 SizeGB = x.ActualSizeBytes / 1000d / 1000d / 1000d,
                 SizeGiB = x.ActualSizeBytes / 1024d / 1024d / 1024d,
                 SourceKld = x.ManifestArtifact.SourceKld,
@@ -1104,6 +1123,10 @@ public sealed class CloneRepositoryQuants : ICommand
         public double? Ppl { get; set; }
         public double? PplDeltaPercent { get; set; }
         public ulong SizeBytes { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public ulong? MeasuredComponentBytes { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? ResourceObjectiveIdentity { get; set; }
         public double SizeGB { get; set; }
         public double SizeGiB { get; set; }
         public double? SourceKld { get; set; }
