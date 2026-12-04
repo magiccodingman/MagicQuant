@@ -20,7 +20,8 @@ internal sealed record ComponentFidelityObservation(
 internal sealed record ComponentFidelityAlternative(
     string ConstructionIdentity,
     long EncodedBytes,
-    IReadOnlyList<ComponentFidelityObservation> Confirmation);
+    IReadOnlyList<ComponentFidelityObservation> Confirmation,
+    string? PayloadIdentity = null);
 
 internal sealed record ComponentFidelityDecision(string ConstructionIdentity, string Disposition);
 
