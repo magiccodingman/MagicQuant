@@ -475,7 +475,8 @@ with open(args.out, 'w', encoding='utf-8') as f:
 
         string modelName = new DirectoryInfo(Cache.ModelDirectory!).Name;
         string torchType = (Cache.TorchType ?? Cache.MainTorchType.BF16).ToString();
-        string baseModelPath = Path.Combine(Cache.ModelMagicQuantDirectory!, "GGUF", $"{modelName}-{torchType}.gguf");
+        string baseModelPath = Config.Current.Source.GgufPath ??
+            Path.Combine(Cache.ModelMagicQuantDirectory!, "GGUF", $"{modelName}-{torchType}.gguf");
 
         if (!File.Exists(baseModelPath))
             throw new InvalidOperationException($"Base model GGUF is required before dataset-based imatrix build. Missing: {baseModelPath}");

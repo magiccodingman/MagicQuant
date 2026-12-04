@@ -20,6 +20,8 @@ Standard llama.cpp families and general research thresholds remain populated so 
 
 Confirmed-anomaly expansion defaults to built-in Q6_K/Q5_K candidates. Add exact external baseline names only after configuring that source. The [external-provider template](../examples/pipeline-external.yaml) shows this opt-in; it contains placeholders and must be edited before use. Existing explicit local campaign configs are not rewritten.
 
+A split Hugging Face baseline uses the exact first shard as its `file_name` and a full commit SHA as the repository revision. MagicQuant checks that all named shards exist at that revision, uses the Hugging Face cache for their downloads, and merges the complete artifact before the normal tensor-parity check. Build `llama-gguf-split` in the configured `llama_bin`. Allow temporary storage for a merged copy of the largest donor in the model's external baseline cache. The provider shards remain available in the Hugging Face cache.
+
 ## Main sections
 
 | Section | Responsibility |
