@@ -31,3 +31,5 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Qwen4 preliminary investigation](qwen4-preliminary.md) records checkpoint inventory, Engram precision, host residency and the bounded runtime qualification plan.
 
 - [Qwen4 checkpoint and resource reassessment](qwen4-resource-reassessment.md) records the campaign boundary, residency and objective audit, and the proposed fixed-component qualification.
+
+- [Independently qualified components mechanism audit](qualified-components-audit.md) maps discovery, placement, construction, and cloning integration.

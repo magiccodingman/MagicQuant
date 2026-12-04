@@ -1,6 +1,6 @@
 # Independently qualified components: mechanism audit
 
-**Status:** source audit only; no implementation or model work was performed for this ledger. The repository currently has useful building blocks for exact tensor maps, immutable-format preservation, measured artifact sizes, evidence identity, and cloning. It does not yet implement an independently qualified component policy, exact component payload assembly, a component qualification manifest, or resource-axis-aware discovery.
+**Status:** source audit and implementation checkpoint. Model experiments have a separate request ledger. The repository currently has useful building blocks for exact tensor maps, immutable-format preservation, measured artifact sizes, evidence identity, and cloning. It does not yet implement an independently qualified component policy, exact component payload assembly, a component qualification manifest, or resource-axis-aware discovery.
 
 **Scope:** assess current source behavior against the component-qualification initiative, using the Qwen4 Engram table as the concrete case. “Pending” means the initiative requires a design, implementation, regression, or empirical qualification that is not present in the inspected source. Historical observations and hypotheses are not treated as current measured qualification.
 
@@ -12,7 +12,7 @@
 | Discovery and recipe eligibility | Baseline definitions, learned external tensor maps, group eligibility, exact-map discovery, bounded selection. | **Partial:** external recipe learning and maps exist, but no separate component eligibility/qualification/normalization contract exists. Engram remains in BaseQuant in the historical Qwen4 audit. |
 | Hardware and placement | GPU planning, benchmark route selection, runtime evidence identity, actual benchmark telemetry. | **Partial:** general GPU planning exists; no component-specific host admission, lazy-map residency contract, or offloadable-weight accounting exists. |
 | Construction and preservation | Exact tensor map construction and source-format freezing. | **Partial:** exact qtype maps and immutable format protection exist; neither proves exact bytes for a separately qualified component copied into every candidate. |
-| Evidence and qualification | Benchmark identity manifests, hashes, measured outcomes, research record conventions. | **Partial:** compatible benchmark evidence is rigorously scoped, but no component qualification record or strict multi-context acceptance policy exists. |
+| Evidence and qualification | Benchmark identity manifests, hashes, measured outcomes, research record conventions. | **Partial:** compatible benchmark evidence is rigorously scoped, but a strict multi-context selection primitive exists, and production qualification records and evaluator plumbing remain pending. |
 | Clone and export | Clone schema carries exact per-tensor qtypes; clone rebuild reads emitted qtypes and rebenchmarks. | **Partial:** qtype reconstruction is supported; component identity, source payload identity, exact component-byte transfer, requalification-on-new-weights, and separate component manifest are absent. |
 
 ## Audit ledger
