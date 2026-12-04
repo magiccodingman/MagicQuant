@@ -13,7 +13,10 @@ internal sealed record QualifiedSampleReceipt(
     long SerializedBytes, long ExcludedComponentBytes, long OptimizationBytes,
     long? NonComponentTensorPayloadBytes, long? SerializedOverheadBytes,
     string? NormalizedRecipeIdentity = null, string? OriginalRecipeHash = null,
-    string? RestoredGroup = null, string? RestoredScheme = null);
+    string? RestoredGroup = null, string? RestoredScheme = null, string? PlacementReceiptSha256 = null);
+
+internal sealed record QualifiedLoaderPlacementReceipt(
+    string BenchmarkEvidenceIdentity, string ArtifactSha256, string LogSha256, int OffloadLayers, LoaderPlacement Observations);
 
 /// <summary>Replays comparable, retained measurements without reconstructing scratch artifacts.</summary>
 internal static class QualifiedRehearsalArchive
@@ -21,6 +24,8 @@ internal static class QualifiedRehearsalArchive
     internal const string ReceiptFile = "qualified-resource-footprint.json";
     internal const string OriginalRecipeFile = "original-external-recipe.json";
     internal const string NormalizedRecipeFile = "normalized-external-recipe.json";
+    internal const string PlacementFile = "qualified-loader-placement.json";
+    internal const string GeneralLogFile = "perplexity_general.log";
     internal const string MetricsFile = "bench_metrics.json";
 
     internal static async Task WriteFrontierAsync(
@@ -203,6 +208,18 @@ internal static class QualifiedRehearsalArchive
             (evidence.ImatrixApplied ? !IsDigest(receipt.AppliedImatrixSha256) : receipt.AppliedImatrixSha256 != null) ||
             receipt.SerializedBytes <= 0 || result.ModelSizeBytes != (ulong)receipt.SerializedBytes)
             throw new InvalidDataException("The retained benchmark and qualified footprint receipt do not agree.");
+
+        if (receipt.PlacementReceiptSha256 is string placementHash)
+        {
+            string placementPath = Path.Combine(directory, PlacementFile);
+            byte[] placementBytes = await File.ReadAllBytesAsync(placementPath, ct);
+            var placement = JsonSerializer.Deserialize<QualifiedLoaderPlacementReceipt>(placementBytes);
+            if (!string.Equals(placementHash, Convert.ToHexStringLower(SHA256.HashData(placementBytes)), StringComparison.Ordinal) ||
+                placement?.BenchmarkEvidenceIdentity != receipt.EvidenceIdentityHash ||
+                placement.ArtifactSha256 != receipt.ArtifactSha256 || placement.OffloadLayers != result.LlamaBench?.Ngl ||
+                placement.LogSha256 != await BenchmarkEvidenceService.HashFileAsync(Path.Combine(directory, GeneralLogFile), ct))
+                throw new InvalidDataException("The retained loader placement and benchmark evidence do not agree.");
+        }
 
         if ((receipt.RestoredGroup == null) != (receipt.RestoredScheme == null) ||
             (receipt.RestoredGroup != null && receipt.NormalizedRecipeIdentity != null))

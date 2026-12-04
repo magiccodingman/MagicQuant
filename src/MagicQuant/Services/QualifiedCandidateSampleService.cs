@@ -71,6 +71,15 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
 
         string metricsHash = await BenchmarkEvidenceService.HashFileAsync(
             Path.Combine(directory, QualifiedRehearsalArchive.MetricsFile), linked.Token);
+        string benchmarkLog = Path.Combine(directory, QualifiedRehearsalArchive.GeneralLogFile);
+        string placementPath = Path.Combine(directory, QualifiedRehearsalArchive.PlacementFile);
+        var placement = new QualifiedLoaderPlacementReceipt(evidence.IdentityHash, evidence.ModelSha256,
+            await BenchmarkEvidenceService.HashFileAsync(benchmarkLog, linked.Token),
+            result.LlamaBench!.Ngl ?? throw new InvalidDataException("Qualified benchmark has no GPU offload count."),
+            BenchmarkLogParser.ParseLoaderPlacement(File.ReadLines(benchmarkLog), objective.ExcludedTensorNames));
+        await BenchmarkEvidenceService.AtomicWriteAsync(placementPath, placement, linked.Token);
+        string placementHash = await BenchmarkEvidenceService.HashFileAsync(placementPath, linked.Token);
+
         var receipt = new QualifiedSampleReceipt(1, lease.LeaseId, objective.Identity,
             payloadIdentity, evidence.IdentityHash, evidence.ModelSha256, metricsHash,
             quant.BaseQuant.Names[0], TensorConfigIdentity.ToKey((TensorConfig)quant),
@@ -78,7 +87,7 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
             footprint.SerializedBytes, footprint.ExcludedComponentBytes, footprint.OptimizationBytes,
             footprint.NonComponentTensorPayloadBytes, footprint.SerializedOverheadBytes, recipe?.Identity,
             donor == null ? null : BenchmarkEvidenceService.HashJson(donor),
-            restoration?.TGroup.Name, restoration?.ExactTensorScheme?.Names[0]);
+            restoration?.TGroup.Name, restoration?.ExactTensorScheme?.Names[0], placementHash);
         if (recipe != null)
         {
             await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.OriginalRecipeFile), donor!, linked.Token);

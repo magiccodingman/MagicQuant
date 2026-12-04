@@ -164,3 +164,5 @@ The completed run also writes `qualified-frontier.json`. It combines retained me
 The retained frontier also reports the size-only bad-trade gate against the current measurement. It shows the percentage under total serialized bytes and under the component-excluded objective. These comparisons are diagnostic and apply no pruning.
 
 When two compatible stock carriers each have an unmodified measurement and a measurement with the same group restored, replay also reports cross-carrier transfer error. It applies one carrier's measured size and reference-KLD changes to the other carrier and checks the result against that carrier's measured restoration.
+
+Completed rehearsals also retain `qualified-loader-placement.json` with named component lazy-read observations and loader-reported model buffer sizes. The associated evaluator log is required to replay a measurement that has this receipt.

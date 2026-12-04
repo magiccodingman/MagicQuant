@@ -66,6 +66,28 @@ public static class BenchmarkLogParser
         return metrics;
     }
 
+    internal static LoaderPlacement ParseLoaderPlacement(IEnumerable<string> logLines, IReadOnlyCollection<string> tensors)
+    {
+        var lazy = new HashSet<string>(StringComparer.Ordinal);
+        var buffers = new List<LoaderModelBuffer>();
+        foreach (string line in logLines)
+        {
+            var named = Regex.Match(line, @"add: tensor (?<name>[^ ]+) [(]size = [^)]*[)] lazy read enabled",
+                RegexOptions.CultureInvariant);
+            if (named.Success && tensors.Contains(named.Groups["name"].Value, StringComparer.Ordinal))
+                lazy.Add(named.Groups["name"].Value);
+
+            var buffer = Regex.Match(line, @"load_tensors:\s+(?<name>\S+) model buffer size\s*=\s*(?<number>[0-9]+(?:[.][0-9]+)?) MiB",
+                RegexOptions.CultureInvariant);
+            if (buffer.Success && double.TryParse(buffer.Groups["number"].Value, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out double mib) && double.IsFinite(mib))
+                buffers.Add(new(buffer.Groups["name"].Value, mib));
+        }
+
+        return new(tensors.Order(StringComparer.Ordinal).ToDictionary(
+            name => name, name => lazy.Contains(name) ? "lazy-read-reported" : "unobserved", StringComparer.Ordinal), buffers);
+    }
+
     internal static int? ReadActualOffloadLayers(IEnumerable<string> logLines)
     {
         int? layers = null;
@@ -128,3 +150,7 @@ public static class BenchmarkLogParser
 
     public static string StripAnsi(string text) => Regex.Replace(text, @"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])", "");
 }
+
+internal sealed record LoaderModelBuffer(string Name, double MiB);
+
+internal sealed record LoaderPlacement(IReadOnlyDictionary<string, string> Components, IReadOnlyList<LoaderModelBuffer> ModelBuffers);

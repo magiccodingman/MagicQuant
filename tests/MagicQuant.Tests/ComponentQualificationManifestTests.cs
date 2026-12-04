@@ -236,11 +236,33 @@ public sealed class ComponentQualificationManifestTests
                     Evidence = evidence, ModelSizeBytes = bytes, LlamaBench = new() { Ngl = ngl },
                     Perplexity = new() { ["general"] = new() { Ppl = 2, Kld = kld } }
                 });
+                string? placementHash = null;
+                if (external)
+                {
+                    string log = Path.Combine(directory, QualifiedRehearsalArchive.GeneralLogFile);
+                    string[] lines =
+                    [
+                        "I add: tensor table (size = 0 MiB) lazy read enabled",
+                        "I add: tensor other (size = 0 MiB) lazy read enabled",
+                        "I load_tensors: ROCm0 model buffer size = 2.50 MiB"
+                    ];
+                    await File.WriteAllLinesAsync(log, lines);
+                    var observations = BenchmarkLogParser.ParseLoaderPlacement(lines, ["table", "unknown"]);
+                    Assert.Equal("lazy-read-reported", observations.Components["table"]);
+                    Assert.Equal("unobserved", observations.Components["unknown"]);
+                    Assert.False(observations.Components.ContainsKey("other"));
+                    Assert.Equal(new LoaderModelBuffer("ROCm0", 2.5), Assert.Single(observations.ModelBuffers));
+                    var placement = new QualifiedLoaderPlacementReceipt(evidence.IdentityHash, evidence.ModelSha256,
+                        await BenchmarkEvidenceService.HashFileAsync(log), ngl, observations);
+                    string path = Path.Combine(directory, QualifiedRehearsalArchive.PlacementFile);
+                    await BenchmarkEvidenceService.AtomicWriteAsync(path, placement);
+                    placementHash = await BenchmarkEvidenceService.HashFileAsync(path);
+                }
                 var receipt = new QualifiedSampleReceipt(1, Guid.NewGuid(), objective.Identity,
                     QualifiedCloneRequest.Identity(qualification), evidence.IdentityHash, evidence.ModelSha256,
                     await BenchmarkEvidenceService.HashFileAsync(metrics), carrier.Names[0],
                     TensorConfigIdentity.ToKey((TensorConfig)candidate), null,
-                    (long)bytes, 34, (long)bytes - 34, null, null, normalizedIdentity, originalRecipeHash, restoreGroup, restoreGroup == null ? null : "BF16");
+                    (long)bytes, 34, (long)bytes - 34, null, null, normalizedIdentity, originalRecipeHash, restoreGroup, restoreGroup == null ? null : "BF16", placementHash);
                 await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.ReceiptFile), receipt);
                 return directory;
             }
@@ -305,6 +327,13 @@ public sealed class ComponentQualificationManifestTests
             Assert.Equal(1, transfer.GetProperty("OptimizationBytesError").GetInt64());
             Assert.Equal(0.07, transfer.GetProperty("PredictedReferenceKld").GetDouble(), 10);
             Assert.Equal(-0.01, transfer.GetProperty("ReferenceKldError").GetDouble(), 10);
+
+            string placementLog = Path.Combine(external, QualifiedRehearsalArchive.GeneralLogFile);
+            string originalPlacementLog = await File.ReadAllTextAsync(placementLog);
+            await File.AppendAllTextAsync(placementLog, "\n");
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None));
+            await File.WriteAllTextAsync(placementLog, originalPlacementLog);
 
             // A metrics edit cannot reuse the previous receipt.
             await File.AppendAllTextAsync(Path.Combine(original, QualifiedRehearsalArchive.MetricsFile), "\n");
