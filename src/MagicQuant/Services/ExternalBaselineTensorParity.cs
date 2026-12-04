@@ -10,6 +10,8 @@ internal sealed class GgufTensorReadResult
     public System.Text.Json.JsonElement ProtectedOptions { get; set; }
     public Dictionary<string, ProtectedTensor> ProtectedTensors { get; set; } = new(StringComparer.Ordinal);
     public List<string> TensorNames { get; set; } = new();
+    public Dictionary<string, long> TensorPayloadOffsets { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, long> TensorPayloadBytes { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, string> TensorTypes { get; set; } = new(StringComparer.Ordinal);
 }
 

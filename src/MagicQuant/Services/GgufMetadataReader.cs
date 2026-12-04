@@ -128,6 +128,8 @@ internal sealed class GgufMetadataReader
                                       "NextnPredictLayers": int(nextn_layers) if nextn_layers is not None else None,
                                       "TensorNames": tensor_names,
                                       "TensorTypes": tensor_types,
+                                      "TensorPayloadBytes": {t.name: int(t.n_bytes) for t in reader.tensors},
+                                      "TensorPayloadOffsets": {t.name: int(t.data_offset) for t in reader.tensors},
                                       "ProtectedTensors": fingerprints,
                                       "ProtectedOptions": protected_options,
                                       "HasUnprotectedMultidimensionalTensors": any(
