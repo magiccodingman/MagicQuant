@@ -15,7 +15,8 @@ internal sealed record ComponentFidelityObservation(
     double RelativePerplexityIncreaseUpperBound,
     double LocalTailKldUpperBound,
     bool EvidenceCompatible,
-    bool PracticalChecksPassed);
+    bool PracticalChecksPassed,
+    string? EvidenceIdentity = null);
 
 internal sealed record ComponentFidelityAlternative(
     string ConstructionIdentity,
@@ -23,7 +24,7 @@ internal sealed record ComponentFidelityAlternative(
     IReadOnlyList<ComponentFidelityObservation> Confirmation,
     string? PayloadIdentity = null);
 
-internal sealed record ComponentFidelityDecision(string ConstructionIdentity, string Disposition);
+internal sealed record ComponentFidelityDecision(string ConstructionIdentity, string Disposition, IReadOnlyList<string> Reasons);
 
 internal static class ComponentFidelityQualification
 {
@@ -50,24 +51,36 @@ internal static class ComponentFidelityQualification
         foreach (var alternative in alternatives.OrderBy(x => x.EncodedBytes).ThenBy(x => x.ConstructionIdentity, StringComparer.Ordinal))
         {
             var observed = alternative.Confirmation.Select(row => (row.Context, row.Domain)).ToHashSet();
-            string disposition;
-            if (!observed.SetEquals(required) || observed.Count != alternative.Confirmation.Count ||
-                alternative.Confirmation.Any(row => !IsComparable(row)))
-                disposition = "inconclusive";
-            else if (alternative.Confirmation.Any(row =>
-                         !row.PracticalChecksPassed ||
-                         row.LocalKldUpperBound > limits.LocalKldUpperBound ||
-                         row.AbsoluteKldIncreaseUpperBound > limits.AbsoluteKldIncreaseUpperBound ||
-                         row.RelativePerplexityIncreaseUpperBound > limits.RelativePerplexityIncreaseUpperBound ||
-                         row.LocalTailKldUpperBound > limits.LocalTailKldUpperBound))
-                disposition = "failed";
-            else
+            var reasons = new List<string>();
+            if (!observed.SetEquals(required) || observed.Count != alternative.Confirmation.Count)
+                reasons.Add("Confirmation does not cover each required context/domain cell exactly once.");
+            foreach (var row in alternative.Confirmation.Where(row => !IsComparable(row)))
+                reasons.Add($"{row.Context}/{row.Domain}: incompatible evidence or invalid numerical bound.");
+
+            string disposition = "inconclusive";
+            if (reasons.Count == 0)
             {
-                disposition = "passed";
-                selected ??= alternative.ConstructionIdentity;
+                foreach (var row in alternative.Confirmation)
+                {
+                    string cell = $"{row.Context}/{row.Domain}";
+                    if (!row.PracticalChecksPassed)
+                        reasons.Add($"{cell}: practical checks failed.");
+                    if (row.LocalKldUpperBound > limits.LocalKldUpperBound)
+                        reasons.Add($"{cell}: local KLD bound exceeded.");
+                    if (row.AbsoluteKldIncreaseUpperBound > limits.AbsoluteKldIncreaseUpperBound)
+                        reasons.Add($"{cell}: absolute KLD increase bound exceeded.");
+                    if (row.RelativePerplexityIncreaseUpperBound > limits.RelativePerplexityIncreaseUpperBound)
+                        reasons.Add($"{cell}: relative perplexity increase bound exceeded.");
+                    if (row.LocalTailKldUpperBound > limits.LocalTailKldUpperBound)
+                        reasons.Add($"{cell}: local tail KLD bound exceeded.");
+                }
+
+                disposition = reasons.Count == 0 ? "passed" : "failed";
+                if (reasons.Count == 0)
+                    selected ??= alternative.ConstructionIdentity;
             }
 
-            decisions.Add(new(alternative.ConstructionIdentity, disposition));
+            decisions.Add(new(alternative.ConstructionIdentity, disposition, reasons));
         }
 
         return (selected, decisions);

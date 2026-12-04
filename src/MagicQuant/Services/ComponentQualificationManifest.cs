@@ -70,7 +70,8 @@ internal sealed record ComponentQualificationManifest(
             throw new InvalidDataException("Selected component payload is invalid or belongs to another source.");
 
         var winner = Alternatives.Single(x => x.ConstructionIdentity == SelectedConstructionIdentity);
-        if (SelectedPayload.Tensors.Values.Sum(tensor => tensor.ByteCount) != winner.EncodedBytes
+        if (winner.Confirmation.Any(row => !IsDigest(row.EvidenceIdentity))
+            || SelectedPayload.Tensors.Values.Sum(tensor => tensor.ByteCount) != winner.EncodedBytes
             || !string.Equals(PayloadIdentity(SelectedPayload), winner.PayloadIdentity, StringComparison.Ordinal))
             throw new InvalidDataException("Selected component payload disagrees with the measured alternative.");
     }

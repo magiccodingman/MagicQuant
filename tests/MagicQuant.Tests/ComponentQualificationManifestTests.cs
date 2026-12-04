@@ -60,7 +60,7 @@ public sealed class ComponentQualificationManifestTests
         return new(
             1, "table", NativeHash, new string('b', 64), new string('c', 64), new(0.01, 0.01, 0.01, 0.01),
             [new("balanced", "general")],
-            [new("construction", 34, [new("balanced", "general", 0, 0, 0, 0, true, true)], ComponentQualificationManifest.PayloadIdentity(selection))],
+            [new("construction", 34, [new("balanced", "general", 0, 0, 0, 0, true, true, new string('e', 64))], ComponentQualificationManifest.PayloadIdentity(selection))],
             "construction", selection);
     }
 }

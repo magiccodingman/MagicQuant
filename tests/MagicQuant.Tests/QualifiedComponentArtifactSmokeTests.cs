@@ -53,7 +53,7 @@ public sealed class QualifiedComponentArtifactSmokeTests
             // Synthetic observations only. This fixture exercises construction and provenance, not fidelity.
             var qualification = new ComponentQualificationManifest(1, "embedding-fixture", sourceHash,
                 new string('b', 64), new string('c', 64), new(0, 0, 0, 0), [new("fixture", "fixture")],
-                [new("fixture", tensor.ByteCount, [new("fixture", "fixture", 0, 0, 0, 0, true, true)],
+                [new("fixture", tensor.ByteCount, [new("fixture", "fixture", 0, 0, 0, 0, true, true, new string('e', 64))],
                     ComponentQualificationManifest.PayloadIdentity(payload))], "fixture", payload);
             var quantizer = new QuantizationService(new BenchmarkService(python));
             string output = Path.Combine(root, "normalized.gguf");
