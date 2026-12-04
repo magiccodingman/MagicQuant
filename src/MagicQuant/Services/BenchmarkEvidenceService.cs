@@ -80,6 +80,13 @@ public static class BenchmarkEvidenceService
         return HashJson(new { Recipe = recipeHash, QualifiedPayload = payloadIdentity });
     }
 
+    internal static string BindNormalizedRecipe(string recipeIdentity, string carrierCanonicalKey, string? payloadIdentity)
+    {
+        if (!IsSha256(recipeIdentity) || payloadIdentity == null)
+            throw new InvalidDataException("Normalized recipe evidence requires the exact recipe and qualified payload identities.");
+        return BindQualifiedRecipe(HashJson(new { Recipe = recipeIdentity, Carrier = carrierCanonicalKey }), payloadIdentity);
+    }
+
     public static string ComputeIdentityHash(BenchmarkEvidenceManifest manifest)
     {
         string identity = HashJson(new
@@ -187,9 +194,10 @@ public static class BenchmarkEvidenceService
         string benchDir, string? klLogitsDir, IReadOnlyCollection<string> domains,
         int tokenTarget = DefaultTokenTarget, bool saveLogits = false,
         bool allowIndependentGpuTopology = true, CancellationToken ct = default,
-        IReadOnlyDictionary<string, string>? corpusOverrides = null, string? qualifiedPayloadIdentity = null)
+        IReadOnlyDictionary<string, string>? corpusOverrides = null, string? qualifiedPayloadIdentity = null,
+        string? normalizedRecipeIdentity = null)
         => CreateCoreAsync(quant, modelPath, benchDir, klLogitsDir, domains, tokenTarget,
-            saveLogits, allowIndependentGpuTopology, ct, corpusOverrides, recordedPolicy: null, qualifiedPayloadIdentity);
+            saveLogits, allowIndependentGpuTopology, ct, corpusOverrides, recordedPolicy: null, qualifiedPayloadIdentity, normalizedRecipeIdentity);
 
     internal static string? SelectRecordedExecutionPolicy(string? recorded, string plan, bool diagnostic) =>
         diagnostic || plan == "undiscovered" ? recorded : null;
@@ -197,7 +205,7 @@ public static class BenchmarkEvidenceService
     private static async Task<BenchmarkEvidenceManifest> CreateCoreAsync(HybridQuant quant, string modelPath,
         string benchDir, string? klLogitsDir, IReadOnlyCollection<string> domains, int tokenTarget, bool saveLogits,
         bool allowIndependentGpuTopology, CancellationToken ct, IReadOnlyDictionary<string, string>? corpusOverrides,
-        BenchmarkEvidenceManifest? recordedPolicy, string? qualifiedPayloadIdentity = null)
+        BenchmarkEvidenceManifest? recordedPolicy, string? qualifiedPayloadIdentity = null, string? normalizedRecipeIdentity = null)
     {
         if (tokenTarget <= 0) throw new ArgumentOutOfRangeException(nameof(tokenTarget));
         var paths = new ModelArtifactPathService();
@@ -257,7 +265,9 @@ public static class BenchmarkEvidenceService
             : HashJson(new { Recipe = recipe, PreserveSourceFormats = Config.FreezeFormats });
         var manifest = new BenchmarkEvidenceManifest
         {
-            RecipeHash = BindQualifiedRecipe(recipeHash, qualifiedPayloadIdentity),
+            RecipeHash = normalizedRecipeIdentity == null
+                ? BindQualifiedRecipe(recipeHash, qualifiedPayloadIdentity)
+                : BindNormalizedRecipe(normalizedRecipeIdentity, quant.BaseQuant.CanonicalKey, qualifiedPayloadIdentity),
             QualifiedPayloadIdentity = qualifiedPayloadIdentity, NativeSourceSha256 = nativeHash,
             EvaluatorHash = evaluatorHash, TokenTarget = tokenTarget, SaveLogits = saveLogits,
             CompareLogits = compareLogits,

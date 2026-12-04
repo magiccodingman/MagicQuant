@@ -59,14 +59,17 @@ public sealed class QualifiedComponentArtifactSmokeTests
                 [new("fixture", tensor.ByteCount, [new("fixture", "fixture", 0, 0, 0, 0, true, true, new string('e', 64))],
                     ComponentQualificationManifest.PayloadIdentity(payload))], "fixture", payload);
             var quantizer = new QuantizationService(new BenchmarkService(python));
-            string output = Path.Combine(root, "normalized.gguf");
 
             var original = donor.TensorTypes.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
             original[name] = tensor.Scheme == "BF16" ? "Q8_0" : "BF16";
             string originalIdentity = BenchmarkEvidenceService.HashJson(original);
             var recipe = new ExternalComponentRecipe(originalIdentity, original, ComponentDonorEligibility.ComponentAndDiscovery);
-            var (normalized, footprint) = await quantizer.BuildNormalizedExternalBaselineAsync(
-                recipe, output, "Q4_0", donorPath, qualification);
+            var (normalizedLease, footprint, normalized) = await quantizer.BuildQualifiedRehearsalLeaseAsync(
+                HybridQuant.CreatePureBaseline(BaselineQuants.Q4_0), donorPath, qualification,
+                2L * 1024 * 1024 * 1024, recipe, CancellationToken.None);
+            await using var normalizedLifetime = normalizedLease;
+            string output = normalizedLease.GgufPath;
+            Assert.NotNull(normalized);
             Assert.Equal(originalIdentity, normalized.OriginalArtifactIdentity);
             Assert.NotEqual(tensor.Scheme, original[name]);
             Assert.Equal(tensor.Scheme, normalized.EffectiveTensorAssignments[name]);
@@ -89,10 +92,12 @@ public sealed class QualifiedComponentArtifactSmokeTests
             Assert.Equal(footprint.OptimizationBytes, footprint.NonComponentTensorPayloadBytes + footprint.SerializedOverheadBytes);
             var emittedReceipt = ComponentQualificationManifest.Read(await File.ReadAllTextAsync(output + ".qualification.json"));
             Assert.Equal("fixture", emittedReceipt.SelectedConstructionIdentity);
-            File.Delete(output);
+            await normalizedLease.DisposeAsync();
+            Assert.False(Directory.Exists(normalizedLease.LeaseDirectory));
+            Assert.True(File.Exists(normalizedLease.PrimaryLogPath));
 
-            var (lease, candidateFootprint) = await quantizer.BuildQualifiedCandidateLeaseAsync(
-                HybridQuant.CreatePureBaseline(BaselineQuants.Q8_0), donorPath, qualification, 2L * 1024 * 1024 * 1024);
+            var (lease, candidateFootprint, _) = await quantizer.BuildQualifiedRehearsalLeaseAsync(
+                HybridQuant.CreatePureBaseline(BaselineQuants.Q8_0), donorPath, qualification, 2L * 1024 * 1024 * 1024, donor: null, CancellationToken.None);
             await using (lease)
             {
                 var candidateMetadata = await reader.ReadAsync(lease.GgufPath, root, protectedNames: [name]);
@@ -110,9 +115,6 @@ public sealed class QualifiedComponentArtifactSmokeTests
             Config.Load(previous);
             Cache.ScratchRoots = oldScratch;
             (Cache.ModelDirectory, Cache.ModelMagicQuantDirectory, Cache.MagicQuantDirectory, Cache.LlamaBin) = oldPaths;
-            string artifact = Path.Combine(root, "normalized.gguf");
-            if (File.Exists(artifact))
-                File.Delete(artifact);
         }
     }
 }

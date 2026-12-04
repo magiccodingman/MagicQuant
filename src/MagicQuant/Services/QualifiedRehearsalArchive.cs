@@ -10,12 +10,15 @@ internal sealed record QualifiedSampleReceipt(
     string EvidenceIdentityHash, string ArtifactSha256, string MetricsSha256,
     string Baseline, string ConfigKey, string? AppliedImatrixSha256,
     long SerializedBytes, long ExcludedComponentBytes, long OptimizationBytes,
-    long? NonComponentTensorPayloadBytes, long? SerializedOverheadBytes);
+    long? NonComponentTensorPayloadBytes, long? SerializedOverheadBytes,
+    string? NormalizedRecipeIdentity = null, string? OriginalRecipeHash = null);
 
 /// <summary>Replays comparable, retained measurements without reconstructing scratch artifacts.</summary>
 internal static class QualifiedRehearsalArchive
 {
     internal const string ReceiptFile = "qualified-resource-footprint.json";
+    internal const string OriginalRecipeFile = "original-external-recipe.json";
+    internal const string NormalizedRecipeFile = "normalized-external-recipe.json";
     internal const string MetricsFile = "bench_metrics.json";
 
     internal static async Task WriteFrontierAsync(
@@ -54,7 +57,10 @@ internal static class QualifiedRehearsalArchive
             snapshots.Add(new BenchmarkSnapshotRecord
             {
                 EvidenceIdentityHash = receipt.EvidenceIdentityHash, Config = config, Quant = quant,
-                DisplayName = baseline.Names[0], SizeBytes = result.ModelSizeBytes!.Value,
+                NormalizedRecipeIdentity = receipt.NormalizedRecipeIdentity,
+                DisplayName = receipt.NormalizedRecipeIdentity is string recipeIdentity
+                    ? $"{baseline.Names[0]} (normalized recipe {recipeIdentity[..12]})" : baseline.Names[0],
+                SizeBytes = result.ModelSizeBytes!.Value,
                 Kld = result.Perplexity["general"].Kld!.Value, Ppl = result.Perplexity["general"].Ppl
             });
         }
@@ -68,7 +74,7 @@ internal static class QualifiedRehearsalArchive
             ComparableMeasurements = snapshots.Count,
             Frontier = frontier.Select(row => new
             {
-                row.DisplayName, ConfigKey = TensorConfigIdentity.ToKey(row.Config), row.EvidenceIdentityHash,
+                row.DisplayName, ConfigKey = TensorConfigIdentity.ToKey(row.Config), row.NormalizedRecipeIdentity, row.EvidenceIdentityHash,
                 SerializedBytes = row.SizeBytes, OptimizationBytes = footprints.GetOptimizationBytes(row), row.Kld, row.Ppl
             }).ToArray()
         }, ct);
@@ -93,6 +99,27 @@ internal static class QualifiedRehearsalArchive
             (evidence.ImatrixApplied ? !IsDigest(receipt.AppliedImatrixSha256) : receipt.AppliedImatrixSha256 != null) ||
             receipt.SerializedBytes <= 0 || result.ModelSizeBytes != (ulong)receipt.SerializedBytes)
             throw new InvalidDataException("The retained benchmark and qualified footprint receipt do not agree.");
+
+        if (receipt.NormalizedRecipeIdentity is string expectedIdentity)
+        {
+            var original = JsonSerializer.Deserialize<ExternalComponentRecipe>(
+                await File.ReadAllTextAsync(Path.Combine(directory, OriginalRecipeFile), ct));
+            var normalized = JsonSerializer.Deserialize<NormalizedComponentRecipe>(
+                await File.ReadAllTextAsync(Path.Combine(directory, NormalizedRecipeFile), ct));
+            if (!IsDigest(expectedIdentity) || original?.Eligibility != ComponentDonorEligibility.ComponentAndDiscovery ||
+                !IsDigest(original.OriginalArtifactIdentity) ||
+                BenchmarkEvidenceService.HashJson(original) != receipt.OriginalRecipeHash || normalized?.EffectiveTensorAssignments is not { Count: > 0 } ||
+                normalized.OriginalArtifactIdentity != original.OriginalArtifactIdentity ||
+                normalized.Identity != expectedIdentity ||
+                ComponentRecipeNormalization.ComputeIdentity(normalized.OriginalArtifactIdentity, receipt.PayloadIdentity,
+                    normalized.EffectiveTensorAssignments) != expectedIdentity ||
+                BaselineQuants.ResolveBuiltInStandardBaseline(receipt.Baseline) is not { } carrier ||
+                BenchmarkEvidenceService.BindNormalizedRecipe(expectedIdentity, carrier.CanonicalKey, receipt.PayloadIdentity) != evidence.RecipeHash)
+                throw new InvalidDataException("The external rehearsal recipe does not match the retained numerical evidence.");
+        }
+
+        else if (receipt.OriginalRecipeHash != null)
+            throw new InvalidDataException("The rehearsal receipt has an original recipe without a normalized comparison.");
 
         return (receipt, result);
     }

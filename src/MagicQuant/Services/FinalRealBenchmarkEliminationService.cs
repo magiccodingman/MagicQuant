@@ -20,7 +20,7 @@ public sealed class FinalRealBenchmarkEliminationService
         IReadOnlyCollection<BenchmarkSnapshotRecord> snapshots, Func<BenchmarkSnapshotRecord, ulong> size)
     {
         var uniqueByConfig = snapshots
-            .DistinctBy(x => TensorConfigIdentity.ToKey(x.Config))
+            .DistinctBy(x => x.CandidateIdentity)
             .OrderBy(x => x.Kld)
             .ThenBy(size)
             .ThenBy(x => x.Ppl)
@@ -48,7 +48,7 @@ public sealed class FinalRealBenchmarkEliminationService
         return new FinalRealEliminationResult
         {
             Survivors = survivors
-                .DistinctBy(x => TensorConfigIdentity.ToKey(x.Config))
+                .DistinctBy(x => x.CandidateIdentity)
                 .OrderBy(x => x.Kld)
                 .ThenBy(size)
                 .ThenBy(x => x.Ppl)
@@ -59,7 +59,7 @@ public sealed class FinalRealBenchmarkEliminationService
                 .ThenBy(x => x.DisplayName, StringComparer.Ordinal)
                 .ToList(),
             Eliminated = eliminated
-                .DistinctBy(x => TensorConfigIdentity.ToKey(x.Config))
+                .DistinctBy(x => x.CandidateIdentity)
                 .ToList()
         };
     }

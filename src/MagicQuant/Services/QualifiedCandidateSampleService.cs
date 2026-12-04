@@ -11,7 +11,7 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
     internal async Task<BenchmarkResult> RunAsync(
         HybridQuant quant, ComponentQualificationManifest qualification, string componentPath,
         string evidenceRoot, string corpusPath, string referenceLogitsDirectory,
-        long maximumArtifactBytes, int tokenTarget, CancellationToken cancellationToken)
+        long maximumArtifactBytes, int tokenTarget, CancellationToken cancellationToken, ExternalComponentRecipe? donor = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tokenTarget);
         if ((quant.Tensors?.Count ?? 0) != 0 || quant.BaseQuant.IsExternalRepositoryBaseline)
@@ -31,15 +31,15 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
             ["general"], tokenTarget, allowIndependentGpuTopology: false, ct: linked.Token,
             corpusOverrides: new Dictionary<string, string> { ["general"] = corpusPath }, qualifiedPayloadIdentity: payloadIdentity);
 
-        var (lease, footprint) = await quantizer.BuildQualifiedCandidateLeaseAsync(
-            quant, componentPath, qualification, maximumArtifactBytes, linked.Token);
+        var (lease, footprint, recipe) = await quantizer.BuildQualifiedRehearsalLeaseAsync(
+            quant, componentPath, qualification, maximumArtifactBytes, donor, linked.Token);
         await using var artifactLifetime = lease;
         if (PathSafety.Contains(lease.LeaseDirectory, directory))
             throw new InvalidOperationException("Qualified measurements must be retained outside the candidate lease.");
 
         string artifactSha256 = await BenchmarkEvidenceService.HashFileAsync(lease.GgufPath, linked.Token);
         var result = await benchmarker.RunQualifiedCandidateBenchmarkAsync(
-            quant, lease.GgufPath, directory, referenceLogitsDirectory, corpusPath, tokenTarget, payloadIdentity);
+            quant, lease.GgufPath, directory, referenceLogitsDirectory, corpusPath, tokenTarget, payloadIdentity, recipe?.Identity);
         var evidence = result.Evidence ?? throw new InvalidDataException("Qualified candidate benchmark lacks numerical evidence.");
         objective.ValidateAuthoritativeSource(evidence.NativeSourceSha256);
         if (!string.Equals(evidence.ModelSha256, artifactSha256, StringComparison.Ordinal) ||
@@ -53,7 +53,13 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
             quant.BaseQuant.Names[0], TensorConfigIdentity.ToKey((TensorConfig)quant),
             evidence.ImatrixApplied ? await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync(linked.Token) : null,
             footprint.SerializedBytes, footprint.ExcludedComponentBytes, footprint.OptimizationBytes,
-            footprint.NonComponentTensorPayloadBytes, footprint.SerializedOverheadBytes);
+            footprint.NonComponentTensorPayloadBytes, footprint.SerializedOverheadBytes, recipe?.Identity,
+            donor == null ? null : BenchmarkEvidenceService.HashJson(donor));
+        if (recipe != null)
+        {
+            await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.OriginalRecipeFile), donor!, linked.Token);
+            await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.NormalizedRecipeFile), recipe, linked.Token);
+        }
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.ReceiptFile), receipt, linked.Token);
         await QualifiedRehearsalArchive.WriteFrontierAsync(directory, qualification, objective, linked.Token);
         return result;

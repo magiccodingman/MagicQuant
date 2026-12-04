@@ -1378,7 +1378,7 @@ public class QuantizationService
         string baseQuantName,
         string componentPath,
         ComponentQualificationManifest qualification,
-        CancellationToken ct = default)
+        CancellationToken ct = default, string? logPath = null)
     {
         var payload = qualification.SelectedPayload
             ?? throw new InvalidOperationException("Component qualification has no confirmed payload.");
@@ -1393,7 +1393,7 @@ public class QuantizationService
             ?? throw new ArgumentException("An exact-map component build requires a built-in carrier.", nameof(baseQuantName));
         return BuildWithQualifiedPayloadAsync(outputPath, componentPath, qualification,
             (source, staging, directory, token) => RunLlamaQuantizeWithExactTensorMapAsync(
-                source, staging, tensorTypes, baseQuant, logPath: Path.GetFullPath(outputPath) + ".quantize.log",
+                source, staging, tensorTypes, baseQuant, logPath: logPath ?? Path.GetFullPath(outputPath) + ".quantize.log",
                 metadataWorkingDirectory: directory, ct: token),
             tensorTypes, ct);
     }
@@ -1401,7 +1401,7 @@ public class QuantizationService
     internal async Task<(NormalizedComponentRecipe Recipe, ModelResourceFootprint Footprint)>
         BuildNormalizedExternalBaselineAsync(
             ExternalComponentRecipe donor, string outputPath, string carrierName,
-            string componentPath, ComponentQualificationManifest qualification, CancellationToken ct = default)
+            string componentPath, ComponentQualificationManifest qualification, CancellationToken ct = default, string? logPath = null)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -1419,7 +1419,7 @@ public class QuantizationService
             freezeFormats: Config.FreezeFormats, fingerprintProtectedPayloads: false);
         var recipe = ComponentRecipeNormalization.Normalize(donor, source, payload);
         var footprint = await BuildQualifiedComponentArtifactAsync(
-            recipe.EffectiveTensorAssignments, outputPath, carrierName, componentPath, qualification, ct);
+            recipe.EffectiveTensorAssignments, outputPath, carrierName, componentPath, qualification, ct, logPath);
         return (recipe, footprint);
     }
 
@@ -1440,18 +1440,20 @@ public class QuantizationService
             exactTensorTypes: null, ct);
     }
 
-    internal async Task<(ScratchArtifactLease Lease, ModelResourceFootprint Footprint)> BuildQualifiedCandidateLeaseAsync(
+    internal async Task<(ScratchArtifactLease Lease, ModelResourceFootprint Footprint, NormalizedComponentRecipe? Recipe)>
+        BuildQualifiedRehearsalLeaseAsync(
         HybridQuant quant,
         string componentPath,
         ComponentQualificationManifest qualification,
         long maximumArtifactBytes,
-        CancellationToken ct = default)
+        ExternalComponentRecipe? donor,
+        CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumArtifactBytes);
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
         ct.ThrowIfCancellationRequested();
-        var kind = quant.BaseQuant.IsExternalRepositoryBaseline
+        var kind = donor != null || quant.BaseQuant.IsExternalRepositoryBaseline
             ? ScratchArtifactKind.ExternalBaselineNormalizedSample
             : ScratchArtifactKind.QuantizedSample;
         bool overlap = Config.Current.Hardware.ExperimentalScratchOverlap &&
@@ -1463,13 +1465,19 @@ public class QuantizationService
             if (maximumArtifactBytes > new DriveInfo(lease.ScratchRoot).AvailableFreeSpace)
                 throw new IOException("Insufficient scratch space for the qualified candidate.");
 
-            var footprint = await BuildQualifiedCandidateArtifactAsync(
-                quant, lease.GgufPath, componentPath, qualification, ct, logPath: lease.PrimaryLogPath);
+            NormalizedComponentRecipe? recipe = null;
+            ModelResourceFootprint footprint;
+            if (donor == null)
+                footprint = await BuildQualifiedCandidateArtifactAsync(
+                    quant, lease.GgufPath, componentPath, qualification, ct, logPath: lease.PrimaryLogPath);
+            else
+                (recipe, footprint) = await BuildNormalizedExternalBaselineAsync(
+                    donor, lease.GgufPath, quant.BaseQuant.Names[0], componentPath, qualification, ct, lease.PrimaryLogPath);
             if (footprint.SerializedBytes > maximumArtifactBytes)
                 throw new InvalidDataException("The qualified candidate exceeded its declared byte budget.");
 
             await lease.PublishForEvaluationAsync(ct);
-            return (lease, footprint);
+            return (lease, footprint, recipe);
         }
         catch
         {

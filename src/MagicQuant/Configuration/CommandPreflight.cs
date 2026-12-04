@@ -36,6 +36,14 @@ public static class CommandPreflight
             foreach (string path in new[] { rehearsal.QualificationPath, rehearsal.ComponentGgufPath, rehearsal.CorpusPath })
                 if (!File.Exists(path))
                     throw new FileNotFoundException("A qualified_rehearsal input file is missing.", path);
+            if ((rehearsal.ExternalRecipePath == null) != (rehearsal.ExternalRecipeCarrier == null))
+                throw new InvalidOperationException("Set both external_recipe_path and external_recipe_carrier for a normalized rehearsal.");
+            if (rehearsal.ExternalRecipePath is string recipePath)
+            {
+                if (BaselineQuants.ResolveBuiltInStandardBaseline(rehearsal.ExternalRecipeCarrier!) == null)
+                    throw new InvalidOperationException("external_recipe_carrier must name a built-in quantizer carrier.");
+                _ = ComponentRecipeNormalization.ReadDiscoveryDonor(File.ReadAllText(recipePath));
+            }
             foreach (string name in new[] { "kld_logits_general.bin", "kld_logits_general.evidence.json" })
                 if (!File.Exists(Path.Combine(rehearsal.ReferenceLogitsDirectory, name)))
                     throw new FileNotFoundException("qualified_rehearsal requires general reference logits and their evidence sidecar.", name);

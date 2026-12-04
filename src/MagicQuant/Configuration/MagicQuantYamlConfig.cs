@@ -34,6 +34,8 @@ public sealed class RuntimeDiscoveryConfig
 
 public sealed class RuntimeQualifiedRehearsalConfig
 {
+    public string? ExternalRecipePath { get; set; }
+    public string? ExternalRecipeCarrier { get; set; }
     public string QualificationPath { get; set; } = string.Empty;
     public string ComponentGgufPath { get; set; } = string.Empty;
     public string CorpusPath { get; set; } = string.Empty;

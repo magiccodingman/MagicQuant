@@ -12,7 +12,7 @@ internal static class MeasuredFrontierArchive
 
     public static IReadOnlyList<BenchmarkSnapshotRecord> Measurements(IEnumerable<BenchmarkSnapshotRecord> snapshots) =>
         snapshots.Where(HasValidMetrics)
-            .GroupBy(x => TensorConfigIdentity.ToKey(x.Config), StringComparer.Ordinal)
+            .GroupBy(x => x.CandidateIdentity, StringComparer.Ordinal)
             // Retain the last current observation, never select the most optimistic
             // repeated measurement merely because it has the lowest KLD.
             .Select(g => g.Last())

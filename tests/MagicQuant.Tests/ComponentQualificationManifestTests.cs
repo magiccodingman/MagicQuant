@@ -162,6 +162,20 @@ public sealed class ComponentQualificationManifestTests
             CommandPreflight.Validate("pipeline", config, []);
             Assert.False(Directory.Exists(config.Output.OutputDir));
 
+            string donorPath = Path.Combine(directory, "donor.json");
+            const string donorJson = """
+                {"originalArtifactIdentity":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                 "originalTensorAssignments":{"table":"Q8_0"},"eligibility":"ComponentAndDiscovery"}
+                """;
+            File.WriteAllText(donorPath, donorJson);
+            config.QualifiedRehearsal.ExternalRecipePath = donorPath;
+            Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("pipeline", config, []));
+            config.QualifiedRehearsal.ExternalRecipeCarrier = "Q4_0";
+            CommandPreflight.Validate("pipeline", config, []);
+            File.WriteAllText(donorPath, donorJson.Replace("ComponentAndDiscovery", "ComponentOnly", StringComparison.Ordinal));
+            Assert.Throws<InvalidDataException>(() => CommandPreflight.Validate("pipeline", config, []));
+            File.WriteAllText(donorPath, donorJson);
+
             config.Flags.ForceRefreshHardwareProbe = true;
             Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("pipeline", config, []));
             config.Flags.ForceRefreshHardwareProbe = false;
@@ -182,7 +196,7 @@ public sealed class ComponentQualificationManifestTests
         {
             var qualification = Create();
             var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
-            async Task<string> Record(string name, BaselineQuants carrier, ulong bytes, double kld, int ngl)
+            async Task<string> Record(string name, BaselineQuants carrier, ulong bytes, double kld, int ngl, bool external = false)
             {
                 string directory = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
                 var evidence = new BenchmarkEvidenceManifest
@@ -196,6 +210,23 @@ public sealed class ComponentQualificationManifestTests
                         ["general"] = new() { CorpusSha256 = "corpus", ReferenceDefinitionHash = "definition", ReferenceLogitsSha256 = "logits" }
                     }
                 };
+                string? normalizedIdentity = null;
+                string? originalRecipeHash = null;
+                if (external)
+                {
+                    var donor = ComponentRecipeNormalization.ReadDiscoveryDonor("""
+                        {"originalArtifactIdentity":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                         "originalTensorAssignments":{"table":"Q8_0"},"eligibility":"ComponentAndDiscovery"}
+                        """);
+                    originalRecipeHash = BenchmarkEvidenceService.HashJson(donor);
+                    var effective = new Dictionary<string, string> { ["table"] = "BF16" };
+                    normalizedIdentity = ComponentRecipeNormalization.ComputeIdentity(
+                        donor.OriginalArtifactIdentity, evidence.QualifiedPayloadIdentity!, effective);
+                    var normalized = new NormalizedComponentRecipe(donor.OriginalArtifactIdentity, normalizedIdentity, effective);
+                    evidence.RecipeHash = BenchmarkEvidenceService.BindNormalizedRecipe(normalizedIdentity, carrier.CanonicalKey, evidence.QualifiedPayloadIdentity);
+                    await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.OriginalRecipeFile), donor);
+                    await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.NormalizedRecipeFile), normalized);
+                }
                 evidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(evidence);
                 string metrics = Path.Combine(directory, QualifiedRehearsalArchive.MetricsFile);
                 await BenchmarkEvidenceService.AtomicWriteAsync(metrics, new BenchmarkResult
@@ -207,7 +238,7 @@ public sealed class ComponentQualificationManifestTests
                     QualifiedCloneRequest.Identity(qualification), evidence.IdentityHash, evidence.ModelSha256,
                     await BenchmarkEvidenceService.HashFileAsync(metrics), carrier.Names[0],
                     TensorConfigIdentity.ToKey((TensorConfig)HybridQuant.CreatePureBaseline(carrier)), null,
-                    (long)bytes, 34, (long)bytes - 34, null, null);
+                    (long)bytes, 34, (long)bytes - 34, null, null, normalizedIdentity, originalRecipeHash);
                 await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.ReceiptFile), receipt);
                 return directory;
             }
@@ -215,11 +246,19 @@ public sealed class ComponentQualificationManifestTests
             string original = await Record("a-original", BaselineQuants.Q4_0, 100, 0.2, 12);
             _ = await Record("b-different-route", BaselineQuants.Q8_0, 90, 0.0001, 11);
             string current = await Record("c-current", BaselineQuants.Q8_0, 120, 0.1, 12);
+            string external = await Record("d-external", BaselineQuants.Q8_0, 110, 0.15, 12, external: true);
             await QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None);
             using var json = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(current, "qualified-frontier.json")));
-            Assert.Equal(2, json.RootElement.GetProperty("ComparableMeasurements").GetInt32());
-            Assert.Equal(new long[] { 86, 66 }, json.RootElement.GetProperty("Frontier").EnumerateArray()
+            Assert.Equal(3, json.RootElement.GetProperty("ComparableMeasurements").GetInt32());
+            Assert.Equal(new long[] { 86, 76, 66 }, json.RootElement.GetProperty("Frontier").EnumerateArray()
                 .Select(row => row.GetProperty("OptimizationBytes").GetInt64()));
+
+            string normalizedFile = Path.Combine(external, QualifiedRehearsalArchive.NormalizedRecipeFile);
+            string savedRecipe = await File.ReadAllTextAsync(normalizedFile);
+            await File.WriteAllTextAsync(normalizedFile, savedRecipe.Replace("BF16", "Q4_0", StringComparison.Ordinal));
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None));
+            await File.WriteAllTextAsync(normalizedFile, savedRecipe);
 
             // A metrics edit cannot reuse the previous receipt.
             await File.AppendAllTextAsync(Path.Combine(original, QualifiedRehearsalArchive.MetricsFile), "\n");

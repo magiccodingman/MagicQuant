@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace MagicQuant.Services;
 
 internal enum ComponentDonorEligibility
@@ -18,6 +21,29 @@ internal sealed record NormalizedComponentRecipe(
 
 internal static class ComponentRecipeNormalization
 {
+    internal static ExternalComponentRecipe ReadDiscoveryDonor(string json)
+    {
+        var donor = JsonSerializer.Deserialize<ExternalComponentRecipe>(json, RecipeJsonOptions)
+            ?? throw new InvalidDataException("External rehearsal recipe is empty.");
+        if (!IsDiscoveryDonor(donor) || donor.OriginalArtifactIdentity.Length != 64 ||
+            !donor.OriginalArtifactIdentity.All(Uri.IsHexDigit) ||
+            donor.OriginalTensorAssignments is not { Count: > 0 } ||
+            donor.OriginalTensorAssignments.Any(pair =>
+                string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value)))
+            throw new InvalidDataException("External rehearsal needs a complete discovery donor map and its original artifact SHA-256.");
+        return donor;
+    }
+
+    private static readonly JsonSerializerOptions RecipeJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        Converters = { new JsonStringEnumConverter<ComponentDonorEligibility>(allowIntegerValues: false) }
+    };
+
+    private static bool IsDiscoveryDonor(ExternalComponentRecipe donor) =>
+        donor.Eligibility == ComponentDonorEligibility.ComponentAndDiscovery &&
+        !string.IsNullOrWhiteSpace(donor.OriginalArtifactIdentity);
+
     public static IReadOnlyDictionary<string, string> ExtractComponent(
         ExternalComponentRecipe donor,
         IReadOnlyCollection<string> tensorNames)
@@ -60,12 +86,16 @@ internal static class ComponentRecipeNormalization
             effective[name] = tensor.Scheme;
         }
 
-        string identity = BenchmarkEvidenceService.HashJson(new
-        {
-            donor.OriginalArtifactIdentity,
-            ComponentPayload = ComponentQualificationManifest.PayloadIdentity(fixedComponent),
-            EffectiveAssignments = effective.OrderBy(entry => entry.Key, StringComparer.Ordinal).ToArray()
-        });
-        return new(donor.OriginalArtifactIdentity, identity, effective);
+        return new(donor.OriginalArtifactIdentity,
+            ComputeIdentity(donor.OriginalArtifactIdentity, ComponentQualificationManifest.PayloadIdentity(fixedComponent), effective),
+            effective);
     }
+
+    internal static string ComputeIdentity(string originalArtifactIdentity, string componentPayloadIdentity,
+        IReadOnlyDictionary<string, string> effective) => BenchmarkEvidenceService.HashJson(new
+    {
+        OriginalArtifactIdentity = originalArtifactIdentity,
+        ComponentPayload = componentPayloadIdentity,
+        EffectiveAssignments = effective.OrderBy(entry => entry.Key, StringComparer.Ordinal).ToArray()
+    });
 }

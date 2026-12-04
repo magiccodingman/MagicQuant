@@ -172,7 +172,10 @@ public class QuantizationPipeline : ICommand
             var qualification = ComponentQualificationManifest.Read(await File.ReadAllTextAsync(rehearsal.QualificationPath, ct));
             string nativePrecision = (Cache.TorchType ?? Cache.MainTorchType.BF16).ToString();
             var calibration = await imatrixService.EnsureImatrixAsync(imatrixRequest, ct, reuseOnly: true);
-            var carrier = BaselineQuants.DiscoveryAnchor;
+            var carrier = rehearsal.ExternalRecipeCarrier is string carrierName
+                ? BaselineQuants.ResolveBuiltInStandardBaseline(carrierName)
+                    ?? throw new InvalidOperationException("Invalid external rehearsal carrier.")
+                : BaselineQuants.DiscoveryAnchor;
             if (carrier.RequiresImatrix && !calibration.Enabled)
                 throw new InvalidOperationException("The qualified rehearsal carrier requires a compatible imatrix.");
             if (!await benchmarkService.TryInitializeDynamicExecutionPlanFromCacheAsync(
@@ -180,10 +183,13 @@ public class QuantizationPipeline : ICommand
                     nativeQuantizationKey: nativePrecision, ct: ct))
                 throw new InvalidOperationException("Qualified rehearsal needs a compatible existing benchmark plan.");
 
+            var donor = rehearsal.ExternalRecipePath is string recipePath
+                ? ComponentRecipeNormalization.ReadDiscoveryDonor(await File.ReadAllTextAsync(recipePath, ct))
+                : null;
             await new QualifiedCandidateSampleService(quantizationService, benchmarkService).RunAsync(
                 HybridQuant.CreatePureBaseline(carrier), qualification, rehearsal.ComponentGgufPath,
                 Cache.OutputDirectory!, rehearsal.CorpusPath, rehearsal.ReferenceLogitsDirectory,
-                rehearsal.MaximumArtifactBytes, rehearsal.TokenTarget, ct);
+                rehearsal.MaximumArtifactBytes, rehearsal.TokenTarget, ct, donor);
             AnsiConsole.WriteLine("Qualified rehearsal completed one measured candidate.");
             return;
         }
