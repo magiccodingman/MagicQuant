@@ -354,22 +354,18 @@ public sealed class HuggingFaceBaselineService
             os.makedirs(os.path.dirname(target_path), exist_ok=True)
 
             try:
-                def fetch(name, local_dir=None):
-                    return hf_hub_download(
+                names = payload['split_files'] or [payload['file_name']]
+                paths = [
+                    hf_hub_download(
                         repo_id=payload['repo_id'],
                         revision=payload.get('revision') or None,
                         filename=name,
-                        local_dir=local_dir,
+                        local_dir=os.path.dirname(target_path),
                         force_download=payload.get('force_redownload', False),
                     )
-
-                if payload['split_files']:
-                    paths = [fetch(name) for name in payload['split_files']]
-                    downloaded = paths[0]
-                else:
-                    downloaded = fetch(payload['file_name'], os.path.dirname(target_path))
-
-                result = {'ok': True, 'downloaded_path': downloaded}
+                    for name in names
+                ]
+                result = {'ok': True, 'downloaded_paths': paths}
             except Exception as ex:
                 result = {
                     'ok': False,
@@ -387,13 +383,22 @@ public sealed class HuggingFaceBaselineService
             if (!json.GetProperty("ok").GetBoolean())
                 throw new InvalidOperationException($"External baseline download failed: {json.GetProperty("error").GetString()}");
 
-            string downloadedPath = json.GetProperty("downloaded_path").GetString()
-                ?? throw new InvalidOperationException("External baseline download did not return a source path.");
-            if (!File.Exists(downloadedPath) || new FileInfo(downloadedPath).Length == 0)
-                throw new InvalidOperationException($"External baseline download completed but produced no file: {downloadedPath}");
-            if (!HasGgufMagic(downloadedPath))
-                throw new InvalidOperationException($"Downloaded external baseline is not a GGUF file: {downloadedPath}");
+            string destinationDirectory = Path.GetDirectoryName(Path.GetFullPath(destinationPath))!;
+            var downloadedPaths = json.GetProperty("downloaded_paths").EnumerateArray()
+                .Select(path => path.GetString() ?? throw new InvalidOperationException("External baseline download returned a null path."))
+                .ToArray();
+            if (downloadedPaths.Length != (split ? splitFiles.Count : 1))
+                throw new InvalidOperationException("External baseline download returned an incomplete file list.");
 
+            foreach (string path in downloadedPaths)
+            {
+                if (!IsPathInsideDirectory(path, destinationDirectory))
+                    throw new InvalidOperationException($"External baseline download escaped its staging directory: {path}");
+                if (!File.Exists(path) || !HasGgufMagic(path))
+                    throw new InvalidOperationException($"Downloaded external baseline is not a valid GGUF file: {path}");
+            }
+
+            string downloadedPath = downloadedPaths[0];
             bool reused = !split && CanReuseDownloadedFile(downloadedPath, destinationPath);
             if (split)
             {
@@ -416,16 +421,10 @@ public sealed class HuggingFaceBaselineService
             if (!File.Exists(destinationPath) || new FileInfo(destinationPath).Length == 0 || !HasGgufMagic(destinationPath))
                 throw new InvalidOperationException($"External baseline staging produced no valid GGUF file: {destinationPath}");
 
-            if (!split && !PathsReferToSameLocation(downloadedPath, destinationPath))
+            foreach (string path in downloadedPaths)
             {
-                string destinationDirectory = Path.GetDirectoryName(Path.GetFullPath(destinationPath))!;
-                if (!IsPathInsideDirectory(downloadedPath, destinationDirectory))
-                {
-                    throw new InvalidOperationException(
-                        $"Refusing to delete Hugging Face staging artifact outside the external baseline cache: {downloadedPath}");
-                }
-
-                await HardDeleteHelper.DeleteFileIfExistsAsync(downloadedPath);
+                if (!PathsReferToSameLocation(path, destinationPath))
+                    await HardDeleteHelper.DeleteFileIfExistsAsync(path);
             }
 
             AnsiConsole.MarkupLine(reused
