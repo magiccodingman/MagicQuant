@@ -19,9 +19,32 @@ The tested table is the sole tensor selected, per_layer_token_embd.weight. Its a
 | Native quantizer BF16 override on stock Q4 trunk | One CPU attempt within a 29 GiB cgroup, with an admitted sequential challenger only after success | Watchdog saw sustained memory stalls and swap activity during the BF16 table. The timeout wrapper had moved the native process outside the supervised process group, so the remaining scoped quantizer was identified and killed. Partial output was removed after exit. No scoring ran. |
 | Bounded streaming fixture | Existing pinned GGUF metadata and C reference quantizer, two formats on a small local fixture | Both emitted types, offsets and payload lengths validated. |
 | Production exact-map Gemma wiring fixture | One CPU-only physical build with existing local authoritative and donor files, 6 GiB RAM ceiling and zero scope swap | The test uses synthetic confirmation observations to exercise wiring. The real Gemma exact-map test passed in 1 minute 18 seconds after a compile-only namespace fix. |
-| Qwen4 streaming continuation | Two fixed-trunk outputs at up to 48 MiB/s with 8 MiB source blocks and writeback every 64 MiB, at most 45 minutes each, no full campaign | Each output hashes streamed tensors and verifies the emitted layout. Evaluation is conditional on matched non-component hashes and BF16 control identity. Limit to five one-chunk invocations on the non-display GPU with 12 offloaded layers and lazy placement. |
+| Qwen4 streaming continuation | Two fixed-trunk outputs at up to 48 MiB/s with 8 MiB source blocks and writeback every 64 MiB, at most 45 minutes each, no full campaign | Each output hashes streamed tensors and verifies the emitted layout. Evaluation is conditional on matched non-component hashes and BF16 control identity. The original five-invocation non-display GPU evaluation was canceled before inference. Owner-directed production preference is physical GPU 0 only. The replacement is limited to three component-local invocations with 12 offloaded layers and lazy placement. |
+
+A conventional LFM3 smoke was stopped once the concurrent Q8_0 stream and background writeback coincided with sustained system I/O pressure above 50%. World7 write latency briefly exceeded 16 seconds. The Q8_0 process was paused without discarding its progress, then resumed under a hysteresis gate following recovery. No GPU task had started. Later runs should serialize physical builds, pace each I/O block without accumulating elapsed-time credit, and use a pressure gate. An uncompleted LFM3 run cannot support a conventional full-pipeline claim.
 
 The streaming script is a research fixture, not a supported conversion or deployment tool. It uses a local pinned GGUF writer and the pinned ggml C reference Q8_0 kernel. On a successful panel, the native check hashes the same BF16 table in both constructions. Header and payload accounting must be reconciled independently from the measured GPU allocation. Paired payload evidence covers all trunk tensors from one physical Q4 parent and does not justify a Q4-conventional regression on its own.
+
+## GPU-0 disposition
+
+The owner requested physical GPU 0 for all subsequent GPU work. The previous handoff was held until both CPU builds finished and canceled before GPU 1 evaluation. Only the display-connected GPU 0 was advertised to the new evaluator, with serial execution, 12 layers, a 12 GiB physical VRAM stop threshold, zero scope swap, and 28 GiB available-host-memory admission. The Q4 control reference and both comparisons use the same device and runtime options. Historical native-reference evidence from GPU 1 remains historical. A same-route absolute BF16 reference must be rebuilt under a separately justified budget.
+
+## External donor header acquisition
+
+Four HTTP 206 requests acquired at most 16 MiB per shard from Unsloth revision 85a51187d937d87d799be9a10fa30732ee31432c. Sparse header analysis recovered both full two-shard recipes with 912 unique text names each. All tokenizer fields present in donor headers matched the existing control in ordered coordinates. The prefix hashes and original shard identities are in the evidence receipt. Prefix files were removed after parsing. No full donor payload was downloaded in this step.
+
+| Original donor | Total serialized shard bytes | Actual Engram type | Engram payload bytes |
+| --- | ---: | --- | ---: |
+| UD-IQ2_M | 26,612,994,336 | IQ4_NL | 11,520,258,048 |
+| UD-Q8_K_XL | 62,290,657,568 | Q8_0 | 21,760,487,424 |
+
+The Q8_K_XL recipe can contribute a Q8_0 component proposal without becoming a main-model carrier. The IQ2_M recipe supplies a lower-precision witness for a later panel. Header agreement and a nominal representation supply no proof that a local conversion reproduces the provider's exact numerical payload. The original donor maps and normalized experiment identities remain separate.
+
+## Architectural grouping economics
+
+A disjoint analysis of the actual Q4 pilot identifies 19,663,912,960 bytes in the MoE expert/router region, 663,230,976 in recurrent and fused-QKV tensors, 206,214,144 in hyper-connections, 26,224,640 in attention indexers, and 11,960,320 in PLE helper weights. These are encoded payload counts, including the declared architecture roles in the evidence file. The integrated draft block remains separate at 557,088,000 bytes. Ordinary inputs and outputs are separate at 286,064,640 and 417,177,600 bytes. The table alone accounts for 14,080,315,392 Q5_0 bytes.
+
+MoE expert/router weights dominate the non-Engram payload at about 89.4%. The recurrent inventory has enough space to warrant a targeted sensitivity test before splitting BaseQuant. PLE helpers and the indexer account for much less storage, and byte count alone provides no reason to drop them into the fixed table policy or create new independent axes.
 
 ## Retrospective resource-axis replay
 
@@ -38,6 +61,22 @@ Reconstructed encoded payload sizes for all 912 tensors in seven stock quantizer
 | Q8_0 | 59,982,224,896 | 79,182,654,976 | 38,221,737,472 |
 
 All three axes preserve the same seven-recipe order in this replay. This is a negative finding for baseline reordering, limited to the tested stock plans. With fixed BF16, Q5_K_M to Q4_K_M reduces the payload by 3,660,795,904 bytes on either axis, or 5.50% of total fixed payload and 14.27% of the non-Engram payload. A 10% saving gate would differ. A univariate affine interpolation fraction is invariant to subtracting a constant from both endpoints and the query. Conditional gates using relative growth, percentages or independently defined absolute ceilings can differ. No measured KLD frontier, prediction gain, or realized discovery improvement follows from this replay.
+
+## GPU 0 matched development measurements
+
+The Q4 trunk stayed fixed: 911 non-component tensor payload digests matched between variants. The remaining tensor was authoritative BF16 or Q8_0 from the pinned reference kernel. The post-build inventory and every GGUF metadata key/value matched the parent, apart from the documented tensor representation. Serialized artifact bytes were 62,958,794,112 with BF16 and 43,758,364,032 with Q8_0, a difference of 19,200,430,080. Both had 21,986,870,016 bytes of other tensors and 11,006,592 bytes of header and alignment overhead.
+
+| One identical evaluation chunk | Local mean KLD | 95th percentile KLD | Candidate PPL | Top-token agreement |
+| --- | ---: | ---: | ---: | ---: |
+| BF16 same-artifact replay | -0.000001 | 0.000022 | 21.963839 | 100.000% |
+| Q8_0 relative to matched BF16 | 0.022743 | 0.081032 | 21.399351 | 89.764% |
+| Q8_0 repeat | 0.022743 | 0.081032 | 21.399351 | 89.764% |
+
+PPL here is computed from the live candidate logits on the same tokens; it is not absolute KLD to the native model. The saved reference uses a clipped 16-bit log-probability encoding in the pinned perplexity tool. Its residual approximation is visible in the BF16 replay. The Q8_0 signal is larger than that replay noise and repeated to the printed precision. Lower candidate PPL on this one chunk does not imply equal distributions or better practical quality. An independent 128-row evenly spaced decode found relative L2 error 0.005335 for the table slice; it does not describe runtime access frequencies. Keeping BF16 as the conservative control is defensible. Neither a lower precision nor BF16 has completed release-wide confirmation. The next panel should predeclare domains and context regimes, regenerate a same-route native reference if safety permits, and freeze strict acceptance rules before looking at held-out results.
+
+One synthetic structured-output prompt gave the same correct answer on both variants. Observed prompt and generation rates were respectively 5.24/5.45 tokens/s for BF16 and 9.95/7.77 for Q8_0. One run per artifact with uncontrolled cache state cannot isolate a speed effect. At 12 GPU layers, both loaded 5,474.82 MiB of ROCm model weights. Engram mapped sizes were 39,063.38 MiB for BF16 and 20,752.42 MiB for Q8_0. Both explicit lazy runs reported the table on the mapped path. The practical runtime's device-accounted breakdown was about 5,715 MiB including model, 18 MiB of context and 222 MiB of compute. This process allocation excludes desktop workload. The whole GPU had at least 20,324 MiB free at sampled points during all new evaluations. Neither variant demonstrated dedicated accelerator capacity savings. See the [machine-readable development results](evidence/qwen4-component-development.json).
+
+The two research GGUFs and six rebuildable regression GGUFs were removed after preserving the tensor maps, payload hashes, logs and metadata. The partial campaign checkpoint, authoritative GGUF and stock trunk parent remain. To rebuild, apply the pinned streaming fixture to the verified parent and authoritative source, and independently verify the resulting layouts and per-tensor receipts before scoring.
 
 ## Product contracts in this checkpoint
 

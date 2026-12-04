@@ -74,8 +74,6 @@ def build(args):
     source_hash = hashlib.sha256()
     receipts = {}
     pending_writeback = 0
-    written = 0
-    started = time.monotonic()
 
     with open(args.native, "rb", buffering=0) as source, open(args.trunk, "rb", buffering=0) as original:
         for tensor in trunk.tensors:
@@ -88,6 +86,7 @@ def build(args):
             writer.write_padding(out, out.tell())
             dest_start = out.tell()
             while remaining:
+                block_started = time.monotonic()
                 take = min(remaining, BLOCK)
                 data = os.pread(file.fileno(), take, offset)
                 if len(data) != take:
@@ -106,7 +105,6 @@ def build(args):
                 os.posix_fadvise(file.fileno(), offset, take, os.POSIX_FADV_DONTNEED)
                 offset += take
                 remaining -= take
-                written += len(data)
                 pending_writeback += len(data)
                 if pending_writeback >= 8 * BLOCK:
                     out.flush()
@@ -114,7 +112,7 @@ def build(args):
                     os.posix_fadvise(out.fileno(), 0, out.tell(), os.POSIX_FADV_DONTNEED)
                     pending_writeback = 0
                 if args.mib_per_second:
-                    time.sleep(max(0, written / (args.mib_per_second * 1024**2) - (time.monotonic() - started)))
+                    time.sleep(max(0, len(data) / (args.mib_per_second * 1024**2) - (time.monotonic() - block_started)))
             size = out.tell() - dest_start
             receipts[tensor.name] = {"offset": dest_start, "bytes": size, "sha256": payload.hexdigest()}
             writer.write_padding(out, size)
