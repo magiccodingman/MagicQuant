@@ -1378,7 +1378,7 @@ public class QuantizationService
         string baseQuantName,
         string componentPath,
         ComponentQualificationManifest qualification,
-        CancellationToken ct = default, string? logPath = null)
+        CancellationToken ct = default, string? logPath = null, long? maximumArtifactBytes = null)
     {
         var payload = qualification.SelectedPayload
             ?? throw new InvalidOperationException("Component qualification has no confirmed payload.");
@@ -1395,13 +1395,13 @@ public class QuantizationService
             (source, staging, directory, token) => RunLlamaQuantizeWithExactTensorMapAsync(
                 source, staging, tensorTypes, baseQuant, logPath: logPath ?? Path.GetFullPath(outputPath) + ".quantize.log",
                 metadataWorkingDirectory: directory, ct: token),
-            tensorTypes, ct);
+            tensorTypes, ct, maximumArtifactBytes: maximumArtifactBytes);
     }
 
     internal async Task<(NormalizedComponentRecipe Recipe, ModelResourceFootprint Footprint)>
         BuildNormalizedExternalBaselineAsync(
             ExternalComponentRecipe donor, string outputPath, string carrierName,
-            string componentPath, ComponentQualificationManifest qualification, CancellationToken ct = default, string? logPath = null)
+            string componentPath, ComponentQualificationManifest qualification, CancellationToken ct = default, string? logPath = null, long? maximumArtifactBytes = null)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -1419,7 +1419,7 @@ public class QuantizationService
             freezeFormats: Config.FreezeFormats, fingerprintProtectedPayloads: false);
         var recipe = ComponentRecipeNormalization.Normalize(donor, source, payload);
         var footprint = await BuildQualifiedComponentArtifactAsync(
-            recipe.EffectiveTensorAssignments, outputPath, carrierName, componentPath, qualification, ct, logPath);
+            recipe.EffectiveTensorAssignments, outputPath, carrierName, componentPath, qualification, ct, logPath, maximumArtifactBytes);
         return (recipe, footprint);
     }
 
@@ -1428,7 +1428,7 @@ public class QuantizationService
         string outputPath,
         string componentPath,
         ComponentQualificationManifest qualification,
-        CancellationToken ct = default, string? logPath = null)
+        CancellationToken ct = default, string? logPath = null, long? maximumArtifactBytes = null)
     {
         var (carrier, learnedOverrides) = ResolveExportCarrier(quant);
         var payload = qualification.SelectedPayload
@@ -1437,7 +1437,7 @@ public class QuantizationService
             (source, staging, directory, token) => RunLlamaQuantizeAsync(
                 source, staging, carrier, learnedOverrides, logPath: logPath ?? Path.GetFullPath(outputPath) + ".quantize.log",
                 metadataWorkingDirectory: directory, ct: token, qualifiedTensors: payload.Tensors),
-            exactTensorTypes: null, ct, restoredGroup: quant.Tensors.SingleOrDefault()?.TGroup.Name);
+            exactTensorTypes: null, ct, restoredGroup: quant.Tensors.SingleOrDefault()?.TGroup.Name, maximumArtifactBytes);
     }
 
     internal async Task<(ScratchArtifactLease Lease, ModelResourceFootprint Footprint, NormalizedComponentRecipe? Recipe)>
@@ -1469,10 +1469,10 @@ public class QuantizationService
             ModelResourceFootprint footprint;
             if (donor == null)
                 footprint = await BuildQualifiedCandidateArtifactAsync(
-                    quant, lease.GgufPath, componentPath, qualification, ct, logPath: lease.PrimaryLogPath);
+                    quant, lease.GgufPath, componentPath, qualification, ct, lease.PrimaryLogPath, maximumArtifactBytes);
             else
                 (recipe, footprint) = await BuildNormalizedExternalBaselineAsync(
-                    donor, lease.GgufPath, quant.BaseQuant.Names[0], componentPath, qualification, ct, lease.PrimaryLogPath);
+                    donor, lease.GgufPath, quant.BaseQuant.Names[0], componentPath, qualification, ct, lease.PrimaryLogPath, maximumArtifactBytes);
             if (footprint.SerializedBytes > maximumArtifactBytes)
                 throw new InvalidDataException("The qualified candidate exceeded its declared byte budget.");
 
@@ -1489,7 +1489,8 @@ public class QuantizationService
     private async Task<ModelResourceFootprint> BuildWithQualifiedPayloadAsync(
         string outputPath, string componentPath, ComponentQualificationManifest qualification,
         Func<string, string, string, CancellationToken, Task<QuantizationExecutionReport>> construct,
-        IReadOnlyDictionary<string, string>? exactTensorTypes, CancellationToken ct, string? restoredGroup = null)
+        IReadOnlyDictionary<string, string>? exactTensorTypes, CancellationToken ct, string? restoredGroup = null,
+        long? maximumArtifactBytes = null)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -1529,7 +1530,10 @@ public class QuantizationService
 
             var component = await _ggufMetadataReader.ReadAsync(componentPath, directory, ct, protectedNames: names);
             _ = resourceObjective.Measure(new FileInfo(componentPath).Length, component);
-            var construction = await construct(nativePath, stagingPath, directory, ct);
+            var construction = maximumArtifactBytes is long ceiling
+                ? await MonitorQualifiedOutputAsync(stagingPath, ceiling,
+                    token => construct(nativePath, stagingPath, directory, token), ct)
+                : await construct(nativePath, stagingPath, directory, ct);
             if (restoredGroup != null)
                 exactTensorTypes = construction.ResolvedOverrides.Where(item => item.GroupName == restoredGroup)
                     .ToDictionary(item => item.TensorName, item => item.SchemeName, StringComparer.Ordinal);
@@ -1572,6 +1576,41 @@ public class QuantizationService
                 _cpuQuantLock.Release();
             }
         }
+    }
+
+    internal static async Task<T> MonitorQualifiedOutputAsync<T>(
+        string outputPath, long maximumBytes, Func<CancellationToken, Task<T>> construct, CancellationToken ct)
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var construction = construct(cancellation.Token);
+        try
+        {
+            while (!construction.IsCompleted)
+            {
+                await Task.WhenAny(construction, Task.Delay(TimeSpan.FromMilliseconds(250), ct));
+                ct.ThrowIfCancellationRequested();
+                CheckQualifiedOutputSize(outputPath, maximumBytes);
+            }
+
+            var result = await construction;
+            CheckQualifiedOutputSize(outputPath, maximumBytes);
+            return result;
+        }
+        catch
+        {
+            // Reap the writer before the caller removes its staging file and releases its lease.
+            cancellation.Cancel();
+            try { await construction; }
+            catch { /* Keep the original reason for stopping the writer. */ }
+            throw;
+        }
+    }
+
+    private static void CheckQualifiedOutputSize(string outputPath, long maximumBytes)
+    {
+        var file = new FileInfo(outputPath);
+        if (file.Exists && file.Length > maximumBytes)
+            throw new IOException("The staged qualified GGUF exceeded its declared byte budget.");
     }
 
     private static readonly IReadOnlyDictionary<string, string> EmptyTensorTypes = new Dictionary<string, string>();

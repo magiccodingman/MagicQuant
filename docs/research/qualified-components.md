@@ -211,3 +211,7 @@ No KLD, model, or logits were produced. The previous reference remains intact, a
 ### Named loader placement evidence
 
 A completed qualified rehearsal retains the evaluator's named lazy-read statements for selected component tensors and the reported model buffer sizes by name. The placement receipt binds the observed route, artifact and benchmark to the raw evaluator log. Replay verifies the receipt and log digests after scratch cleanup. A missing named placement line is recorded as unobserved. Model buffer totals describe allocations reported by the loader and cannot attribute a specific tensor to a buffer or substitute for total VRAM or resident host memory measurements.
+
+### Bounded scratch writer
+
+The qualified rehearsal previously checked its artifact ceiling only at admission and after completing the staged GGUF. Both its stock and exact-map external writers now monitor the staging file at 250 ms intervals, cancel construction on an observed excess, and wait for the writer to stop before disposing of the lease. A completion check catches files written between polls. This applies to the single-artifact rehearsal path. Polling permits temporary overshoot, so it does not replace filesystem headroom or provide aggregate reservation across processes. The regression forces a writer to exceed its ceiling and verifies that the monitor waits for it to exit.

@@ -12,6 +12,45 @@ public sealed class ComponentQualificationManifestTests
     private static readonly string NativeHash = new('a', 64);
 
     [Fact]
+    public async Task Scratch_growth_stops_writer_before_cleanup_and_checks_fast_completion()
+    {
+        string directory = Directory.CreateTempSubdirectory().FullName;
+        string staged = Path.Combine(directory, "candidate.gguf");
+        try
+        {
+            bool writerExited = false;
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await Assert.ThrowsAsync<IOException>(() => QuantizationService.MonitorQualifiedOutputAsync(
+                staged, 16, async ct =>
+                {
+                    await File.WriteAllBytesAsync(staged, new byte[32], ct);
+                    try { await Task.Delay(Timeout.InfiniteTimeSpan, ct); }
+                    finally { writerExited = true; }
+                    return 0;
+                }, deadline.Token));
+            Assert.True(writerExited);
+
+            await Assert.ThrowsAsync<IOException>(() => QuantizationService.MonitorQualifiedOutputAsync(
+                staged, 16, async ct =>
+                {
+                    await File.WriteAllBytesAsync(staged, new byte[32], ct);
+                    return 0;
+                }, deadline.Token));
+
+            Assert.Equal(7, await QuantizationService.MonitorQualifiedOutputAsync(
+                staged, 16, async ct =>
+                {
+                    await File.WriteAllBytesAsync(staged, new byte[16], ct);
+                    return 7;
+                }, deadline.Token));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Qualified_manifest_round_trips_with_exact_payload_identity()
     {
         var manifest = Create();
