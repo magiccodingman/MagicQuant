@@ -28,6 +28,8 @@ Confirmed-anomaly expansion defaults to built-in Q6_K/Q5_K candidates. Add exact
 | `identity` | Architecture-family name and explicit alias override |
 | `flags` | Imatrix, hardware reprobe, high-precision hybrid policy |
 | `learning` | Tensor review, safe profile rebucketing, targeted relearn requests |
+| `source` | Optional prepared GGUF construction source and immutable original formats |
+| `discovery` | Optional built-in learning anchor and independent ordinary candidate-family ceiling |
 | `baselines` | Built-in roles and external repository definitions, including optional revision pins |
 | `hardware` | Optional benchmark GPU index and per-GPU usable VRAM limits |
 | `imatrix` | Local/remote matrix or dataset source |
@@ -82,7 +84,7 @@ Ctrl+C requests cooperative cancellation, stops active native work, and returns 
 
 ## Discovery anchor and prepared GGUF source
 
-Leave both sections unset to keep the ordinary Q8_0 search and native-source evaluation. The anchor and source settings can be used independently.
+Leave both sections unset to keep the ordinary Q8_0 search and native-source evaluation. The anchor and source settings can be used independently. For a plain-language introduction to these controls, see [Understanding MagicQuant](understanding-magicquant.md#protect-the-parts-you-do-not-want-changed).
 
 ```yaml
 discovery:
@@ -92,7 +94,7 @@ source:
   freeze_formats: [NVFP4, MXFP4]
 ```
 
-Start a family-four search with `mq pipeline --config model.yaml --anchor-bit-range 4`. Use `--anchor-baseline Q4_0` to select a specific carrier. A family request uses the existing preferred ordering, so family four normally selects Q4_K_M. A missing family or required imatrix produces an error. A recipe within the selected family can retain intentionally higher-precision assignments.
+Start a family-four search with `magicquant pipeline --config model.yaml --anchor-bit-range 4`. Use `--anchor-baseline Q4_0` to select a specific carrier. A family request uses the existing preferred ordering, so family four normally selects Q4_K_M. A missing family or required imatrix produces an error. A recipe within the selected family can retain intentionally higher-precision assignments.
 
 Optionally set `discovery.candidate_max_bit_range` or `--candidate-max-bit-range` to control the highest nominal family for other candidates independently of the carrier. The carrier remains available for its measurements and inherited states. An unset ceiling keeps the existing family behavior. The ceiling further filters enabled recipes and does not enable imatrix or override architecture compatibility.
 
@@ -102,11 +104,11 @@ discovery:
   candidate_max_bit_range: 6
 ```
 
-For example, `mq pipeline --config model.yaml --anchor-baseline Q4_K_M --candidate-max-bit-range 6` learns in a Q4_K_M context while allowing configured candidate recipes through family six. The separate ceiling also scopes derived candidate databases.
+For example, `magicquant pipeline --config model.yaml --anchor-baseline Q4_K_M --candidate-max-bit-range 6` learns in a Q4_K_M context while allowing configured candidate recipes through family six. The separate ceiling also scopes derived candidate databases.
 
 Use `--source-gguf /path/to/prepared-model.gguf --freeze-formats NVFP4,MXFP4` to search around protected tensor formats. The model directory still supplies the normal metadata and architecture configuration. The prepared GGUF is the construction input and evaluation reference. It must already be loadable by the chosen toolchain. Packed checkpoint conversion and runtime support depend on the format and converter.
 
-A frozen tensor retains its encoded type, shape and bytes, including recognized companion scales and per-tensor GGUF options. Generated assignments inherit these values. Explicit clones that request a conflicting type fail. Fully protected groups leave the search space. A run with every multidimensional tensor protected stops before benchmarks or candidate construction.
+A frozen tensor retains its encoded type, shape and bytes, including recognized companion scales and per-tensor GGUF options. Generated assignments inherit these values. Explicit clones that request a conflicting type fail. Protection membership is resolved from the original source; assigning a protected format to an eligible tensor later does not freeze it. Partially protected groups remain discoverable through their eligible members. Fully protected groups leave the search space. A run with every multidimensional tensor protected stops before benchmarks or candidate construction.
 
 The discovery anchor supplies the carrier for isolation learning. The source artifact supplies the production reference logits. First-class mixed native anchors and independent primary reference artifacts are research follow-ups. A request such as `--anchor-baseline native` fails validation. See the [research record](research/anchors-preservation-phase3.md) for qualification boundaries and the earlier [preservation record](research/anchors-preservation.md) for examples.
 
