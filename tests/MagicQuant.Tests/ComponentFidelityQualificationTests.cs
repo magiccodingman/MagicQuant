@@ -10,17 +10,32 @@ public sealed class ComponentFidelityQualificationTests
     [Fact]
     public void Chooses_smallest_passing_payload_without_assuming_monotone_damage()
     {
-        var good = new ComponentFidelityObservation("balanced", "general", 0.002, -0.001, 0, 0.005, true, true);
+        var good = new ComponentFidelityObservation("balanced", "general", 0.002, -0.001, 0, 0.005, true, true, new string('a', 64));
         var result = ComponentFidelityQualification.Select([("balanced", "general")], Limits,
         [
             new("oversized", 600, [good]),
-            new("smallest", 100, [good with { LocalKldUpperBound = 0.02 }]),
-            new("middle", 400, [good]),
+            new("smallest", 100, [good with { LocalKldUpperBound = 0.02, EvidenceIdentity = new string('b', 64) }]),
+            new("middle", 400, [good with { EvidenceIdentity = new string('c', 64) }]),
             new("unmeasured", 50, [])
         ]);
 
         Assert.Equal("middle", result.Selected);
         Assert.Equal(["inconclusive", "failed", "passed", "passed"], result.Decisions.Select(x => x.Disposition));
+    }
+
+    [Fact]
+    public void Reused_evidence_cannot_fill_multiple_cells_or_alternatives()
+    {
+        var row = new ComponentFidelityObservation("balanced", "general", 0, 0, 0, 0, true, true, new string('a', 64));
+        var result = ComponentFidelityQualification.Select([("balanced", "general"), ("balanced", "code")], Limits,
+        [
+            new("repeated", 100, [row, row with { Domain = "code" }]),
+            new("incomplete-failure", 200, [row with { EvidenceIdentity = new string('b', 64), LocalKldUpperBound = 0.02 }])
+        ]);
+        Assert.Null(result.Selected);
+        Assert.Equal(["inconclusive", "failed"], result.Decisions.Select(decision => decision.Disposition));
+        Assert.Contains(result.Decisions[0].Reasons, reason => reason.Contains("reused", StringComparison.Ordinal));
+        Assert.Contains(result.Decisions[1].Reasons, reason => reason.Contains("bound exceeded", StringComparison.Ordinal));
     }
 
     [Fact]

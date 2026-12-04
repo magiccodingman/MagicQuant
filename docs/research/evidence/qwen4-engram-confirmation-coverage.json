@@ -1,0 +1,77 @@
+{
+  "scope": "Proposed confirmation coverage, not a frozen evaluation scope or numerical policy",
+  "expected_controls": [
+    "authoritative BF16",
+    "matched BF16 Engram within each carrier"
+  ],
+  "tested_candidate": "Q8_0",
+  "selected_representation": null,
+  "thresholds_frozen": false,
+  "complete_confirmation_cells": 0,
+  "cells": [
+    {
+      "context": "high-fidelity",
+      "domain": "general",
+      "confirmation_status": "missing",
+      "reference_only": true,
+      "same_route_self_result": "watchdog stop before KLD result",
+      "evidence": [
+        "qwen4-normalization-calibration-followup.json",
+        "qwen4-high-fidelity-self-stop.json"
+      ],
+      "outstanding": [
+        "same-route native self comparison",
+        "matched component variant",
+        "independent held-out confirmation"
+      ]
+    },
+    {
+      "context": "high-fidelity",
+      "domain": "code",
+      "confirmation_status": "missing"
+    },
+    {
+      "context": "high-fidelity",
+      "domain": "math",
+      "confirmation_status": "missing"
+    },
+    {
+      "context": "balanced",
+      "domain": "general",
+      "confirmation_status": "missing",
+      "development_mean_local_kld": 0.022743,
+      "development_p95_local_kld": 0.081032,
+      "evidence": "qwen4-component-development.json",
+      "outstanding": [
+        "independent blocks",
+        "matched native absolute reference",
+        "independent practical confirmation"
+      ]
+    },
+    {
+      "context": "balanced",
+      "domain": "code",
+      "confirmation_status": "missing"
+    },
+    {
+      "context": "balanced",
+      "domain": "math",
+      "confirmation_status": "missing"
+    },
+    {
+      "context": "aggressive",
+      "domain": "general",
+      "confirmation_status": "missing"
+    },
+    {
+      "context": "aggressive",
+      "domain": "code",
+      "confirmation_status": "missing"
+    },
+    {
+      "context": "aggressive",
+      "domain": "math",
+      "confirmation_status": "missing"
+    }
+  ]
+}

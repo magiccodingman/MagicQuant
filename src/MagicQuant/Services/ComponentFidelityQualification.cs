@@ -46,41 +46,57 @@ internal static class ComponentFidelityQualification
             !IsNonnegativeFinite(limits.LocalTailKldUpperBound))
             throw new ArgumentException("Fidelity bounds must be finite and nonnegative.", nameof(limits));
 
+        var reusedEvidence = alternatives.SelectMany(alternative => alternative.Confirmation)
+            .Where(row => IsDigest(row.EvidenceIdentity))
+            .GroupBy(row => row.EvidenceIdentity!, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         string? selected = null;
         var decisions = new List<ComponentFidelityDecision>();
         foreach (var alternative in alternatives.OrderBy(x => x.EncodedBytes).ThenBy(x => x.ConstructionIdentity, StringComparer.Ordinal))
         {
             var observed = alternative.Confirmation.Select(row => (row.Context, row.Domain)).ToHashSet();
-            var reasons = new List<string>();
+            var incomplete = new List<string>();
+            var failures = new List<string>();
             if (!observed.SetEquals(required) || observed.Count != alternative.Confirmation.Count)
-                reasons.Add("Confirmation does not cover each required context/domain cell exactly once.");
-            foreach (var row in alternative.Confirmation.Where(row => !IsComparable(row)))
-                reasons.Add($"{row.Context}/{row.Domain}: incompatible evidence or invalid numerical bound.");
+                incomplete.Add("Confirmation does not cover each required context/domain cell exactly once.");
 
-            string disposition = "inconclusive";
-            if (reasons.Count == 0)
+            foreach (var row in alternative.Confirmation)
             {
-                foreach (var row in alternative.Confirmation)
+                string cell = $"{row.Context}/{row.Domain}";
+                if (!IsDigest(row.EvidenceIdentity) || reusedEvidence.Contains(row.EvidenceIdentity!))
                 {
-                    string cell = $"{row.Context}/{row.Domain}";
-                    if (!row.PracticalChecksPassed)
-                        reasons.Add($"{cell}: practical checks failed.");
-                    if (row.LocalKldUpperBound > limits.LocalKldUpperBound)
-                        reasons.Add($"{cell}: local KLD bound exceeded.");
-                    if (row.AbsoluteKldIncreaseUpperBound > limits.AbsoluteKldIncreaseUpperBound)
-                        reasons.Add($"{cell}: absolute KLD increase bound exceeded.");
-                    if (row.RelativePerplexityIncreaseUpperBound > limits.RelativePerplexityIncreaseUpperBound)
-                        reasons.Add($"{cell}: relative perplexity increase bound exceeded.");
-                    if (row.LocalTailKldUpperBound > limits.LocalTailKldUpperBound)
-                        reasons.Add($"{cell}: local tail KLD bound exceeded.");
+                    incomplete.Add($"{cell}: missing or reused evaluation identity.");
+                    continue;
                 }
 
-                disposition = reasons.Count == 0 ? "passed" : "failed";
-                if (reasons.Count == 0)
-                    selected ??= alternative.ConstructionIdentity;
+                if (!required.Contains((row.Context, row.Domain)))
+                    continue;
+                if (!IsComparable(row))
+                {
+                    incomplete.Add($"{cell}: incompatible evidence or invalid numerical bound.");
+                    continue;
+                }
+
+                if (!row.PracticalChecksPassed)
+                    failures.Add($"{cell}: practical checks failed.");
+                if (row.LocalKldUpperBound > limits.LocalKldUpperBound)
+                    failures.Add($"{cell}: local KLD bound exceeded.");
+                if (row.AbsoluteKldIncreaseUpperBound > limits.AbsoluteKldIncreaseUpperBound)
+                    failures.Add($"{cell}: absolute KLD increase bound exceeded.");
+                if (row.RelativePerplexityIncreaseUpperBound > limits.RelativePerplexityIncreaseUpperBound)
+                    failures.Add($"{cell}: relative perplexity increase bound exceeded.");
+                if (row.LocalTailKldUpperBound > limits.LocalTailKldUpperBound)
+                    failures.Add($"{cell}: local tail KLD bound exceeded.");
             }
 
-            decisions.Add(new(alternative.ConstructionIdentity, disposition, reasons));
+            string disposition = failures.Count > 0 ? "failed" : incomplete.Count > 0 ? "inconclusive" : "passed";
+            if (disposition == "passed")
+                selected ??= alternative.ConstructionIdentity;
+
+            decisions.Add(new(alternative.ConstructionIdentity, disposition, incomplete.Concat(failures).ToArray()));
         }
 
         return (selected, decisions);
@@ -92,6 +108,8 @@ internal static class ComponentFidelityQualification
         IsNonnegativeFinite(row.LocalTailKldUpperBound) &&
         double.IsFinite(row.AbsoluteKldIncreaseUpperBound) &&
         double.IsFinite(row.RelativePerplexityIncreaseUpperBound);
+
+    private static bool IsDigest(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
 
     private static bool IsNonnegativeFinite(double value) => double.IsFinite(value) && value >= 0;
 }

@@ -183,3 +183,9 @@ The bounded frontier can be rebuilt from its retained evidence using the standal
 The retained rehearsal now evaluates a simple cross-carrier prediction whenever there are matching measured control/restoration pairs in two built-in carriers. It applies the source pair's byte and reference-KLD differences to the target's unmodified carrier. It then reports the signed prediction error against the target restoration. The observed target result stays out of the predictor. The comparison requires a common component, corpus, reference, calibration and route, plus the same restored group and representation. It is an offline diagnostic and does not rank candidates or admit further work.
 
 The regression's source pair adds four optimization bytes and changes reference KLD by -0.03. The transfer predicts a target of 90 bytes and 0.07 KLD, against synthetic observed values of 89 bytes and 0.08. An incompatible offload observation cannot contribute. A real four-artifact Qwen4 panel remains pending.
+
+### Confirmation evidence admission
+
+A qualification observation now needs its own evidence identity. Duplicate identities across context/domain cells or competing representations cannot count as independent observations. A valid out-of-bounds observation in a required cell still records a failure when other cells are missing. This prevents incomplete coverage from obscuring an observed negative result.
+
+The proposed nine-cell coverage ledger has zero fully confirmed cells. The balanced General cell has development component-local KLD and a same-artifact repeat. The high-fidelity General cell has native logits but no completed same-route self-comparison or matched component variant. Code, math, and aggressive-context measurements remain open. Bounds are unfrozen, and no representation is selected. [Coverage ledger](evidence/qwen4-engram-confirmation-coverage.json).
