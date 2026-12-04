@@ -13,6 +13,10 @@ MagicQuant is an open-source, benchmark-driven **mixed-precision GGUF discovery 
 
 The goal is simple: **get the best measured fidelity you can for the storage you're willing to spend.** MagicQuant builds and benchmarks real models, not just theoretical bit allocations. It exports a curated set of GGUFs, measurements and reusable tensor recipes so you can choose the trade-off that fits your hardware.
 
+- **Better trade-offs:** a historical 4B hybrid achieved 32.6% lower measured divergence for just 5.5% more storage than a smaller external-derived recipe ([worked example](https://github.com/magiccodingman/MagicQuant/blob/main/docs/understanding-magicquant.md#what-makes-a-measured-result-useful)).
+- **Protect what matters:** a packed NVFP4 research model was reduced by approximately 40% while retaining every protected encoded payload ([results below](#research-compress-around-protected-weights)).
+- **Reuse the work:** an entire ten-recipe 35B release was cloned onto a related fine-tune and benchmarked against its own weights ([published example](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/showcase.md#cloning-ten-recipes-on-a-related-model)).
+
 [Download models on Hugging Face](https://huggingface.co/collections/magiccodingman/magic-quant) · [See measured results](#measured-results) · [Install MagicQuant](#install-and-run) · [Read the plain-English guide](https://github.com/magiccodingman/MagicQuant/blob/main/docs/understanding-magicquant.md) · [Explore the research](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/index.md)
 
 ## Why MagicQuant?
