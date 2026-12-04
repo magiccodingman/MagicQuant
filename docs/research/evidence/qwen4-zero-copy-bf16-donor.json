@@ -1,0 +1,12 @@
+{
+  "scope": "CPU metadata-only balanced Q4 carrier with the original BF16 Engram directly from the authoritative GGUF",
+  "registered_payload_bytes": 62947787520,
+  "registered_model_parameters": 56376690560,
+  "selected_tensor": "per_layer_token_embd.weight",
+  "staged_component_weight_bytes": 0,
+  "replacement_log_sha256": "3093cfa2fc55ce55c1b15d69175164e4844005d154e6b42785ed4305b70622a1",
+  "research_library_sha256": "28ebf0fece268676c70ff80a4d7e425d2adb7b0f4946e5fb08d87c789356d4bd",
+  "restored_library_sha256": "d1456533d45c17a9863559595c73d8e6b07561be898d29db2d570649ffe34ce7",
+  "reference_admission": "refused before evaluator launch",
+  "scored": false
+}
