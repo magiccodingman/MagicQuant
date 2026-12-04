@@ -14,11 +14,13 @@ TABLE = "per_layer_token_embd.weight"
 BLOCK = 8 * 1024 * 1024
 
 
-def prepare_writer(output, trunk, table, scheme):
+def prepare_writer(output, trunk, table, scheme, tensors, component_only):
     arch = trunk.fields["general.architecture"].contents()
     writer = gguf.GGUFWriter(output, arch=arch, endianess=trunk.endianess)
     for key, field in trunk.fields.items():
         if key == "general.architecture" or key.startswith("GGUF."):
+            continue
+        if component_only and key != "general.alignment":
             continue
         value = field.contents()
         if key == "general.alignment":
@@ -26,7 +28,7 @@ def prepare_writer(output, trunk, table, scheme):
         elif value is not None:
             kind = field.types[0]
             writer.add_key_value(key, value, kind, field.types[-1] if kind == gguf.GGUFValueType.ARRAY else None)
-    for tensor in trunk.tensors:
+    for tensor in tensors:
         if tensor.name != TABLE:
             writer.add_tensor_info(tensor.name, tensor.data.shape, tensor.data.dtype, int(tensor.n_bytes), tensor.tensor_type)
         elif scheme == gguf.GGMLQuantizationType.BF16:
@@ -50,8 +52,8 @@ def configure_quantizer(library):
 
 
 def build(args):
-    trunk = gguf.GGUFReader(args.trunk)
     native = gguf.GGUFReader(args.native)
+    trunk = native if args.component_only else gguf.GGUFReader(args.trunk)
     if trunk.endianess != gguf.GGUFEndian.LITTLE or native.endianess != trunk.endianess:
         raise ValueError("This research harness supports little-endian inputs")
     if trunk.fields["general.architecture"].contents() != native.fields["general.architecture"].contents():
@@ -69,14 +71,15 @@ def build(args):
     tmp = args.output.with_suffix(".partial")
     with tmp.open("xb"):
         pass
-    writer = prepare_writer(tmp, trunk, table, scheme)
+    tensors = [table] if args.component_only else trunk.tensors
+    writer = prepare_writer(tmp, trunk, table, scheme, tensors, args.component_only)
     out = writer.fout[0]
     source_hash = hashlib.sha256()
     receipts = {}
     pending_writeback = 0
 
-    with open(args.native, "rb", buffering=0) as source, open(args.trunk, "rb", buffering=0) as original:
-        for tensor in trunk.tensors:
+    with open(args.native, "rb", buffering=0) as source, open(args.trunk or args.native, "rb", buffering=0) as original:
+        for tensor in tensors:
             is_table = tensor.name == TABLE
             source_tensor, file = (table, source) if is_table else (tensor, original)
             converting = is_table and args.scheme == "Q8_0"
@@ -121,6 +124,8 @@ def build(args):
     os.fdatasync(out.fileno())
     writer.close()
     reader = gguf.GGUFReader(tmp)
+    if [tensor.name for tensor in reader.tensors] != [tensor.name for tensor in tensors]:
+        raise ValueError("Emitted GGUF has an unexpected tensor inventory")
     for tensor in reader.tensors:
         receipt = receipts[tensor.name]
         if tensor.data_offset != receipt["offset"] or tensor.n_bytes != receipt["bytes"]:
@@ -130,14 +135,17 @@ def build(args):
     os.link(tmp, args.output)
     tmp.unlink()
     args.output.with_suffix(".json").write_text(json.dumps({
-        "scheme": args.scheme, "authoritative_table_sha256": source_hash.hexdigest(), "payloads": receipts,
+        "scheme": args.scheme, "component_only": args.component_only, "authoritative_table_sha256": source_hash.hexdigest(), "payloads": receipts,
     }, indent=2) + "\n")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--native", type=Path, required=True)
-    parser.add_argument("--trunk", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--trunk", type=Path)
+    mode.add_argument("--component-only", action="store_true",
+                      help="emit a single-table sidecar for the pinned llama.cpp --ple override")
     parser.add_argument("--library", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--scheme", choices=("BF16", "Q8_0"), required=True)
