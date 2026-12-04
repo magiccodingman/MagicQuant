@@ -1,6 +1,7 @@
 using MagicQuant.Models;
 using MagicQuant.Runtime;
 using MQ.DB.Models;
+using MQ.DB;
 
 namespace MagicQuant.Services;
 
@@ -13,6 +14,8 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
         long maximumArtifactBytes, int tokenTarget, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tokenTarget);
+        if ((quant.Tensors?.Count ?? 0) != 0 || quant.BaseQuant.IsExternalRepositoryBaseline)
+            throw new InvalidOperationException("The qualified rehearsal currently accepts a built-in carrier.");
         if (!File.Exists(corpusPath))
             throw new FileNotFoundException("Qualified candidate corpus is missing.", corpusPath);
         if (!Directory.Exists(referenceLogitsDirectory))
@@ -42,20 +45,16 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
             result.ModelSizeBytes != checked((ulong)footprint.SerializedBytes))
             throw new InvalidDataException("The qualified candidate benchmark does not match its serialized footprint.");
 
-        await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, "qualified-resource-footprint.json"), new
-        {
-            SchemaVersion = 1,
-            ScratchLeaseId = lease.LeaseId,
-            ObjectiveIdentity = objective.Identity,
-            PayloadIdentity = QualifiedCloneRequest.Identity(qualification),
-            EvidenceIdentityHash = evidence.IdentityHash,
-            ArtifactSha256 = evidence.ModelSha256,
-            footprint.SerializedBytes,
-            footprint.ExcludedComponentBytes,
-            footprint.OptimizationBytes,
-            footprint.NonComponentTensorPayloadBytes,
-            footprint.SerializedOverheadBytes
-        }, linked.Token);
+        string metricsHash = await BenchmarkEvidenceService.HashFileAsync(
+            Path.Combine(directory, QualifiedRehearsalArchive.MetricsFile), linked.Token);
+        var receipt = new QualifiedSampleReceipt(1, lease.LeaseId, objective.Identity,
+            QualifiedCloneRequest.Identity(qualification), evidence.IdentityHash, evidence.ModelSha256, metricsHash,
+            quant.BaseQuant.Names[0], TensorConfigIdentity.ToKey((TensorConfig)quant),
+            evidence.ImatrixApplied ? await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync(linked.Token) : null,
+            footprint.SerializedBytes, footprint.ExcludedComponentBytes, footprint.OptimizationBytes,
+            footprint.NonComponentTensorPayloadBytes, footprint.SerializedOverheadBytes);
+        await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.ReceiptFile), receipt, linked.Token);
+        await QualifiedRehearsalArchive.WriteFrontierAsync(directory, qualification, objective, linked.Token);
         return result;
     }
 }

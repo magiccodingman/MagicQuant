@@ -174,6 +174,63 @@ public sealed class ComponentQualificationManifestTests
         }
     }
 
+    [Fact]
+    public async Task Rehearsal_replays_resource_frontier_from_retained_evidence_without_ggufs()
+    {
+        string root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var qualification = Create();
+            var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
+            async Task<string> Record(string name, BaselineQuants carrier, ulong bytes, double kld, int ngl)
+            {
+                string directory = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
+                var evidence = new BenchmarkEvidenceManifest
+                {
+                    ModelSha256 = new(name[0], 64), RecipeHash = new('a', 64),
+                    NativeSourceSha256 = NativeHash, EvaluatorHash = "evaluator", ExecutionPolicyHash = "route",
+                    TokenTarget = 256, CompareLogits = true,
+                    Domains = new()
+                    {
+                        ["general"] = new() { CorpusSha256 = "corpus", ReferenceDefinitionHash = "definition", ReferenceLogitsSha256 = "logits" }
+                    }
+                };
+                evidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(evidence);
+                string metrics = Path.Combine(directory, QualifiedRehearsalArchive.MetricsFile);
+                await BenchmarkEvidenceService.AtomicWriteAsync(metrics, new BenchmarkResult
+                {
+                    Evidence = evidence, ModelSizeBytes = bytes, LlamaBench = new() { Ngl = ngl },
+                    Perplexity = new() { ["general"] = new() { Ppl = 2, Kld = kld } }
+                });
+                var receipt = new QualifiedSampleReceipt(1, Guid.NewGuid(), objective.Identity,
+                    QualifiedCloneRequest.Identity(qualification), evidence.IdentityHash, evidence.ModelSha256,
+                    await BenchmarkEvidenceService.HashFileAsync(metrics), carrier.Names[0],
+                    TensorConfigIdentity.ToKey((TensorConfig)HybridQuant.CreatePureBaseline(carrier)), null,
+                    (long)bytes, 34, (long)bytes - 34, null, null);
+                await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.ReceiptFile), receipt);
+                return directory;
+            }
+
+            string original = await Record("a-original", BaselineQuants.Q4_0, 100, 0.2, 12);
+            _ = await Record("b-different-route", BaselineQuants.Q8_0, 90, 0.0001, 11);
+            string current = await Record("c-current", BaselineQuants.Q8_0, 120, 0.1, 12);
+            await QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None);
+            using var json = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(current, "qualified-frontier.json")));
+            Assert.Equal(2, json.RootElement.GetProperty("ComparableMeasurements").GetInt32());
+            Assert.Equal(new long[] { 86, 66 }, json.RootElement.GetProperty("Frontier").EnumerateArray()
+                .Select(row => row.GetProperty("OptimizationBytes").GetInt64()));
+
+            // A metrics edit cannot reuse the previous receipt.
+            await File.AppendAllTextAsync(Path.Combine(original, QualifiedRehearsalArchive.MetricsFile), "\n");
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     private static ComponentQualificationManifest Create()
     {
         var tensor = new ProtectedTensor("Q8_0", "32,1", 34, new string('d', 64));

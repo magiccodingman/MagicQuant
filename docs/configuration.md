@@ -152,3 +152,5 @@ qualified_rehearsal:
 ~~~
 
 Size and token limits in this example are illustrative. Set them for the authorized workload. The artifact byte budget is checked at admission and verified before benchmarking. Keep the candidate on a managed scratch root. A successful rehearsal retains the numerical evidence and a resource footprint under the configured output directory and cleans the leased GGUF.
+
+The completed run also writes `qualified-frontier.json`. It combines retained measurements on the same resource objective and comparable evaluator, corpus, reference and runtime route. Each row shows both serialized bytes and the component-excluded footprint. The report can be reconstructed from the saved evidence after the corresponding scratch models have been deleted.

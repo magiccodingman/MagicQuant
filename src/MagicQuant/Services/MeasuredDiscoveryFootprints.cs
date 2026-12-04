@@ -7,7 +7,7 @@ namespace MagicQuant.Services;
 internal sealed class MeasuredDiscoveryFootprints
 {
     private readonly DiscoveryResourceObjective _objective;
-    private readonly Dictionary<string, ModelResourceFootprint> _byEvidenceIdentity = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (long SerializedBytes, long OptimizationBytes)> _byEvidenceIdentity = new(StringComparer.Ordinal);
 
     internal MeasuredDiscoveryFootprints(DiscoveryResourceObjective objective) => _objective = objective;
 
@@ -23,11 +23,10 @@ internal sealed class MeasuredDiscoveryFootprints
             protectedNames: _objective.ExcludedTensorNames);
         long serializedBytes = new FileInfo(path).Length;
         string after = await BenchmarkEvidenceService.HashFileAsync(path, cancellationToken);
-        Add(evidence, after, serializedBytes, metadata);
-        return _byEvidenceIdentity[evidence.IdentityHash];
+        return Add(evidence, after, serializedBytes, metadata);
     }
 
-    internal void Add(
+    internal ModelResourceFootprint Add(
         BenchmarkEvidenceManifest evidence,
         string artifactSha256,
         long serializedBytes,
@@ -42,9 +41,28 @@ internal sealed class MeasuredDiscoveryFootprints
 
         _objective.ValidateAuthoritativeSource(evidence.NativeSourceSha256);
         var footprint = _objective.Measure(serializedBytes, metadata);
-        if (_byEvidenceIdentity.TryGetValue(evidence.IdentityHash, out var prior) && prior != footprint)
+        Register(evidence.IdentityHash, footprint.SerializedBytes, footprint.OptimizationBytes);
+        return footprint;
+    }
+
+    internal void AddRetained(BenchmarkEvidenceManifest evidence, QualifiedSampleReceipt receipt, string payloadIdentity)
+    {
+        _objective.ValidateAuthoritativeSource(evidence.NativeSourceSha256);
+        if (receipt.ObjectiveIdentity != _objective.Identity || receipt.PayloadIdentity != payloadIdentity ||
+            receipt.EvidenceIdentityHash != evidence.IdentityHash || receipt.ArtifactSha256 != evidence.ModelSha256 ||
+            receipt.SerializedBytes <= 0 || receipt.ExcludedComponentBytes <= 0 || receipt.OptimizationBytes <= 0 ||
+            receipt.OptimizationBytes != _objective.ProjectNormalizedEstimate(receipt.SerializedBytes) ||
+            receipt.SerializedBytes - receipt.OptimizationBytes != receipt.ExcludedComponentBytes)
+            throw new InvalidDataException("Retained footprint does not match this qualified resource objective.");
+        Register(evidence.IdentityHash, receipt.SerializedBytes, receipt.OptimizationBytes);
+    }
+
+    private void Register(string identity, long serializedBytes, long optimizationBytes)
+    {
+        var fact = (serializedBytes, optimizationBytes);
+        if (_byEvidenceIdentity.TryGetValue(identity, out var prior) && prior != fact)
             throw new InvalidDataException("Conflicting resource facts for one benchmark.");
-        _byEvidenceIdentity[evidence.IdentityHash] = footprint;
+        _byEvidenceIdentity[identity] = fact;
     }
 
     internal ulong GetOptimizationBytes(BenchmarkSnapshotRecord snapshot)
