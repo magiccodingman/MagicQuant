@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using MagicQuant.Helpers;
 using MagicQuant.Models;
 using MQ.DB.Models;
 
@@ -67,17 +68,47 @@ internal static class QualifiedRehearsalArchive
 
         // Replay the current observation last so repetition never selects the most optimistic result.
         var frontier = MeasuredFrontierArchive.Frontier(snapshots, footprints);
+        var measurements = MeasuredFrontierArchive.Measurements(snapshots);
+        var currentMeasurement = snapshots.Last();
+        var sizeGates = measurements
+            .Where(peer => peer.CandidateIdentity != currentMeasurement.CandidateIdentity)
+            .Select(peer => CompareSizeGates(currentMeasurement, peer, footprints))
+            .ToArray();
+
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(currentDirectory, "qualified-frontier.json"), new
         {
             SchemaVersion = 1,
             ObjectiveIdentity = objective.Identity,
             ComparableMeasurements = snapshots.Count,
+            BadTradeSizeGateMaxPercent = IsolationPruningConfig.BadTradeMaxSizeDeltaPercent,
+            SizeGatesAgainstCurrent = sizeGates,
             Frontier = frontier.Select(row => new
             {
                 row.DisplayName, ConfigKey = TensorConfigIdentity.ToKey(row.Config), row.NormalizedRecipeIdentity, row.EvidenceIdentityHash,
                 SerializedBytes = row.SizeBytes, OptimizationBytes = footprints.GetOptimizationBytes(row), row.Kld, row.Ppl
             }).ToArray()
         }, ct);
+    }
+
+    private static object CompareSizeGates(BenchmarkSnapshotRecord current, BenchmarkSnapshotRecord peer,
+        MeasuredDiscoveryFootprints footprints)
+    {
+        var (anchor, candidate) = current.SizeBytes >= peer.SizeBytes ? (current, peer) : (peer, current);
+        ulong anchorBytes = footprints.GetOptimizationBytes(anchor);
+        ulong candidateBytes = footprints.GetOptimizationBytes(candidate);
+        bool totalSmallGain = IsolationOptimizationService.HasSmallSizeGain(
+            anchor.SizeBytes, candidate.SizeBytes, out double totalGainPercent);
+        bool objectiveSmallGain = IsolationOptimizationService.HasSmallSizeGain(
+            anchorBytes, candidateBytes, out double objectiveGainPercent);
+        return new
+        {
+            AnchorEvidenceIdentity = anchor.EvidenceIdentityHash,
+            CandidateEvidenceIdentity = candidate.EvidenceIdentityHash,
+            TotalGainPercent = totalGainPercent,
+            ObjectiveGainPercent = objectiveGainPercent,
+            TotalSmallGain = totalSmallGain,
+            ObjectiveSmallGain = objectiveSmallGain
+        };
     }
 
     internal static async Task<(QualifiedSampleReceipt Receipt, BenchmarkResult Result)> ReadAsync(string directory, CancellationToken ct)

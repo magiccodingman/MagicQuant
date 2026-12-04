@@ -246,12 +246,18 @@ public sealed class ComponentQualificationManifestTests
             string original = await Record("a-original", BaselineQuants.Q4_0, 100, 0.2, 12);
             _ = await Record("b-different-route", BaselineQuants.Q8_0, 90, 0.0001, 11);
             string current = await Record("c-current", BaselineQuants.Q8_0, 120, 0.1, 12);
-            string external = await Record("d-external", BaselineQuants.Q8_0, 110, 0.15, 12, external: true);
+            string external = await Record("d-external", BaselineQuants.Q8_0, 116, 0.15, 12, external: true);
             await QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None);
             using var json = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(current, "qualified-frontier.json")));
             Assert.Equal(3, json.RootElement.GetProperty("ComparableMeasurements").GetInt32());
-            Assert.Equal(new long[] { 86, 76, 66 }, json.RootElement.GetProperty("Frontier").EnumerateArray()
+            Assert.Equal(new long[] { 86, 82, 66 }, json.RootElement.GetProperty("Frontier").EnumerateArray()
                 .Select(row => row.GetProperty("OptimizationBytes").GetInt64()));
+
+            var changedGate = Assert.Single(json.RootElement.GetProperty("SizeGatesAgainstCurrent").EnumerateArray(),
+                pair => pair.GetProperty("TotalSmallGain").GetBoolean() != pair.GetProperty("ObjectiveSmallGain").GetBoolean());
+            Assert.True(changedGate.GetProperty("TotalSmallGain").GetBoolean());
+            Assert.Equal(100d * 4 / 120, changedGate.GetProperty("TotalGainPercent").GetDouble(), 10);
+            Assert.Equal(100d * 4 / 86, changedGate.GetProperty("ObjectiveGainPercent").GetDouble(), 10);
 
             string normalizedFile = Path.Combine(external, QualifiedRehearsalArchive.NormalizedRecipeFile);
             string savedRecipe = await File.ReadAllTextAsync(normalizedFile);

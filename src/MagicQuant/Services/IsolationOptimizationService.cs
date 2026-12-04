@@ -138,7 +138,7 @@ public class IsolationOptimizationService
                 continue;
 
             var candidate = BaselineQuants.FromId(probe.TestedCandidateId!.Value);
-            var reduction = ComputeReductionRatio(carrierBaseOnly.SizeBytes, snap.SizeBytes);
+            var reduction = SizeReductionRatio(carrierBaseOnly.SizeBytes, snap.SizeBytes);
             var kld = GetAggregateKld(snap);
             var pplDelta = GetAggregatePplDeltaPercent(snap, nativeBaseline);
 
@@ -247,7 +247,7 @@ public class IsolationOptimizationService
                     Group = group,
                     CandidateBaseline = candidateBaseline,
                     SizeBytes = snap.SizeBytes,
-                    SavingsRatio = ComputeReductionRatio(carrierBaseOnly.SizeBytes, snap.SizeBytes),
+                    SavingsRatio = SizeReductionRatio(carrierBaseOnly.SizeBytes, snap.SizeBytes),
                     Kld = GetAggregateKld(snap),
                     PplDeltaPercent = GetAggregatePplDeltaPercent(snap, nativeBaseline)
                 });
@@ -435,7 +435,7 @@ public class IsolationOptimizationService
             {
                 Baseline = baseline,
                 SizeBytes = snap.SizeBytes,
-                SavingsRatio = ComputeReductionRatio(nativeBaseline.SizeBytes, snap.SizeBytes),
+                SavingsRatio = SizeReductionRatio(nativeBaseline.SizeBytes, snap.SizeBytes),
                 Kld = GetAggregateKld(snap),
                 PplDeltaPercent = GetAggregatePplDeltaPercent(snap, nativeBaseline),
                 UsedBaseOnlySnapshot = usedBaseOnly,
@@ -785,11 +785,7 @@ public class IsolationOptimizationService
     {
         reason = string.Empty;
 
-        if (anchor.SizeBytes <= candidate.SizeBytes)
-            return false;
-
-        double sizeDeltaPercent = ((double)anchor.SizeBytes - candidate.SizeBytes) / anchor.SizeBytes * 100.0;
-        if (sizeDeltaPercent > IsolationPruningConfig.BadTradeMaxSizeDeltaPercent)
+        if (!HasSmallSizeGain(anchor.SizeBytes, candidate.SizeBytes, out double sizeDeltaPercent))
             return false;
 
         double kldRatio = anchor.Kld <= IsolationPruningConfig.FloatingPointEpsilon
@@ -978,7 +974,7 @@ public class IsolationOptimizationService
         double anchorPplDeltaPercent)
     {
         double sizeDeltaPercent = anchorSizeBytes > 0 && anchorSizeBytes > removedSizeBytes
-            ? ((double)anchorSizeBytes - removedSizeBytes) / anchorSizeBytes * 100.0
+            ? SizeReductionRatio(anchorSizeBytes, removedSizeBytes) * 100.0
             : 0.0;
 
         return new IsolationBadTradeRecord
@@ -1016,11 +1012,7 @@ public class IsolationOptimizationService
     {
         reason = string.Empty;
 
-        if (anchor.SizeBytes <= candidate.SizeBytes)
-            return false;
-
-        double sizeDeltaPercent = ((double)anchor.SizeBytes - candidate.SizeBytes) / anchor.SizeBytes * 100.0;
-        if (sizeDeltaPercent > IsolationPruningConfig.BadTradeMaxSizeDeltaPercent)
+        if (!HasSmallSizeGain(anchor.SizeBytes, candidate.SizeBytes, out double sizeDeltaPercent))
             return false;
 
         double anchorPplAbs = Math.Abs(anchor.PplDeltaPercent);
@@ -1118,7 +1110,13 @@ public class IsolationOptimizationService
         };
     }
 
-    private static double ComputeReductionRatio(ulong baselineBytes, ulong candidateBytes)
+    internal static bool HasSmallSizeGain(ulong anchorBytes, ulong candidateBytes, out double gainPercent)
+    {
+        gainPercent = SizeReductionRatio(anchorBytes, candidateBytes) * 100d;
+        return anchorBytes > candidateBytes && !(gainPercent > IsolationPruningConfig.BadTradeMaxSizeDeltaPercent);
+    }
+
+    internal static double SizeReductionRatio(ulong baselineBytes, ulong candidateBytes)
     {
         if (baselineBytes == 0)
             return 0d;
@@ -1354,11 +1352,7 @@ public class IsolationOptimizationService
     {
         reason = string.Empty;
 
-        if (anchor.SizeBytes <= candidate.SizeBytes)
-            return false;
-
-        double sizeDeltaPercent = ((double)anchor.SizeBytes - candidate.SizeBytes) / anchor.SizeBytes * 100.0;
-        if (sizeDeltaPercent > IsolationPruningConfig.BadTradeMaxSizeDeltaPercent)
+        if (!HasSmallSizeGain(anchor.SizeBytes, candidate.SizeBytes, out double sizeDeltaPercent))
             return false;
 
         double anchorPplAbs = Math.Abs(anchor.PplDeltaPercent);
