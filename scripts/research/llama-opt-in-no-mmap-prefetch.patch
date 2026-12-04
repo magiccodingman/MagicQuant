@@ -1,0 +1,25 @@
+diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
+index ca75d58..bf58237 100644
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -10,6 +10,7 @@
+ #include <array>
+ #include <cinttypes>
+ #include <cstdint>
++#include <cstdlib>
+ #include <cstring>
+ #include <future>
+ #include <regex>
+@@ -1589,6 +1590,12 @@ void llama_model_loader::done_getting_tensors(bool partial) const {
+ }
+ 
+ void llama_model_loader::init_mappings(bool prefetch, llama_mlocks * mlock_mmaps) {
++    const char * no_prefetch = std::getenv("LLAMA_MMAP_NO_PREFETCH");
++    if (use_mmap && prefetch && no_prefetch && std::strcmp(no_prefetch, "1") == 0) {
++        prefetch = false;
++        LLAMA_LOG_INFO("%s: eager mmap prefetch disabled by LLAMA_MMAP_NO_PREFETCH\n", __func__);
++    }
++
+     // note: read_lazy also requires mmap; this condition make sure it's usable even when --load-mode is not set to mmap
+     if (use_mmap || lazy.any()) {
+         mappings.reserve(files.size());
