@@ -23,6 +23,22 @@ The tested table is the sole tensor selected, per_layer_token_embd.weight. Its a
 
 The streaming script is a research fixture, not a supported conversion or deployment tool. It uses a local pinned GGUF writer and the pinned ggml C reference Q8_0 kernel. On a successful panel, the native check hashes the same BF16 table in both constructions. Header and payload accounting must be reconciled independently from the measured GPU allocation. Paired payload evidence covers all trunk tensors from one physical Q4 parent and does not justify a Q4-conventional regression on its own.
 
+## Retrospective resource-axis replay
+
+Reconstructed encoded payload sizes for all 912 tensors in seven stock quantizer dry-runs at llama.cpp 59b7165. Sizes use the actual planned encoded type and its block geometry. Reconciled each total to the quantizer's rounded MiB report. These figures exclude the GGUF header and padding. They are not measured runtime memory.
+
+| Recipe | Varying Engram payload (bytes) | Fixed BF16 total payload (bytes) | Payload excluding Engram (bytes) |
+| --- | ---: | ---: | ---: |
+| IQ2_M | 23,625,553,408 | 53,066,212,864 | 12,105,295,360 |
+| IQ3_S | 27,350,758,400 | 56,791,417,856 | 15,830,500,352 |
+| Q3_K_M | 28,916,231,424 | 58,356,890,880 | 17,395,973,376 |
+| Q4_K_M | 36,067,185,408 | 62,947,787,520 | 21,986,870,016 |
+| Q5_K_M | 41,008,009,984 | 66,608,583,424 | 25,647,665,920 |
+| Q6_K | 51,297,748,992 | 70,498,179,072 | 29,537,261,568 |
+| Q8_0 | 59,982,224,896 | 79,182,654,976 | 38,221,737,472 |
+
+All three axes preserve the same seven-recipe order in this replay. This is a negative finding for baseline reordering, limited to the tested stock plans. With fixed BF16, Q5_K_M to Q4_K_M reduces the payload by 3,660,795,904 bytes on either axis, or 5.50% of total fixed payload and 14.27% of the non-Engram payload. A 10% saving gate would differ. A univariate affine interpolation fraction is invariant to subtracting a constant from both endpoints and the query. Conditional gates using relative growth, percentages or independently defined absolute ceilings can differ. No measured KLD frontier, prediction gain, or realized discovery improvement follows from this replay.
+
 ## Product contracts in this checkpoint
 
 - A component qualification receipt carries the authoritative checkpoint, quantizer and evaluation scope digests, the frozen acceptance policy, measured alternatives, and selected exact payload identity.
