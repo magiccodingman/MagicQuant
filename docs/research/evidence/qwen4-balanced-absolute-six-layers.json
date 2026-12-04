@@ -1,0 +1,131 @@
+{
+  "scope": "balanced Q4 absolute reference comparison on three reserved same-corpus General blocks",
+  "physical_gpu_index": 0,
+  "offload_layers": 6,
+  "scored_positions": 381,
+  "native_reference": {
+    "reference_sha256": "bdc276473727279601f04d29dc0c660c2a0878549d70dc7d2f9dc12fcdc3c2b5",
+    "requested_blocks": 4,
+    "recovered_complete_prefix_blocks": 3,
+    "positions_per_block": 127,
+    "recovered_block_digests": [
+      "18ca881d53a145932b4c63b94ebe7b48205a523757346b9cd41feaaa44906044",
+      "861f4f84ab06c6e20fc8d1e8871e5de02bd61dbc8ae86a3cc98c9ec8f7532d03",
+      "dc1710da6cfab5b51aa1e7fa7f8d328e1a805eceb18efe3c06a00990b1c5fb8a"
+    ]
+  },
+  "attempted_fourth_block_stopped_before_completion": true,
+  "absolute_kld_scores": {
+    "bf16": {
+      "mean_kld": 0.110492,
+      "p95_kld": 0.342498,
+      "ppl": 14.85402
+    },
+    "q8": {
+      "mean_kld": 0.10144,
+      "p95_kld": 0.330245,
+      "ppl": 14.828499
+    }
+  },
+  "block_audit": {
+    "absolute-six-bf16.log": {
+      "log_sha256": "01bb7e7277e392642ed9670ad1e2ce73c17492bb44ea4c10b65f78f08485895b",
+      "context": 256,
+      "batch": 128,
+      "parallel_sequences": 1,
+      "scored_positions_per_block": 127,
+      "blocks": [
+        {
+          "chunk": 1,
+          "mean_reference_kld": {
+            "estimate": 0.13438,
+            "rounding_lower": 0.134375,
+            "rounding_upper": 0.134385
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": 0.02401,
+            "rounding_lower": 0.024005,
+            "rounding_upper": 0.024015
+          }
+        },
+        {
+          "chunk": 2,
+          "mean_reference_kld": {
+            "estimate": 0.08934,
+            "rounding_lower": 0.089325,
+            "rounding_upper": 0.089355
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": -0.08403,
+            "rounding_lower": -0.084045,
+            "rounding_upper": -0.084015
+          }
+        },
+        {
+          "chunk": 3,
+          "mean_reference_kld": {
+            "estimate": 0.10775,
+            "rounding_lower": 0.107725,
+            "rounding_upper": 0.107775
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": -0.01183,
+            "rounding_lower": -0.011855,
+            "rounding_upper": -0.011805
+          }
+        }
+      ]
+    },
+    "absolute-six-q8.log": {
+      "log_sha256": "4ac1154ffcada8799c729b93c0389505d2fbbe1369bc5efd9282e980b89aaeea",
+      "context": 256,
+      "batch": 128,
+      "parallel_sequences": 1,
+      "scored_positions_per_block": 127,
+      "blocks": [
+        {
+          "chunk": 1,
+          "mean_reference_kld": {
+            "estimate": 0.12352,
+            "rounding_lower": 0.123515,
+            "rounding_upper": 0.123525
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": 0.01419,
+            "rounding_lower": 0.014185,
+            "rounding_upper": 0.014195
+          }
+        },
+        {
+          "chunk": 2,
+          "mean_reference_kld": {
+            "estimate": 0.0871,
+            "rounding_lower": 0.087085,
+            "rounding_upper": 0.087115
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": -0.06367,
+            "rounding_lower": -0.063685,
+            "rounding_upper": -0.063655
+          }
+        },
+        {
+          "chunk": 3,
+          "mean_reference_kld": {
+            "estimate": 0.0937,
+            "rounding_lower": 0.093675,
+            "rounding_upper": 0.093725
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": -0.02753,
+            "rounding_lower": -0.027555,
+            "rounding_upper": -0.027505
+          }
+        }
+      ]
+    }
+  },
+  "q8_minus_bf16_absolute_mean_kld": -0.009052,
+  "component_local_kld_on_same_route": null,
+  "disposition": "development only; no independent domain or strict acceptance decision"
+}
