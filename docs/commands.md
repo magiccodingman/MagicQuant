@@ -77,6 +77,8 @@ See [testing](testing.md) for the opt-in real-model workflow.
 
 Set `qualified_rehearsal` in a pipeline profile to measure one candidate and produce retained benchmark, footprint, and frontier records. Use strict `--check-config` to validate the profile and required paths before runtime setup. Execution needs an existing compatible device plan, reference evidence and confirmed component manifest. When using imatrix it also needs compatible existing calibration. The command releases the scratch model after the measurement. Set `external_recipe_path` and `external_recipe_carrier` to rehearse a previously learned and eligible donor map with the same qualified component. [Configuration](configuration.md#bounded-qualified-candidate-rehearsal).
 
+For an external baseline, keep the original map and receipt, then rehearse the normalized candidate and record its distinct benchmark identity. An earlier original-recipe score belongs to its actual component and reference.
+
 
 Replay a completed rehearsal from its existing evidence directory even after scratch cleanup.
 

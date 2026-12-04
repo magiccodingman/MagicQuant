@@ -48,11 +48,21 @@ Historical scores remain useful for understanding the original assignments. Reus
 
 A fixed payload cancels out of absolute size differences. Percentage limits and relative resource budgets still need an explicit denominator. Physical GPU fit requires runtime evidence and depends on which of the remaining weights are actually offloaded.
 
+## Decide whether historical measurements can be reused
+
+| Historical record | Use in normalized discovery |
+| --- | --- |
+| Original donor tensor assignments and Engram type | Preserve as source evidence. Use eligible mutable assignments to construct a new normalized baseline. |
+| Score from a carrier with a different Engram payload | Retain under its original identity. Rebenchmark the normalized carrier. |
+| Score with the same component type but an unverified payload | Verify the actual payload and remaining physical construction before considering reuse. |
+| Score with the exact payload and compatible construction | Reuse only within the verified reference, ordered evaluation, applied imatrix, and successful numerical route. |
+| Compatible score originally used for a total-size frontier | Reuse the physical observation and recalculate resource figures and ranking under the new objective. |
+
 ## Revisit calibration when the selected payload changes
 
 The pinned collector samples inputs to downstream matrix multiplication, including routed expert operations. It does not collect the lookup table's selected rows through Engram's row-read operation. Changing Engram can still perturb activations and routing that the imatrix records downstream.
 
-Retain the original BF16 matrix as a reference and recovery artifact. If exact BF16 Engram and the calibration protocol remain the same, there is no component-driven reason to rebuild. For a different qualified payload, compare calibration stats from matched high-precision trunks with identical token streams and then test identical main-model quantization maps with the original and remeasured matrices. Use the same fixed table and held-out evaluation across the paired builds. [Calibration guidance](docs/Imatrix-Dataset.md).
+Retain the original BF16 matrix as a reference and recovery artifact. If exact BF16 Engram and the calibration protocol remain the same, there is no component-driven reason to rebuild. For a different qualified payload, compare calibration stats from matched high-precision trunks with identical token streams and then test identical main-model quantization maps with the original and remeasured matrices. Use the same fixed table and held-out evaluation across the paired builds. Compare MoE visit counts and activation statistics by layer and expert, including low-coverage expert strata. Use the same authoritative trunk to collect both matrices. For both quantized builds, pin the component, mutable tensor type map and evaluator. Keep absolute fidelity against native BF16 and main-model fidelity against the high-precision normalized reference as separate comparisons. Set tolerances before evaluation. Retain the original matrix if the paired evidence supports retaining it. If recalibration gives a reproducible held-out advantage under the qualified representation, build the new production matrix with that representation and record its identity separately. [Calibration guidance](docs/Imatrix-Dataset.md).
 
 ## Preserve numerical authority in clones
 

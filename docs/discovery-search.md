@@ -179,3 +179,5 @@ These runtime controls provide an auditable experiment path. They do not run the
 Under a common exact payload, ordering by model size, absolute differences, and full-span spacing are invariant to subtracting its constant size. Percentage savings, size premiums, and absolute footprint ceilings need the chosen denominator or axis. Record total serialized bytes separately so release size and disk planning retain their original meaning. Model-weight estimates and live VRAM require additional placement and runtime evidence.
 
 The qualified rehearsal preserves component-excluded measured sizes and builds a frontier from compatible receipts. Full pipeline pruning, prediction, and production selection still need the resource axis wired through their normalized candidates. [Detailed methodology](../wiki/qualified-components.md).
+
+Interpret the component-excluded objective as a serialized size axis. Removing a constant payload preserves pairwise byte savings, but changes percentage denominators and does not predict device placement, context state, or scratch peaks.
