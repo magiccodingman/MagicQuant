@@ -138,7 +138,7 @@ internal static class QualifiedRehearsalArchive
             var normalized = JsonSerializer.Deserialize<NormalizedComponentRecipe>(
                 await File.ReadAllTextAsync(Path.Combine(directory, NormalizedRecipeFile), ct));
             if (!IsDigest(expectedIdentity) || original?.Eligibility != ComponentDonorEligibility.ComponentAndDiscovery ||
-                !IsDigest(original.OriginalArtifactIdentity) ||
+                !ComponentRecipeNormalization.HasValidOriginalIdentity(original) ||
                 BenchmarkEvidenceService.HashJson(original) != receipt.OriginalRecipeHash || normalized?.EffectiveTensorAssignments is not { Count: > 0 } ||
                 normalized.OriginalArtifactIdentity != original.OriginalArtifactIdentity ||
                 normalized.Identity != expectedIdentity ||

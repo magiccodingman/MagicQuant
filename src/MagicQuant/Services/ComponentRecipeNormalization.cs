@@ -12,7 +12,11 @@ internal enum ComponentDonorEligibility
 internal sealed record ExternalComponentRecipe(
     string OriginalArtifactIdentity,
     IReadOnlyDictionary<string, string> OriginalTensorAssignments,
-    ComponentDonorEligibility Eligibility);
+    ComponentDonorEligibility Eligibility,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<ExternalRecipeShard>? OriginalShards = null);
+
+internal sealed record ExternalRecipeShard(string Path, long Bytes, string Sha256);
 
 internal sealed record NormalizedComponentRecipe(
     string OriginalArtifactIdentity,
@@ -25,12 +29,12 @@ internal static class ComponentRecipeNormalization
     {
         var donor = JsonSerializer.Deserialize<ExternalComponentRecipe>(json, RecipeJsonOptions)
             ?? throw new InvalidDataException("External rehearsal recipe is empty.");
-        if (!IsDiscoveryDonor(donor) || donor.OriginalArtifactIdentity.Length != 64 ||
-            !donor.OriginalArtifactIdentity.All(Uri.IsHexDigit) ||
+        if (donor.Eligibility != ComponentDonorEligibility.ComponentAndDiscovery ||
+            !HasValidOriginalIdentity(donor) ||
             donor.OriginalTensorAssignments is not { Count: > 0 } ||
             donor.OriginalTensorAssignments.Any(pair =>
                 string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value)))
-            throw new InvalidDataException("External rehearsal needs a complete discovery donor map and its original artifact SHA-256.");
+            throw new InvalidDataException("External rehearsal needs a complete discovery donor map and a valid original artifact identity.");
         return donor;
     }
 
@@ -40,9 +44,28 @@ internal static class ComponentRecipeNormalization
         Converters = { new JsonStringEnumConverter<ComponentDonorEligibility>(allowIntegerValues: false) }
     };
 
-    private static bool IsDiscoveryDonor(ExternalComponentRecipe donor) =>
-        donor.Eligibility == ComponentDonorEligibility.ComponentAndDiscovery &&
-        !string.IsNullOrWhiteSpace(donor.OriginalArtifactIdentity);
+    internal static bool HasValidOriginalIdentity(ExternalComponentRecipe donor)
+    {
+        if (!IsSha256(donor.OriginalArtifactIdentity))
+            return false;
+        if (donor.OriginalShards is not { } shards)
+            return true;
+        if (shards.Count < 2 || shards.Any(shard =>
+                shard == null || string.IsNullOrWhiteSpace(shard.Path) || shard.Bytes <= 0 || !IsSha256(shard.Sha256)) ||
+            shards.Select(shard => shard.Path).Distinct(StringComparer.Ordinal).Count() != shards.Count)
+            return false;
+
+        string identity = BenchmarkEvidenceService.HashJson(new
+        {
+            Schema = 1,
+            Shards = shards.OrderBy(shard => shard.Path, StringComparer.Ordinal)
+                .Select(shard => new { shard.Path, shard.Bytes, Sha256 = shard.Sha256.ToLowerInvariant() })
+                .ToArray()
+        });
+        return string.Equals(identity, donor.OriginalArtifactIdentity, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsSha256(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
 
     public static IReadOnlyDictionary<string, string> ExtractComponent(
         ExternalComponentRecipe donor,
@@ -69,8 +92,8 @@ internal static class ComponentRecipeNormalization
     {
         if (donor.Eligibility != ComponentDonorEligibility.ComponentAndDiscovery)
             throw new InvalidOperationException("Component-only donors cannot contribute a discovery recipe.");
-        if (string.IsNullOrWhiteSpace(donor.OriginalArtifactIdentity))
-            throw new InvalidDataException("Donor artifact identity is required.");
+        if (!HasValidOriginalIdentity(donor))
+            throw new InvalidDataException("A valid donor artifact identity is required.");
         if (!source.TensorNames.ToHashSet(StringComparer.Ordinal).SetEquals(donor.OriginalTensorAssignments.Keys)
             || source.TensorNames.Count != donor.OriginalTensorAssignments.Count)
             throw new InvalidDataException("Donor recipe does not exactly cover the resolved source inventory.");

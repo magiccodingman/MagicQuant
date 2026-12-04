@@ -32,8 +32,30 @@ public sealed class ComponentRecipeNormalizationTests
         Assert.Equal("MXFP4", normalized.EffectiveTensorAssignments["frozen"]);
     }
 
+    [Fact]
+    public void Split_donor_identity_validates_every_shard_independent_of_list_order()
+    {
+        var first = new ExternalRecipeShard("model-00001.gguf", 100, new string('a', 64));
+        var second = new ExternalRecipeShard("model-00002.gguf", 200, new string('b', 64));
+        string identity = BenchmarkEvidenceService.HashJson(new { Schema = 1, Shards = new[] { first, second } });
+        var donor = Create(ComponentDonorEligibility.ComponentAndDiscovery) with
+        {
+            OriginalArtifactIdentity = identity, OriginalShards = [second, first]
+        };
+
+        Assert.True(ComponentRecipeNormalization.HasValidOriginalIdentity(donor));
+        Assert.False(ComponentRecipeNormalization.HasValidOriginalIdentity(donor with
+        {
+            OriginalShards = [first, second with { Bytes = 201 }]
+        }));
+        Assert.False(ComponentRecipeNormalization.HasValidOriginalIdentity(donor with
+        {
+            OriginalShards = [first, first]
+        }));
+    }
+
     private static ExternalComponentRecipe Create(ComponentDonorEligibility mode) =>
-        new("donor", new Dictionary<string, string>
+        new(new string('d', 64), new Dictionary<string, string>
         {
             ["table"] = "Q5_0", ["other"] = "Q8_0", ["frozen"] = "Q4_0"
         }, mode);
