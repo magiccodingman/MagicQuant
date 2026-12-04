@@ -1,0 +1,113 @@
+"""Derive Engram rows for a small text-only stored-reference trace.
+
+Uses the pinned qwen4exp hash and BF16-to-Q8_0 reference codec. Reports coverage
+and reconstruction error without saving raw token IDs, row indices, or weights.
+This is a lookup derivation, not a live trace of page residency or inference.
+"""
+import argparse
+from collections import Counter
+import ctypes
+import hashlib
+import json
+import os
+from pathlib import Path
+import struct
+
+import gguf
+import numpy as np
+
+MASK64 = (1 << 64) - 1
+TABLE = "per_layer_token_embd.weight"
+
+
+def lookup_rows(tokens, ngram, heads_per_gram, eos, multipliers, sizes, offsets):
+    for index, token in enumerate(tokens):
+        context = [token]
+        cut = False
+        for step in range(1, ngram):
+            predecessor = tokens[index - step] if index >= step and not cut else eos
+            cut = cut or predecessor == eos
+            context.append(eos if cut else predecessor)
+        mixed = (context[0] * multipliers[0]) & MASK64
+        for step in range(1, ngram):
+            mixed ^= (context[step] * multipliers[step]) & MASK64
+            for head in range((step - 1) * heads_per_gram, step * heads_per_gram):
+                yield mixed % sizes[head] + offsets[head]
+
+
+def audit(native, reference, library):
+    model = gguf.GGUFReader(native)
+    field = lambda key: model.fields[key].contents()
+    ple = lambda key: field("qwen4exp.ple." + key)
+    ngram, heads = int(ple("ngram_size")), int(ple("heads_per_ngram"))
+    eos = int(ple("eos_token_id"))
+    multipliers = list(map(int, ple("layer_multipliers")))
+    sizes, offsets = (list(map(int, ple(key))) for key in ("head_vocab_sizes", "head_offsets"))
+    table = next(tensor for tensor in model.tensors if tensor.name == TABLE)
+    width, row_count = map(int, table.shape)
+    if (model.endianess != gguf.GGUFEndian.LITTLE or table.tensor_type != gguf.GGMLQuantizationType.BF16 or
+            width % 32 or len(multipliers) != ngram or len(sizes) != len(offsets) or
+            len(sizes) != (ngram - 1) * heads or any(size <= 0 or offset + size > row_count for size, offset in zip(sizes, offsets))):
+        raise ValueError("Unrecognized Engram layout")
+
+    with reference.open("rb") as source:
+        magic, context, vocabulary, chunks = struct.unpack("<8sIII", source.read(20))
+        if (magic != b"_logits_" or context < 4 or chunks < 1 or context * chunks > 4096 or
+                vocabulary != len(field("tokenizer.ggml.tokens"))):
+            raise ValueError("Reference coordinates are invalid or exceed the audit limit")
+        token_bytes = source.read(context * chunks * 4)
+    tokens = np.frombuffer(token_bytes, dtype="<i4").reshape(chunks, context)
+    if np.any(tokens < 0) or np.any(tokens >= vocabulary):
+        raise ValueError("Invalid token coordinates")
+
+    accesses = Counter()
+    for chunk in tokens:
+        sequence = chunk.tolist()
+        if field("tokenizer.ggml.add_bos_token"):
+            sequence[0] = int(field("tokenizer.ggml.bos_token_id"))
+        accesses.update(lookup_rows(sequence, ngram, heads, eos, multipliers, sizes, offsets))
+
+    quantize = ctypes.CDLL(str(library)).quantize_row_q8_0_ref
+    quantize.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int64]
+    quantize.restype = None
+    row_bytes = 2 * width
+    pages = set()
+    squared_error = squared_source = 0.0
+    maximum = 0.0
+    with native.open("rb", buffering=0) as source:
+        for row, visits in sorted(accesses.items()):
+            offset = int(table.data_offset) + row * row_bytes
+            payload = os.pread(source.fileno(), row_bytes, offset)
+            if len(payload) != row_bytes:
+                raise ValueError("Truncated table row")
+            pages.update(range(offset // 4096, (offset + row_bytes - 1) // 4096 + 1))
+            bf16 = (np.frombuffer(payload, dtype="<u2").astype(np.uint32) << 16).view(np.float32)
+            encoded = np.empty(width // 32 * 34, dtype=np.uint8)
+            quantize(bf16.ctypes.data, encoded.ctypes.data, width)
+            decoded = gguf.dequantize(encoded, gguf.GGMLQuantizationType.Q8_0)
+            delta = decoded.astype(np.float64) - bf16
+            if not np.isfinite(delta).all():
+                raise ValueError("Nonfinite row error")
+            squared_error += visits * float(np.dot(delta, delta))
+            squared_source += visits * float(np.dot(bf16.astype(np.float64), bf16))
+            maximum = max(maximum, float(np.max(np.abs(delta))))
+
+    return {
+        "ordered_token_bytes_sha256": hashlib.sha256(token_bytes).hexdigest(),
+        "scope": "derived requests over full context including prefill; no live placement measurement",
+        "contexts": chunks, "tokens_per_context": context, "lookups": sum(accesses.values()),
+        "unique_rows": len(accesses), "table_rows": row_count,
+        "native_file_4k_pages_intersected": len(pages),
+        "bf16_bytes_read": len(accesses) * row_bytes,
+        "visit_weighted_q8_relative_l2": (squared_error / squared_source) ** 0.5 if squared_source else None,
+        "max_q8_absolute_error": maximum,
+    }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("native", type=Path)
+    parser.add_argument("reference", type=Path)
+    parser.add_argument("library", type=Path)
+    args = parser.parse_args()
+    print(json.dumps(audit(args.native, args.reference, args.library), indent=2))

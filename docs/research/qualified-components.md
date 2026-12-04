@@ -225,3 +225,9 @@ In the 898-chunk partial checkpoint, each of the routed gate, up and down roles 
 ### Explicit rehearsal resource constraints
 
 The bounded rehearsal can apply a component-excluded byte ceiling independently of the serialized artifact ceiling. The qualified payload fixes the translation between the two, so the tighter limit can be admitted and monitored before benchmarking. A synthetic test with a 34-byte fixed component, a 100-byte artifact ceiling, and a 60-byte optimization ceiling yields a 94-byte write ceiling. Candidate receipts preserve both configured limits. This is a serialized resource constraint, with hardware fit still requiring placement and runtime evidence.
+
+### Derived Engram lookup coverage
+
+The one-chunk General trace contains 256 text tokens, including prefill. Applying the pinned Qwen4 hash, per-head offsets, and EOS reset rules yields 4,096 row requests and 3,776 distinct rows out of 160,003,584. Those rows intersect 4,005 logical 4 KiB pages in the authoritative GGUF. The offline audit read 966,656 bytes of BF16 row payload with position reads. The page count describes the file layout and does not measure page faults, readahead, storage traffic, or resident memory.
+
+Re-encoding those rows with the pinned Q8_0 reference codec gave a visit-weighted relative L2 error of 0.005359 and a maximum elementwise error of 0.0078125. This is a derived access-weighted encoding check against the authoritative model. It does not recover the deleted physical Q8_0 GGUF or infer model fidelity from row error. The General trace covers too little of the table to support cross-domain claims. Repeat the coverage calculation on the planned independent corpus blocks before using a similar access profile to characterize broader calibration coverage. [Lookup audit](evidence/qwen4-engram-access-audit.json).
