@@ -7,165 +7,97 @@
 [![Build and tests](https://github.com/magiccodingman/MagicQuant/actions/workflows/dotnet.yml/badge.svg)](https://github.com/magiccodingman/MagicQuant/actions/workflows/dotnet.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](https://github.com/magiccodingman/MagicQuant/blob/main/LICENSE)
 
-**Find better ways to compress an LLM. Measure the gains. Share the recipes.**
+**Fit more model into your hardware. Keep more of what makes it useful.**
 
-MagicQuant discovers **mixed-precision GGUF quantizations for llama.cpp** that offer better measured tradeoffs between model size and fidelity. It learns tensor configurations from existing quantizations, combines promising choices into new hybrids, and benchmarks the resulting models. The output is a selection of useful GGUFs with the measurements and reproducible recipes behind them.
+MagicQuant is an open-source, benchmark-driven **mixed-precision GGUF discovery engine for llama.cpp**. Instead of accepting the precision assignments of a stock quantization as the final answer, it learns from existing recipes, tests which parts of a model tolerate compression, and discovers new combinations worth keeping.
 
-For controlled search experiments, the [discovery lab](https://github.com/magiccodingman/MagicQuant/blob/main/docs/discovery-lab.md) designs bounded exact-map combinations and analyzes interactions, frontier recovery, short evaluations, and paired measurements. The [implementation and hardware handoff](https://github.com/magiccodingman/MagicQuant/blob/main/docs/discovery-handoff.md) tracks the current review findings, completed groundwork, and next experiments.
+The goal is simple: **get the best measured fidelity you can for the storage you're willing to spend.** MagicQuant builds and benchmarks real models, not just theoretical bit allocations. It exports a curated set of GGUFs, measurements and reusable tensor recipes so you can choose the trade-off that fits your hardware.
 
-**The opportunity is inside the model.** Tensor groups do not all respond to compression in the same way: an attention group may benefit from a higher-precision recipe while a feed-forward group tolerates a smaller one. Their behavior can also change with the surrounding quantization choices. Existing llama.cpp baselines and external quantizations such as Unsloth provide valuable starting recipes; recombining their strengths can uncover choices that a familiar Q4, Q5, or Q6 label alone does not reveal.
+- **Better trade-offs:** a historical 4B hybrid achieved 32.6% lower measured divergence for just 5.5% more storage than a smaller external-derived recipe ([worked example](https://github.com/magiccodingman/MagicQuant/blob/main/docs/understanding-magicquant.md#what-makes-a-measured-result-useful)).
+- **Protect what matters:** a packed NVFP4 research model was reduced by approximately 40% while retaining every protected encoded payload ([results below](#research-compress-around-protected-weights)).
+- **Reuse the work:** an entire ten-recipe 35B release was cloned onto a related fine-tune and benchmarked against its own weights ([published example](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/showcase.md#cloning-ten-recipes-on-a-related-model)).
 
-MagicQuant investigates those opportunities for your model. It measures group changes, predicts promising combinations, then builds and benchmarks actual GGUFs to find out which improvements hold up. **Predictions guide the search; measured results decide what earns a place.**
+[Download models on Hugging Face](https://huggingface.co/collections/magiccodingman/magic-quant) · [See measured results](#measured-results) · [Install MagicQuant](#install-and-run) · [Read the plain-English guide](https://github.com/magiccodingman/MagicQuant/blob/main/docs/understanding-magicquant.md) · [Explore the research](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/index.md)
 
-The discoveries can travel, too. Publish the generated manifests alongside your GGUFs, and others can **clone the tensor recipes onto compatible fine-tunes and related models**, rebuilding and benchmarking a useful starting set without repeating the full discovery search.
+## Why MagicQuant?
 
-[Browse the models](https://huggingface.co/collections/magiccodingman/magic-quant) · [See the results](#magicquant-in-the-wild) · [Install](#install-and-run) · [Clone a release](#clone-the-recipes-onto-your-own-model) · [Read the research](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/index.md)
+A model is not equally sensitive to compression everywhere. Two GGUFs with a similar size can behave very differently depending on which tensors retain precision. Why settle for a single named recipe when a better combination might exist?
 
-## How the search turns into useful models
+| What you want | What MagicQuant does |
+| --- | --- |
+| More fidelity at a similar size | Discovers hybrids by combining measured strengths of compatible tensor recipes. |
+| Fit a tighter storage budget | Measures actual file sizes and fidelity across useful compression levels. |
+| Make use of expert quantizations | Learns actual tensor assignments from llama.cpp and compatible external GGUFs, including Unsloth recipes. |
+| Preserve a carefully optimized representation | Opt in to exact tensor freezing for supported prepared GGUFs, while still optimizing eligible tensors in partially frozen groups. |
+| Target an aggressive compression region | Choose a discovery anchor and independently configure the maximum ordinary candidate bit family. |
+| Quantize a related fine-tune | Clone a published tensor recipe set onto compatible source weights and benchmark the results locally. |
+| Understand and reproduce the result | Export model cards, measured outcomes, exact maps and manifests; reuse compatible measurement evidence. |
 
-1. **Learn the starting recipes.** Read the actual tensor assignments inside baseline and optional external GGUFs, preserving their choices within architecture-aware groups.
-2. **Measure where changes matter.** Benchmark isolated group changes to learn which recipe substitutions help or hurt. Bounded context probes can investigate interactions that isolated measurements miss.
-3. **Search the combinations worth testing.** Use that evidence to predict promising hybrids and focus the build and benchmark budget on candidates likely to improve the size/fidelity trade.
-4. **Keep measured wins.** Compare real GGUF sizes and output-distribution divergence (KLD). A winner can deliver lower KLD at the same or smaller size, or a disproportionately useful fidelity improvement for additional storage—a **nonlinear win**.
-5. **Export results others can use.** Produce GGUFs, a model card, measurements, replacement explanations, and exact tensor maps for cloning.
+MagicQuant is not another inference runtime or a guarantee that every model can be made smaller without a loss of capability. It is a tool for **discovering, measuring and sharing better numerical trade-offs** on the models and toolchains it supports.
 
-**Every survivor has to earn its slot.** The final selection can contain llama.cpp baselines, configurations learned from Unsloth, and MagicQuant hybrids. Redundant and poor trades are removed so each download represents a meaningful choice. The [worked example below](#nonlinear-wins-more-fidelity-for-the-extra-bytes) shows what beating the expected trade looks like in practice.
+## Measured results
 
-## Support the project
+### Published models: discover more choices
 
-I build and maintain MagicQuant on the side, for free. Developing it and experimenting with quantizations has put a frankly ridiculous amount of terabytes written (TBW) on my drives! My Hugging Face storage is also creeping toward its cap, so there will eventually be more storage to fund. If this project helps you, [supporting the work](https://sayou.biz/support) helps with those costs. Anything helps and is always appreciated. ❤️
+The [Qwen3.6-35B-A3B release](https://huggingface.co/magiccodingman/Qwen3.6-35B-A3B-MagicQuant-GGUF) contains eight MagicQuant hybrids and two baseline recipes. Selected measured options:
 
-## Nonlinear wins: more fidelity for the extra bytes
-
-A hybrid sitting between Q5 and Q6 is useful when it offers a **better trade than the normal step up**. MagicQuant draws a straight-line size/KLD comparison between neighboring survivors, then checks whether a measured hybrid beats that line. On a graph with file size on the horizontal axis and KLD on the vertical axis, a nonlinear winner sits **below the line**: less divergence than the reference trade at that size.
-
-The original 4B campaign makes this concrete:
-
-| Choice | Size (GB) | Measured KLD ↓ |
+| Recipe | File size (GB) | KLD ↓ |
 | --- | ---: | ---: |
-| UD-Q5_K_XL recipe | 2.73 | 0.009839 |
-| **MQ-Q5_K_1 hybrid** | **2.88** | **0.006632** |
-| LM-Q6_K baseline | 3.08 | 0.004640 |
+| llama.cpp Q8_0 | 36.90 | 0.004654 |
+| **MQ-Q6_K_1** | **31.59** | **0.005149** |
+| **MQ-Q5_K_1** | **29.19** | **0.005523** |
+| **MQ-Q4_K_M_1** | **24.82** | **0.007799** |
+| **MQ-IQ3_M_1** | **17.60** | **0.026330** |
+| Unsloth-derived IQ3_S | 13.68 | 0.068376 |
 
-At 2.88 GB, the straight-line comparison gives about **0.007611 KLD**. The hybrid measures **0.006632—about 12.9% below that line**. Compared with the smaller UD recipe, it buys about **32.6% lower KLD for 5.5% more storage**. Those percentages use the rounded table values.
+The 29.19 GB hybrid is about **21% smaller than the Q8 baseline** on this campaign, with a measured increase in divergence. The full release includes choices down to 9.59 GB. [Complete measured table and pinned evidence](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/showcase.md#discovery-a-35b-moe-release).
 
-That is why an intermediate hybrid can earn a download slot. MagicQuant also keeps dominance wins: lower measured KLD at the same or smaller size. Its [selection rules](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/docs/Nonlinear-Winners-And-Survivors.md) explain both cases; the [original worked example](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/overview.md#example) preserves the full table and tensor recipes. The UD result is a controlled reconstruction of the external recipe, not a benchmark of the original uploaded artifact.
+### Research: compress around protected weights
 
-## MagicQuant in the wild
+In a controlled Qwen3-1.7B NVFP4 campaign, MagicQuant's exact-map research preserved all 701 untouched tensor payloads, including 588 packed NVFP4 weights and associated scales, while changing only embeddings and the output head.
 
-**[Explore the MagicQuant collection on Hugging Face →](https://huggingface.co/collections/magiccodingman/magic-quant)**
+| Candidate | File size (GB) | KLD to packed source ↓ |
+| --- | ---: | ---: |
+| Original packed source | 2.044 | 0 |
+| Q8 embedding / Q8 head | 1.460 | 0.002389 |
+| Q4_K embedding / Q6_K head | 1.229 | 0.005499 |
+| IQ4_XS embedding / Q5_K head | 1.178 | 0.008382 |
 
-Published releases put the research to work on dense models, mixture-of-experts models, and related fine-tunes. Here are three examples of what that makes possible. Sizes below are decimal GB; KLD measures divergence from each experiment's reference output distributions, with lower values indicating closer agreement on that evaluation.
+The 1.229 GB candidate saves approximately **40% of the original packed file** without changing any of those protected payloads. These are recorded research candidates, not a claim that the automatic pipeline selected every point or that the original runtime's activation behavior is identical. [Method and independent confirmation](https://github.com/magiccodingman/MagicQuant/blob/main/docs/research/anchors-preservation-phase2.md).
 
-### Discover useful choices between the usual quant sizes
+### Research: find options for small deployment budgets
 
-The [Qwen3.6-35B-A3B release](https://huggingface.co/magiccodingman/Qwen3.6-35B-A3B-MagicQuant-GGUF) contains **eight MagicQuant hybrids alongside two baseline recipes**. Selected points from its ten-entry survivor manifest show the range:
+The LFM3-1.7B study evaluated 36 unique artifacts on a frozen panel. Under a 900 MB ceiling, an 877 MB research candidate was the best measured General-domain option in the tested set. Under 1,000 MB a reconstructed external recipe won; at other ceilings MagicQuant hybrids or stock baselines won. That is the point: **let the evidence decide**, even when a stock or external recipe is the strongest choice. [Complete size-ceiling table and domain results](https://github.com/magiccodingman/MagicQuant/blob/main/docs/research/phase5.md).
 
-| Recipe | Source | Size (GB) ↓ | KLD ↓ |
-| --- | --- | ---: | ---: |
-| LM-Q8_0 | llama.cpp | 36.90 | 0.004654 |
-| **MQ-Q6_K_1** | **MagicQuant** | **31.59** | **0.005149** |
-| **MQ-Q5_K_1** | **MagicQuant** | **29.19** | **0.005523** |
-| **MQ-Q4_K_M_1** | **MagicQuant** | **24.82** | **0.007799** |
-| **MQ-IQ3_M_1** | **MagicQuant** | **17.60** | **0.026330** |
-| UD-IQ3_S | Unsloth-derived | 13.68 | 0.068376 |
+For more published examples, including a 14.98 GB specialized MXFP4 adaptation and cloning ten recipes onto a related fine-tune, see the [model showcase](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/showcase.md).
 
-These are measured options at different storage budgets. The full release reaches down to a 9.59 GB hybrid, with a correspondingly larger divergence. The [complete table and pinned evidence](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/showcase.md#discovery-a-35b-moe-release) make that trade visible.
+> All figures are existing campaign measurements, not new benchmarks for this README. Sizes are decimal GB/MB; KLD measures output-distribution divergence from a particular reference (lower is closer), not task accuracy. Compare scores only under compatible reference and evaluation conditions. Validate practical quality and actual runtime memory on your workload.
 
-### Take a discovered recipe set to another model
+## How it works
 
-The [Qwen3.6-35B-A3B Uncensored release](https://huggingface.co/magiccodingman/Qwen3.6-35B-A3B-Uncensored-MagicQuant-GGUF) reuses **all ten configurations** from the original release on a related model by llmfan46, including the external-derived baseline. It rebuilds the artifacts and records fresh measurements rather than repeating the full discovery search.
+1. **Learn.** Read the real tensor assignments inside stock and optional external quantizations, grouping them according to the model architecture.
+2. **Measure.** Test isolated changes and learn which assignments offer useful size/fidelity trades in the selected discovery context.
+3. **Predict.** Prioritize promising combinations instead of exhaustively building every possible model. Bounded contextual and rescue mechanisms can explore missed opportunities.
+4. **Validate.** Build actual GGUFs and benchmark them. Keep useful measured trade-offs, including improvements between conventional quantization sizes.
+5. **Share.** Export a curated release with model cards, measurements and tensor manifests that others can reuse.
 
-For example, its cloned **MQ-Q4_K_M_1 is 24.82 GB at 0.007832 KLD**, measured against the new model's reference. The manifest makes the original work reusable; the clone benchmarks record what happened on the new weights. [See the clone evidence](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/showcase.md#cloning-ten-recipes-on-a-related-model), or [clone a release yourself](#clone-the-recipes-onto-your-own-model).
-
-### Explore beyond a conventional starting point
-
-A [specialized Qwen3.8-27B MXFP4 experiment](https://huggingface.co/magiccodingman/Qwen3.8-27B-MXFP4-MagicQuant-GGUF) adapted existing MagicQuant recipes to AMD's already-quantized Quark AWQ MXFP4 model. Its downward-only conversion preserved tensors that were already smaller, producing a **14.98 GB artifact from an 18.89 GB reference—20.70% less storage—with 0.000940 measured KLD**.
-
-Here the reference is the **native MXFP4 GGUF**, so that KLD must not be compared with the other campaigns' numbers. This release used specialized adaptation work beyond ordinary CLI cloning; it illustrates an experiment built around reusable recipes, not an automatic promise for every input format. [Read the method, limits, and publication decisions](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/showcase.md#specialized-research-downward-only-mxfp4-adaptation).
-
-These are published measurements, not new benchmarks run for this README. KLD is one fidelity signal, not a general capability score. External recipes in discovery are rebuilt under controlled local conditions; their results do not establish that an upstream provider's original uploads are better or worse.
-
-## How MagicQuant finds those trades
-
-### Learn the recipes inside real quantizations
-
-Even a baseline with a single name such as Q5_K can use different quantization types across its tensors. MagicQuant reads those actual assignments and organizes them into architecture-aware groups: embeddings, attention, feed-forward layers, output heads, and supported MoE or hybrid-architecture groups.
-
-Standard llama.cpp baselines supply the starting vocabulary. Compatible external GGUFs can add more recipes. **Unsloth is the maintainer's recommended starting point**, and external providers are optional. See [learning from existing quantizations](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/docs/Learning-From-Existing-Quantizations.md).
-
-### Measure locally, search intelligently
-
-Trying every combination quickly becomes impractical. MagicQuant first measures isolated group changes, then uses those observations to predict which combinations deserve a real build. Its rank-safe predictor and DuckDB candidate search help focus the benchmark budget on promising dominance, near-baseline, and interior tradeoffs.
-
-When the main search fails to validate a winner, a bounded fallback can revisit isolated evidence for smaller improvements or carefully budgeted protection of sensitive groups. **Predictions choose what to test; actual GGUF benchmarks decide what survives.** Read the [prediction engine guide](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/docs/Prediction-Engine.md).
-
-### Investigate interactions and surprising wins
-
-A group recipe that works well in a lightly compressed model may behave differently when the surrounding groups are more compressed. MagicQuant can run controlled context probes, investigate beneficial or harmful interactions, and learn scoped exceptions when a lower-bit choice performs unexpectedly well.
-
-Those probes are bounded so investigating interactions does not recreate an exhaustive search. Aggressive low-fidelity context probing is opt-in. See [context-aware tensor search](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/docs/Regime-Aware-Search.md).
-
-### Build a release people can understand
-
-MagicQuant measures candidates, removes dominated or poor trades, and curates the remaining choices into a useful survivor list. It exports GGUFs, a model card, measurements, replacement explanations, and exact tensor maps for cloning.
-
-You can inspect **which assignments produced an artifact, what it replaced, and the measurements behind the decision**. The [manifest guide](https://github.com/magiccodingman/MagicQuant/blob/main/docs/manifests-and-cloning.md) explains what to publish and how others can use it.
-
-## Clone the recipes onto your own model
-
-**A useful quantization recipe should travel with the release.** If someone publishes a MagicQuant model with its clone manifest, you can point the CLI at their Hugging Face repository and rebuild the selected configurations from your own compatible source weights.
-
-This is especially useful for fine-tunes, uncensored variants, and other related models that the original quantization provider does not host. It gives you a practical starting set without repeating the full discovery search. Clone mode rebuilds and benchmarks the manifest entries locally, including both MagicQuant hybrids and external-derived configurations.
-
-After [installing the CLI and preparing the toolchain](#install-and-run), create a config and edit it for your target model, architecture, storage, and any imatrix requirements:
-
-```bash
-magicquant init-config --output clone.yaml
-magicquant clone-repository-quants \
-  --config ./clone.yaml \
-  --source-repo magiccodingman/Qwen3.6-35B-A3B-MagicQuant-GGUF
-```
-
-This example uses the published 35B recipe set above; choose a source release compatible with your target. `--source-repo` takes a Hugging Face **model repository ID**. You can also supply a local clone JSON file or a pinned raw JSON URL with `--source-json`. The source release needs `magicquant-manifest/magicquant.clone-configs.json`; your local input needs the complete compatible source model.
-
-Publish your own generated manifest folder alongside the release, and other people can do the same with your configurations. See the [publishing and cloning walkthrough](https://github.com/magiccodingman/MagicQuant/blob/main/docs/manifests-and-cloning.md).
-
-Cloning transfers tensor assignments, not proof that a recipe is optimal for different weights. It also does not automatically reproduce a provider's additional transformations, calibration recipes, or custom processing. Fresh discovery is appropriate when model changes or local measurements warrant it.
-
-### Give the original providers their downloads
-
-For the same model, the recommended pipeline default is to **link to an external provider's surviving baselines** rather than re-host copies. Leave `output.export_external_learned_baselines: false`; original creators keep the attribution and downloads they earned.
-
-For a variant they do not host, build those configurations locally. The clone command already rebuilds all manifest entries and does not need that pipeline flag enabled. The [best-practices guide](https://github.com/magiccodingman/MagicQuant/blob/main/docs/best-practices.md#link-upstream-for-the-same-model-build-locally-for-variants) covers the distinction.
-
-## Put your hardware to work
-
-Discovery involves many large writes and real benchmarks. MagicQuant manages both sides of that workload:
-
-- **Measured GPU scheduling.** It probes viable shared multi-GPU and independent per-GPU execution, then uses candidate size and available batch work to choose a suitable topology. Larger candidates can share GPUs; smaller ready-to-run candidates can use independent workers when measurements favor it.
-- **Dedicated scratch storage.** Temporary GGUF work uses scratch leases with one heavy writer per configured root. Fast SSD/NVMe storage on separate physical devices can substantially help when IO is limiting throughput.
-- **Reusable evidence.** Persistent model/profile/imatrix identities, cached benchmark truth, and cached hardware plans let compatible later work reuse prior results. Local run records capture settings and available toolchain versions.
-
-As one documented scheduling example, a two-RTX-3090 campaign measured **0.762 jobs/second with independent workers versus 0.529 with shared workers** for the tested sub-crossover workload—about 44% more aggregate throughput. That is a workload-specific result of measuring the topology, not a promised speedup for every machine. Read the [GPU scheduling study](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/docs/GPU-Benchmark-Scheduling.md).
-
-**Plan scratch disks early.** Repeated multi-gigabyte writes can be one of a campaign's biggest bottlenecks. Two folders on the same disk still share its bandwidth; leave enough free space for concurrent artifacts and keep unrelated data outside managed scratch/export directories. Start with [storage](https://github.com/magiccodingman/MagicQuant/blob/main/docs/storage.md) and [best practices](https://github.com/magiccodingman/MagicQuant/blob/main/docs/best-practices.md).
+**Predictions guide the search. Measured results decide what survives.** A release can include stock baselines, external-derived recipes and MagicQuant hybrids. [Understand the workflow in plain English](https://github.com/magiccodingman/MagicQuant/blob/main/docs/understanding-magicquant.md).
 
 ## Install and run
 
-**Linux is the tested campaign platform.** Windows has automated build, unit-test, and packaged CLI checks; full Windows campaigns have not been validated. Model/architecture support depends on the installed llama.cpp converter and MagicQuant's tensor-group mappings.
+Linux is the tested campaign platform. Windows has automated build, regression and packaged CLI checks; full Windows campaigns have not been validated. Support depends on the model, tensor-group mappings and installed llama.cpp toolchain.
 
-Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), then install MagicQuant from [NuGet](https://www.nuget.org/packages/MagicQuant/):
+Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), then:
 
-```bash
+~~~bash
 dotnet tool install --global MagicQuant
 magicquant --version
 magicquant init-config --output config.yaml
-```
+~~~
 
-Edit the generated YAML for your source model and intended output. This excerpt shows the settings to start with:
+Edit the generated profile for your model, architecture and storage. For example:
 
-```yaml
+~~~yaml
 paths:
   model_dir: /data/models/my-model
   scratch_roots:
@@ -178,34 +110,67 @@ output:
   output_name_prefix: MyModel
 learning:
   confirm_tensor_group_profile: true
-```
+~~~
 
-Prepare the native toolchain, check the configuration, and begin discovery:
+Prepare the native toolchain, validate the local configuration and launch discovery:
 
-```bash
+~~~bash
 magicquant initialize-llama-cpp
 magicquant pipeline --config ./config.yaml --check-config --strict-config
 magicquant pipeline --config ./config.yaml
-```
+~~~
 
-Initialization can download/build llama.cpp and install Python dependencies. Follow the [setup guide](https://github.com/magiccodingman/MagicQuant/blob/main/docs/setup.md) for native prerequisites, GPU setup, existing toolchains, and source installation. `init-config` gives you a commented, model-neutral profile and never overwrites an existing file. Keep separate YAML files for different campaigns; `--check-config` validates local settings without starting the work.
+Initialization may download/build llama.cpp and install Python dependencies. Use dedicated scratch space; discovery involves repeated large writes and real inference benchmarks. MagicQuant measures GPU execution topologies and reuses compatible evidence to avoid unnecessary work. Read the [setup guide](https://github.com/magiccodingman/MagicQuant/blob/main/docs/setup.md), [configuration guide](https://github.com/magiccodingman/MagicQuant/blob/main/docs/configuration.md) and [hardware and storage best practices](https://github.com/magiccodingman/MagicQuant/blob/main/docs/best-practices.md).
 
-A minimal custom YAML uses typed defaults for omitted settings; it does not merge with the bundled tuning profile. The generated full profile, [configuration reference](https://github.com/magiccodingman/MagicQuant/blob/main/docs/configuration.md), and [opt-in external-provider example](https://github.com/magiccodingman/MagicQuant/blob/main/examples/pipeline-external.yaml) explain how to configure a run deliberately.
+Update with `dotnet tool update --global MagicQuant`. Pin a package version with `--version X.Y.Z` for reproducible campaigns. The README describes the current main branch; check your installed version before using newer options.
 
-Update with `dotnet tool update --global MagicQuant`. Install an exact release with `--version X.Y.Z` when you need to keep a campaign's application version fixed.
+## Choose your workflow
 
-## Explore MagicQuant
+### Discover new quantizations
+
+Use the full pipeline when you want to learn a model's own trade-offs. Standard llama.cpp recipes are available as starting points; optional compatible external recipes (Unsloth is the maintainer's recommended starting point) broaden the search. [Commands](https://github.com/magiccodingman/MagicQuant/blob/main/docs/commands.md) · [External-provider example](https://github.com/magiccodingman/MagicQuant/blob/main/examples/pipeline-external.yaml).
+
+### Clone an existing release onto compatible weights
+
+Reuse a published manifest rather than repeating full discovery. Configure the target model and run:
+
+~~~bash
+magicquant clone-repository-quants \
+  --config ./clone.yaml \
+  --source-repo magiccodingman/Qwen3.6-35B-A3B-MagicQuant-GGUF
+~~~
+
+Cloning transfers tensor assignments, **not numerical weights or proof of optimality**. It builds and benchmarks the target model locally. [Publishing and cloning guide](https://github.com/magiccodingman/MagicQuant/blob/main/docs/manifests-and-cloning.md).
+
+### Protect optimized tensors and choose the learning context
+
+On supported prepared GGUF inputs, freeze original formats while eligible members of the same tensor group remain discoverable. The configured protected payloads must match exactly, including recognized companion scales and options.
+
+~~~yaml
+source:
+  gguf_path: /path/to/prepared-model.gguf
+  freeze_formats: [NVFP4, MXFP4]
+discovery:
+  anchor_baseline: Q4_K_M
+  candidate_max_bit_range: 6
+~~~
+
+These are independent opt-ins; the normal model directory and architecture configuration are still required. Q8 remains the default discovery anchor. A family ceiling limits nominal recipes, not every tensor's actual type. The prepared source remains the production evaluation reference. Arbitrary native-map anchors, independent primary optimization references and mixed-source weight transplantation are not supported production workflows in this version. [Prepared-source and anchor configuration](https://github.com/magiccodingman/MagicQuant/blob/main/docs/configuration.md#discovery-anchor-and-prepared-gguf-source).
+
+## Documentation: start simple, go as deep as you like
 
 | I want to… | Start here |
 | --- | --- |
-| Browse published results and their evidence | [Model showcase](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/showcase.md) and [Hugging Face collection](https://huggingface.co/collections/magiccodingman/magic-quant) |
-| Understand the results and see the full worked example | [Research overview](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/overview.md) |
-| Understand how predictions become measured winners | [Prediction engine](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/docs/Prediction-Engine.md) and [survivor selection](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/docs/Nonlinear-Winners-And-Survivors.md) |
-| Install and configure my first campaign | [Setup](https://github.com/magiccodingman/MagicQuant/blob/main/docs/setup.md), [configuration](https://github.com/magiccodingman/MagicQuant/blob/main/docs/configuration.md), and [commands](https://github.com/magiccodingman/MagicQuant/blob/main/docs/commands.md) |
-| Learn from Unsloth and plan storage | [Best practices](https://github.com/magiccodingman/MagicQuant/blob/main/docs/best-practices.md) |
-| Publish a release or clone someone else's | [Manifests and cloning](https://github.com/magiccodingman/MagicQuant/blob/main/docs/manifests-and-cloning.md) |
-| Inspect the research and its assumptions | [Research index](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/index.md) · [Campaign research ledger](docs/research/README.md) |
-| Add a capability or contribute a fix | [Contributor guide](https://github.com/magiccodingman/MagicQuant/blob/main/CONTRIBUTING.md) |
+| Understand MagicQuant without reading research papers | [Plain-English guide](https://github.com/magiccodingman/MagicQuant/blob/main/docs/understanding-magicquant.md) |
+| Download a model or see measured comparisons | [Hugging Face collection](https://huggingface.co/collections/magiccodingman/magic-quant) · [Model showcase](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/showcase.md) |
+| Run, configure or publish my own quantizations | [Application guides](https://github.com/magiccodingman/MagicQuant/blob/main/docs/index.md) |
+| Understand prediction, selection and evidence | [Technical and research wiki](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/index.md) |
+| Inspect exact experiments, failures and limitations | [Research campaigns and ledger](https://github.com/magiccodingman/MagicQuant/blob/main/docs/research/README.md) |
+| Extend the engine | [Architecture](https://github.com/magiccodingman/MagicQuant/blob/main/docs/architecture.md) · [Contributor guide](https://github.com/magiccodingman/MagicQuant/blob/main/CONTRIBUTING.md) |
+
+## Support the project
+
+I build and maintain MagicQuant on the side, for free. Developing it and experimenting with quantizations has put a frankly ridiculous amount of terabytes written (TBW) on my drives! My Hugging Face storage is also creeping toward its cap, so there will eventually be more storage to fund. If this project helps you, [supporting the work](https://sayou.biz/support) helps with those costs. Anything helps and is always appreciated. ❤️
 
 ## License
 

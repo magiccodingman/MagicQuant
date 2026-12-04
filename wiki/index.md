@@ -1,25 +1,40 @@
-# MagicQuant v2 Documentation
+# MagicQuant: methods and research
 
-For installation and CLI usage see the [project README](../README.md) and [program docs](../docs/index.md). The [research overview](overview.md) retains worked examples and motivation.
+MagicQuant is a benchmark-driven GGUF evaluation and mixed-precision discovery system. This wiki explains why its search and measurement mechanisms exist, how to interpret their results, and where their assumptions break down.
 
-MagicQuant is a benchmark-driven GGUF evaluation and hybrid-discovery system. These pages explain not only what the pipeline does, but why its search, measurement, and survivor rules exist.
+If you are new to quantization or just want to run MagicQuant, start with the [plain-language guide](../docs/understanding-magicquant.md) and [application docs](../docs/index.md). You do not need to read the scientific material before running the CLI.
 
-## Start Here
+## Level 1 — See what it can do
 
-- [Published Models: Results and Reusable Recipes](./showcase.md)
-- [Original Research Overview and Worked Example](./overview.md)
+- [Published models: results and reusable recipes](showcase.md) — measured examples, including recipe cloning and specialized packed-weight adaptation.
+- [Original research overview and worked example](overview.md) — the intuition behind nonlinear size/fidelity wins.
 
-- [Learning From Existing Quantizations (Tensor Configuration Sources)](./docs/Learning-From-Existing-Quantizations.md)
-- [Prediction Engine](./docs/Prediction-Engine.md)
-- [Nonlinear Winners and Survivor Selection](./docs/Nonlinear-Winners-And-Survivors.md)
+## Level 2 — Understand the discovery engine
 
-## Search Behavior
+- [Learning from existing quantizations](docs/Learning-From-Existing-Quantizations.md) — tensor configuration sources.
+- [Prediction engine](docs/Prediction-Engine.md) — how isolation measurements guide candidate selection.
+- [Nonlinear winners and survivor selection](docs/Nonlinear-Winners-And-Survivors.md) — why a candidate earns a place.
+- [Bad trades, early pruning and search-space collapse](docs/Bad-Trades-And-Early-Pruning.md).
+- [Regime-aware tensor search](docs/Regime-Aware-Search.md).
+- [Configurable anchors and exact source preservation](../docs/configuration.md#discovery-anchor-and-prepared-gguf-source) — supported controls and their boundaries.
 
-- [Bad Trades, Early Pruning, and Search-Space Collapse](./docs/Bad-Trades-And-Early-Pruning.md)
-- [Regime-Aware Tensor Search](./docs/Regime-Aware-Search.md)
+## Level 3 — Operations, evidence and reproducibility
 
-## Operations and Evidence
+- [GPU benchmark scheduling and measured topology planning](docs/GPU-Benchmark-Scheduling.md).
+- [Pareto archives, release curation and reproducibility](docs/Pareto-Archives-And-Reproducibility.md).
+- [Imatrix dataset](docs/Imatrix-Dataset.md).
+- [Measurement evidence](../docs/measurement-evidence.md) — artifact identity, numerical routes and compatible reuse.
+- [Discovery lab](../docs/discovery-lab.md) — controlled exact-map experiments and prediction replay.
 
-- [GPU Benchmark Scheduling and Measured Topology Planning](./docs/GPU-Benchmark-Scheduling.md)
-- [Pareto Archives, Release Curation, and Reproducibility](./docs/Pareto-Archives-And-Reproducibility.md)
-- [Imatrix Dataset](./docs/Imatrix-Dataset.md)
+## Level 4 — Original research records
+
+The [campaign research index](../docs/research/README.md) is the canonical entry point for detailed protocols, exact values, source identities, failed experiments, and research dispositions. Start with these recent campaigns:
+
+- [LFM3 small-model qualification](../docs/research/phase5.md) — fixed byte ceilings, separate domain comparisons and calibration research.
+- [Packed preservation and configurable anchors](../docs/research/anchors-preservation.md) — initial real-model qualification.
+- [Anchor science and preservation optimization](../docs/research/anchors-preservation-phase2.md) — the packed Qwen oracle and carrier-local prediction experiments.
+- [Autonomous discovery qualification](../docs/research/anchors-preservation-phase3.md) — matched production comparisons.
+- [Contextual selection](../docs/research/anchors-preservation-phase4.md) — rejected candidates, near-miss confirmation and independent reference scoring.
+- [Final qualification and historical measurement dispositions](../docs/research/anchors-preservation-closure.md) — exact preservation audit and the limits of historical official-Gemma reference comparisons.
+
+The [ledger](../docs/research/ledger.md) and [mechanism rationale](../docs/research/mechanisms.md) preserve the accumulated knowledge for future work. Read the latest qualification before generalizing a historical result; production, experimental and research-only mechanisms are deliberately distinct.
