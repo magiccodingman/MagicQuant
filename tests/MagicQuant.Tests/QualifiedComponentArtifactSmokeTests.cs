@@ -61,8 +61,15 @@ public sealed class QualifiedComponentArtifactSmokeTests
             var quantizer = new QuantizationService(new BenchmarkService(python));
             string output = Path.Combine(root, "normalized.gguf");
 
-            var footprint = await quantizer.BuildQualifiedComponentArtifactAsync(donor.TensorTypes, output, "Q4_0",
-                donorPath, qualification);
+            var original = donor.TensorTypes.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+            original[name] = tensor.Scheme == "BF16" ? "Q8_0" : "BF16";
+            string originalIdentity = BenchmarkEvidenceService.HashJson(original);
+            var recipe = new ExternalComponentRecipe(originalIdentity, original, ComponentDonorEligibility.ComponentAndDiscovery);
+            var (normalized, footprint) = await quantizer.BuildNormalizedExternalBaselineAsync(
+                recipe, output, "Q4_0", donorPath, qualification);
+            Assert.Equal(originalIdentity, normalized.OriginalArtifactIdentity);
+            Assert.NotEqual(tensor.Scheme, original[name]);
+            Assert.Equal(tensor.Scheme, normalized.EffectiveTensorAssignments[name]);
             var observed = await reader.ReadAsync(output, root, protectedNames: [name]);
             var evidence = new MQ.DB.Models.BenchmarkEvidenceManifest
             {

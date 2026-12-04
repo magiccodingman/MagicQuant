@@ -1398,6 +1398,31 @@ public class QuantizationService
             tensorTypes, ct);
     }
 
+    internal async Task<(NormalizedComponentRecipe Recipe, ModelResourceFootprint Footprint)>
+        BuildNormalizedExternalBaselineAsync(
+            ExternalComponentRecipe donor, string outputPath, string carrierName,
+            string componentPath, ComponentQualificationManifest qualification, CancellationToken ct = default)
+    {
+        using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
+        ct = runCancellation.Token;
+        ct.ThrowIfCancellationRequested();
+        _ = qualification.Write();
+        var payload = qualification.SelectedPayload
+            ?? throw new InvalidDataException("External baseline normalization requires a confirmed component.");
+
+        outputPath = Path.GetFullPath(outputPath);
+        EnsureSeparateExportPath(outputPath);
+        string directory = Path.GetDirectoryName(outputPath)!;
+        Directory.CreateDirectory(directory);
+        string nativePath = await EnsureBaseModelFileAsync();
+        var source = await _ggufMetadataReader.ReadAsync(nativePath, directory, ct,
+            freezeFormats: Config.FreezeFormats, fingerprintProtectedPayloads: false);
+        var recipe = ComponentRecipeNormalization.Normalize(donor, source, payload);
+        var footprint = await BuildQualifiedComponentArtifactAsync(
+            recipe.EffectiveTensorAssignments, outputPath, carrierName, componentPath, qualification, ct);
+        return (recipe, footprint);
+    }
+
     internal Task<ModelResourceFootprint> BuildQualifiedCandidateArtifactAsync(
         HybridQuant quant,
         string outputPath,
