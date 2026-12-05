@@ -1,6 +1,7 @@
 """Stage a byte-identical, paced copy for storage-isolated runtime research."""
 import argparse
 import hashlib
+import mmap
 import os
 from pathlib import Path
 import subprocess
@@ -21,29 +22,43 @@ def stage(source, destination, expected, rate_mib):
         raise ValueError("Source must be nonempty and destination must be new")
     digest = hashlib.sha256()
     copied = 0
+    alignment = 4096
     with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".source-copy-") as output:
-        with subprocess.Popen(
-            ["dd", f"if={source}", "iflag=direct", "bs=1M", "status=none"], stdout=subprocess.PIPE
-        ) as reader:
+        with mmap.mmap(-1, MIB) as buffer:
+            direct = os.open(output.name, os.O_WRONLY | os.O_DIRECT)
             try:
-                started = time.monotonic()
-                while chunk := reader.stdout.read(MIB):
-                    digest.update(chunk)
-                    output.write(chunk)
-                    copied += len(chunk)
-                    elapsed = time.monotonic() - started
-                    time.sleep(max(0, copied / (rate_mib * MIB) - elapsed))
-                    if copied % (4 * 1024 * MIB) == 0:
-                        print(f"Staged {copied // MIB} MiB", flush=True)
-            except BaseException:
-                reader.kill()
-                raise
-            if reader.wait() != 0:
-                raise OSError("Direct source read failed")
-        if copied != before[2] or stamp(source) != before or digest.hexdigest() != expected:
-            raise ValueError("Source changed or failed the expected SHA-256 check")
-        output.flush()
-        os.fsync(output.fileno())
+                with subprocess.Popen(
+                    ["dd", f"if={source}", "iflag=direct", "bs=1M", "status=none"], stdout=subprocess.PIPE
+                ) as reader:
+                    try:
+                        while True:
+                            started = time.monotonic()
+                            chunk = reader.stdout.read(MIB)
+                            if not chunk:
+                                break
+                            digest.update(chunk)
+                            length = len(chunk)
+                            padded = (length + alignment - 1) // alignment * alignment
+                            buffer[:length] = chunk
+                            buffer[length:padded] = bytes(padded - length)
+                            with memoryview(buffer)[:padded] as block:
+                                if os.write(direct, block) != padded:
+                                    raise OSError("Short direct destination write")
+                            copied += length
+                            time.sleep(max(0, padded / (rate_mib * MIB) - (time.monotonic() - started)))
+                            if copied % (4 * 1024 * MIB) == 0:
+                                print(f"Staged {copied // MIB} MiB", flush=True)
+                    except BaseException:
+                        reader.kill()
+                        raise
+                    if reader.wait() != 0:
+                        raise OSError("Direct source read failed")
+                if copied != before[2] or stamp(source) != before or digest.hexdigest() != expected:
+                    raise ValueError("Source changed or failed the expected SHA-256 check")
+                os.ftruncate(direct, copied)
+                os.fsync(direct)
+            finally:
+                os.close(direct)
         # Link publishes only a complete file and fails if a destination appeared concurrently.
         os.link(output.name, destination)
     return copied
