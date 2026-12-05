@@ -1008,22 +1008,33 @@ public class IsolationOptimizationService
 
     private static bool ShouldEliminateAsBadTrade(GroupCandidateEvaluation anchor, GroupCandidateEvaluation candidate, out string reason)
     {
+        return ShouldEliminateAsBadTrade(
+            anchor.SizeBytes, candidate.SizeBytes, anchor.Kld, candidate.Kld,
+            anchor.PplDeltaPercent, candidate.PplDeltaPercent,
+            IsolationPruningConfig.BadTradeMaxSizeDeltaPercent, out reason);
+    }
+
+    internal static bool ShouldEliminateAsBadTrade(
+        ulong anchorBytes, ulong candidateBytes, double anchorKld, double candidateKld,
+        double anchorPplDeltaPercent, double candidatePplDeltaPercent, double maximumSizeGainPercent,
+        out string reason)
+    {
         reason = string.Empty;
 
-        if (!HasSmallSizeGain(anchor.SizeBytes, candidate.SizeBytes, out double sizeDeltaPercent))
+        if (!HasSmallSizeGain(anchorBytes, candidateBytes, maximumSizeGainPercent, out double sizeDeltaPercent))
             return false;
 
-        double anchorPplAbs = Math.Abs(anchor.PplDeltaPercent);
-        double candidatePplAbs = Math.Abs(candidate.PplDeltaPercent);
+        double anchorPplAbs = Math.Abs(anchorPplDeltaPercent);
+        double candidatePplAbs = Math.Abs(candidatePplDeltaPercent);
 
-        double kldRatio = anchor.Kld <= IsolationPruningConfig.FloatingPointEpsilon ? double.PositiveInfinity : candidate.Kld / anchor.Kld;
+        double kldRatio = anchorKld <= IsolationPruningConfig.FloatingPointEpsilon ? double.PositiveInfinity : candidateKld / anchorKld;
         double pplRatio = anchorPplAbs <= IsolationPruningConfig.FloatingPointEpsilon ? double.PositiveInfinity : candidatePplAbs / anchorPplAbs;
 
-        bool kldBadTrade = candidate.Kld > anchor.Kld * IsolationPruningConfig.BadTradeKldMultiplier;
+        bool kldBadTrade = candidateKld > anchorKld * IsolationPruningConfig.BadTradeKldMultiplier;
         bool pplBadTrade = candidatePplAbs > anchorPplAbs * IsolationPruningConfig.BadTradePplMultiplier;
 
         bool candidateMeaningfullyBetterKld =
-            candidate.Kld + IsolationPruningConfig.FloatingPointEpsilon < anchor.Kld * 0.90;
+            candidateKld + IsolationPruningConfig.FloatingPointEpsilon < anchorKld * 0.90;
 
         bool candidateMeaningfullyBetterPpl =
             candidatePplAbs + IsolationPruningConfig.FloatingPointEpsilon < anchorPplAbs * 0.90;
@@ -1107,9 +1118,6 @@ public class IsolationOptimizationService
                 .ToList()
         };
     }
-
-    private static bool HasSmallSizeGain(ulong anchorBytes, ulong candidateBytes, out double gainPercent) =>
-        HasSmallSizeGain(anchorBytes, candidateBytes, IsolationPruningConfig.BadTradeMaxSizeDeltaPercent, out gainPercent);
 
     internal static bool HasSmallSizeGain(ulong anchorBytes, ulong candidateBytes, double maximumPercent, out double gainPercent)
     {
@@ -1357,42 +1365,10 @@ public class IsolationOptimizationService
         BaseBaselineEvaluation candidate,
         out string reason)
     {
-        reason = string.Empty;
-
-        if (!HasSmallSizeGain(anchor.SizeBytes, candidate.SizeBytes, out double sizeDeltaPercent))
-            return false;
-
-        double anchorPplAbs = Math.Abs(anchor.PplDeltaPercent);
-        double candidatePplAbs = Math.Abs(candidate.PplDeltaPercent);
-
-        double kldRatio = anchor.Kld <= IsolationPruningConfig.FloatingPointEpsilon
-            ? double.PositiveInfinity
-            : candidate.Kld / anchor.Kld;
-
-        double pplRatio = anchorPplAbs <= IsolationPruningConfig.FloatingPointEpsilon
-            ? double.PositiveInfinity
-            : candidatePplAbs / anchorPplAbs;
-
-        bool kldBadTrade = candidate.Kld > anchor.Kld * IsolationPruningConfig.BadTradeKldMultiplier;
-        bool pplBadTrade = candidatePplAbs > anchorPplAbs * IsolationPruningConfig.BadTradePplMultiplier;
-
-        bool candidateMeaningfullyBetterKld =
-            candidate.Kld + IsolationPruningConfig.FloatingPointEpsilon < anchor.Kld * 0.90;
-
-        bool candidateMeaningfullyBetterPpl =
-            candidatePplAbs + IsolationPruningConfig.FloatingPointEpsilon < anchorPplAbs * 0.90;
-
-        bool mixedTradeoff =
-            (kldBadTrade && candidateMeaningfullyBetterPpl) ||
-            (pplBadTrade && candidateMeaningfullyBetterKld);
-
-        if (mixedTradeoff || (!kldBadTrade && !pplBadTrade))
-            return false;
-
-        reason =
-            $"Reason: small size gain ({sizeDeltaPercent:F2}%) but disproportionate damage (KLD x{kldRatio:F2}, |PPL| x{pplRatio:F2}).";
-
-        return true;
+        return ShouldEliminateAsBadTrade(
+            anchor.SizeBytes, candidate.SizeBytes, anchor.Kld, candidate.Kld,
+            anchor.PplDeltaPercent, candidate.PplDeltaPercent,
+            IsolationPruningConfig.BadTradeMaxSizeDeltaPercent, out reason);
     }
 
     private static double ToGBNumber(ulong bytes) => bytes / 1000d / 1000d / 1000d;

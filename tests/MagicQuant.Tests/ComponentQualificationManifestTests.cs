@@ -300,6 +300,17 @@ public sealed class ComponentQualificationManifestTests
     }
 
     [Fact]
+    public void Isolation_bad_trade_uses_resource_denominator_and_preserves_mixed_tradeoffs()
+    {
+        Assert.True(IsolationOptimizationService.ShouldEliminateAsBadTrade(
+            120, 116, 0.1, 0.3, 1, 1, 4, out _));
+        Assert.False(IsolationOptimizationService.ShouldEliminateAsBadTrade(
+            86, 82, 0.1, 0.3, 1, 1, 4, out _));
+        Assert.False(IsolationOptimizationService.ShouldEliminateAsBadTrade(
+            120, 116, 0.1, 0.3, 1, 0.5, 4, out _));
+    }
+
+    [Fact]
     public async Task Rehearsal_replays_resource_frontier_from_retained_evidence_without_ggufs()
     {
         string root = Directory.CreateTempSubdirectory().FullName;
