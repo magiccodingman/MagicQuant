@@ -35,3 +35,5 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Independently qualified components mechanism audit](qualified-components-audit.md) maps discovery, placement, construction, and cloning integration.
 
 - [Independent component qualification research](qualified-components.md) tracks request budgets, fidelity controls, and implementation status.
+
+- [Dedicated GPU 1 Qwen4 operational qualification](qwen4-dedicated-gpu1.md) records calibration continuation attempts, host pressure stops and recovery gates.
