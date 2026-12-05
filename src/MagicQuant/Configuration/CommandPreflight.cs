@@ -23,6 +23,9 @@ public static class CommandPreflight
         if (config.RequiresVerifiedComponentFootprints &&
             (config.Source.FreezeTensorNames is not { Count: > 0 } || config.QualifiedRehearsal != null))
             throw new InvalidOperationException("Component-excluded size percentages require source.freeze_tensor_names on the ordinary pipeline.");
+        if (config.Discovery.MaximumPhysicalQuantizations is int buildLimit &&
+            (buildLimit < 1 || !command.Equals("pipeline", StringComparison.OrdinalIgnoreCase) || config.QualifiedRehearsal != null))
+            throw new InvalidOperationException("discovery.maximum_physical_quantizations requires a positive limit on the ordinary pipeline.");
         PathSafety.ValidateFolderName(config.Paths.ExternalBaselineCacheDirName, "paths.external_baseline_cache_dir_name");
         PathSafety.ValidateFolderName(config.Output.OutputNamePrefix, "output.output_name_prefix");
         var custom = new[] { config.Paths.LlamaRoot, config.Paths.LlamaBin, config.Paths.ConvertScript };

@@ -51,6 +51,7 @@ discovery:
   # Optional ceiling for other candidate recipes. The anchor itself stays eligible.
   candidate_max_bit_range:
   exclude_exact_source_component: false
+  maximum_physical_quantizations:
 
 source:
   # Optional prepared GGUF used for construction and evaluation.

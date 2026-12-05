@@ -40,6 +40,7 @@ public sealed class RuntimeDiscoveryConfig
     public string? AnchorBaseline { get; set; }
     public int? CandidateMaxBitRange { get; set; }
     public bool ExcludeExactSourceComponent { get; set; }
+    public int? MaximumPhysicalQuantizations { get; set; }
 }
 
 public sealed class RuntimeQualifiedRehearsalConfig

@@ -53,6 +53,8 @@ public class QuantizationService
     private readonly SemaphoreSlim _cpuQuantLock;
     private readonly int _quantThreadsPerProcess;
     private readonly int _maxConcurrentQuantizations;
+    private readonly int? _physicalQuantizationLimit = Config.Current.Discovery.MaximumPhysicalQuantizations;
+    private int _physicalQuantizations;
     private readonly ImatrixService _imatrixService;
     private readonly HuggingFaceBaselineService _huggingFaceBaselineService;
     private readonly TensorGroupingAuditService _tensorGroupingAuditService;
@@ -3665,8 +3667,25 @@ public class QuantizationService
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
         ct.ThrowIfCancellationRequested();
+        if (_physicalQuantizationLimit is int maximum)
+        {
+            int request = ReservePhysicalQuantization(ref _physicalQuantizations, maximum);
+            AnsiConsole.WriteLine($"Physical quantization request {request}/{maximum}.");
+        }
         var result = await new MagicQuant.Runtime.ProcessRunner().RunAsync(psi, logPath,
             (line, _) => { if (Cache.VerboseProcessOutput) AnsiConsole.WriteLine(line); }, ct);
         return new LoggedProcessResult { ExitCode = result.ExitCode, StdOut = result.StdOut, StdErr = result.StdErr };
+    }
+
+    internal static int ReservePhysicalQuantization(ref int consumed, int maximum)
+    {
+        int index;
+        do
+        {
+            index = Volatile.Read(ref consumed);
+            if (index >= maximum)
+                throw new InvalidOperationException($"Physical quantization limit exhausted ({maximum} native requests).");
+        } while (Interlocked.CompareExchange(ref consumed, index + 1, index) != index);
+        return index + 1;
     }
 }
