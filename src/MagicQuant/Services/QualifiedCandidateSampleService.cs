@@ -39,7 +39,8 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
         HybridQuant quant, ComponentQualificationManifest qualification, string componentPath,
         string evidenceRoot, string corpusPath, string referenceLogitsDirectory,
         long maximumArtifactBytes, int tokenTarget, CancellationToken cancellationToken, ExternalComponentRecipe? donor = null,
-        long? maximumOptimizationBytes = null, bool reuseCompatibleMeasurement = false)
+        long? maximumOptimizationBytes = null, bool reuseCompatibleMeasurement = false,
+        bool requireRetainedMeasurement = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tokenTarget);
         if (quant.BaseQuant.IsExternalRepositoryBaseline ||
@@ -72,7 +73,7 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
         if (prerequisites.ImatrixApplied && appliedImatrix == null)
             throw new InvalidDataException("Qualified construction requires the applied imatrix identity.");
 
-        if (reuseCompatibleMeasurement)
+        if (reuseCompatibleMeasurement || requireRetainedMeasurement)
         {
             var reused = await QualifiedRehearsalArchive.FindReusableAsync(Path.GetDirectoryName(directory)!,
                 objective, payloadIdentity, TensorConfigIdentity.ToKey((TensorConfig)quant),
@@ -89,6 +90,9 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
                 return retained.Result;
             }
         }
+
+        if (requireRetainedMeasurement)
+            throw new InvalidOperationException("No compatible retained qualified rehearsal measurement was found. No candidate was built or benchmarked.");
 
         var (lease, footprint, recipe) = await quantizer.BuildQualifiedRehearsalLeaseAsync(
             quant, componentPath, qualification, serializedCeiling, donor, linked.Token);
