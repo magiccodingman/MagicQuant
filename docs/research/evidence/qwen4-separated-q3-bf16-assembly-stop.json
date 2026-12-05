@@ -1,0 +1,18 @@
+{
+  "revision": "b2e346a",
+  "exit_code": 75,
+  "budget": "One CPU-only sequential Q3_K_M trunk plus exact BF16 Engram assembly. Expected 58,356,890,880 tensor bytes plus header/alignment. 32 MiB/s slab pace, 8 MiB buffers, periodic writeback, 4 GiB RAM cap, existing watchdog and 2400s physical deadline. No GPU, calibration or publication. Keep the completed control only for independent verification and matched scoring. Reclaim a partial output after a stop.",
+  "start_utc": "2026-12-05T07:25:21.074594+00:00",
+  "stop_utc": "2026-12-05T07:30:33.246974+00:00",
+  "stop_reason": "retry pressure stop",
+  "system_full_io_pressure_percent": 6.49,
+  "scope_full_io_pressure_percent": 7.11,
+  "system_full_memory_pressure_percent": 0.0,
+  "scope_ram_bytes": 2095661056,
+  "scope_swap_bytes": 0,
+  "writer_read_bytes": 9937809408,
+  "writer_write_bytes": 9937494016,
+  "cleanup": "Removed abandoned partial after guarded scope exit: 9936709504 bytes",
+  "assembly_completed": false,
+  "verification_and_benchmark_started": false
+}
