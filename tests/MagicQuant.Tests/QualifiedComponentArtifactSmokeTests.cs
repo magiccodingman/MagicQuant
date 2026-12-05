@@ -122,6 +122,24 @@ public sealed class QualifiedComponentArtifactSmokeTests
 
             config.Source.FreezeTensorNames = [name];
             var authoritative = await reader.ReadAsync(config.Source.GgufPath, root, freezeTensorNames: [name]);
+            var nativeMetadata = await reader.ReadAsync(config.Source.GgufPath, root, freezeTensorNames: [name],
+                fingerprintProtectedPayloads: false);
+            var nativeFootprint = ModelResourceFootprint.MeasureAuthoritativeComponent(
+                new FileInfo(config.Source.GgufPath).Length, nativeMetadata, [name]);
+            var nativeEvidence = new BenchmarkEvidenceManifest
+            {
+                ModelSha256 = sourceHash, NativeSourceSha256 = sourceHash, SaveLogits = true
+            };
+            nativeEvidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(nativeEvidence);
+            var nativeBenchmark = new BenchmarkResult
+            {
+                Evidence = nativeEvidence, ModelSizeBytes = (ulong)nativeFootprint.SerializedBytes
+            };
+            Assert.Equal(tensor.ByteCount,
+                SourcePreservationResourceReceipt.FromAuthoritativeMeasurement(nativeBenchmark, nativeFootprint).PreservedComponentBytes);
+            nativeEvidence.ModelSha256 = new string('a', 64);
+            Assert.Throws<InvalidDataException>(() =>
+                SourcePreservationResourceReceipt.FromAuthoritativeMeasurement(nativeBenchmark, nativeFootprint));
             string immutableOutput = Path.Combine(root, "source-immutable.gguf");
             try
             {

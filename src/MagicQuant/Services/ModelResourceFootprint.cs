@@ -22,22 +22,6 @@ internal sealed record ModelResourceFootprint
         GgufTensorReadResult metadata,
         IReadOnlyDictionary<string, ProtectedTensor> excludedTensors)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(serializedBytes);
-        long? tensorPayloadBytes = null;
-        if (metadata.TensorNames.Count > 0 &&
-            metadata.TensorNames.Count == metadata.TensorPayloadBytes.Count &&
-            metadata.TensorNames.ToHashSet(StringComparer.Ordinal).SetEquals(metadata.TensorPayloadBytes.Keys))
-        {
-            if (metadata.TensorPayloadBytes.Values.Any(length => length <= 0))
-                throw new InvalidDataException("Tensor payload inventory includes nonpositive lengths.");
-            tensorPayloadBytes = metadata.TensorPayloadBytes.Values.Sum();
-            if (tensorPayloadBytes > serializedBytes)
-                throw new InvalidDataException("Tensor payload inventory exceeds the serialized artifact.");
-        }
-
-        if (excludedTensors.Count == 0)
-            return new ModelResourceFootprint(serializedBytes, 0, tensorPayloadBytes);
-
         long excludedBytes = 0;
         foreach (var (name, expected) in excludedTensors)
         {
@@ -53,6 +37,52 @@ internal sealed record ModelResourceFootprint
             }
 
             excludedBytes = checked(excludedBytes + length);
+        }
+
+        return FromInventory(serializedBytes, metadata, excludedBytes);
+    }
+
+    internal static ModelResourceFootprint MeasureAuthoritativeComponent(
+        long serializedBytes, GgufTensorReadResult source, IReadOnlyCollection<string> exactNames)
+    {
+        // The reference itself is the identity-verified source. A separate payload
+        // fingerprint is needed only when proving preservation in another artifact.
+        long bytes = ResolveExactSourceComponent(source, exactNames).Values.Sum(tensor => tensor.ByteCount);
+        return FromInventory(serializedBytes, source, bytes);
+    }
+
+    internal static IReadOnlyDictionary<string, ProtectedTensor> ResolveExactSourceComponent(
+        GgufTensorReadResult source, IReadOnlyCollection<string> exactNames)
+    {
+        var component = new Dictionary<string, ProtectedTensor>(StringComparer.Ordinal);
+        foreach (string name in exactNames)
+        {
+            component[name] = source.ProtectedTensors[name];
+            string prefix = name.EndsWith(".weight", StringComparison.Ordinal) ? name[..^7] : name;
+            foreach (string suffix in new[] { ".scale", ".input_scale" })
+            {
+                string companionName = prefix + suffix;
+                if (source.ProtectedTensors.TryGetValue(companionName, out var companion))
+                    component[companionName] = companion;
+            }
+        }
+        return component;
+    }
+
+    private static ModelResourceFootprint FromInventory(
+        long serializedBytes, GgufTensorReadResult metadata, long excludedBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(serializedBytes);
+        long? tensorPayloadBytes = null;
+        if (metadata.TensorNames.Count > 0 &&
+            metadata.TensorNames.Count == metadata.TensorPayloadBytes.Count &&
+            metadata.TensorNames.ToHashSet(StringComparer.Ordinal).SetEquals(metadata.TensorPayloadBytes.Keys))
+        {
+            if (metadata.TensorPayloadBytes.Values.Any(length => length <= 0))
+                throw new InvalidDataException("Tensor payload inventory includes nonpositive lengths.");
+            tensorPayloadBytes = metadata.TensorPayloadBytes.Values.Sum();
+            if (tensorPayloadBytes > serializedBytes)
+                throw new InvalidDataException("Tensor payload inventory exceeds the serialized artifact.");
         }
 
         if (excludedBytes >= serializedBytes)
@@ -79,6 +109,14 @@ internal sealed record SourcePreservationResourceReceipt(
         if (!receipt.Matches(benchmark))
             throw new InvalidDataException("The preserved artifact footprint does not match its benchmark.");
         return receipt;
+    }
+
+    internal static SourcePreservationResourceReceipt FromAuthoritativeMeasurement(
+        MQ.DB.Models.BenchmarkResult benchmark, ModelResourceFootprint footprint)
+    {
+        if (benchmark.Evidence is not { SaveLogits: true } evidence || evidence.ModelSha256 != evidence.NativeSourceSha256)
+            throw new InvalidDataException("The authoritative footprint requires an unmodified native reference measurement.");
+        return FromMeasurement(benchmark, footprint);
     }
 
     internal static async Task<SourcePreservationResourceReceipt?> TryReadAsync(

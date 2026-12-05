@@ -114,6 +114,7 @@ public class QuantizationPipeline : ICommand
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         var bf16ModelGgufPath = await quantizationService.EnsureBaseModelFileAsync(true);
         IReadOnlyCollection<string> frozenNames = [];
+        ModelResourceFootprint? nativeSourceFootprint = null;
         var freezeFormats = Config.FreezeFormats;
         if (Config.HasSourcePreservation)
         {
@@ -121,6 +122,9 @@ public class QuantizationPipeline : ICommand
                 bf16ModelGgufPath, new ModelArtifactPathService().GgufDir,
                 MagicQuant.Runtime.RunCancellation.Token, freezeFormats: freezeFormats, fingerprintProtectedPayloads: false, freezeTensorNames: Config.FreezeTensorNames);
             frozenNames = source.ProtectedTensors.Keys;
+            if (Config.FreezeTensorNames.Length > 0 && source.HasUnprotectedMultidimensionalTensors)
+                nativeSourceFootprint = ModelResourceFootprint.MeasureAuthoritativeComponent(
+                    new FileInfo(bf16ModelGgufPath).Length, source, Config.FreezeTensorNames);
             AnsiConsole.WriteLine($"Source preservation protects {frozenNames.Count:N0} of {source.TensorNames.Count:N0} tensors including scale dependencies.");
             if (frozenNames.Count > 0 && !source.HasUnprotectedMultidimensionalTensors)
             {
@@ -286,7 +290,8 @@ public class QuantizationPipeline : ICommand
             baseBenchDir: baseBenchDir,
             baseLogitsDir: baseLogitsDir,
             pplCorporaDir: pplCorporaDir,
-            nativeTruthAlreadyLearned: nativeTruthAlreadyLearned);
+            nativeTruthAlreadyLearned: nativeTruthAlreadyLearned,
+            nativeSourceFootprint: nativeSourceFootprint);
 
         var compatibilityService = new ModelCompatibilityService(pyManager);
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
@@ -514,7 +519,8 @@ public class QuantizationPipeline : ICommand
         string baseBenchDir,
         string baseLogitsDir,
         string pplCorporaDir,
-        bool nativeTruthAlreadyLearned)
+        bool nativeTruthAlreadyLearned,
+        ModelResourceFootprint? nativeSourceFootprint)
     {
         var status = ValidateNativeBenchmarkEnvironment(
             baseBenchDir: baseBenchDir,
@@ -576,7 +582,8 @@ public class QuantizationPipeline : ICommand
             baseModelQuant: baseModelQuant,
             bf16ModelGgufPath: bf16ModelGgufPath,
             baseBenchDir: baseBenchDir,
-            baseLogitsDir: baseLogitsDir);
+            baseLogitsDir: baseLogitsDir,
+            nativeSourceFootprint: nativeSourceFootprint);
 
         if (!nativeTruthAlreadyLearned)
         {
@@ -594,7 +601,8 @@ public class QuantizationPipeline : ICommand
         HybridQuant baseModelQuant,
         string bf16ModelGgufPath,
         string baseBenchDir,
-        string baseLogitsDir)
+        string baseLogitsDir,
+        ModelResourceFootprint? nativeSourceFootprint)
     {
         bool previousSuppressBenchmarkPersistence = Cache.SuppressBenchmarkPersistence;
 
@@ -602,13 +610,21 @@ public class QuantizationPipeline : ICommand
         {
             Cache.SuppressBenchmarkPersistence = false;
 
-            await benchmarkService.RunAllBenchmarksAsync(
+            var benchmark = await benchmarkService.RunAllBenchmarksAsync(
                 quantConfig: baseModelQuant,
                 modelPath: bf16ModelGgufPath,
                 benchDir: baseBenchDir,
                 klLogitsDir: baseLogitsDir,
                 saveLogits: true,
                 domainsOverride: RequiredNativeKldDomains);
+
+            if (nativeSourceFootprint != null)
+            {
+                var receipt = SourcePreservationResourceReceipt.FromAuthoritativeMeasurement(benchmark, nativeSourceFootprint);
+                await BenchmarkEvidenceService.AtomicWriteAsync(
+                    Path.Combine(baseBenchDir, SourcePreservationResourceReceipt.FileName), receipt,
+                    MagicQuant.Runtime.RunCancellation.Token);
+            }
 
             AnsiConsole.MarkupLine("[grey]Native BF16 benchmark DB truth hydrated/validated.[/]");
         }

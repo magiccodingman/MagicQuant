@@ -2089,18 +2089,7 @@ public class QuantizationService
             var exactNames = Config.FreezeTensorNames;
             if (exactNames.Length == 0)
                 return null;
-            var component = new Dictionary<string, ProtectedTensor>(StringComparer.Ordinal);
-            foreach (var name in exactNames)
-            {
-                component[name] = expected[name];
-                string prefix = name.EndsWith(".weight", StringComparison.Ordinal) ? name[..^7] : name;
-                foreach (var suffix in new[] { ".scale", ".input_scale" })
-                {
-                    string companionName = prefix + suffix;
-                    if (expected.TryGetValue(companionName, out var companion))
-                        component[companionName] = companion;
-                }
-            }
+            var component = ModelResourceFootprint.ResolveExactSourceComponent(source, exactNames);
             return ModelResourceFootprint.Measure(new FileInfo(output).Length, actual, component);
         }
         catch
