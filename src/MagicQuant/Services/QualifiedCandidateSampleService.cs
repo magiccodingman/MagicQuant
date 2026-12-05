@@ -8,13 +8,17 @@ namespace MagicQuant.Services;
 /// <summary>One bounded construction and measurement, with durable evidence outside the leased GGUF.</summary>
 internal sealed class QualifiedCandidateSampleService(QuantizationService quantizer, BenchmarkService benchmarker)
 {
-    internal static HybridQuant CreateCandidate(BaselineQuants carrier, string? restoreGroup, string? restoreScheme)
+    internal static HybridQuant CreateCandidate(BaselineQuants carrier, string? restoreGroup, string? restoreScheme) =>
+        CreateCandidateWithRestorations(carrier, restoreGroup == null ? [] : [restoreGroup], restoreScheme);
+
+    internal static HybridQuant CreateCandidateWithRestorations(
+        BaselineQuants carrier, IReadOnlyCollection<string> restoreGroups, string? restoreScheme)
     {
         var candidate = HybridQuant.CreatePureBaseline(carrier);
-        if (restoreGroup == null)
+        if (restoreGroups.Count == 0)
             return candidate;
-        var group = TReg.All.SingleOrDefault(group => string.Equals(group.Name, restoreGroup, StringComparison.OrdinalIgnoreCase))
-            ?? throw new InvalidDataException($"Unknown qualified rehearsal restoration group '{restoreGroup}'.");
+        if (restoreGroups.Distinct(StringComparer.OrdinalIgnoreCase).Count() != restoreGroups.Count)
+            throw new InvalidDataException("Qualified rehearsal restoration groups must be distinct.");
         var scheme = restoreScheme switch
         {
             "BF16" => TensorWeightScheme.BF16,
@@ -22,7 +26,12 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
             "F32" when TensorWeightScheme.GetCurrentNativePrecisionScheme() == TensorWeightScheme.F32 => TensorWeightScheme.F32,
             _ => throw new InvalidDataException($"Unsupported qualified restoration scheme '{restoreScheme}'.")
         };
-        candidate.SetExactOverride(group, scheme);
+        foreach (string name in restoreGroups)
+        {
+            var group = TReg.All.SingleOrDefault(group => string.Equals(group.Name, name, StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidDataException($"Unknown qualified rehearsal restoration group '{name}'.");
+            candidate.SetExactOverride(group, scheme);
+        }
         return candidate;
     }
 
@@ -33,11 +42,12 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
         long? maximumOptimizationBytes = null, bool reuseCompatibleMeasurement = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tokenTarget);
-        if (quant.BaseQuant.IsExternalRepositoryBaseline || quant.Tensors.Count > 1 ||
+        if (quant.BaseQuant.IsExternalRepositoryBaseline ||
+            quant.Tensors.Select(tensor => tensor.ExactTensorScheme).Distinct().Count() > 1 ||
             quant.Tensors.Any(tensor => tensor.OverrideMode != HybridTensorOverrideMode.ExactTensorScheme) ||
             (donor != null && quant.Tensors.Count != 0))
-            throw new InvalidOperationException("The qualified rehearsal accepts one exact group restoration on a built-in candidate.");
-        var restoration = quant.Tensors.SingleOrDefault();
+            throw new InvalidOperationException("The qualified rehearsal accepts exact group restorations to a common precision on a built-in candidate.");
+        var restorations = quant.Tensors.OrderBy(tensor => tensor.TGroup.Name, StringComparer.Ordinal).ToArray();
         if (!File.Exists(corpusPath))
             throw new FileNotFoundException("Qualified candidate corpus is missing.", corpusPath);
         if (!Directory.Exists(referenceLogitsDirectory))
@@ -120,7 +130,9 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
             footprint.SerializedBytes, footprint.ExcludedComponentBytes, footprint.OptimizationBytes,
             footprint.NonComponentTensorPayloadBytes, footprint.SerializedOverheadBytes, recipe?.Identity,
             donor == null ? null : BenchmarkEvidenceService.HashJson(donor),
-            restoration?.TGroup.Name, restoration?.ExactTensorScheme?.Names[0], placementHash, maximumArtifactBytes, maximumOptimizationBytes);
+            restorations.Length == 1 ? restorations[0].TGroup.Name : null,
+            restorations.FirstOrDefault()?.ExactTensorScheme?.Names[0], placementHash, maximumArtifactBytes, maximumOptimizationBytes,
+            restorations.Length > 1 ? restorations.Select(tensor => tensor.TGroup.Name).ToArray() : null);
         if (recipe != null)
         {
             await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.OriginalRecipeFile), donor!, linked.Token);

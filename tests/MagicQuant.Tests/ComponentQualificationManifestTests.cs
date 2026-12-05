@@ -319,7 +319,7 @@ public sealed class ComponentQualificationManifestTests
             var qualification = Create();
             var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
             async Task<string> Record(string name, BaselineQuants carrier, ulong bytes, double kld, int ngl,
-                bool external = false, string? restoreGroup = null, string? payload = null, double? referencePpl = null)
+                bool external = false, string? restoreGroup = null, string? payload = null, double? referencePpl = null, string[]? restoreGroups = null)
             {
                 string directory = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
                 var evidence = new BenchmarkEvidenceManifest
@@ -356,7 +356,8 @@ public sealed class ComponentQualificationManifestTests
                     await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.OriginalRecipeFile), donor);
                     await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.NormalizedRecipeFile), normalized);
                 }
-                var candidate = QualifiedCandidateSampleService.CreateCandidate(carrier, restoreGroup, "BF16");
+                var candidate = QualifiedCandidateSampleService.CreateCandidateWithRestorations(
+                    carrier, restoreGroups ?? (restoreGroup == null ? [] : [restoreGroup]), "BF16");
                 evidence.QualifiedRestorationIdentity = BenchmarkEvidenceService.GetQualifiedRestorationIdentity(candidate);
                 evidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(evidence);
                 string metrics = Path.Combine(directory, QualifiedRehearsalArchive.MetricsFile);
@@ -393,7 +394,8 @@ public sealed class ComponentQualificationManifestTests
                     evidence.QualifiedPayloadIdentity!, evidence.IdentityHash, evidence.ModelSha256,
                     await BenchmarkEvidenceService.HashFileAsync(metrics), carrier.Names[0],
                     TensorConfigIdentity.ToKey((TensorConfig)candidate), null,
-                    (long)bytes, 34, (long)bytes - 34, null, null, normalizedIdentity, originalRecipeHash, restoreGroup, restoreGroup == null ? null : "BF16", placementHash);
+                    (long)bytes, 34, (long)bytes - 34, null, null, normalizedIdentity, originalRecipeHash, restoreGroup,
+                    restoreGroup == null && restoreGroups == null ? null : "BF16", placementHash, RestoredGroups: restoreGroups);
                 await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.ReceiptFile), receipt);
                 return directory;
             }
@@ -508,6 +510,16 @@ public sealed class ComponentQualificationManifestTests
             Assert.Equal(1, transfer.GetProperty("OptimizationBytesError").GetInt64());
             Assert.Equal(0.07, transfer.GetProperty("PredictedReferenceKld").GetDouble(), 10);
             Assert.Equal(-0.01, transfer.GetProperty("ReferenceKldError").GetDouble(), 10);
+
+            _ = await Record("a-pair-source", BaselineQuants.Q4_0, 108, 0.14, 12,
+                restoreGroups: ["attn_q", "attn_kv"]);
+            string paired = await Record("a-pair-target", BaselineQuants.Q8_0, 126, 0.06, 12,
+                restoreGroups: ["attn_kv", "attn_q"]);
+            await QualifiedRehearsalArchive.WriteFrontierAsync(paired, qualification, objective, CancellationToken.None);
+            using var pairedJson = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(paired, "qualified-frontier.json")));
+            var pairedTransfer = Assert.Single(pairedJson.RootElement.GetProperty("RestorationTransferChecks").EnumerateArray());
+            Assert.Equal(94, pairedTransfer.GetProperty("PredictedOptimizationBytes").GetInt64());
+            Assert.Equal(92, pairedTransfer.GetProperty("MeasuredOptimizationBytes").GetInt64());
 
             string placementLog = Path.Combine(external, QualifiedRehearsalArchive.GeneralLogFile);
             string originalPlacementLog = await File.ReadAllTextAsync(placementLog);

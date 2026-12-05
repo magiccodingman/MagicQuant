@@ -99,6 +99,14 @@ public static class BenchmarkEvidenceService
     {
         if (candidate.Tensors.Count == 0)
             return null;
+        if (candidate.Tensors.Count > 1)
+            return HashJson(new
+            {
+                Carrier = candidate.BaseQuant.CanonicalKey,
+                Restorations = candidate.Tensors.OrderBy(tensor => tensor.TGroup.Name, StringComparer.Ordinal)
+                    .Select(tensor => new { Group = tensor.TGroup.Name, Scheme = tensor.ExactTensorScheme!.Names[0] })
+                    .ToArray()
+            });
         var restoration = candidate.Tensors.Single();
         return HashJson(new
         {

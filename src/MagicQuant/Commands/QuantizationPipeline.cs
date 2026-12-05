@@ -186,7 +186,8 @@ public class QuantizationPipeline : ICommand
             var donor = rehearsal.ExternalRecipePath is string recipePath
                 ? ComponentRecipeNormalization.ReadDiscoveryDonor(await File.ReadAllTextAsync(recipePath, ct))
                 : null;
-            var candidate = QualifiedCandidateSampleService.CreateCandidate(carrier, rehearsal.RestoreGroup,
+            var candidate = QualifiedCandidateSampleService.CreateCandidateWithRestorations(carrier,
+                rehearsal.RestoreGroup is string singleGroup ? [singleGroup] : rehearsal.RestoreGroups,
                 TensorWeightScheme.GetCurrentNativePrecisionScheme().Names[0]);
             await new QualifiedCandidateSampleService(quantizationService, benchmarkService).RunAsync(
                 candidate, qualification, rehearsal.ComponentGgufPath,

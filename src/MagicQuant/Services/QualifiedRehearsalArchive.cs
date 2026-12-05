@@ -14,7 +14,7 @@ internal sealed record QualifiedSampleReceipt(
     long? NonComponentTensorPayloadBytes, long? SerializedOverheadBytes,
     string? NormalizedRecipeIdentity = null, string? OriginalRecipeHash = null,
     string? RestoredGroup = null, string? RestoredScheme = null, string? PlacementReceiptSha256 = null,
-    long? MaximumArtifactBytes = null, long? MaximumOptimizationBytes = null);
+    long? MaximumArtifactBytes = null, long? MaximumOptimizationBytes = null, string[]? RestoredGroups = null);
 
 internal sealed record QualifiedLoaderPlacementReceipt(
     string BenchmarkEvidenceIdentity, string ArtifactSha256, string LogSha256, int OffloadLayers, LoaderPlacement Observations);
@@ -96,7 +96,8 @@ internal static class QualifiedRehearsalArchive
 
             var baseline = BaselineQuants.ResolveBuiltInStandardBaseline(receipt.Baseline)
                 ?? throw new InvalidDataException("The qualified rehearsal receipt uses an unknown built-in baseline.");
-            var quant = QualifiedCandidateSampleService.CreateCandidate(baseline, receipt.RestoredGroup, receipt.RestoredScheme);
+            string[] groups = receipt.RestoredGroups ?? (receipt.RestoredGroup is string singleGroup ? [singleGroup] : []);
+            var quant = QualifiedCandidateSampleService.CreateCandidateWithRestorations(baseline, groups, receipt.RestoredScheme);
             var config = (TensorConfig)quant;
             if (receipt.ConfigKey != TensorConfigIdentity.ToKey(config) ||
                 result.Evidence!.QualifiedRestorationIdentity != BenchmarkEvidenceService.GetQualifiedRestorationIdentity(quant))
@@ -110,10 +111,10 @@ internal static class QualifiedRehearsalArchive
                 NormalizedRecipeIdentity = receipt.NormalizedRecipeIdentity,
                 DisplayName = receipt.NormalizedRecipeIdentity is string recipeIdentity
                     ? $"{baseline.Names[0]} (normalized recipe {recipeIdentity[..12]})"
-                    : receipt.RestoredGroup is string group
-                        ? $"{baseline.Names[0]} ({group} restored to {receipt.RestoredScheme})" : baseline.Names[0],
+                    : groups.Length > 0
+                        ? $"{baseline.Names[0]} ({string.Join(", ", groups)} restored to {receipt.RestoredScheme})" : baseline.Names[0],
                 SizeBytes = result.ModelSizeBytes!.Value,
-                IsHybrid = receipt.RestoredGroup != null,
+                IsHybrid = groups.Length > 0,
                 Kld = result.Perplexity["general"].Kld!.Value, Ppl = result.Perplexity["general"].Ppl
             });
         }
@@ -205,14 +206,12 @@ internal static class QualifiedRehearsalArchive
         IReadOnlyList<BenchmarkSnapshotRecord> measurements, IReadOnlyDictionary<byte, BenchmarkSnapshotRecord> stockCarriers,
         MeasuredDiscoveryFootprints footprints)
     {
-        var targetRestoration = measuredTarget.Quant.Tensors.Single();
+        var targetRestorations = RestorationAssignments(measuredTarget);
         ulong targetCarrierBytes = footprints.GetOptimizationBytes(targetCarrier);
         ulong measuredBytes = footprints.GetOptimizationBytes(measuredTarget);
         foreach (var measuredSource in measurements.Where(row => row.IsHybrid && row.Config.BaseQuant != measuredTarget.Config.BaseQuant))
         {
-            var sourceRestoration = measuredSource.Quant.Tensors.Single();
-            if (sourceRestoration.TGroup.UniqueId != targetRestoration.TGroup.UniqueId ||
-                sourceRestoration.ExactTensorScheme != targetRestoration.ExactTensorScheme ||
+            if (!RestorationAssignments(measuredSource).SequenceEqual(targetRestorations) ||
                 !stockCarriers.TryGetValue(measuredSource.Config.BaseQuant, out var sourceCarrier))
                 continue;
 
@@ -234,6 +233,10 @@ internal static class QualifiedRehearsalArchive
             };
         }
     }
+
+    private static IEnumerable<(byte Group, TensorWeightScheme? Scheme)> RestorationAssignments(BenchmarkSnapshotRecord row) =>
+        row.Quant.Tensors.OrderBy(tensor => tensor.TGroup.UniqueId)
+            .Select(tensor => (tensor.TGroup.UniqueId, tensor.ExactTensorScheme));
 
     private static object CompareSizeGates(BenchmarkSnapshotRecord current, BenchmarkSnapshotRecord peer,
         MeasuredDiscoveryFootprints footprints, DiscoveryResourceObjective objective,
@@ -326,8 +329,10 @@ internal static class QualifiedRehearsalArchive
             general.ReferencePpl = loggedReferencePpl;
         }
 
-        if ((receipt.RestoredGroup == null) != (receipt.RestoredScheme == null) ||
-            (receipt.RestoredGroup != null && receipt.NormalizedRecipeIdentity != null))
+        bool hasRestoration = receipt.RestoredGroup != null || receipt.RestoredGroups != null;
+        if (hasRestoration != (receipt.RestoredScheme != null) ||
+            (receipt.RestoredGroups != null && (receipt.RestoredGroups.Length < 2 || receipt.RestoredGroup != null)) ||
+            (hasRestoration && receipt.NormalizedRecipeIdentity != null))
             throw new InvalidDataException("The qualified rehearsal receipt has incompatible restoration and donor identities.");
 
         if (receipt.NormalizedRecipeIdentity is string expectedIdentity)
