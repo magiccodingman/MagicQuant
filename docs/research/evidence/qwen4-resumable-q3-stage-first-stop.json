@@ -1,0 +1,13 @@
+{
+  "revision": "52bcd27",
+  "budget": "600s CPU-only physical staging window, 32 MiB/s, soft I/O pause at 2%, existing hard guard, 4 GiB scope maximum. No GPU or automatic retry. One private 59 GB maximum stage retained through guarded restart.",
+  "exit_code": 75,
+  "stop_time_utc": "2026-12-05T07:50:42.958975+00:00",
+  "system_full_io_pressure_percent": 5.09,
+  "scope_full_io_pressure_percent": 2.33,
+  "scope_swap_bytes": 0,
+  "synced_staged_bytes": 1101234304,
+  "saved_ranges": 151,
+  "unsynced_tail_bytes": 34078720,
+  "verified_complete": false
+}
