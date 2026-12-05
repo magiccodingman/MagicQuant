@@ -100,6 +100,15 @@ public class QuantizationPipeline : ICommand
         if (Config.Current.QualifiedRehearsal is { PrepareReferenceOnly: true } referenceRehearsal)
         {
             string nativePath = new ModelArtifactPathService().GetNativeBaseGgufPath();
+            if (referenceRehearsal.PrepareAuthoritativeDigestOnly)
+            {
+                string receiptPath = Path.Combine(Cache.OutputDirectory!, BenchmarkEvidenceService.AuthoritativeDigestReceiptFileName);
+                await BenchmarkEvidenceService.HashAuthoritativeWithReceiptAsync(nativePath, receiptPath,
+                    MagicQuant.Runtime.RunCancellation.Token, requireReceipt: true);
+                AnsiConsole.WriteLine("Authoritative source digest preparation completed.");
+                return;
+            }
+
             var referenceBenchmarker = new BenchmarkService(new PythonManager(Cache.MagicQuantDirectory!));
             BenchmarkService.ConfigureFixedRehearsalRoute(nativePath);
             string benchDirectory = Path.Combine(Cache.OutputDirectory!, "reference-preparation", Guid.NewGuid().ToString("N"));

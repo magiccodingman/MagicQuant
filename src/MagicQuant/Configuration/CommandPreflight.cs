@@ -39,6 +39,9 @@ public static class CommandPreflight
                 throw new InvalidOperationException("qualified_rehearsal requires a positive artifact byte budget and token target.");
             if (rehearsal.MaximumHashReadMibPerSecond is <= 0)
                 throw new InvalidOperationException("maximum_hash_read_mib_per_second must be positive.");
+            if (rehearsal.PrepareAuthoritativeDigestOnly &&
+                (!OperatingSystem.IsLinux() || !rehearsal.RetainAuthoritativeDigest || !rehearsal.PrepareReferenceOnly))
+                throw new InvalidOperationException("Digest-only preparation requires Linux and retained digest mode on a reference-only profile.");
             int context = rehearsal.FixedContextLength ?? 2048;
             if (rehearsal.FixedContextLength != null && !rehearsal.UseFixedSingleGpuRoute)
                 throw new InvalidOperationException("fixed_context_length requires fixed rehearsal routing.");

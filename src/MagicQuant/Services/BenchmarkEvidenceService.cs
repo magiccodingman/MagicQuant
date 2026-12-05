@@ -20,6 +20,7 @@ public static class BenchmarkEvidenceService
 {
     public const int SchemaVersion = 1;
     public const int DefaultTokenTarget = 32768;
+    internal const string AuthoritativeDigestReceiptFileName = "authoritative-source-digest.json";
     // Bump when tensor resolution, quantizer arguments or materialization semantics change.
     // Predictor/CLI-only rebuilds must not invalidate expensive inference evidence.
     private const string QuantizationRecipeContract = "mq-quantization-recipe-v1";
@@ -78,7 +79,7 @@ public static class BenchmarkEvidenceService
 
     private sealed record AuthoritativeDigestReceipt(int SchemaVersion, string FullPath, string FileStamp, string Sha256);
 
-    internal static async Task<string> HashAuthoritativeWithReceiptAsync(string path, string receiptPath, CancellationToken ct)
+    internal static async Task<string> HashAuthoritativeWithReceiptAsync(string path, string receiptPath, CancellationToken ct, bool requireReceipt = false)
     {
         path = Path.GetFullPath(path);
         receiptPath = Path.GetFullPath(receiptPath);
@@ -86,7 +87,11 @@ public static class BenchmarkEvidenceService
             throw new InvalidOperationException("An authoritative digest receipt must be separate from the source model.");
         string? stamp = await ReadLinuxFileStampAsync(path, ct);
         if (stamp == null)
+        {
+            if (requireReceipt)
+                throw new IOException("Unable to identify the local source file for a retained digest.");
             return await HashFileAsync(path, ct);
+        }
 
         if (File.Exists(receiptPath) &&
             (new FileInfo(receiptPath).Length > 64 * 1024 || await ReadLinuxFileStampAsync(receiptPath, ct) == stamp))
@@ -346,7 +351,7 @@ public static class BenchmarkEvidenceService
         string nativePath = paths.GetNativeBaseGgufPath();
         string nativeHash = Config.Current.QualifiedRehearsal?.RetainAuthoritativeDigest == true &&
                             Cache.OutputDirectory is string output
-            ? await HashAuthoritativeWithReceiptAsync(nativePath, Path.Combine(output, "authoritative-source-digest.json"), ct)
+            ? await HashAuthoritativeWithReceiptAsync(nativePath, Path.Combine(output, AuthoritativeDigestReceiptFileName), ct)
             : await HashFileAsync(nativePath, ct);
         string evaluatorHash = await ToolchainHashAsync("llama-perplexity", ct);
         string plan = BenchmarkService.CurrentExecutionPlanFingerprint();
