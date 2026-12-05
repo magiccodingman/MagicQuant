@@ -404,6 +404,9 @@ public sealed class ComponentQualificationManifestTests
             await QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None);
             using var json = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(current, "qualified-frontier.json")));
             Assert.Equal(3, json.RootElement.GetProperty("ComparableMeasurements").GetInt32());
+            Assert.Equal(2, json.RootElement.GetProperty("SchemaVersion").GetInt32());
+            Assert.Equal("KLD-only", json.RootElement.GetProperty("IsolationBadTradeRule").GetString());
+            Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("AppliedImatrixSha256").ValueKind);
             Assert.Equal(new long[] { 86, 82, 66 }, json.RootElement.GetProperty("Frontier").EnumerateArray()
                 .Select(row => row.GetProperty("OptimizationBytes").GetInt64()));
 

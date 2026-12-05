@@ -112,9 +112,10 @@ internal static class QualifiedRehearsalArchive
 
         string contextIdentity = BenchmarkEvidenceService.HashJson(new
         {
-            Schema = 1,
+            Schema = 2,
             Objective = objective.Identity,
             Current = currentMeasurement.EvidenceIdentityHash,
+            current.Receipt.AppliedImatrixSha256,
             ComparableCount = snapshots.Count,
             SizeGate = sizeGate,
             NearAnchorGrowth = nearGrowth,
@@ -129,9 +130,12 @@ internal static class QualifiedRehearsalArchive
 
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(currentDirectory, "qualified-frontier.json"), new
         {
-            SchemaVersion = 1,
+            SchemaVersion = 2,
             ObjectiveIdentity = objective.Identity,
             DiscoveryContextIdentity = contextIdentity,
+            current.Receipt.AppliedImatrixSha256,
+            IsolationBadTradeRule = "KLD-only",
+            FullIsolationBadTradeUnavailableReason = "Matched reference perplexity is absent from retained rehearsal evidence.",
             ComparableMeasurements = snapshots.Count,
             BadTradeSizeGateMaxPercent = sizeGate,
             NearAnchorMaxGrowthPercent = nearGrowth,

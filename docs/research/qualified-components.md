@@ -430,3 +430,5 @@ The bounded replay and ordinary discovery currently have separate entry points. 
 | Scratch and artifact limits | The fixed component still occupies disk, even when excluded from ranking. | Candidate construction budgets and reservations stay in serialized bytes. An optimization ceiling can be translated into that coordinate before applying the physical ceiling. |
 
 The currently recorded Qwen4 results do not establish that any live resource-aware pruning decision improves a frontier. They establish that the percentage gates can differ and identify where that difference would take effect.
+
+Qualified frontier replay records the applied imatrix identity in its derived context and identifies its bad-trade result as KLD-only. Candidate perplexity is retained, but the archive does not establish matched reference perplexity for the evaluated token positions. The ordinary combined KLD/PPL pruning rule therefore cannot be reconstructed from these receipts. Replaying this metadata does not alter physical benchmark identities or historical receipts.
