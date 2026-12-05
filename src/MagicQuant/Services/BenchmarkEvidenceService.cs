@@ -647,6 +647,17 @@ public static class BenchmarkEvidenceService
         Directory.CreateDirectory(archive);
         string destination = Path.Combine(archive, "bench_metrics.json");
         if (contents != null && !File.Exists(destination)) await File.WriteAllTextAsync(destination, contents, ct);
+        string archivedFootprint = Path.Combine(archive, SourcePreservationResourceReceipt.FileName);
+        if (contents != null && !File.Exists(archivedFootprint) &&
+            File.Exists(Path.Combine(benchDir, SourcePreservationResourceReceipt.FileName)))
+        {
+            BenchmarkResult? archivedMeasurement = null;
+            try { archivedMeasurement = JsonSerializer.Deserialize<BenchmarkResult>(contents); }
+            catch (JsonException) { /* Preserve the raw metrics above even if unreadable. */ }
+            if (archivedMeasurement != null &&
+                await SourcePreservationResourceReceipt.TryReadAsync(benchDir, archivedMeasurement, ct) is { } footprint)
+                await AtomicWriteAsync(archivedFootprint, footprint, ct);
+        }
         foreach (string log in logs.Concat(sidecars))
         {
             string archivedLog = Path.Combine(archive, Path.GetFileName(log));

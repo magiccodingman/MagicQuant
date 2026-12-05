@@ -266,6 +266,26 @@ public sealed class BenchmarkEvidenceTests
         Assert.NotEqual(first, second);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Archive_copies_only_the_footprint_for_the_archived_measurement(bool matching)
+    {
+        using var fixture = await EvidenceFixture.CreateAsync();
+        var measurement = await fixture.WriteMeasurementAsync();
+        var evidence = measurement.Evidence!;
+        var receipt = new SourcePreservationResourceReceipt(1, evidence.IdentityHash,
+            matching ? evidence.ModelSha256 : new string('f', 64),
+            (long)measurement.ModelSizeBytes!.Value, 1, null, null);
+        await BenchmarkEvidenceService.AtomicWriteAsync(
+            Path.Combine(fixture.CandidateDir, SourcePreservationResourceReceipt.FileName), receipt);
+        await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(fixture.CandidateDir);
+        string archive = Assert.Single(Directory.GetDirectories(Path.Combine(fixture.CandidateDir, "history")));
+        Assert.Equal(matching ? receipt : null,
+            await SourcePreservationResourceReceipt.TryReadAsync(archive, measurement, CancellationToken.None));
+        Assert.Equal(matching, File.Exists(Path.Combine(archive, SourcePreservationResourceReceipt.FileName)));
+    }
+
     [Fact]
     public async Task Archive_preserves_old_measurement_and_logs_idempotently()
     {
