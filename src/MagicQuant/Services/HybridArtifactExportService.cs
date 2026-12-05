@@ -48,7 +48,7 @@ public sealed class HybridArtifactExportService
             throw new InvalidOperationException("Cache.OutputDirectory is not set.");
 
         Directory.CreateDirectory(Cache.OutputDirectory);
-        bool hasSourcePolicy = Config.FreezeFormats.Length > 0 || Config.Current.Source.GgufPath != null;
+        bool hasSourcePolicy = Config.HasSourcePreservation || Config.Current.Source.GgufPath != null;
         bool reuseSizeMatched = Config.ReuseExistingFinalArtifacts && !hasSourcePolicy;
         await CleanOutputDirectoryAsync(Cache.OutputDirectory!, Config.ReuseExistingFinalArtifacts, ct);
 

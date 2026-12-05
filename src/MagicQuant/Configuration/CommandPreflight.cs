@@ -13,6 +13,8 @@ public static class CommandPreflight
         string? Get(string name) => args.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase))?.Value;
         if (!new[] { "all", "none", "selected" }.Contains(config.Baselines.StandardBaselinesMode.Trim(), StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException("baselines.standard_baselines_mode must be all, selected, or none.");
+        if (config.Source.FreezeTensorNames?.Any(string.IsNullOrWhiteSpace) == true)
+            throw new InvalidOperationException("source.freeze_tensor_names requires non-empty exact GGUF tensor names.");
         PathSafety.ValidateFolderName(config.Paths.ExternalBaselineCacheDirName, "paths.external_baseline_cache_dir_name");
         PathSafety.ValidateFolderName(config.Output.OutputNamePrefix, "output.output_name_prefix");
         var custom = new[] { config.Paths.LlamaRoot, config.Paths.LlamaBin, config.Paths.ConvertScript };

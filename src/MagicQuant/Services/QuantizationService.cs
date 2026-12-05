@@ -1339,10 +1339,10 @@ public class QuantizationService
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
-        if (!forceRebuild && Config.FreezeFormats.Length == 0 && Config.Current.Source.GgufPath == null && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
+        if (!forceRebuild && !Config.HasSourcePreservation && Config.Current.Source.GgufPath == null && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
             return outputPath;
 
-        if (File.Exists(outputPath) && (forceRebuild || Config.Current.Source.GgufPath != null || Config.FreezeFormats.Length > 0))
+        if (File.Exists(outputPath) && (forceRebuild || Config.Current.Source.GgufPath != null || Config.HasSourcePreservation))
             await HardDeleteHelper.DeleteFileIfExistsAsync(outputPath);
 
         await _cpuQuantLock.WaitAsync(ct);
@@ -1416,7 +1416,7 @@ public class QuantizationService
         Directory.CreateDirectory(directory);
         string nativePath = await EnsureBaseModelFileAsync();
         var source = await _ggufMetadataReader.ReadAsync(nativePath, directory, ct,
-            freezeFormats: Config.FreezeFormats, fingerprintProtectedPayloads: false);
+            freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames, fingerprintProtectedPayloads: false);
         var recipe = ComponentRecipeNormalization.Normalize(donor, source, payload);
         var footprint = await BuildQualifiedComponentArtifactAsync(
             recipe.EffectiveTensorAssignments, outputPath, carrierName, componentPath, qualification, ct, logPath, maximumArtifactBytes);
@@ -1519,7 +1519,7 @@ public class QuantizationService
 
             var names = payload.Tensors.Keys.ToArray();
             var source = await _ggufMetadataReader.ReadAsync(nativePath, directory, ct,
-                freezeFormats: Config.FreezeFormats, fingerprintProtectedPayloads: false);
+                freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames, fingerprintProtectedPayloads: false);
             foreach (var (name, tensor) in payload.Tensors)
             {
                 if (source.ProtectedTensors.ContainsKey(name))
@@ -1659,10 +1659,10 @@ public class QuantizationService
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
-        if (!forceRebuild && Config.FreezeFormats.Length == 0 && Config.Current.Source.GgufPath == null && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
+        if (!forceRebuild && !Config.HasSourcePreservation && Config.Current.Source.GgufPath == null && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
             return outputPath;
 
-        if (File.Exists(outputPath) && (forceRebuild || Config.Current.Source.GgufPath != null || Config.FreezeFormats.Length > 0))
+        if (File.Exists(outputPath) && (forceRebuild || Config.Current.Source.GgufPath != null || Config.HasSourcePreservation))
             await HardDeleteHelper.DeleteFileIfExistsAsync(outputPath);
 
         var (quantToExecute, temporaryCarrierOverrides) = ResolveExportCarrier(quant);
@@ -1769,7 +1769,7 @@ public class QuantizationService
 
         string metadataDir = metadataWorkingDirectory ?? Path.GetDirectoryName(outputFile)!;
         var inputTensorMetadata = await _ggufMetadataReader.ReadAsync(inputFile, metadataDir, ct,
-            freezeFormats: Config.FreezeFormats);
+            freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames);
         var requestedOverrides = tensorTypes
             .OrderBy(x => x.Key, StringComparer.Ordinal)
             .Select(x => new RequestedTensorOverride
@@ -1896,7 +1896,7 @@ public class QuantizationService
 
         string metadataDir = metadataWorkingDirectory ?? Path.GetDirectoryName(outputFile)!;
         var inputTensorMetadata = await _ggufMetadataReader.ReadAsync(inputFile, metadataDir, ct,
-            freezeFormats: Config.FreezeFormats);
+            freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames);
         bool stockQualifiedCarrier = qualifiedTensors != null && !quant.BaseQuant.IsExternalRepositoryBaseline &&
             temporaryCarrierOverrides == null;
         var requestedOverrides = BuildRequestedTensorOverrides(
@@ -2068,7 +2068,7 @@ public class QuantizationService
             EnsureProtectedOutputMatches(source, actual);
 
             await File.WriteAllTextAsync(logPath + ".preservation.json",
-                JsonSerializer.Serialize(new { Formats = Config.FreezeFormats, Tensors = expected, Options = source.ProtectedOptions }), ct);
+                JsonSerializer.Serialize(new { Formats = Config.FreezeFormats, ExactNames = Config.FreezeTensorNames, Tensors = expected, Options = source.ProtectedOptions }), ct);
         }
         catch
         {
@@ -3192,7 +3192,7 @@ public class QuantizationService
         ct.ThrowIfCancellationRequested();
         string nativePath = await EnsureBaseModelFileAsync();
         var metadata = await _ggufMetadataReader.ReadAsync(nativePath, _paths.GgufDir, ct,
-            freezeFormats: Config.FreezeFormats, fingerprintProtectedPayloads: false);
+            freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames, fingerprintProtectedPayloads: false);
         var overrides = ResolveConcreteTensorOverrides(metadata.TensorNames,
             BuildRequestedTensorOverrides(quant, metadata.TensorNames));
         ApplyProtectedOverrides(metadata.ProtectedTensors, overrides, exact: false);
@@ -3234,7 +3234,7 @@ public class QuantizationService
         // command would apply the same concrete types to the same native tensors.
         string nativePath = await EnsureBaseModelFileAsync();
         var nativeMetadata = await _ggufMetadataReader.ReadAsync(nativePath, _paths.GgufDir, ct,
-            freezeFormats: Config.FreezeFormats, fingerprintProtectedPayloads: false);
+            freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames, fingerprintProtectedPayloads: false);
         var sourceOverrides = ResolveConcreteTensorOverrides(nativeMetadata.TensorNames,
             BuildRequestedTensorOverrides(sourcePlan.Quant, nativeMetadata.TensorNames));
         var duplicateOverrides = ResolveConcreteTensorOverrides(nativeMetadata.TensorNames,

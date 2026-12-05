@@ -115,11 +115,11 @@ public class QuantizationPipeline : ICommand
         var bf16ModelGgufPath = await quantizationService.EnsureBaseModelFileAsync(true);
         IReadOnlyCollection<string> frozenNames = [];
         var freezeFormats = Config.FreezeFormats;
-        if (freezeFormats.Length > 0)
+        if (Config.HasSourcePreservation)
         {
             var source = await new GgufMetadataReader(pyManager).ReadAsync(
                 bf16ModelGgufPath, new ModelArtifactPathService().GgufDir,
-                MagicQuant.Runtime.RunCancellation.Token, freezeFormats: freezeFormats, fingerprintProtectedPayloads: false);
+                MagicQuant.Runtime.RunCancellation.Token, freezeFormats: freezeFormats, fingerprintProtectedPayloads: false, freezeTensorNames: Config.FreezeTensorNames);
             frozenNames = source.ProtectedTensors.Keys;
             AnsiConsole.WriteLine($"Source preservation protects {frozenNames.Count:N0} of {source.TensorNames.Count:N0} tensors including scale dependencies.");
             if (frozenNames.Count > 0 && !source.HasUnprotectedMultidimensionalTensors)

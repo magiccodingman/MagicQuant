@@ -103,6 +103,10 @@ public sealed class BenchmarkEvidenceTests
 
             alternate.Source.FreezeFormats = ["NVFP4"];
             Assert.Null(await fixture.ReadAsync());
+            alternate.Source.FreezeFormats.Clear();
+            Assert.NotNull(await fixture.ReadAsync());
+            alternate.Source.FreezeTensorNames = ["per_layer_token_embd.weight"];
+            Assert.Null(await fixture.ReadAsync());
         }
         finally { Config.Load(previous); }
     }

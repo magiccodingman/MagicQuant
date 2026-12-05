@@ -291,6 +291,8 @@ public static class BenchmarkEvidenceService
         };
         string recipeHash = Config.FreezeFormats.Length == 0 ? HashJson(recipe)
             : HashJson(new { Recipe = recipe, PreserveSourceFormats = Config.FreezeFormats });
+        if (Config.FreezeTensorNames is { Length: > 0 } names)
+            recipeHash = HashJson(new { Recipe = recipeHash, PreserveSourceTensorNames = names });
         var manifest = new BenchmarkEvidenceManifest
         {
             RecipeHash = normalizedRecipeIdentity == null

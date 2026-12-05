@@ -164,7 +164,7 @@ public sealed class CloneRepositoryQuants : ICommand
             string nativeHash = await BenchmarkEvidenceService.HashFileAsync(baseModelGgufPath, ct);
             var componentReader = new GgufMetadataReader(pyManager);
             var nativeMetadata = await componentReader.ReadAsync(baseModelGgufPath, Cache.ModelMagicQuantDirectory!, ct,
-                freezeFormats: Config.FreezeFormats, fingerprintProtectedPayloads: false);
+                freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames, fingerprintProtectedPayloads: false);
             var nativeNames = nativeMetadata.TensorNames.ToHashSet(StringComparer.Ordinal);
             foreach (var artifact in manifest.Artifacts.Where(a => qualifiedArtifacts.ContainsKey(a.FileName)))
                 if (!nativeNames.SetEquals(artifact.TensorTypes.Keys))

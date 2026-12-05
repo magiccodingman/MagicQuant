@@ -50,6 +50,7 @@ public sealed class RuntimeSourceConfig
 {
     public string? GgufPath { get; set; }
     public List<string> FreezeFormats { get; set; } = new();
+    public List<string> FreezeTensorNames { get; set; } = new();
 }
 
 public sealed class RuntimePathConfig

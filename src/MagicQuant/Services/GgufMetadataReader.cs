@@ -18,7 +18,8 @@ internal sealed class GgufMetadataReader
         CancellationToken ct = default,
         IReadOnlyCollection<string>? freezeFormats = null,
         IReadOnlyCollection<string>? protectedNames = null,
-        bool fingerprintProtectedPayloads = true)
+        bool fingerprintProtectedPayloads = true,
+        IReadOnlyCollection<string>? freezeTensorNames = null)
     {
         if (string.IsNullOrWhiteSpace(ggufPath) || !File.Exists(ggufPath))
             throw new FileNotFoundException("GGUF metadata source was not found.", ggufPath);
@@ -34,7 +35,7 @@ internal sealed class GgufMetadataReader
         {
             await File.WriteAllTextAsync(
                 payloadPath,
-                JsonSerializer.Serialize(new { gguf_path = ggufPath, output_path = resultPath, freeze_formats = freezeFormats, protected_names = protectedNames, fingerprint_payloads = fingerprintProtectedPayloads }),
+                JsonSerializer.Serialize(new { gguf_path = ggufPath, output_path = resultPath, freeze_formats = freezeFormats, freeze_tensor_names = freezeTensorNames, protected_names = protectedNames, fingerprint_payloads = fingerprintProtectedPayloads }),
                 ct);
 
             const string py = """
@@ -68,9 +69,13 @@ internal sealed class GgufMetadataReader
                                   unknown_formats = formats - set(gguf.GGMLQuantizationType.__members__)
                                   if unknown_formats:
                                       raise ValueError(f"Unknown freeze formats: {sorted(unknown_formats)}")
+                                  frozen_names = set(payload.get("freeze_tensor_names") or [])
+                                  unknown_names = frozen_names - tensor_types.keys()
+                                  if unknown_names:
+                                      raise ValueError(f"Unknown exact freeze tensor names: {sorted(unknown_names, key=str)}")
                                   selected = set(payload.get("protected_names") or [])
                                   for name, scheme in tensor_types.items():
-                                      if scheme not in formats:
+                                      if scheme not in formats and name not in frozen_names:
                                           continue
                                       selected.add(name)
                                       prefix = name.removesuffix(".weight")
