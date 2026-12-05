@@ -29,7 +29,7 @@ public static class MagicQuantModelId
 
         string? sourceHash = gguf == null
             ? null
-            : await Services.BenchmarkEvidenceService.HashFileAsync(gguf, Runtime.RunCancellation.Token);
+            : await Services.BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(gguf, Runtime.RunCancellation.Token);
         string policyHash = Services.BenchmarkEvidenceService.HashJson(new { Source = sourceHash, Formats = formats });
         if (names.Length != 0)
             policyHash = Services.BenchmarkEvidenceService.HashJson(new { Policy = policyHash, PreserveSourceTensorNames = names });
