@@ -15,8 +15,7 @@ public static class CommandPreflight
             throw new InvalidOperationException("baselines.standard_baselines_mode must be all, selected, or none.");
         if (config.Source.FreezeTensorNames?.Any(string.IsNullOrWhiteSpace) == true)
             throw new InvalidOperationException("source.freeze_tensor_names requires non-empty exact GGUF tensor names.");
-        if ((config.IsolationPruning.ExcludeExactSourceComponentFromSizeRatios ||
-             config.CandidateSelection.ExcludeExactSourceComponentFromNearBaselineGrowth) &&
+        if (config.RequiresVerifiedComponentFootprints &&
             (config.Source.FreezeTensorNames is not { Count: > 0 } || config.QualifiedRehearsal != null))
             throw new InvalidOperationException("Component-excluded size percentages require source.freeze_tensor_names on the ordinary pipeline.");
         PathSafety.ValidateFolderName(config.Paths.ExternalBaselineCacheDirName, "paths.external_baseline_cache_dir_name");

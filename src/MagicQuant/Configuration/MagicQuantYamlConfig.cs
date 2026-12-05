@@ -22,6 +22,15 @@ public sealed class MagicQuantYamlConfig
     public RuntimeSynergyDetectionConfig SynergyDetection { get; set; } = new();
     public RuntimeHardwareConfig Hardware { get; set; } = new();
 
+    internal bool UsesComponentExcludedIsolationRatios =>
+        Discovery.ExcludeExactSourceComponent || IsolationPruning.ExcludeExactSourceComponentFromSizeRatios;
+
+    internal bool UsesComponentExcludedCandidateGrowth =>
+        Discovery.ExcludeExactSourceComponent || CandidateSelection.ExcludeExactSourceComponentFromNearBaselineGrowth;
+
+    internal bool RequiresVerifiedComponentFootprints =>
+        UsesComponentExcludedIsolationRatios || UsesComponentExcludedCandidateGrowth;
+
     public static MagicQuantYamlConfig CreateDefault() => new();
 }
 
@@ -30,6 +39,7 @@ public sealed class RuntimeDiscoveryConfig
     public int? AnchorBitRange { get; set; }
     public string? AnchorBaseline { get; set; }
     public int? CandidateMaxBitRange { get; set; }
+    public bool ExcludeExactSourceComponent { get; set; }
 }
 
 public sealed class RuntimeQualifiedRehearsalConfig

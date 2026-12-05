@@ -370,7 +370,7 @@ public class QuantizationPipeline : ICommand
 
         AnsiConsole.MarkupLine("[bold magenta]Pipeline progress:[/] startup sampling finished. Learned-baseline early pruning remains disabled for subsequent phases.");
 
-        var isolationOptimizer = Config.Current.IsolationPruning.ExcludeExactSourceComponentFromSizeRatios
+        var isolationOptimizer = Config.Current.UsesComponentExcludedIsolationRatios
             ? new IsolationOptimizationService(checked((ulong)(nativeSourceFootprint?.ExcludedComponentBytes
                 ?? throw new InvalidOperationException("Component-excluded isolation requires a verified native footprint."))))
             : new IsolationOptimizationService();
@@ -534,7 +534,7 @@ public class QuantizationPipeline : ICommand
 
         var finalIsolationManifestPlan = mergedPlan.MergeWith(archivalCoveragePlan);
 
-        ulong nearBaselineExcludedBytes = Config.Current.CandidateSelection.ExcludeExactSourceComponentFromNearBaselineGrowth
+        ulong nearBaselineExcludedBytes = Config.Current.UsesComponentExcludedCandidateGrowth
             ? checked((ulong)(nativeSourceFootprint?.ExcludedComponentBytes
                 ?? throw new InvalidOperationException("Component-excluded near-baseline growth requires a verified native footprint.")))
             : 0;

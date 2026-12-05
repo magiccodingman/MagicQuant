@@ -100,8 +100,7 @@ internal sealed record SourcePreservationResourceReceipt(
     internal const string FileName = "source-preservation-resource.json";
 
     internal static bool RequiredForDiscovery =>
-        Config.Current.IsolationPruning.ExcludeExactSourceComponentFromSizeRatios ||
-        Config.Current.CandidateSelection.ExcludeExactSourceComponentFromNearBaselineGrowth;
+        Config.Current.RequiresVerifiedComponentFootprints;
 
     internal static SourcePreservationResourceReceipt FromMeasurement(
         MQ.DB.Models.BenchmarkResult benchmark, ModelResourceFootprint footprint)

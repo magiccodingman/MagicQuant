@@ -55,7 +55,7 @@ public sealed class IsolationDiagnosticsManifestService
             thresholds = new
             {
                 maxSizeDeltaPercent = IsolationPruningConfig.BadTradeMaxSizeDeltaPercent,
-                sizeRatioAxis = Config.Current.IsolationPruning.ExcludeExactSourceComponentFromSizeRatios
+                sizeRatioAxis = Config.Current.UsesComponentExcludedIsolationRatios
                     ? "serialized-bytes-excluding-exact-source-component"
                     : "serialized-bytes",
                 kldMultiplier = IsolationPruningConfig.BadTradeKldMultiplier,
