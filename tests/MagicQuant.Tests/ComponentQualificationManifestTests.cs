@@ -405,7 +405,7 @@ public sealed class ComponentQualificationManifestTests
             string current = await Record("c-current", BaselineQuants.Q8_0, 120, 0.1, 12, referencePpl: 2);
             string external = await Record("d-external", BaselineQuants.Q8_0, 116, 0.15, 12, external: true);
             _ = await Record("e-different-component", BaselineQuants.Q4_0, 90, 0.0001, 12, payload: new('f', 64));
-            var (externalReceipt, externalMetrics) = await QualifiedRehearsalArchive.ReadAsync(external, CancellationToken.None);
+            var (externalReceipt, externalMetrics, _) = await QualifiedRehearsalArchive.ReadAsync(external, CancellationToken.None);
             Assert.Throws<InvalidDataException>(() => new MeasuredDiscoveryFootprints(objective).AddRetained(
                 externalMetrics.Evidence!, externalReceipt with { SerializedOverheadBytes = 5 }, externalReceipt.PayloadIdentity));
             Task<(string Directory, BenchmarkResult Result)?> Reuse(int layers, long ceiling, string? imatrix)
@@ -424,7 +424,7 @@ public sealed class ComponentQualificationManifestTests
             await QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None);
             using var json = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(current, "qualified-frontier.json")));
             Assert.Equal(3, json.RootElement.GetProperty("ComparableMeasurements").GetInt32());
-            Assert.Equal(4, json.RootElement.GetProperty("SchemaVersion").GetInt32());
+            Assert.Equal(5, json.RootElement.GetProperty("SchemaVersion").GetInt32());
             Assert.Equal(12, json.RootElement.GetProperty("ReferenceOffloadLayers").GetInt32());
             Assert.Equal(34, Assert.Single(json.RootElement.GetProperty("FixedComponentTensors").EnumerateArray())
                 .GetProperty("ByteCount").GetInt64());
@@ -438,6 +438,13 @@ public sealed class ComponentQualificationManifestTests
 
             Assert.Equal(json.RootElement.GetProperty("Frontier").GetRawText(),
                 json.RootElement.GetProperty("TotalSerializedFrontier").GetRawText());
+
+            var loaderRow = Assert.Single(json.RootElement.GetProperty("Frontier").EnumerateArray(),
+                row => row.GetProperty("EvidenceIdentityHash").GetString() == externalReceipt.EvidenceIdentityHash);
+            var modelBuffer = Assert.Single(loaderRow.GetProperty("ObservedLoaderModelBuffersMiB").EnumerateArray());
+            Assert.Equal("ROCm0", modelBuffer.GetProperty("Name").GetString());
+            Assert.Equal(2.5, modelBuffer.GetProperty("MiB").GetDouble());
+            Assert.Equal("lazy-read-reported", loaderRow.GetProperty("ReportedComponentPlacement").GetProperty("table").GetString());
 
             var changedGate = Assert.Single(json.RootElement.GetProperty("SizeGatesAgainstCurrent").EnumerateArray(),
                 pair => pair.GetProperty("TotalSmallGain").GetBoolean() != pair.GetProperty("ObjectiveSmallGain").GetBoolean());

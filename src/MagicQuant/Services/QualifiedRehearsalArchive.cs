@@ -44,7 +44,7 @@ internal static class QualifiedRehearsalArchive
         foreach (string directory in directories)
         {
             ct.ThrowIfCancellationRequested();
-            var (receipt, result) = await ReadAsync(directory, ct);
+            var (receipt, result, _) = await ReadAsync(directory, ct);
             if (receipt.ObjectiveIdentity != objective.Identity || receipt.PayloadIdentity != payloadIdentity ||
                 receipt.ConfigKey != configKey || receipt.OriginalRecipeHash != originalRecipeHash ||
                 receipt.AppliedImatrixSha256 != imatrixIdentity || receipt.SerializedBytes > serializedCeiling ||
@@ -79,7 +79,7 @@ internal static class QualifiedRehearsalArchive
 
         var footprints = new MeasuredDiscoveryFootprints(objective);
         var snapshots = new List<BenchmarkSnapshotRecord>();
-        var reportByEvidence = new Dictionary<string, (QualifiedSampleReceipt Receipt, double? ReferencePpl)>(StringComparer.Ordinal);
+        var reportByEvidence = new Dictionary<string, (QualifiedSampleReceipt Receipt, double? ReferencePpl, LoaderPlacement? Loader)>(StringComparer.Ordinal);
 
         var completedDirectories = Directory.EnumerateDirectories(root)
             .Where(directory => directory != currentDirectory && File.Exists(Path.Combine(directory, ReceiptFile)))
@@ -89,7 +89,7 @@ internal static class QualifiedRehearsalArchive
         foreach (string directory in completedDirectories)
         {
             ct.ThrowIfCancellationRequested();
-            var (receipt, result) = directory == currentDirectory ? current : await ReadAsync(directory, ct);
+            var (receipt, result, loader) = directory == currentDirectory ? current : await ReadAsync(directory, ct);
             if (!IsSameEvaluation(result, current.Result) ||
                 receipt.AppliedImatrixSha256 != current.Receipt.AppliedImatrixSha256)
                 continue;
@@ -104,7 +104,7 @@ internal static class QualifiedRehearsalArchive
                 throw new InvalidDataException("The qualified rehearsal receipt does not describe its recorded carrier.");
 
             footprints.AddRetained(result.Evidence!, receipt, QualifiedCloneRequest.Identity(qualification));
-            reportByEvidence[receipt.EvidenceIdentityHash] = (receipt, result.Perplexity["general"].ReferencePpl);
+            reportByEvidence[receipt.EvidenceIdentityHash] = (receipt, result.Perplexity["general"].ReferencePpl, loader);
             snapshots.Add(new BenchmarkSnapshotRecord
             {
                 EvidenceIdentityHash = receipt.EvidenceIdentityHash, Config = config, Quant = quant,
@@ -150,7 +150,7 @@ internal static class QualifiedRehearsalArchive
 
         string contextIdentity = BenchmarkEvidenceService.HashJson(new
         {
-            Schema = 4,
+            Schema = 5,
             Objective = objective.Identity,
             Current = currentMeasurement.EvidenceIdentityHash,
             current.Receipt.AppliedImatrixSha256,
@@ -166,13 +166,14 @@ internal static class QualifiedRehearsalArchive
                 Bytes = footprints.GetOptimizationBytes(row), row.Kld, row.Ppl,
                 ReferencePpl = reportByEvidence[row.EvidenceIdentityHash!].ReferencePpl,
                 reportByEvidence[row.EvidenceIdentityHash!].Receipt.NonComponentTensorPayloadBytes,
-                reportByEvidence[row.EvidenceIdentityHash!].Receipt.SerializedOverheadBytes
+                reportByEvidence[row.EvidenceIdentityHash!].Receipt.SerializedOverheadBytes,
+                reportByEvidence[row.EvidenceIdentityHash!].Receipt.PlacementReceiptSha256
             }).ToArray()
         });
 
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(currentDirectory, "qualified-frontier.json"), new
         {
-            SchemaVersion = 4,
+            SchemaVersion = 5,
             ObjectiveIdentity = objective.Identity,
             DiscoveryContextIdentity = contextIdentity,
             current.Receipt.AppliedImatrixSha256,
@@ -206,6 +207,8 @@ internal static class QualifiedRehearsalArchive
             FixedComponentBytes = reportByEvidence[row.EvidenceIdentityHash!].Receipt.ExcludedComponentBytes,
             OtherTensorPayloadBytes = reportByEvidence[row.EvidenceIdentityHash!].Receipt.NonComponentTensorPayloadBytes,
             GgufOverheadBytes = reportByEvidence[row.EvidenceIdentityHash!].Receipt.SerializedOverheadBytes,
+            ObservedLoaderModelBuffersMiB = reportByEvidence[row.EvidenceIdentityHash!].Loader?.ModelBuffers,
+            ReportedComponentPlacement = reportByEvidence[row.EvidenceIdentityHash!].Loader?.Components,
             row.Kld, row.Ppl,
             ReferencePpl = reportByEvidence[row.EvidenceIdentityHash!].ReferencePpl
         };
@@ -251,7 +254,7 @@ internal static class QualifiedRehearsalArchive
     private static object CompareSizeGates(BenchmarkSnapshotRecord current, BenchmarkSnapshotRecord peer,
         MeasuredDiscoveryFootprints footprints, DiscoveryResourceObjective objective,
         double maximumPercent, double nearGrowth, double badTradeKldMultiplier,
-        IReadOnlyDictionary<string, (QualifiedSampleReceipt Receipt, double? ReferencePpl)> reportByEvidence)
+        IReadOnlyDictionary<string, (QualifiedSampleReceipt Receipt, double? ReferencePpl, LoaderPlacement? Loader)> reportByEvidence)
     {
         var (anchor, candidate) = current.SizeBytes >= peer.SizeBytes ? (current, peer) : (peer, current);
         ulong anchorBytes = footprints.GetOptimizationBytes(anchor);
@@ -294,7 +297,7 @@ internal static class QualifiedRehearsalArchive
         };
     }
 
-    internal static async Task<(QualifiedSampleReceipt Receipt, BenchmarkResult Result)> ReadAsync(string directory, CancellationToken ct)
+    internal static async Task<(QualifiedSampleReceipt Receipt, BenchmarkResult Result, LoaderPlacement? Loader)> ReadAsync(string directory, CancellationToken ct)
     {
         var receipt = JsonSerializer.Deserialize<QualifiedSampleReceipt>(
             await File.ReadAllTextAsync(Path.Combine(directory, ReceiptFile), ct))
@@ -316,6 +319,7 @@ internal static class QualifiedRehearsalArchive
             (receipt.MaximumOptimizationBytes is long optimizationLimit && optimizationLimit < receipt.OptimizationBytes))
             throw new InvalidDataException("The retained benchmark and qualified footprint receipt do not agree.");
 
+        LoaderPlacement? loader = null;
         if (receipt.PlacementReceiptSha256 is string placementHash)
         {
             string placementPath = Path.Combine(directory, PlacementFile);
@@ -329,9 +333,11 @@ internal static class QualifiedRehearsalArchive
                 throw new InvalidDataException("The retained loader placement and benchmark evidence do not agree.");
 
             string verifiedLog = BenchmarkLogParser.StripAnsi(System.Text.Encoding.UTF8.GetString(logBytes));
-            if (BenchmarkLogParser.ReadActualOffloadLayers(verifiedLog.Split('\n')) != placement.OffloadLayers)
+            string[] verifiedLines = verifiedLog.Split('\n');
+            if (BenchmarkLogParser.ReadActualOffloadLayers(verifiedLines) != placement.OffloadLayers)
                 throw new InvalidDataException("The verified comparison log does not confirm the recorded offload route.");
 
+            loader = BenchmarkLogParser.ParseLoaderPlacement(verifiedLines, placement.Observations.Components.Keys.ToArray());
             var general = result.Perplexity["general"];
             double? loggedReferencePpl = BenchmarkLogParser.ReadMatchedReferencePerplexity(verifiedLog);
             if (general.ReferencePpl is double recorded && recorded != loggedReferencePpl)
@@ -367,7 +373,7 @@ internal static class QualifiedRehearsalArchive
         else if (receipt.OriginalRecipeHash != null || evidence.NormalizedConstructionPolicyHash != null)
             throw new InvalidDataException("The rehearsal receipt has an original recipe without a normalized comparison.");
 
-        return (receipt, result);
+        return (receipt, result, loader);
     }
 
     private static bool IsDigest(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
