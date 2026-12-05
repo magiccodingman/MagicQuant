@@ -31,3 +31,31 @@ regexes = [
     '''^\s*"token_sha256": "df56d7c2efc85822a75dc95cde0dc5590937477105ca6c8890ea8473f194ec23",?\s*$''',
     '''^\s*"token_sha256": "e1caac8ce956cb0e3a9f912abcd1b9289efc05754ac25f8f5fb239ae74f0227b",?\s*$''',
 ]
+
+[[allowlists]]
+description = "Exact Qwen4 evaluation token-stream SHA-256 digests"
+condition = "AND"
+paths = ['''^docs/research/evidence/qwen4-general-context-reservation\.json$''']
+regexTarget = "line"
+regexes = [
+    '''^\s*"suffix_token_stream_sha256": "6bc862ef9fde4cd836ab6269187c964d6639d57de4aa14a2649653df869cfe61",?\s*$''',
+]
+
+[[allowlists]]
+description = "Exact Qwen4 evaluation token-stream SHA-256 digests"
+condition = "AND"
+paths = ['''^docs/research/evidence/qwen4-engram-access-audit\.json$''']
+regexTarget = "line"
+regexes = [
+    '''^\s*"ordered_token_bytes_sha256": "c83bcccedf13f1a5dc8b5f1f9980a322001e9c3ddf864d83a60ed04a448ea045",?\s*$''',
+]
+
+[[allowlists]]
+description = "Exact Qwen4 evaluation token-stream SHA-256 digests"
+condition = "AND"
+paths = ['''^docs/research/evidence/qwen4-reference-serialization-audit\.json$''']
+regexTarget = "line"
+regexes = [
+    '''^\s*"ordered_token_bytes_sha256": "c83bcccedf13f1a5dc8b5f1f9980a322001e9c3ddf864d83a60ed04a448ea045",?\s*$''',
+    '''^\s*"ordered_token_bytes_sha256": "c83bcccedf13f1a5dc8b5f1f9980a322001e9c3ddf864d83a60ed04a448ea045",?\s*$''',
+]
