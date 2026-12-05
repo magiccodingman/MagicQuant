@@ -1,17 +1,86 @@
 """Verify the retained assembly against tensor receipts in one paced direct read."""
 import argparse
+import ctypes
+import ctypes.util
+import fcntl
 import hashlib
 import json
 import mmap
 import os
 from pathlib import Path
 import runpy
+import sys
 import time
 
 import gguf
 
 BLOCK = 1024 * 1024
 TABLE = "per_layer_token_embd.weight"
+CHECKPOINT_BYTES = 64 * BLOCK
+
+
+class ResumableSha256:
+    """Use the public OpenSSL SHA256_CTX layout for private, same-runtime checkpoints."""
+
+    class Context(ctypes.Structure):
+        _fields_ = [("h", ctypes.c_uint32 * 8), ("low", ctypes.c_uint32), ("high", ctypes.c_uint32),
+                    ("data", ctypes.c_uint32 * 16), ("pending", ctypes.c_uint), ("digest_size", ctypes.c_uint)]
+
+    def __init__(self, library, saved=None, expected_bytes=0):
+        self.library = library
+        self.context = self.Context()
+        if saved is None:
+            if expected_bytes:
+                raise ValueError("Missing SHA-256 checkpoint state")
+            self.check(library.SHA256_Init(ctypes.byref(self.context)))
+            return
+        self.context = self.Context.from_buffer_copy(bytes.fromhex(saved))
+        bit_count = (self.context.high << 32) | self.context.low
+        if (bit_count != expected_bytes * 8 or self.context.pending != expected_bytes % 64
+                or self.context.digest_size != 32):
+            raise ValueError("Invalid SHA-256 checkpoint state")
+
+    @staticmethod
+    def check(result):
+        if result != 1:
+            raise OSError("OpenSSL SHA-256 operation failed")
+
+    def update(self, data):
+        block = (ctypes.c_char * len(data)).from_buffer(data)
+        self.check(self.library.SHA256_Update(ctypes.byref(self.context), block, len(data)))
+
+    def hexdigest(self):
+        context = self.Context.from_buffer_copy(bytes(self.context))
+        result = ctypes.create_string_buffer(32)
+        self.check(self.library.SHA256_Final(result, ctypes.byref(context)))
+        return result.raw.hex()
+
+    def save(self):
+        return bytes(self.context).hex()
+
+
+def checkpoint_library():
+    name = ctypes.util.find_library("crypto")
+    if name != "libcrypto.so.3":
+        raise OSError("Resumable verification requires Linux OpenSSL 3 libcrypto")
+    library = ctypes.CDLL(name)
+    library.SHA256_Init.argtypes = [ctypes.POINTER(ResumableSha256.Context)]
+    library.SHA256_Update.argtypes = [ctypes.POINTER(ResumableSha256.Context), ctypes.c_void_p, ctypes.c_size_t]
+    library.SHA256_Final.argtypes = [ctypes.c_void_p, ctypes.POINTER(ResumableSha256.Context)]
+    library.OpenSSL_version.argtypes = [ctypes.c_int]
+    library.OpenSSL_version.restype = ctypes.c_char_p
+    return library
+
+
+def checkpoint_state(path, identity):
+    library = checkpoint_library()
+    identity = [identity, library.OpenSSL_version(0).decode("ascii"), sys.byteorder, 1]
+    assembly = runpy.run_path(str(Path(__file__).with_name("checkpoint-component-assembly.py")))
+    save = assembly["save"]
+    state = json.loads(path.read_text()) if path.exists() else {"identity": identity, "offset": 0}
+    if state["identity"] != identity:
+        raise ValueError("Verification checkpoint identity changed")
+    return library, state, lambda value: save(path, {"identity": identity, **value})
 
 
 def stamp(path):
@@ -86,15 +155,30 @@ def stage_plan(candidate, trunk, native, receipt):
                      receipt["identity"]["authoritative_table_sha256"]), len(emitted)
 
 
-def scan(candidate, size, extents, rate, table_extent=None, wait_for_io=None):
+def scan(candidate, size, extents, rate, table_extent=None, wait_for_io=None, checkpoint=None):
     full = hashlib.sha256()
     tensor = hashlib.sha256()
     table = hashlib.sha256()
     index = 0
+    start = 0
+    new_range_hash = hashlib.sha256
+    if checkpoint is not None:
+        library, state, save = checkpoint
+        start = state["offset"]
+        if not 0 <= start < size or start % CHECKPOINT_BYTES:
+            raise ValueError("Invalid verification checkpoint offset")
+        if start:
+            index = next((i for i, extent in enumerate(extents) if extent[1] > start), len(extents))
+        extent_bytes = max(0, start - extents[index][0]) if index < len(extents) else 0
+        table_bytes = max(0, min(start, table_extent[1]) - table_extent[0])
+        full = ResumableSha256(library, state.get("full"), start)
+        tensor = ResumableSha256(library, state.get("tensor"), extent_bytes)
+        table = ResumableSha256(library, state.get("table"), table_bytes)
+        new_range_hash = lambda: ResumableSha256(library)
     fd = os.open(candidate, os.O_RDONLY | os.O_DIRECT)
     try:
         with mmap.mmap(-1, BLOCK) as buffer, memoryview(buffer) as block:
-            for offset in range(0, size, BLOCK):
+            for offset in range(start, size, BLOCK):
                 if wait_for_io is not None:
                     wait_for_io()
                 started = time.monotonic()
@@ -114,8 +198,10 @@ def scan(candidate, size, extents, rate, table_extent=None, wait_for_io=None):
                         break
                     if tensor.hexdigest() != expected:
                         raise ValueError(f"Emitted payload digest mismatch for {name}")
-                    tensor = hashlib.sha256()
+                    tensor = new_range_hash()
                     index += 1
+                if checkpoint is not None and limit < size and limit % CHECKPOINT_BYTES == 0:
+                    save({"offset": limit, "full": full.save(), "tensor": tensor.save(), "table": table.save()})
                 time.sleep(max(0, count / rate - (time.monotonic() - started)))
     finally:
         os.close(fd)
@@ -134,6 +220,7 @@ def main():
     parser.add_argument("--pause-at-io-pressure", type=float, metavar="PERCENT",
                         help="pause reads at this Linux full I/O pressure before the external watchdog stops the run")
     parser.add_argument("--checkpointed", action="store_true", help="verify a completed resumable assembly journal")
+    parser.add_argument("--verification-checkpoint", type=Path, help="retain a private resumable hash checkpoint")
     args = parser.parse_args()
     if args.mib_per_second < 1:
         parser.error("The read pace must be positive")
@@ -146,7 +233,8 @@ def main():
     sources = [args.candidate, args.trunk, args.native]
     stamps = [stamp(path) for path in sources]
     size = stamps[0][2]
-    receipt = json.loads(args.receipt.read_text())
+    receipt_bytes = args.receipt.read_bytes()
+    receipt = json.loads(receipt_bytes)
     if args.checkpointed:
         extents, table_extent, tensor_count = stage_plan(*sources, receipt)
         table_digest = table_extent[2]
@@ -159,7 +247,18 @@ def main():
         if begin < previous or end > size:
             raise ValueError(f"Invalid physical extent for {name}")
         previous = end
-    digest = scan(args.candidate, size, extents, args.mib_per_second * 1024**2, table_extent, wait_for_io)
+    if args.verification_checkpoint is None:
+        digest = scan(args.candidate, size, extents, args.mib_per_second * 1024**2, table_extent, wait_for_io)
+    else:
+        if not args.checkpointed:
+            parser.error("Verification checkpoints require a completed assembly journal")
+        path = args.verification_checkpoint
+        with path.with_suffix(path.suffix + ".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            identity = [[str(p.resolve()), list(s)] for p, s in zip(sources, stamps, strict=True)]
+            identity.append(hashlib.sha256(receipt_bytes).hexdigest())
+            checkpoint = checkpoint_state(path, identity)
+            digest = scan(args.candidate, size, extents, args.mib_per_second * 1024**2, table_extent, wait_for_io, checkpoint)
     if [stamp(path) for path in sources] != stamps:
         raise OSError("Assembly or source identity changed during verification")
     print(json.dumps({"file_sha256": digest, "file_bytes": size, "tensor_count": tensor_count,
