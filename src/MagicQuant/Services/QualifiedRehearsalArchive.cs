@@ -37,6 +37,7 @@ internal static class QualifiedRehearsalArchive
         double sizeGate = maximumSmallGainPercent ?? IsolationPruningConfig.BadTradeMaxSizeDeltaPercent;
         double nearGrowth = Config.SelectionNearBaselineMaxSizeGrowthPercent;
         double badTradeKldMultiplier = IsolationPruningConfig.BadTradeKldMultiplier;
+        double spacingFraction = Config.SelectionMinimumNeighborGapFractionOfGlobalSpan;
         string root = Path.GetDirectoryName(currentDirectory)!;
         var current = await ReadAsync(currentDirectory, ct);
         if (!IsSameEvaluation(current.Result, current.Result))
@@ -84,6 +85,11 @@ internal static class QualifiedRehearsalArchive
         // Replay the current observation last so repetition never selects the most optimistic result.
         var frontier = MeasuredFrontierArchive.Frontier(snapshots, footprints);
         var measurements = MeasuredFrontierArchive.Measurements(snapshots);
+        var finalEliminator = new FinalRealBenchmarkEliminationService();
+        var totalSpaced = MeasuredSurvivorSpacing.Apply(
+            MeasuredFrontierArchive.Frontier(snapshots), [], finalEliminator, spacingFraction);
+        var objectiveSpaced = MeasuredSurvivorSpacing.Apply(
+            frontier, [], finalEliminator, spacingFraction, footprints);
         var currentMeasurement = snapshots.Last();
         var sizeGates = measurements
             .Where(peer => peer.CandidateIdentity != currentMeasurement.CandidateIdentity)
@@ -113,6 +119,7 @@ internal static class QualifiedRehearsalArchive
             SizeGate = sizeGate,
             NearAnchorGrowth = nearGrowth,
             BadTradeKldMultiplier = badTradeKldMultiplier,
+            SpacingFraction = spacingFraction,
             Measurements = measurements.OrderBy(row => row.CandidateIdentity, StringComparer.Ordinal).Select(row => new
             {
                 Candidate = row.CandidateIdentity, row.EvidenceIdentityHash,
@@ -130,6 +137,12 @@ internal static class QualifiedRehearsalArchive
             NearAnchorMaxGrowthPercent = nearGrowth,
             BadTradeKldMultiplier = badTradeKldMultiplier,
             SizeGatesAgainstCurrent = sizeGates,
+            Spacing = new
+            {
+                MinimumNeighborGapFraction = spacingFraction,
+                TotalSurvivorEvidenceIdentities = totalSpaced.Select(row => row.EvidenceIdentityHash).ToArray(),
+                ObjectiveSurvivorEvidenceIdentities = objectiveSpaced.Select(row => row.EvidenceIdentityHash).ToArray()
+            },
             RestorationAgainstCarrier = restorationAgainstCarrier,
             RestorationTransferChecks = transferChecks,
             Frontier = frontier.Select(row => new

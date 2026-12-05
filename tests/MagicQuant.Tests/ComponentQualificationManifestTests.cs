@@ -434,6 +434,21 @@ public sealed class ComponentQualificationManifestTests
             Assert.Equal(5, changed.RootElement.GetProperty("BadTradeSizeGateMaxPercent").GetDouble());
             Assert.Equal(json.RootElement.GetProperty("Frontier").GetRawText(), changed.RootElement.GetProperty("Frontier").GetRawText());
 
+            var selection = Config.Current.CandidateSelection;
+            double previousGap = selection.MinimumNeighborGapFractionOfGlobalSpan;
+            try
+            {
+                selection.MinimumNeighborGapFractionOfGlobalSpan = 0.25;
+                await QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None);
+                using var spaced = JsonDocument.Parse(await File.ReadAllTextAsync(frontierPath));
+                var spacing = spaced.RootElement.GetProperty("Spacing");
+                var totalSpaced = spacing.GetProperty("TotalSurvivorEvidenceIdentities");
+                var objectiveSpaced = spacing.GetProperty("ObjectiveSurvivorEvidenceIdentities");
+                Assert.Equal(2, totalSpaced.GetArrayLength());
+                Assert.Equal(totalSpaced.GetRawText(), objectiveSpaced.GetRawText());
+            }
+            finally { selection.MinimumNeighborGapFractionOfGlobalSpan = previousGap; }
+
             string normalizedFile = Path.Combine(external, QualifiedRehearsalArchive.NormalizedRecipeFile);
             string savedRecipe = await File.ReadAllTextAsync(normalizedFile);
             await File.WriteAllTextAsync(normalizedFile, savedRecipe.Replace("BF16", "Q4_0", StringComparison.Ordinal));
