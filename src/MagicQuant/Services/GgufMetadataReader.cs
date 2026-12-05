@@ -35,19 +35,42 @@ internal sealed class GgufMetadataReader
         {
             await File.WriteAllTextAsync(
                 payloadPath,
-                JsonSerializer.Serialize(new { gguf_path = ggufPath, output_path = resultPath, freeze_formats = freezeFormats, freeze_tensor_names = freezeTensorNames, protected_names = protectedNames, fingerprint_payloads = fingerprintProtectedPayloads }),
+                JsonSerializer.Serialize(new
+                {
+                    gguf_path = ggufPath,
+                    output_path = resultPath,
+                    freeze_formats = freezeFormats,
+                    freeze_tensor_names = freezeTensorNames,
+                    protected_names = protectedNames,
+                    fingerprint_payloads = fingerprintProtectedPayloads,
+                    maximum_hash_read_mib_per_second = Config.Current.QualifiedRehearsal?.MaximumHashReadMibPerSecond
+                }),
                 ct);
 
             const string py = """
                               import hashlib
                               import json
                               import sys
+                              import time
 
                               payload_path = sys.argv[1]
                               with open(payload_path, "r", encoding="utf-8") as f:
                                   payload = json.load(f)
 
                               output_path = payload["output_path"]
+
+                              def fingerprint(data, rate_mib):
+                                  view = memoryview(data).cast("B")
+                                  if rate_mib is None or len(view) < 1024**3:
+                                      return hashlib.sha256(view).hexdigest()
+                                  rate = rate_mib * 1024**2
+                                  digest = hashlib.sha256()
+                                  for offset in range(0, len(view), 1024**2):
+                                      block = view[offset:offset + 1024**2]
+                                      started = time.monotonic()
+                                      digest.update(block)
+                                      time.sleep(max(0.0, len(block) / rate - (time.monotonic() - started)))
+                                  return digest.hexdigest()
 
                               def resolve_type_name(t):
                                   for attr in ["type_name", "tensor_type", "type"]:
@@ -91,7 +114,7 @@ internal sealed class GgufMetadataReader
                                               "Scheme": tensor_types[t.name],
                                               "Shape": ",".join(map(str, t.shape)),
                                               "ByteCount": int(t.n_bytes),
-                                              "Sha256": hashlib.sha256(memoryview(t.data).cast("B")).hexdigest() if fingerprint_payloads else ""
+                                              "Sha256": fingerprint(t.data, payload.get("maximum_hash_read_mib_per_second")) if fingerprint_payloads else ""
                                           }
 
                                   def read_scalar(key):
