@@ -1,0 +1,13 @@
+{
+  "status": "admission expired",
+  "samples": 90,
+  "sample_interval_seconds": 10,
+  "required_consecutive_intervals": 9,
+  "maximum_consecutive_intervals": 0,
+  "first_utc": "2026-12-05T07:54:46.482235+00:00",
+  "last_utc": "2026-12-05T08:09:36.516516+00:00",
+  "median_io_full_avg60_percent": 3.77,
+  "synced_stage_bytes": 1370914944,
+  "physical_requests": 0,
+  "gpu_requests": 0
+}
