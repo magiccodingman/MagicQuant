@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MagicQuant.Services;
 using MagicQuant.Configuration;
+using MagicQuant.Helpers;
 using Microsoft.EntityFrameworkCore;
 using MQ.DB;
 using MQ.DB.Data;
@@ -19,6 +20,33 @@ public sealed class BenchmarkEvidenceTests
     public void Live_selection_uses_current_routing_when_available(string plan, bool diagnostic, string? expected)
     {
         Assert.Equal(expected, BenchmarkEvidenceService.SelectRecordedExecutionPolicy("prior", plan, diagnostic));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Resource_aware_reuse_requires_a_verified_preservation_receipt(bool isolation, bool selection)
+    {
+        var previous = Config.Current;
+        var config = MagicQuantYamlConfig.CreateDefault();
+        config.Source.FreezeTensorNames = ["some.weight"];
+        config.IsolationPruning.ExcludeExactSourceComponentFromSizeRatios = isolation;
+        config.CandidateSelection.ExcludeExactSourceComponentFromNearBaselineGrowth = selection;
+        Config.Load(config);
+        try
+        {
+            using var fixture = await EvidenceFixture.CreateAsync();
+            await fixture.WriteMeasurementAsync();
+            Assert.NotNull(await fixture.ReadAsync());
+
+            var service = new BenchmarkService(new PythonManager(fixture.Root));
+            Assert.False(await service.TryReuseExistingBenchmarksAsync(
+                fixture.Quant, string.Empty, fixture.CandidateDir, fixture.LogitsDir, ["general"]));
+        }
+        finally
+        {
+            Config.Load(previous);
+        }
     }
 
     [Fact]
@@ -466,7 +494,7 @@ internal sealed class EvidenceFixture : IDisposable
         File.WriteAllText(NativePath, "native GGUF fixture bytes");
         File.WriteAllText(CandidatePath, "quantized GGUF fixture bytes");
         File.WriteAllText(CorpusPath, new string('a', 131072));
-        foreach (string name in new[] { "llama-perplexity", "llama-quantize" })
+        foreach (string name in new[] { "llama-perplexity", "llama-quantize", "llama-bench", "llama-cli" })
             File.WriteAllText(Path.Combine(BinDir, name + (OperatingSystem.IsWindows() ? ".exe" : "")), "binary fixture " + name);
         File.WriteAllText(ReferencePath, "native serialized logits fixture");
     }

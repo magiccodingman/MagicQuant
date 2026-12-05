@@ -3345,7 +3345,11 @@ public class QuantizationService
                                       x.TensorComboId == duplicateCombo.Id, ct);
 
         if (existing != null)
-            return await BenchmarkEvidenceService.IsCurrentAsync(duplicatePlan.Quant, existing.EvidenceIdentityHash, ct);
+        {
+            var current = await BenchmarkEvidenceService.ReadCurrentAsync(duplicatePlan.Quant, existing.EvidenceIdentityHash, ct);
+            return current is { } measured && (!SourcePreservationResourceReceipt.RequiredForDiscovery ||
+                await SourcePreservationResourceReceipt.TryReadAsync(measured.BenchmarkDirectory, measured.Result, ct) != null);
+        }
 
         string duplicateDir = _paths.GetBenchmarkDir(GetHybridName(duplicatePlan.Quant));
         var duplicateEvidence = await BenchmarkEvidenceService.CreateAsync(duplicatePlan.Quant, string.Empty,
@@ -3366,6 +3370,9 @@ public class QuantizationService
             };
             duplicateResource = sourceResource.ForEquivalentMeasurement(sourceResult, equivalentResult);
         }
+
+        if (SourcePreservationResourceReceipt.RequiredForDiscovery && duplicateResource == null)
+            return false;
 
         sourceResult.Evidence = duplicateEvidence;
         await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(duplicateDir, ct);

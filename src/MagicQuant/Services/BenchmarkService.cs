@@ -1343,6 +1343,10 @@ public class BenchmarkService
             return false;
         }
 
+        if (SourcePreservationResourceReceipt.RequiredForDiscovery &&
+            await SourcePreservationResourceReceipt.TryReadAsync(benchDir, reused, MagicQuant.Runtime.RunCancellation.Token) == null)
+            return false;
+
         if (!reused.ModelSizeBytes.HasValue || reused.ModelSizeBytes.Value == 0)
         {
             var actualSize = TryGetModelSize(modelPath);
