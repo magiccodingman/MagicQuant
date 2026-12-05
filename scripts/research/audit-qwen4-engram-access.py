@@ -36,7 +36,24 @@ def lookup_rows(tokens, ngram, heads_per_gram, eos, multipliers, sizes, offsets)
                 yield mixed % sizes[head] + offsets[head]
 
 
-def audit(native, reference, library, formats=("Q8_0",)):
+def project_pages(rows, row_bytes, alignment, page_size=4096):
+    if alignment < 1 or page_size % alignment or not 0 < row_bytes <= page_size:
+        raise ValueError("Unrecognized alignment or row width for bounded page projection")
+    offsets = np.asarray(sorted(rows), dtype=np.int64) * row_bytes
+    counts = []
+    for table_start in range(0, page_size, alignment):
+        first = (offsets + table_start) // page_size
+        last = (offsets + table_start + row_bytes - 1) // page_size
+        counts.append(int(np.unique(np.concatenate((first, last))).size))
+    return {
+        "bytes_per_row": row_bytes,
+        "projected_distinct_pages_min": min(counts),
+        "projected_distinct_pages_max": max(counts),
+        "projected_distinct_pages_if_page_aligned": counts[0],
+    }
+
+
+def audit(native, reference, library, formats=("Q8_0",), pages_only=False):
     model = gguf.GGUFReader(native)
     field = lambda key: model.fields[key].contents()
     ple = lambda key: field("qwen4exp.ple." + key)
@@ -67,6 +84,27 @@ def audit(native, reference, library, formats=("Q8_0",)):
         if field("tokenizer.ggml.add_bos_token"):
             sequence[0] = int(field("tokenizer.ggml.bos_token_id"))
         accesses.update(lookup_rows(sequence, ngram, heads, eos, multipliers, sizes, offsets))
+
+    if pages_only:
+        widths = {"BF16": 2 * width}
+        for name in formats:
+            values_per_block, bytes_per_block = gguf.GGML_QUANT_SIZES[gguf.GGMLQuantizationType[name]]
+            if width % values_per_block:
+                raise ValueError(f"{name} cannot encode rows of width {width}")
+            widths[name] = width // values_per_block * bytes_per_block
+        alignment_field = model.fields.get("general.alignment")
+        alignment = int(alignment_field.contents()) if alignment_field is not None else 32
+        return {
+            "scope": "Derived distinct file pages assuming contiguous packed table rows; no storage or inference measurement",
+            "coordinates_digest": hashlib.sha256(token_bytes).hexdigest(),
+            "contexts": chunks,
+            "tokens_per_context": context,
+            "lookups": sum(accesses.values()),
+            "unique_rows": len(accesses),
+            "table_alignment_bytes": alignment,
+            "page_size_bytes": 4096,
+            "formats": {name: project_pages(accesses, row_bytes, alignment) for name, row_bytes in widths.items()},
+        }
 
     ggml = ctypes.CDLL(str(library))
     codecs = {}
@@ -135,5 +173,6 @@ if __name__ == "__main__":
     parser.add_argument("reference", type=Path)
     parser.add_argument("library", type=Path)
     parser.add_argument("--formats", nargs="+", choices=ROW_CODECS, default=["Q8_0"])
+    parser.add_argument("--project-pages", action="store_true", help="Derive file page counts without reading table payloads")
     args = parser.parse_args()
-    print(json.dumps(audit(args.native, args.reference, args.library, args.formats), indent=2))
+    print(json.dumps(audit(args.native, args.reference, args.library, args.formats, args.project_pages), indent=2))
