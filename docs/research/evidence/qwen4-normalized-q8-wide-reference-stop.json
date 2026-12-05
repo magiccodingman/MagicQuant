@@ -1,0 +1,14 @@
+{
+  "physical_gpu_index": 0,
+  "requested_offload_layers": 6,
+  "batch": 256,
+  "microbatch": 128,
+  "context": 256,
+  "exit_code": 75,
+  "reference_published": false,
+  "donor_started": false,
+  "global_full_memory_percent": 2.63,
+  "global_full_io_percent": 0.76,
+  "free_gpu0_mib": 17673,
+  "scope_swap_bytes": 0
+}
