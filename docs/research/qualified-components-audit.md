@@ -21,7 +21,7 @@ See the [implementation and experiment ledger](qualified-components.md) for exac
 
 ### Ordinary discovery and external storage
 
-The first ordinary run of a configured external baseline downloads its GGUF. A split baseline additionally stages a merged GGUF before deleting the shards, so both are on disk at once. Reconstruction then uses the authoritative native source and its own scratch lease. Later runs can rebuild from persisted learned tensor truth without the provider download.
+The first ordinary run of a configured external baseline downloads its GGUF. A split baseline additionally stages a merged GGUF before deleting the shards, so both are on disk at once. Component-aware reconstruction releases the disposable merged provider file after validating the tensor map and before rebuilding from the authoritative source. Its scratch lease is separate from acquisition. Later runs can rebuild from persisted learned tensor truth without the provider download.
 
 The retained Qwen4 header maps preserve original assignments and provider provenance under component-only eligibility. The guarded Q8 reconstruction adds physical map and loader evidence. Ordinary discovery has no entry point for importing those receipts as measured learning. The physical rehearsal needs a storage budget for acquisition and reconstruction, plus the qualified matrix and matched reference. See [external acquisition](../../src/MagicQuant/Services/HuggingFaceBaselineService.cs), [construction and learned-truth reuse](../../src/MagicQuant/Services/QuantizationService.cs), and the [normalized carrier receipt](evidence/qwen4-normalized-q8-verified-score-stop.json).
 

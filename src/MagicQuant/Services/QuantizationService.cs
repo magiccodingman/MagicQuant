@@ -931,6 +931,13 @@ public class QuantizationService
             throw new InvalidOperationException(
                 $"External baseline '{quant.BaseQuant.Names[0]}' produced one or more empty normalized tensor scheme names.");
 
+        if (Config.Current.RequiresVerifiedComponentFootprints &&
+            IsPathInsideExternalBaselineCacheRoot(downloadedExternalBaselinePath))
+        {
+            await TryCleanupExternalBaselineDownloadArtifactsAsync(downloadedExternalBaselinePath,
+                "after tensor-map validation and before the component-aware rebuild");
+        }
+
         AnsiConsole.MarkupLine(
             $"[cyan]Rebuilding normalized benchmark artifact for custom baseline:[/] {Markup.Escape(quant.BaseQuant.Names[0])}");
         var quantizationReport = await RunLlamaQuantizeAsync(
