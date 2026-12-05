@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MagicQuant.Models;
 using Spectre.Console;
 
@@ -12,6 +13,30 @@ public sealed class RepositoryCloneManifestService
         ReadCommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true
     };
+
+    internal static void WriteMeasuredResourceFootprint(JsonObject artifact, CloneArtifactBuildRecord? record)
+    {
+        const string propertyName = "resourceFootprint";
+        foreach (string previousKey in artifact.Select(property => property.Key).Where(key =>
+                     string.Equals(key, propertyName, StringComparison.OrdinalIgnoreCase)).ToArray())
+            artifact.Remove(previousKey);
+
+        if (record?.ResourceFootprint is not { } footprint)
+            return;
+
+        artifact[propertyName] = JsonSerializer.SerializeToNode(new
+        {
+            SchemaVersion = 1,
+            record.ResourceObjectiveIdentity,
+            record.ArtifactSha256,
+            record.EvidenceIdentityHash,
+            footprint.SerializedBytes,
+            footprint.ExcludedComponentBytes,
+            footprint.OptimizationBytes,
+            footprint.NonComponentTensorPayloadBytes,
+            footprint.SerializedOverheadBytes
+        });
+    }
 
     private readonly HuggingFaceBaselineService _huggingFace;
 

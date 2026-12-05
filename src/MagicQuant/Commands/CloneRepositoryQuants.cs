@@ -797,22 +797,7 @@ public sealed class CloneRepositoryQuants : ICommand
                 continue;
 
             recordByFileName.TryGetValue(fileName, out var record);
-            artifactNode.Remove("resourceFootprint");
-            if (record?.ResourceFootprint is { } footprint)
-            {
-                artifactNode["resourceFootprint"] = JsonSerializer.SerializeToNode(new
-                {
-                    SchemaVersion = 1,
-                    record.ResourceObjectiveIdentity,
-                    record.ArtifactSha256,
-                    record.EvidenceIdentityHash,
-                    footprint.SerializedBytes,
-                    footprint.ExcludedComponentBytes,
-                    footprint.OptimizationBytes,
-                    footprint.NonComponentTensorPayloadBytes,
-                    footprint.SerializedOverheadBytes
-                }, JsonOptions);
-            }
+            RepositoryCloneManifestService.WriteMeasuredResourceFootprint(artifactNode, record);
 
             cloneBuildResults.TryGetValue(fileName, out var buildResult);
             sourcePolicies.TryGetValue(fileName, out var sourcePolicy);

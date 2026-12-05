@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MagicQuant.Services;
 using MagicQuant.Models;
 using MagicQuant.Configuration;
@@ -93,6 +94,42 @@ public sealed class ComponentQualificationManifestTests
         Assert.Equal(66, fixedComponent.Measure(100, metadata).OptimizationBytes);
         Assert.Equal(100, conventional.Measure(100, new()).OptimizationBytes);
         Assert.Throws<ArgumentOutOfRangeException>(() => fixedComponent.ProjectNormalizedEstimate(34));
+    }
+
+    [Fact]
+    public void Resolved_clone_footprint_describes_the_current_measured_artifact()
+    {
+        var qualification = Create();
+        var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
+        var footprint = objective.Measure(100, new GgufTensorReadResult
+        {
+            TensorNames = ["table", "trunk"],
+            ProtectedTensors = new(qualification.SelectedPayload!.Tensors),
+            ProtectedOptions = qualification.SelectedPayload.TensorOptions,
+            TensorPayloadBytes = new() { ["table"] = 34, ["trunk"] = 50 }
+        });
+        var artifact = new JsonObject { ["ResourceFootprint"] = new JsonObject { ["SerializedBytes"] = 200 } };
+
+        RepositoryCloneManifestService.WriteMeasuredResourceFootprint(artifact, new CloneArtifactBuildRecord
+        {
+            ResourceFootprint = footprint,
+            ResourceObjectiveIdentity = objective.Identity,
+            ArtifactSha256 = NativeHash,
+            EvidenceIdentityHash = new string('c', 64)
+        });
+
+        Assert.Single(artifact);
+        var measured = artifact["resourceFootprint"]!.AsObject();
+        Assert.Equal(100L, measured["SerializedBytes"]!.GetValue<long>());
+        Assert.Equal(34L, measured["ExcludedComponentBytes"]!.GetValue<long>());
+        Assert.Equal(66L, measured["OptimizationBytes"]!.GetValue<long>());
+        Assert.Equal(50L, measured["NonComponentTensorPayloadBytes"]!.GetValue<long>());
+        Assert.Equal(16L, measured["SerializedOverheadBytes"]!.GetValue<long>());
+        Assert.Equal(NativeHash, measured["ArtifactSha256"]!.GetValue<string>());
+        Assert.Equal(objective.Identity, measured["ResourceObjectiveIdentity"]!.GetValue<string>());
+
+        RepositoryCloneManifestService.WriteMeasuredResourceFootprint(artifact, null);
+        Assert.Empty(artifact);
     }
 
     [Fact]
