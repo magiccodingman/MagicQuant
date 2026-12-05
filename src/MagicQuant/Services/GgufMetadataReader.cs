@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MagicQuant.Helpers;
+using MQ.DB;
 
 namespace MagicQuant.Services;
 
@@ -44,7 +45,11 @@ internal sealed class GgufMetadataReader
                     protected_names = protectedNames,
                     fingerprint_payloads = fingerprintProtectedPayloads,
                     maximum_hash_read_mib_per_second = Config.Current.QualifiedRehearsal?.MaximumHashReadMibPerSecond,
-                    direct_payload_reads = Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true
+                    direct_payload_reads = Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true,
+                    source_fingerprint_directory = Config.Current.QualifiedRehearsal?.RetainAuthoritativeDigest == true &&
+                        Config.Current.Source.GgufPath is string sourcePath && Cache.OutputDirectory is string outputDirectory &&
+                        Path.GetFullPath(sourcePath) == Path.GetFullPath(ggufPath)
+                            ? Path.Combine(outputDirectory, "authoritative-tensor-digests") : null
                 }),
                 ct);
 
@@ -54,6 +59,7 @@ internal sealed class GgufMetadataReader
                               import mmap
                               import os
                               import sys
+                              import tempfile
                               import time
 
                               payload_path = sys.argv[1]
@@ -86,8 +92,48 @@ internal sealed class GgufMetadataReader
                                       os.close(fd)
                                   return digest.hexdigest()
 
+                              def file_stamp(path):
+                                  stat = os.stat(path)
+                                  return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+
+                              def fingerprint_source(path, tensor, rate, directory, stamp):
+                                  path = os.path.abspath(path)
+                                  offset, size = int(tensor.data_offset), int(tensor.n_bytes)
+                                  if file_stamp(path) != stamp:
+                                      raise IOError("Authoritative GGUF changed after reading tensor metadata")
+                                  identity = [path, stamp, tensor.name, tensor.tensor_type.name,
+                                              [int(dimension) for dimension in tensor.shape], offset, size]
+                                  key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+                                  receipt = os.path.join(directory, key + ".sha256")
+                                  try:
+                                      with open(receipt, "r", encoding="ascii") as f:
+                                          saved = f.read(65)
+                                      if len(saved) == 64 and all(c in "0123456789abcdef" for c in saved):
+                                          if file_stamp(path) == stamp:
+                                              return saved
+                                  except (OSError, UnicodeError):
+                                      pass
+
+                                  digest = fingerprint_direct(path, offset, size, rate)
+                                  if file_stamp(path) != stamp:
+                                      raise IOError("Authoritative GGUF changed while verifying protected tensor")
+                                  os.makedirs(directory, exist_ok=True)
+                                  temporary = tempfile.NamedTemporaryFile(mode="w", encoding="ascii", dir=directory,
+                                                                          delete=False)
+                                  try:
+                                      with temporary:
+                                          temporary.write(digest)
+                                      os.replace(temporary.name, receipt)
+                                  finally:
+                                      if os.path.exists(temporary.name):
+                                          os.unlink(temporary.name)
+                                  return digest
+
                               def fingerprint(tensor, rate_mib):
                                   if payload["direct_payload_reads"] and tensor.n_bytes >= 1024**3:
+                                      if directory := payload["source_fingerprint_directory"]:
+                                          return fingerprint_source(payload["gguf_path"], tensor, rate_mib * 1024**2,
+                                                                    directory, source_stamp)
                                       return fingerprint_direct(payload["gguf_path"], int(tensor.data_offset),
                                                                 int(tensor.n_bytes), rate_mib * 1024**2)
                                   view = memoryview(tensor.data).cast("B")
@@ -114,6 +160,8 @@ internal sealed class GgufMetadataReader
 
                               try:
                                   import gguf
+                                  source_stamp = (file_stamp(payload["gguf_path"])
+                                                  if payload["source_fingerprint_directory"] else None)
                                   reader = gguf.GGUFReader(payload["gguf_path"])
                                   tensor_names = [t.name for t in reader.tensors]
                                   tensor_types = {t.name: resolve_type_name(t) for t in reader.tensors}
