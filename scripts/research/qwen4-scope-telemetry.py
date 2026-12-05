@@ -2,6 +2,28 @@
 from pathlib import Path
 
 
+def read_scope_io(path):
+    try:
+        pressure = next(line for line in (path / "io.pressure").read_text().splitlines()
+                        if line.startswith("full "))
+        result = {"io_full_avg10": float(pressure.split()[1].split("=")[1])}
+    except (OSError, StopIteration, ValueError, IndexError):
+        result = {}
+
+    try:
+        devices = {}
+        for line in (path / "io.stat").read_text().splitlines():
+            if not line.strip():
+                continue
+            device, *metrics = line.split()
+            devices[device] = {key: int(value) for key, value in
+                               (metric.split("=", 1) for metric in metrics)}
+        result["io_by_device"] = devices
+    except (OSError, ValueError):
+        pass
+    return result
+
+
 def read_scope_telemetry():
     try:
         scope = next(line[3:] for line in Path("/proc/self/cgroup").read_text().splitlines()
@@ -11,6 +33,7 @@ def read_scope_telemetry():
         pressure = next(line for line in (path / "memory.pressure").read_text().splitlines()
                         if line.startswith("full "))
         return {
+            **read_scope_io(path),
             "memory_current_bytes": int((path / "memory.current").read_text()),
             "swap_current_bytes": int((path / "memory.swap.current").read_text()),
             "memory_full_avg10": float(pressure.split()[1].split("=")[1]),
