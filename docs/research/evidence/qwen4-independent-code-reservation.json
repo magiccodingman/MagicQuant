@@ -1,0 +1,49 @@
+{
+  "source_path": "/usr/lib/python3.12/graphlib.py",
+  "source_sha256": "7bd338c5a475d1101064603d3baa5507446d3c5e73f741f6d6e77c6204c1eb65",
+  "source_bytes": 9656,
+  "overlap_checks": [
+    {
+      "basename": "corpus.txt",
+      "sha256": "538a6aa889855929bd658dea9c97e92a28430f464d1c15fa5e052a4dc5ba4e22",
+      "exact_aligned_256_byte_source_matches": 0
+    },
+    {
+      "basename": "general-suffix.txt",
+      "sha256": "fb85f19ef94abe432a45abb237160f905914bd44f7da69ad100d7d5a42682083",
+      "exact_aligned_256_byte_source_matches": 0
+    },
+    {
+      "basename": "imatrix-general-v1-1_5m.jsonl",
+      "sha256": "c25eebcd8ad064d8f89b4cb180f01e532d4151864851479549bda19dfed2ec53",
+      "exact_aligned_256_byte_source_matches": 0
+    }
+  ],
+  "scope": "One independent code diagnostic against the General development set. This is not statistical domain confirmation.",
+  "total_token_count": 2209,
+  "context": 256,
+  "blocks": [
+    {
+      "index": 1,
+      "coordinate_digest": "13af273e032a73866b127cce36a2efdef38ff996ec5cb80e4628089ec2b5de3d"
+    },
+    {
+      "index": 2,
+      "coordinate_digest": "c006768bef45cfe651ce9c878718a260f29886f3eefff05429934993c599373c"
+    },
+    {
+      "index": 3,
+      "coordinate_digest": "21a1e8d3e55806426e79d037ff4dd38c9ba1a9589092d23ec2d52fc2a9f9866d"
+    }
+  ],
+  "positions": 381,
+  "budget": {
+    "max_gpu_requests": 3,
+    "offload_layers": 6,
+    "device": "physical GPU 0",
+    "wall_seconds_per_request": 300,
+    "new_ggufs": 0,
+    "logits_files": 1
+  },
+  "policy": "Use the first three 256-token blocks from the hashed file. Score 127 positions per block with the pinned evaluator. Run native BF16 reference, native Q8_0 sidecar, and native BF16 self-replay sequentially. Guard all three requests and stop on routing, coordinate or admission mismatch. Compare with earlier General evidence descriptively. No component-selection outcome is authorized by this diagnostic."
+}

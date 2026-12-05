@@ -325,3 +325,7 @@ The aggressive carrier's mean absolute KLD was 2.035417 with BF16 Engram and 2.0
 ### Same-route native BF16 repeatability
 
 A native BF16 repeat completed on the same 381 General positions and six GPU 0 layers. With the checksum-verified serialized reference, the evaluator printed a mean KLD of −0.000000, p95 of 0.000024, and 100% top-token agreement. The printed perplexity-ratio uncertainty was undefined numerically. The block audit accepts that uncertainty field while still requiring finite block means. The replay estimates the resolution of this particular route and reference encoding. The Q8_0 effects in all three developmental trunks were substantially larger. Independent domains and practical confirmation remain outstanding. [Native repeatability receipt](evidence/qwen4-native-self-six-layers.json).
+
+### Independent code diagnostic reservation
+
+The first three Graphlib source blocks are reserved before scoring. Source, tokenizer coordinates and overlap checks against the known General development and calibration inputs are recorded. The bounded literal overlap check cannot establish pretraining independence or absence of every short repeated sequence. This single document tests transfer outside the General sample. Its results will not count as comprehensive code-domain confirmation. [Predeclared input and budget](evidence/qwen4-independent-code-reservation.json).
