@@ -1,4 +1,4 @@
-"""Build matched Engram research fixtures with bounded direct reads and writeback."""
+"""Build matched Engram research fixtures with bounded positional reads and writeback."""
 import argparse
 import ctypes as c
 import hashlib
@@ -59,9 +59,12 @@ def build(args):
     if trunk.fields["general.architecture"].contents() != native.fields["general.architecture"].contents():
         raise ValueError("Source architectures differ")
     table = next(t for t in native.tensors if t.name == TABLE)
-    trunk_table = next(t for t in trunk.tensors if t.name == TABLE)
+    trunk_table = next((t for t in trunk.tensors if t.name == TABLE), None)
+    if (trunk_table is None) != args.separated_trunk:
+        raise ValueError("Trunk Engram inventory does not match the requested assembly mode")
     if (table.tensor_type != gguf.GGMLQuantizationType.BF16 or
-        not np.array_equal(table.shape, trunk_table.shape) or len(table.shape) != 2 or table.shape[0] % 32):
+        (trunk_table is not None and not np.array_equal(table.shape, trunk_table.shape)) or
+        len(table.shape) != 2 or table.shape[0] % 32):
         raise ValueError("Unsupported authoritative table layout")
     if any(key.startswith("general.tensor_extra.") for key in trunk.fields):
         raise ValueError("Component-specific metadata requires separate validation")
@@ -72,6 +75,8 @@ def build(args):
     with tmp.open("xb"):
         pass
     tensors = [table] if args.component_only else trunk.tensors
+    if args.separated_trunk:
+        tensors = [*tensors, table]
     writer = prepare_writer(tmp, trunk, table, scheme, tensors, args.component_only)
     out = writer.fout[0]
     source_hash = hashlib.sha256()
@@ -132,10 +137,13 @@ def build(args):
             raise ValueError(f"Emitted GGUF disagrees with recorded layout for {tensor.name}")
     if next(t for t in reader.tensors if t.name == TABLE).tensor_type != scheme:
         raise ValueError("Emitted table representation differs")
+    source_digest = source_hash.hexdigest()
+    if args.expected_native_table_sha256 and source_digest != args.expected_native_table_sha256:
+        raise ValueError("Authoritative table bytes do not match the expected digest")
     os.link(tmp, args.output)
     tmp.unlink()
     args.output.with_suffix(".json").write_text(json.dumps({
-        "scheme": args.scheme, "component_only": args.component_only, "authoritative_table_sha256": source_hash.hexdigest(), "payloads": receipts,
+        "scheme": args.scheme, "component_only": args.component_only, "authoritative_table_sha256": source_digest, "payloads": receipts,
     }, indent=2) + "\n")
 
 
@@ -146,11 +154,15 @@ if __name__ == "__main__":
     mode.add_argument("--trunk", type=Path)
     mode.add_argument("--component-only", action="store_true",
                       help="emit a single-table sidecar for the pinned llama.cpp --ple override")
+    parser.add_argument("--separated-trunk", action="store_true", help="assemble a trunk that omits Engram")
+    parser.add_argument("--expected-native-table-sha256")
     parser.add_argument("--library", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--scheme", choices=("BF16", "Q8_0"), required=True)
     parser.add_argument("--mib-per-second", type=int, default=48)
     options = parser.parse_args()
+    if options.separated_trunk and (options.trunk is None or not options.expected_native_table_sha256):
+        parser.error("Separated assembly requires --trunk and the expected authoritative table SHA-256")
     if options.mib_per_second < 0:
         parser.error("--mib-per-second must be nonnegative")
     build(options)
