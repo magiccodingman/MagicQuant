@@ -6,6 +6,13 @@ namespace MagicQuant.Tests;
 public sealed class BenchmarkContractTests
 {
     [Fact]
+    public void Bounded_perplexity_passes_the_physical_chunk_limit()
+    {
+        var command = BenchmarkCommands.Perplexity("ppl", "model", "corpus", true, 6, "", maximumChunks: 1);
+        Assert.Equal(new[] { "--chunks", "1" }, command.Arguments.TakeLast(2));
+    }
+
+    [Fact]
     public void Offload_ceiling_only_reduces_proposals_and_changes_cache_identity()
     {
         Assert.Equal(42, BenchmarkService.ApplyOffloadCap(42, null));

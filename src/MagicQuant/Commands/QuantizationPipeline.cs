@@ -173,6 +173,16 @@ public class QuantizationPipeline : ICommand
         if (Config.Current.QualifiedRehearsal is { } rehearsal)
         {
             var ct = MagicQuant.Runtime.RunCancellation.Token;
+            if (rehearsal.UseFixedSingleGpuRoute)
+                BenchmarkService.ConfigureFixedRehearsalRoute(bf16ModelGgufPath);
+            if (rehearsal.PrepareReferenceOnly)
+            {
+                string benchDirectory = Path.Combine(Cache.OutputDirectory!, "reference-preparation", Guid.NewGuid().ToString("N"));
+                await benchmarkService.PrepareFixedRehearsalReferenceAsync(bf16ModelGgufPath, benchDirectory,
+                    rehearsal.ReferenceLogitsDirectory, rehearsal.CorpusPath, rehearsal.TokenTarget, ct);
+                AnsiConsole.WriteLine("Rehearsal reference preparation completed.");
+                return;
+            }
             string nativePrecision = (Cache.TorchType ?? Cache.MainTorchType.BF16).ToString();
             var calibration = await imatrixService.EnsureImatrixAsync(imatrixRequest, ct, reuseOnly: true);
             var carrier = rehearsal.ExternalRecipeCarrier is string carrierName
@@ -181,7 +191,7 @@ public class QuantizationPipeline : ICommand
                 : BaselineQuants.DiscoveryAnchor;
             if (carrier.RequiresImatrix && !calibration.Enabled)
                 throw new InvalidOperationException("The qualified rehearsal carrier requires a compatible imatrix.");
-            if (!await benchmarkService.TryInitializeDynamicExecutionPlanFromCacheAsync(
+            if (!rehearsal.UseFixedSingleGpuRoute && !await benchmarkService.TryInitializeDynamicExecutionPlanFromCacheAsync(
                     q8QuantizationKey: q8QuantizationKey, nativeModelPath: bf16ModelGgufPath,
                     nativeQuantizationKey: nativePrecision, ct: ct))
                 throw new InvalidOperationException("Qualified rehearsal needs a compatible existing benchmark plan.");

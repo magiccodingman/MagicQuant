@@ -37,6 +37,16 @@ public static class CommandPreflight
                 throw new InvalidOperationException("qualified_rehearsal requires a prepared source GGUF and an explicit benchmark GPU selection.");
             if (rehearsal.MaximumArtifactBytes <= 0 || rehearsal.TokenTarget <= 0)
                 throw new InvalidOperationException("qualified_rehearsal requires a positive artifact byte budget and token target.");
+            if (rehearsal.UseFixedSingleGpuRoute &&
+                (config.Hardware.BenchmarkMaxOffloadLayers is not > 0 || rehearsal.TokenTarget < 2048))
+                throw new InvalidOperationException("Fixed rehearsal routing requires a layer cap and at least one 2048-token context.");
+            if (string.IsNullOrWhiteSpace(rehearsal.ReferenceLogitsDirectory))
+                throw new InvalidOperationException("A rehearsal reference directory is required.");
+            if (rehearsal.PrepareReferenceOnly && Directory.Exists(rehearsal.ReferenceLogitsDirectory))
+                throw new IOException("Reference preparation requires a new output directory.");
+            if (rehearsal.PrepareReferenceOnly &&
+                (!rehearsal.UseFixedSingleGpuRoute || !rehearsal.UseAuthoritativeSourceComponent))
+                throw new InvalidOperationException("Reference preparation requires the authoritative component and fixed single-GPU route.");
             if (config.Flags.ForceRefreshHardwareProbe || config.Flags.ForceImatrixRebuild)
                 throw new InvalidOperationException("qualified_rehearsal reuses existing hardware and calibration evidence.");
             if (!File.Exists(rehearsal.CorpusPath))
@@ -71,8 +81,13 @@ public static class CommandPreflight
                 _ = ComponentRecipeNormalization.ReadDiscoveryDonor(File.ReadAllText(recipePath));
             }
             foreach (string name in new[] { "kld_logits_general.bin", "kld_logits_general.evidence.json" })
-                if (!File.Exists(Path.Combine(rehearsal.ReferenceLogitsDirectory, name)))
+            {
+                string path = Path.Combine(rehearsal.ReferenceLogitsDirectory, name);
+                if (rehearsal.PrepareReferenceOnly && File.Exists(path))
+                    throw new IOException("Reference preparation needs a fresh output directory.");
+                if (!rehearsal.PrepareReferenceOnly && !File.Exists(path))
                     throw new FileNotFoundException("qualified_rehearsal requires general reference logits and their evidence sidecar.", name);
+            }
             if (!rehearsal.UseAuthoritativeSourceComponent)
             {
                 var qualification = ComponentQualificationManifest.Read(File.ReadAllText(rehearsal.QualificationPath));

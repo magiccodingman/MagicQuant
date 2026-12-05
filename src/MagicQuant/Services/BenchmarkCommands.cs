@@ -17,11 +17,13 @@ internal static class BenchmarkCommands
     }
 
     public static NativeCommand Perplexity(string executable, string model, string corpus, bool gpu,
-        int ngl, string tensorSplit, string? logitsFile = null, bool compareLogits = false, string? lazyMode = null)
+        int ngl, string tensorSplit, string? logitsFile = null, bool compareLogits = false, string? lazyMode = null, int? maximumChunks = null)
     {
         List<string> args = ["-m", model, "-ngl", (gpu ? ngl : 0).ToString(CultureInfo.InvariantCulture)];
         if (gpu) args.AddRange(SplitArgs(tensorSplit));
         args.AddRange(["-t", "4", "-c", "2048", "--file", corpus]);
+        if (maximumChunks is int chunks)
+            args.AddRange(["--chunks", chunks.ToString(CultureInfo.InvariantCulture)]);
         if (logitsFile != null)
         {
             args.AddRange(["--kl-divergence-base", logitsFile]);

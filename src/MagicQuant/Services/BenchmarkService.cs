@@ -1590,6 +1590,58 @@ public class BenchmarkService
     }
 
 
+    internal static void ConfigureFixedRehearsalRoute(string nativePath)
+    {
+        var config = Config.Current;
+        if (config.QualifiedRehearsal?.UseFixedSingleGpuRoute != true ||
+            config.Hardware.BenchmarkGpuIndex is not int device ||
+            config.Hardware.BenchmarkMaxOffloadLayers is not int layers)
+            throw new InvalidOperationException("Fixed rehearsal routing requires an explicit GPU and layer count.");
+
+        var slot = new BenchmarkSlot(0, "fixed-rehearsal", [device], layers, []);
+        _ = BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli);
+        lock (SlotSync)
+        {
+            _currentPlan = new BenchmarkExecutionPlan(nativePath, layers, true, 1, [slot], MaxCandidateNgl: layers);
+            _currentPlanLazyMode = config.Hardware.BenchmarkLazyMode;
+            _currentPlanOffloadCap = layers;
+            _currentPlanQuantizationKey = "fixed-rehearsal";
+            _resourceScheduler = new GpuResourceScheduler();
+        }
+    }
+
+    internal async Task PrepareFixedRehearsalReferenceAsync(
+        string nativePath, string benchDirectory, string referenceDirectory, string corpus, int tokenTarget, CancellationToken ct)
+    {
+        var config = Config.Current;
+        if (config.QualifiedRehearsal?.PrepareReferenceOnly != true)
+            throw new InvalidOperationException("Rehearsal reference preparation is disabled.");
+        EnsureQualifiedCandidateBenchmarkRoute();
+        int layers = config.Hardware.BenchmarkMaxOffloadLayers!.Value;
+        var quant = HybridQuant.CreatePureBaseline(BaselineQuants.GetBF16Quant());
+        var domains = new[] { "general" };
+        var corpora = new Dictionary<string, string> { ["general"] = corpus };
+        Directory.CreateDirectory(benchDirectory);
+        referenceDirectory = Path.GetFullPath(referenceDirectory);
+        string staging = Path.Combine(Path.GetDirectoryName(referenceDirectory)!, $".reference-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(staging);
+        try
+        {
+            var evidence = await BenchmarkEvidenceService.CreateAsync(quant, nativePath, benchDirectory,
+                staging, domains, tokenTarget, saveLogits: true, allowIndependentGpuTopology: false,
+                ct: ct, corpusOverrides: corpora);
+            await RunAllBenchmarksTransientAsync(quant, nativePath, benchDirectory, tokenTarget, staging,
+                saveLogits: true, domains, requireKld: false, allowIndependentGpuTopology: false, evidence,
+                forceRebenchmark: true, corpora, fixedNgl: layers);
+            Directory.Move(staging, referenceDirectory);
+        }
+        finally
+        {
+            if (Directory.Exists(staging))
+                Directory.Delete(staging, recursive: true);
+        }
+    }
+
     internal static void EnsureQualifiedCandidateBenchmarkRoute()
     {
         int device = Config.Current.Hardware.BenchmarkGpuIndex
@@ -1746,7 +1798,7 @@ public class BenchmarkService
 
         await BenchmarkEvidenceService.ValidateExecutionInputsAsync(evidence, quantConfig, modelPath,
             benchDir, klLogitsDir, requestedDomains, corpusOverrides, MagicQuant.Runtime.RunCancellation.Token, normalizedRecipeIdentity);
-        if (fixedNgl is int expectedNgl && await ResolveQualifiedReferenceOffloadAsync(
+        if (!saveLogits && fixedNgl is int expectedNgl && await ResolveQualifiedReferenceOffloadAsync(
                 evidence, klLogitsDir!, MagicQuant.Runtime.RunCancellation.Token) != expectedNgl)
             throw new InvalidOperationException("Qualified reference routing changed during measurement.");
         await WriteMetricsJsonAsync(benchDir, result);
@@ -2266,15 +2318,17 @@ public class BenchmarkService
             }
         }
 
+        var fixedRehearsal = Config.Current.QualifiedRehearsal is { UseFixedSingleGpuRoute: true } settings ? settings : null;
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
-            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), logitsPath, expectKld, Config.Current.Hardware.BenchmarkLazyMode);
+            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), logitsPath, expectKld, Config.Current.Hardware.BenchmarkLazyMode,
+            maximumChunks: fixedRehearsal?.TokenTarget / 2048);
 
         await RunFixedCommandWithRetryAsync(
             label: $"perplexity-{domain}",
             cmd: cmd,
             logFile: logFile,
             slot: slot,
-            attempts: 2,
+            attempts: fixedRehearsal == null ? 2 : 1,
             requirePplMarker: true);
 
         if (slot.UsesGpu && fixedNgl > 0 && cap != null &&
