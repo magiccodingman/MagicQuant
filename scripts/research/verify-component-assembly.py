@@ -5,6 +5,7 @@ import json
 import mmap
 import os
 from pathlib import Path
+import runpy
 import time
 
 import gguf
@@ -85,7 +86,7 @@ def stage_plan(candidate, trunk, native, receipt):
                      receipt["identity"]["authoritative_table_sha256"]), len(emitted)
 
 
-def scan(candidate, size, extents, rate, table_extent=None):
+def scan(candidate, size, extents, rate, table_extent=None, wait_for_io=None):
     full = hashlib.sha256()
     tensor = hashlib.sha256()
     table = hashlib.sha256()
@@ -94,6 +95,8 @@ def scan(candidate, size, extents, rate, table_extent=None):
     try:
         with mmap.mmap(-1, BLOCK) as buffer, memoryview(buffer) as block:
             for offset in range(0, size, BLOCK):
+                if wait_for_io is not None:
+                    wait_for_io()
                 started = time.monotonic()
                 count = os.preadv(fd, [block], offset)
                 if count != min(BLOCK, size - offset):
@@ -128,10 +131,18 @@ def main():
     for option in ("candidate", "trunk", "native", "receipt"):
         parser.add_argument("--" + option, required=True, type=Path)
     parser.add_argument("--mib-per-second", type=int, default=64)
+    parser.add_argument("--pause-at-io-pressure", type=float, metavar="PERCENT",
+                        help="pause reads at this Linux full I/O pressure before the external watchdog stops the run")
     parser.add_argument("--checkpointed", action="store_true", help="verify a completed resumable assembly journal")
     args = parser.parse_args()
     if args.mib_per_second < 1:
         parser.error("The read pace must be positive")
+    wait_for_io = None
+    if args.pause_at_io_pressure is not None:
+        if not 0 < args.pause_at_io_pressure <= 100:
+            parser.error("The I/O pressure threshold must be between 0 and 100")
+        pacer = runpy.run_path(str(Path(__file__).with_name("stage-authoritative-source.py")))["IoPressurePacer"]
+        wait_for_io = pacer(args.pause_at_io_pressure, activity="Verification").wait
     sources = [args.candidate, args.trunk, args.native]
     stamps = [stamp(path) for path in sources]
     size = stamps[0][2]
@@ -148,7 +159,7 @@ def main():
         if begin < previous or end > size:
             raise ValueError(f"Invalid physical extent for {name}")
         previous = end
-    digest = scan(args.candidate, size, extents, args.mib_per_second * 1024**2, table_extent)
+    digest = scan(args.candidate, size, extents, args.mib_per_second * 1024**2, table_extent, wait_for_io)
     if [stamp(path) for path in sources] != stamps:
         raise OSError("Assembly or source identity changed during verification")
     print(json.dumps({"file_sha256": digest, "file_bytes": size, "tensor_count": tensor_count,

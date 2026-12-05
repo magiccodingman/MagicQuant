@@ -20,9 +20,10 @@ def stamp(path):
 
 
 class IoPressurePacer:
-    def __init__(self, threshold, pressure_path=Path("/proc/pressure/io")):
+    def __init__(self, threshold, pressure_path=Path("/proc/pressure/io"), activity="Staging"):
         self.threshold = threshold
         self.pressure_path = pressure_path
+        self.activity = activity
         self.next_check = 0.0
 
     def wait(self):
@@ -35,11 +36,11 @@ class IoPressurePacer:
             if average < self.threshold:
                 break
             if not paused:
-                print(f"Staging paused at workstation I/O pressure {average:.2f}%", flush=True)
+                print(f"{self.activity} paused at workstation I/O pressure {average:.2f}%", flush=True)
                 paused = True
             time.sleep(1)
         if paused:
-            print(f"Staging resumed at workstation I/O pressure {average:.2f}%", flush=True)
+            print(f"{self.activity} resumed at workstation I/O pressure {average:.2f}%", flush=True)
         self.next_check = time.monotonic() + 0.25
 
 
