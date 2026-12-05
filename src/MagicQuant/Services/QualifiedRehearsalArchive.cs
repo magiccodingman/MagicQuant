@@ -48,14 +48,14 @@ internal static class QualifiedRehearsalArchive
         var referencePplByEvidence = new Dictionary<string, double?>(StringComparer.Ordinal);
 
         var completedDirectories = Directory.EnumerateDirectories(root)
-            .Where(directory => File.Exists(Path.Combine(directory, ReceiptFile)))
-            .OrderBy(directory => directory == currentDirectory)
-            .ThenBy(directory => File.GetLastWriteTimeUtc(Path.Combine(directory, ReceiptFile)))
-            .ThenBy(directory => directory, StringComparer.Ordinal);
+            .Where(directory => directory != currentDirectory && File.Exists(Path.Combine(directory, ReceiptFile)))
+            .OrderBy(directory => File.GetLastWriteTimeUtc(Path.Combine(directory, ReceiptFile)))
+            .ThenBy(directory => directory, StringComparer.Ordinal)
+            .Append(currentDirectory);
         foreach (string directory in completedDirectories)
         {
             ct.ThrowIfCancellationRequested();
-            var (receipt, result) = await ReadAsync(directory, ct);
+            var (receipt, result) = directory == currentDirectory ? current : await ReadAsync(directory, ct);
             if (!IsSameEvaluation(result, current.Result) ||
                 receipt.AppliedImatrixSha256 != current.Receipt.AppliedImatrixSha256)
                 continue;
@@ -86,10 +86,11 @@ internal static class QualifiedRehearsalArchive
 
         // Replay the current observation last so repetition never selects the most optimistic result.
         var frontier = MeasuredFrontierArchive.Frontier(snapshots, footprints);
+        var totalFrontier = MeasuredFrontierArchive.Frontier(snapshots);
         var measurements = MeasuredFrontierArchive.Measurements(snapshots);
         var finalEliminator = new FinalRealBenchmarkEliminationService();
         var totalSpaced = MeasuredSurvivorSpacing.Apply(
-            MeasuredFrontierArchive.Frontier(snapshots), [], finalEliminator, spacingFraction);
+            totalFrontier, [], finalEliminator, spacingFraction);
         var objectiveSpaced = MeasuredSurvivorSpacing.Apply(
             frontier, [], finalEliminator, spacingFraction, footprints);
         var currentMeasurement = snapshots.Last();
@@ -153,13 +154,16 @@ internal static class QualifiedRehearsalArchive
             },
             RestorationAgainstCarrier = restorationAgainstCarrier,
             RestorationTransferChecks = transferChecks,
-            Frontier = frontier.Select(row => new
-            {
-                row.DisplayName, ConfigKey = TensorConfigIdentity.ToKey(row.Config), row.NormalizedRecipeIdentity, row.EvidenceIdentityHash,
-                SerializedBytes = row.SizeBytes, OptimizationBytes = footprints.GetOptimizationBytes(row), row.Kld, row.Ppl,
-                ReferencePpl = referencePplByEvidence[row.EvidenceIdentityHash!]
-            }).ToArray()
+            Frontier = frontier.Select(DescribeFrontierRow).ToArray(),
+            TotalSerializedFrontier = totalFrontier.Select(DescribeFrontierRow).ToArray()
         }, ct);
+
+        object DescribeFrontierRow(BenchmarkSnapshotRecord row) => new
+        {
+            row.DisplayName, ConfigKey = TensorConfigIdentity.ToKey(row.Config), row.NormalizedRecipeIdentity, row.EvidenceIdentityHash,
+            SerializedBytes = row.SizeBytes, OptimizationBytes = footprints.GetOptimizationBytes(row), row.Kld, row.Ppl,
+            ReferencePpl = referencePplByEvidence[row.EvidenceIdentityHash!]
+        };
     }
 
     private static IEnumerable<object> CheckRestorationTransfer(

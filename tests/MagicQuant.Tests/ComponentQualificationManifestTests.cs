@@ -410,6 +410,9 @@ public sealed class ComponentQualificationManifestTests
             Assert.Equal(new long[] { 86, 82, 66 }, json.RootElement.GetProperty("Frontier").EnumerateArray()
                 .Select(row => row.GetProperty("OptimizationBytes").GetInt64()));
 
+            Assert.Equal(json.RootElement.GetProperty("Frontier").GetRawText(),
+                json.RootElement.GetProperty("TotalSerializedFrontier").GetRawText());
+
             var changedGate = Assert.Single(json.RootElement.GetProperty("SizeGatesAgainstCurrent").EnumerateArray(),
                 pair => pair.GetProperty("TotalSmallGain").GetBoolean() != pair.GetProperty("ObjectiveSmallGain").GetBoolean());
             Assert.Equal(2, changedGate.GetProperty("MatchedReferencePpl").GetDouble());
