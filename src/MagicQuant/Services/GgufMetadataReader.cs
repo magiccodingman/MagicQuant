@@ -43,13 +43,16 @@ internal sealed class GgufMetadataReader
                     freeze_tensor_names = freezeTensorNames,
                     protected_names = protectedNames,
                     fingerprint_payloads = fingerprintProtectedPayloads,
-                    maximum_hash_read_mib_per_second = Config.Current.QualifiedRehearsal?.MaximumHashReadMibPerSecond
+                    maximum_hash_read_mib_per_second = Config.Current.QualifiedRehearsal?.MaximumHashReadMibPerSecond,
+                    direct_payload_reads = Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true
                 }),
                 ct);
 
             const string py = """
                               import hashlib
                               import json
+                              import mmap
+                              import os
                               import sys
                               import time
 
@@ -59,8 +62,35 @@ internal sealed class GgufMetadataReader
 
                               output_path = payload["output_path"]
 
-                              def fingerprint(data, rate_mib):
-                                  view = memoryview(data).cast("B")
+                              def fingerprint_direct(path, offset, size, rate):
+                                  alignment = 4096
+                                  block_size = 1024**2
+                                  start = offset - offset % alignment
+                                  end = offset + size
+                                  digest = hashlib.sha256()
+                                  fd = os.open(path, os.O_RDONLY | os.O_DIRECT)
+                                  try:
+                                      with mmap.mmap(-1, block_size) as buffer:
+                                          with memoryview(buffer) as view:
+                                              for position in range(start, end, block_size):
+                                                  first = max(offset - position, 0)
+                                                  last = min(end - position, block_size)
+                                                  length = (last + alignment - 1) // alignment * alignment
+                                                  started = time.monotonic()
+                                                  count = os.preadv(fd, [view[:length]], position)
+                                                  if count < last:
+                                                      raise IOError("Short direct read while verifying protected tensor")
+                                                  digest.update(view[first:last])
+                                                  time.sleep(max(0.0, count / rate - (time.monotonic() - started)))
+                                  finally:
+                                      os.close(fd)
+                                  return digest.hexdigest()
+
+                              def fingerprint(tensor, rate_mib):
+                                  if payload["direct_payload_reads"] and tensor.n_bytes >= 1024**3:
+                                      return fingerprint_direct(payload["gguf_path"], int(tensor.data_offset),
+                                                                int(tensor.n_bytes), rate_mib * 1024**2)
+                                  view = memoryview(tensor.data).cast("B")
                                   if rate_mib is None or len(view) < 1024**3:
                                       return hashlib.sha256(view).hexdigest()
                                   rate = rate_mib * 1024**2
@@ -114,7 +144,7 @@ internal sealed class GgufMetadataReader
                                               "Scheme": tensor_types[t.name],
                                               "Shape": ",".join(map(str, t.shape)),
                                               "ByteCount": int(t.n_bytes),
-                                              "Sha256": fingerprint(t.data, payload.get("maximum_hash_read_mib_per_second")) if fingerprint_payloads else ""
+                                              "Sha256": fingerprint(t, payload.get("maximum_hash_read_mib_per_second")) if fingerprint_payloads else ""
                                           }
 
                                   def read_scalar(key):
