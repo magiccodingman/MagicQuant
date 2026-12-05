@@ -247,6 +247,16 @@ public sealed class ComponentQualificationManifestTests
     }
 
     [Fact]
+    public void Pinned_rehearsal_calibration_requires_the_expected_applied_matrix()
+    {
+        string expected = new('a', 64);
+        QualifiedCandidateSampleService.VerifyExpectedImatrix(null, null);
+        QualifiedCandidateSampleService.VerifyExpectedImatrix(expected.ToUpperInvariant(), expected);
+        Assert.Throws<InvalidDataException>(() => QualifiedCandidateSampleService.VerifyExpectedImatrix(expected, null));
+        Assert.Throws<InvalidDataException>(() => QualifiedCandidateSampleService.VerifyExpectedImatrix(expected, new string('b', 64)));
+    }
+
+    [Fact]
     public void Qualified_rehearsal_preflight_requires_a_bounded_explicit_request()
     {
         string directory = Directory.CreateTempSubdirectory().FullName;
@@ -279,6 +289,15 @@ public sealed class ComponentQualificationManifestTests
 
             CommandPreflight.Validate("pipeline", config, []);
             Assert.False(Directory.Exists(config.Output.OutputDir));
+
+            config.Flags.UseImatrix = true;
+            config.QualifiedRehearsal.ExpectedAppliedImatrixSha256 = "invalid";
+            Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("pipeline", config, []));
+            config.QualifiedRehearsal.ExpectedAppliedImatrixSha256 = new string('a', 64);
+            CommandPreflight.Validate("pipeline", config, []);
+            config.Flags.UseImatrix = false;
+            Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("pipeline", config, []));
+            config.QualifiedRehearsal.ExpectedAppliedImatrixSha256 = null;
 
             string donorPath = Path.Combine(directory, "donor.json");
             const string donorJson = """

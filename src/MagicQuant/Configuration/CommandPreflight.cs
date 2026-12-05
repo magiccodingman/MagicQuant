@@ -37,6 +37,10 @@ public static class CommandPreflight
                 throw new InvalidOperationException("qualified_rehearsal requires a prepared source GGUF and an explicit benchmark GPU selection.");
             if (rehearsal.MaximumArtifactBytes <= 0 || rehearsal.TokenTarget <= 0)
                 throw new InvalidOperationException("qualified_rehearsal requires a positive artifact byte budget and token target.");
+            if (rehearsal.ExpectedAppliedImatrixSha256 is string expectedImatrix &&
+                (expectedImatrix.Length != 64 || !expectedImatrix.All(Uri.IsHexDigit) ||
+                 !config.Flags.UseImatrix || rehearsal.PrepareReferenceOnly))
+                throw new InvalidOperationException("expected_applied_imatrix_sha256 requires a SHA-256 and an imatrix-enabled candidate rehearsal.");
             if (rehearsal.MaximumHashReadMibPerSecond is <= 0)
                 throw new InvalidOperationException("maximum_hash_read_mib_per_second must be positive.");
             if (rehearsal.UseDirectAuthoritativeHashReads &&

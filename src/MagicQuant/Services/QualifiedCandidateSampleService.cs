@@ -53,6 +53,7 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
         string? appliedImatrix = prerequisites.ImatrixApplied
             ? await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync(ct)
             : null;
+        VerifyExpectedImatrix(Config.Current.QualifiedRehearsal?.ExpectedAppliedImatrixSha256, appliedImatrix);
 
         var (lease, footprint) = await quantizer.BuildAuthoritativeRehearsalLeaseAsync(quant, serializedCeiling, ct);
         await using var artifactLifetime = lease;
@@ -88,6 +89,12 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
             LogSha256 = await BenchmarkEvidenceService.HashFileAsync(logPath, ct),
             Loader = BenchmarkLogParser.ParseLoaderPlacement(File.ReadLines(logPath), Config.FreezeTensorNames)
         }, ct);
+    }
+
+    internal static void VerifyExpectedImatrix(string? expected, string? applied)
+    {
+        if (expected != null && !string.Equals(expected, applied, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The candidate would not apply the explicitly pinned imatrix SHA-256.");
     }
 
     internal async Task<BenchmarkResult> RunAsync(
@@ -127,6 +134,8 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
             : null;
         if (prerequisites.ImatrixApplied && appliedImatrix == null)
             throw new InvalidDataException("Qualified construction requires the applied imatrix identity.");
+
+        VerifyExpectedImatrix(Config.Current.QualifiedRehearsal?.ExpectedAppliedImatrixSha256, appliedImatrix);
 
         if (reuseCompatibleMeasurement || requireRetainedMeasurement)
         {
