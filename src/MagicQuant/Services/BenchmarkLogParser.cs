@@ -130,11 +130,7 @@ public static class BenchmarkLogParser
         metrics.Ppl = double.Parse(pplMatch.Groups[1].Value, CultureInfo.InvariantCulture);
         metrics.PplError = double.Parse(pplMatch.Groups[2].Value, CultureInfo.InvariantCulture);
 
-        var reference = Regex.Match(cleanText, @"^\s*Mean PPL\(base\)[ \t]*:[ \t]*(?<value>[0-9]+(?:[.][0-9]+)?(?:[eE][-+]?[0-9]+)?)[ \t]*(?:±|\+/-)",
-            RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant);
-        if (reference.Success && double.TryParse(reference.Groups["value"].Value, NumberStyles.Float,
-                CultureInfo.InvariantCulture, out double referencePpl) && double.IsFinite(referencePpl) && referencePpl > 0)
-            metrics.ReferencePpl = referencePpl;
+        metrics.ReferencePpl = ReadMatchedReferencePerplexity(cleanText);
 
         var kldMatch = Regex.Match(
             cleanText,
@@ -152,6 +148,16 @@ public static class BenchmarkLogParser
         }
 
         return metrics;
+    }
+
+    internal static double? ReadMatchedReferencePerplexity(string cleanText)
+    {
+        var references = Regex.Matches(cleanText, @"^\s*Mean PPL\(base\)[ \t]*:[ \t]*(?<value>[0-9]+(?:[.][0-9]+)?(?:[eE][-+]?[0-9]+)?)[ \t]*(?:±|\+/-)",
+            RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant);
+        if (references.Count == 1 && double.TryParse(references[0].Groups["value"].Value, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out double referencePpl) && double.IsFinite(referencePpl) && referencePpl > 0)
+            return referencePpl;
+        return null;
     }
 
     public static string StripAnsi(string text) => Regex.Replace(text, @"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])", "");

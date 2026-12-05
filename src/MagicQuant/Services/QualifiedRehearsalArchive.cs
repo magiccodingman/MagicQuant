@@ -270,11 +270,19 @@ internal static class QualifiedRehearsalArchive
             string placementPath = Path.Combine(directory, PlacementFile);
             byte[] placementBytes = await File.ReadAllBytesAsync(placementPath, ct);
             var placement = JsonSerializer.Deserialize<QualifiedLoaderPlacementReceipt>(placementBytes);
+            byte[] logBytes = await File.ReadAllBytesAsync(Path.Combine(directory, GeneralLogFile), ct);
             if (!string.Equals(placementHash, Convert.ToHexStringLower(SHA256.HashData(placementBytes)), StringComparison.Ordinal) ||
                 placement?.BenchmarkEvidenceIdentity != receipt.EvidenceIdentityHash ||
                 placement.ArtifactSha256 != receipt.ArtifactSha256 || placement.OffloadLayers != result.LlamaBench?.Ngl ||
-                placement.LogSha256 != await BenchmarkEvidenceService.HashFileAsync(Path.Combine(directory, GeneralLogFile), ct))
+                placement.LogSha256 != Convert.ToHexStringLower(SHA256.HashData(logBytes)))
                 throw new InvalidDataException("The retained loader placement and benchmark evidence do not agree.");
+
+            var general = result.Perplexity["general"];
+            double? loggedReferencePpl = BenchmarkLogParser.ReadMatchedReferencePerplexity(
+                BenchmarkLogParser.StripAnsi(System.Text.Encoding.UTF8.GetString(logBytes)));
+            if (general.ReferencePpl is double recorded && recorded != loggedReferencePpl)
+                throw new InvalidDataException("Retained reference perplexity does not match the verified comparison log.");
+            general.ReferencePpl = loggedReferencePpl;
         }
 
         if ((receipt.RestoredGroup == null) != (receipt.RestoredScheme == null) ||

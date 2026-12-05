@@ -373,7 +373,8 @@ public sealed class ComponentQualificationManifestTests
                     [
                         "I add: tensor table (size = 0 MiB) lazy read enabled",
                         "I add: tensor other (size = 0 MiB) lazy read enabled",
-                        "I load_tensors: ROCm0 model buffer size = 2.50 MiB"
+                        "I load_tensors: ROCm0 model buffer size = 2.50 MiB",
+                        "Mean PPL(base) : 2.0 ± 0.1"
                     ];
                     await File.WriteAllLinesAsync(log, lines);
                     var observations = BenchmarkLogParser.ParseLoaderPlacement(lines, ["table", "unknown"]);
@@ -399,7 +400,7 @@ public sealed class ComponentQualificationManifestTests
             string original = await Record("a-original", BaselineQuants.Q4_0, 100, 0.2, 12);
             _ = await Record("b-different-route", BaselineQuants.Q8_0, 90, 0.0001, 11);
             string current = await Record("c-current", BaselineQuants.Q8_0, 120, 0.1, 12, referencePpl: 2);
-            string external = await Record("d-external", BaselineQuants.Q8_0, 116, 0.15, 12, external: true, referencePpl: 2);
+            string external = await Record("d-external", BaselineQuants.Q8_0, 116, 0.15, 12, external: true);
             _ = await Record("e-different-component", BaselineQuants.Q4_0, 90, 0.0001, 12, payload: new('f', 64));
             await QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None);
             using var json = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(current, "qualified-frontier.json")));
