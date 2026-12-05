@@ -1,0 +1,27 @@
+{
+  "scope": "CPU-only separated UD-Q8_K_XL construction attempt",
+  "exit_code": 75,
+  "completed_carrier": false,
+  "partial_bytes_reclaimed": 12422642976,
+  "last_source_tensor_index": 262,
+  "stop": {
+    "time": "2026-12-05T00:39:26.906798+00:00",
+    "event": "stopping",
+    "reason": "sidecar pressure stop",
+    "disk_free_gib": {
+      "/mnt/world7": 638.67
+    },
+    "available_ram_mib": 70709,
+    "free_swap_mib": 36926,
+    "swapout_pages": 123397436,
+    "memory_full_avg10": 3.02,
+    "io_full_avg10": 7.14,
+    "free_vram_mib": {
+      "0000:03:00.0": 26402,
+      "0000:18:00.0": 31739
+    }
+  },
+  "budget": "One CPU-only UD-Q8_K_XL exact-map carrier, authoritative input, no imatrix, dry-run verified. BF16 Engram external by construction. 128 MiB slabs, 180 GiB disk floor, 32 GiB host availability floor, 2% memory and 5% I/O full pressure stops. Output ceiling 43 GiB, 1200 seconds. No scoring, retries or discovery.",
+  "log_sha256": "691372417db87d8944d9cb2bfceb64e5b4df61047d8797984912d1d0246dabcb",
+  "resource_sha256": "388741fc13c12f29c281fa14dc734c78d74b903e9855d7c9baa6236cac7c49b8"
+}
