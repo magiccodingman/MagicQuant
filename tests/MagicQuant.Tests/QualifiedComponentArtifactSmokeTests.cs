@@ -147,6 +147,21 @@ public sealed class QualifiedComponentArtifactSmokeTests
                 var resourceReceipt = SourcePreservationResourceReceipt.FromMeasurement(benchmark, immutableFootprint);
                 Assert.True(resourceReceipt.Matches(benchmark));
                 Assert.False((resourceReceipt with { PreservedComponentBytes = resourceReceipt.PreservedComponentBytes + 1 }).Matches(benchmark));
+                var equivalentEvidence = new BenchmarkEvidenceManifest
+                {
+                    ModelSha256 = benchmarkEvidence.ModelSha256,
+                    NativeSourceSha256 = sourceHash,
+                    EquivalentSourceEvidenceHash = benchmarkEvidence.IdentityHash
+                };
+                equivalentEvidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(equivalentEvidence);
+                var equivalent = new BenchmarkResult
+                {
+                    Evidence = equivalentEvidence,
+                    ModelSizeBytes = benchmark.ModelSizeBytes
+                };
+                Assert.True(resourceReceipt.ForEquivalentMeasurement(benchmark, equivalent).Matches(equivalent));
+                equivalentEvidence.EquivalentSourceEvidenceHash = new string('f', 64);
+                Assert.Throws<InvalidDataException>(() => resourceReceipt.ForEquivalentMeasurement(benchmark, equivalent));
                 benchmarkEvidence.ModelSha256 = new string('a', 64);
                 Assert.False(resourceReceipt.Matches(benchmark));
                 var immutable = await reader.ReadAsync(immutableOutput, root, protectedNames: [name]);

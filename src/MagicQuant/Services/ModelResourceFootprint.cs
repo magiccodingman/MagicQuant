@@ -81,6 +81,35 @@ internal sealed record SourcePreservationResourceReceipt(
         return receipt;
     }
 
+    internal static async Task<SourcePreservationResourceReceipt?> TryReadAsync(
+        string benchmarkDirectory, MQ.DB.Models.BenchmarkResult benchmark, CancellationToken ct)
+    {
+        try
+        {
+            string path = Path.Combine(benchmarkDirectory, FileName);
+            if (!File.Exists(path))
+                return null;
+            var receipt = System.Text.Json.JsonSerializer.Deserialize<SourcePreservationResourceReceipt>(
+                await File.ReadAllTextAsync(path, ct));
+            return receipt?.Matches(benchmark) == true ? receipt : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    internal SourcePreservationResourceReceipt ForEquivalentMeasurement(
+        MQ.DB.Models.BenchmarkResult source, MQ.DB.Models.BenchmarkResult equivalent)
+    {
+        if (!Matches(source) || equivalent.Evidence?.EquivalentSourceEvidenceHash != EvidenceIdentity)
+            throw new InvalidDataException("The equivalent benchmark does not identify the preserved source measurement.");
+        var rebound = this with { EvidenceIdentity = equivalent.Evidence.IdentityHash };
+        if (!rebound.Matches(equivalent))
+            throw new InvalidDataException("An equivalent benchmark cannot change the measured preserved artifact or footprint.");
+        return rebound;
+    }
+
     internal bool Matches(MQ.DB.Models.BenchmarkResult benchmark) =>
         SchemaVersion == 1 && ArtifactSha256 is { Length: 64 } && ArtifactSha256.All(Uri.IsHexDigit) &&
         benchmark.Evidence is { } evidence && EvidenceIdentity == evidence.IdentityHash &&

@@ -3336,9 +3336,24 @@ public class QuantizationService
         duplicateEvidence.ModelSha256 = sourceEvidence.ModelSha256;
         duplicateEvidence.EquivalentSourceEvidenceHash = sourceEvidence.IdentityHash;
         duplicateEvidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(duplicateEvidence);
+        SourcePreservationResourceReceipt? duplicateResource = null;
+        if (Config.FreezeTensorNames.Length > 0 &&
+            await SourcePreservationResourceReceipt.TryReadAsync(sourceDir, sourceResult, ct) is { } sourceResource)
+        {
+            var equivalentResult = new BenchmarkResult
+            {
+                Evidence = duplicateEvidence,
+                ModelSizeBytes = sourceResult.ModelSizeBytes
+            };
+            duplicateResource = sourceResource.ForEquivalentMeasurement(sourceResult, equivalentResult);
+        }
+
         sourceResult.Evidence = duplicateEvidence;
         await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(duplicateDir, ct);
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(duplicateDir, "bench_metrics.json"), sourceResult, ct);
+        if (duplicateResource != null)
+            await BenchmarkEvidenceService.AtomicWriteAsync(
+                Path.Combine(duplicateDir, SourcePreservationResourceReceipt.FileName), duplicateResource, ct);
 
         var clonedBenchmark = new AiBenchmark
         {
