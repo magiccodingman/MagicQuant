@@ -4,9 +4,9 @@
   "reference_sha256": "e9704e9a01f2b4ca200c00128ba5696b3e2a4755515635ab05c1910cea2079b8",
   "reference_bytes": 189225980,
   "reference_coordinate_parity": true,
-  "physical_evaluations_started": 1,
+  "physical_evaluations_started": 2,
   "reference_completed": true,
-  "score_requests_started": 0,
+  "score_requests_started": 1,
   "q8_status": "deferred",
   "startup_refusals": [
     {
@@ -21,5 +21,28 @@
       "reason": "No continuous startup window within 120 seconds",
       "log_sha256": "d53f6f86a47432960174e8d0e770101fc35138b05020345fcb538ec0c2faa1ba"
     }
-  ]
+  ],
+  "self_replay_stop": {
+    "exit_code": 75,
+    "completed_chunks": 0,
+    "stop": {
+      "time": "2026-12-05T00:30:24.543178+00:00",
+      "event": "stopping",
+      "reason": "retry pressure stop",
+      "disk_free_gib": {
+        "/mnt/world7": 650.2
+      },
+      "available_ram_mib": 69884,
+      "free_swap_mib": 34071,
+      "swapout_pages": 123351153,
+      "memory_full_avg10": 2.43,
+      "io_full_avg10": 0.51,
+      "free_vram_mib": {
+        "0000:03:00.0": 17918,
+        "0000:18:00.0": 9332
+      }
+    },
+    "log_sha256": "756c8bbc1ca808f93e5c75f94640f226216a53bce1cee64155c960bc3836232c",
+    "resources_sha256": "cba3732641aeafc2311d3306f744b547efd07d336dde014411f451533121bec0"
+  }
 }
