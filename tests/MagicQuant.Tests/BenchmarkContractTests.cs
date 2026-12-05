@@ -6,6 +6,16 @@ namespace MagicQuant.Tests;
 public sealed class BenchmarkContractTests
 {
     [Fact]
+    public async Task Paced_digest_preserves_sha256_across_read_chunks()
+    {
+        byte[] bytes = new byte[2 * 1024 * 1024 + 13];
+        new Random(19).NextBytes(bytes);
+        using var source = new MemoryStream(bytes);
+        byte[] actual = await BenchmarkEvidenceService.HashWithReadLimitAsync(source, 1024, CancellationToken.None);
+        Assert.Equal(System.Security.Cryptography.SHA256.HashData(bytes), actual);
+    }
+
+    [Fact]
     public void Bounded_perplexity_passes_the_physical_chunk_limit()
     {
         var command = BenchmarkCommands.Perplexity("ppl", "model", "corpus", true, 6, "",

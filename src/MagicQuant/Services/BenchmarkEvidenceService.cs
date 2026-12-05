@@ -58,7 +58,10 @@ public static class BenchmarkEvidenceService
         {
             await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read,
                 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            var hash = await SHA256.HashDataAsync(stream, ct);
+            int? readLimit = Config.Current.QualifiedRehearsal?.MaximumHashReadMibPerSecond;
+            var hash = readLimit is int limit && before.Length >= 1024L * 1024 * 1024
+                ? await HashWithReadLimitAsync(stream, limit, ct)
+                : await SHA256.HashDataAsync(stream, ct);
             var after = new FileInfo(fullPath);
             if (!after.Exists || after.Length != before.Length || after.LastWriteTimeUtc != before.LastWriteTimeUtc)
                 throw new IOException($"Evidence input changed while hashing: {fullPath}");
@@ -66,6 +69,25 @@ public static class BenchmarkEvidenceService
         })).Value;
         try { return await task.WaitAsync(ct); }
         catch { FileHashes.TryRemove(stamp, out _); throw; }
+    }
+
+    internal static async Task<byte[]> HashWithReadLimitAsync(Stream stream, int mibPerSecond, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(mibPerSecond);
+        double bytesPerSecond = mibPerSecond * (1024d * 1024);
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = new byte[1024 * 1024];
+        int read;
+        while ((read = await stream.ReadAsync(buffer, ct)) != 0)
+        {
+            hasher.AppendData(buffer, 0, read);
+            double delaySeconds = read / bytesPerSecond - stopwatch.Elapsed.TotalSeconds;
+            if (delaySeconds > 0)
+                await Task.Delay(TimeSpan.FromSeconds(delaySeconds), ct);
+            stopwatch.Restart();
+        }
+        return hasher.GetHashAndReset();
     }
 
     internal static string HashJson<T>(T value) => Convert.ToHexString(
