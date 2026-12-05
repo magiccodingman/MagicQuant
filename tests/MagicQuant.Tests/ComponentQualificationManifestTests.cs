@@ -402,6 +402,20 @@ public sealed class ComponentQualificationManifestTests
             string current = await Record("c-current", BaselineQuants.Q8_0, 120, 0.1, 12, referencePpl: 2);
             string external = await Record("d-external", BaselineQuants.Q8_0, 116, 0.15, 12, external: true);
             _ = await Record("e-different-component", BaselineQuants.Q4_0, 90, 0.0001, 12, payload: new('f', 64));
+            var (externalReceipt, externalMetrics) = await QualifiedRehearsalArchive.ReadAsync(external, CancellationToken.None);
+            Task<(string Directory, BenchmarkResult Result)?> Reuse(int layers, long ceiling, string? imatrix)
+                => QualifiedRehearsalArchive.FindReusableAsync(root, objective, externalReceipt.PayloadIdentity,
+                    externalReceipt.ConfigKey, externalReceipt.OriginalRecipeHash, imatrix, layers, ceiling,
+                    identity =>
+                    {
+                        Assert.Equal(externalReceipt.NormalizedRecipeIdentity, identity);
+                        return Task.FromResult(externalMetrics.Evidence!);
+                    }, CancellationToken.None);
+            Assert.Equal(external, (await Reuse(12, 116, null))?.Directory);
+            Assert.Null(await Reuse(11, 116, null));
+            Assert.Null(await Reuse(12, 115, null));
+            Assert.Null(await Reuse(12, 116, new string('f', 64)));
+
             await QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None);
             using var json = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(current, "qualified-frontier.json")));
             Assert.Equal(3, json.RootElement.GetProperty("ComparableMeasurements").GetInt32());

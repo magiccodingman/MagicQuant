@@ -34,6 +34,7 @@ public sealed class RuntimeDiscoveryConfig
 
 public sealed class RuntimeQualifiedRehearsalConfig
 {
+    public bool ReuseCompatibleMeasurement { get; set; }
     public string? RestoreGroup { get; set; }
     public string? ExternalRecipePath { get; set; }
     public string? ExternalRecipeCarrier { get; set; }

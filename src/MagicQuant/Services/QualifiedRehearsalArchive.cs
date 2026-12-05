@@ -29,6 +29,40 @@ internal static class QualifiedRehearsalArchive
     internal const string GeneralLogFile = "perplexity_general.log";
     internal const string MetricsFile = "bench_metrics.json";
 
+    internal static async Task<(string Directory, BenchmarkResult Result)?> FindReusableAsync(
+        string root, DiscoveryResourceObjective objective, string payloadIdentity, string configKey,
+        string? originalRecipeHash, string? imatrixIdentity, int offloadLayers, long serializedCeiling,
+        Func<string?, Task<BenchmarkEvidenceManifest>> createExpectedEvidence, CancellationToken ct)
+    {
+        if (!Directory.Exists(root))
+            return null;
+
+        var directories = Directory.EnumerateDirectories(root)
+            .Where(directory => File.Exists(Path.Combine(directory, ReceiptFile)))
+            .OrderByDescending(directory => File.GetLastWriteTimeUtc(Path.Combine(directory, ReceiptFile)))
+            .ThenBy(directory => directory, StringComparer.Ordinal);
+        foreach (string directory in directories)
+        {
+            ct.ThrowIfCancellationRequested();
+            var (receipt, result) = await ReadAsync(directory, ct);
+            if (receipt.ObjectiveIdentity != objective.Identity || receipt.PayloadIdentity != payloadIdentity ||
+                receipt.ConfigKey != configKey || receipt.OriginalRecipeHash != originalRecipeHash ||
+                receipt.AppliedImatrixSha256 != imatrixIdentity || receipt.SerializedBytes > serializedCeiling ||
+                receipt.PlacementReceiptSha256 == null || result.LlamaBench?.Ngl != offloadLayers)
+                continue;
+
+            var expected = await createExpectedEvidence(receipt.NormalizedRecipeIdentity);
+            var evidence = result.Evidence!;
+            if (!BenchmarkEvidenceService.IsCompatible(evidence, expected))
+                continue;
+
+            new MeasuredDiscoveryFootprints(objective).AddRetained(evidence, receipt, payloadIdentity);
+            return (directory, result);
+        }
+
+        return null;
+    }
+
     internal static async Task WriteFrontierAsync(
         string currentDirectory, ComponentQualificationManifest qualification,
         DiscoveryResourceObjective objective, CancellationToken ct, double? maximumSmallGainPercent = null)

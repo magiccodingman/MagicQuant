@@ -30,7 +30,7 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
         HybridQuant quant, ComponentQualificationManifest qualification, string componentPath,
         string evidenceRoot, string corpusPath, string referenceLogitsDirectory,
         long maximumArtifactBytes, int tokenTarget, CancellationToken cancellationToken, ExternalComponentRecipe? donor = null,
-        long? maximumOptimizationBytes = null)
+        long? maximumOptimizationBytes = null, bool reuseCompatibleMeasurement = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tokenTarget);
         if (quant.BaseQuant.IsExternalRepositoryBaseline || quant.Tensors.Count > 1 ||
@@ -54,12 +54,31 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
             ["general"], tokenTarget, allowIndependentGpuTopology: false, ct: linked.Token,
             corpusOverrides: new Dictionary<string, string> { ["general"] = corpusPath }, qualifiedPayloadIdentity: payloadIdentity);
 
-        await BenchmarkService.ResolveQualifiedReferenceOffloadAsync(prerequisites, referenceLogitsDirectory, linked.Token);
+        int offloadLayers = await BenchmarkService.ResolveQualifiedReferenceOffloadAsync(
+            prerequisites, referenceLogitsDirectory, linked.Token);
         string? appliedImatrix = prerequisites.ImatrixApplied
             ? await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync(linked.Token)
             : null;
         if (prerequisites.ImatrixApplied && appliedImatrix == null)
             throw new InvalidDataException("Qualified construction requires the applied imatrix identity.");
+
+        if (reuseCompatibleMeasurement)
+        {
+            var reused = await QualifiedRehearsalArchive.FindReusableAsync(Path.GetDirectoryName(directory)!,
+                objective, payloadIdentity, TensorConfigIdentity.ToKey((TensorConfig)quant),
+                donor == null ? null : BenchmarkEvidenceService.HashJson(donor), appliedImatrix, offloadLayers, serializedCeiling,
+                identity => identity == null ? Task.FromResult(prerequisites) :
+                    BenchmarkEvidenceService.CreateAsync(quant, string.Empty, directory, referenceLogitsDirectory,
+                        ["general"], tokenTarget, allowIndependentGpuTopology: false, ct: linked.Token,
+                        corpusOverrides: new Dictionary<string, string> { ["general"] = corpusPath },
+                        qualifiedPayloadIdentity: payloadIdentity, normalizedRecipeIdentity: identity), linked.Token);
+            if (reused is { } retained)
+            {
+                await QualifiedRehearsalArchive.WriteFrontierAsync(retained.Directory, qualification, objective, linked.Token);
+                Console.WriteLine($"Reused qualified rehearsal evidence from {retained.Directory}");
+                return retained.Result;
+            }
+        }
 
         var (lease, footprint, recipe) = await quantizer.BuildQualifiedRehearsalLeaseAsync(
             quant, componentPath, qualification, serializedCeiling, donor, linked.Token);

@@ -191,7 +191,8 @@ public class QuantizationPipeline : ICommand
             await new QualifiedCandidateSampleService(quantizationService, benchmarkService).RunAsync(
                 candidate, qualification, rehearsal.ComponentGgufPath,
                 Cache.OutputDirectory!, rehearsal.CorpusPath, rehearsal.ReferenceLogitsDirectory,
-                rehearsal.MaximumArtifactBytes, rehearsal.TokenTarget, ct, donor, rehearsal.MaximumOptimizationBytes);
+                rehearsal.MaximumArtifactBytes, rehearsal.TokenTarget, ct, donor, rehearsal.MaximumOptimizationBytes,
+                rehearsal.ReuseCompatibleMeasurement);
             AnsiConsole.WriteLine("Qualified rehearsal completed one measured candidate.");
             return;
         }
