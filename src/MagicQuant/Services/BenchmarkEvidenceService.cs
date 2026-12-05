@@ -62,12 +62,21 @@ public static class BenchmarkEvidenceService
             stamp += $"|{identityStamp}";
         var task = FileHashes.GetOrAdd(stamp, _ => new Lazy<Task<string>>(async () =>
         {
-            await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read,
-                1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
             int? readLimit = Config.Current.QualifiedRehearsal?.MaximumHashReadMibPerSecond;
-            var hash = readLimit is int limit && before.Length >= 1024L * 1024 * 1024
-                ? await HashWithReadLimitAsync(stream, limit, ct)
-                : await SHA256.HashDataAsync(stream, ct);
+            byte[] hash;
+            if (identityStamp != null && Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true)
+            {
+                hash = await HashDirectAsync(fullPath, before.Length,
+                    readLimit ?? throw new InvalidOperationException("Direct source hashing requires a read limit."), ct);
+            }
+            else
+            {
+                await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                hash = readLimit is int limit && before.Length >= 1024L * 1024 * 1024
+                    ? await HashWithReadLimitAsync(stream, limit, ct)
+                    : await SHA256.HashDataAsync(stream, ct);
+            }
             var after = new FileInfo(fullPath);
             if (!after.Exists || after.Length != before.Length || after.LastWriteTimeUtc != before.LastWriteTimeUtc)
                 throw new IOException($"Evidence input changed while hashing: {fullPath}");
@@ -88,7 +97,7 @@ public static class BenchmarkEvidenceService
         string? stamp = await ReadLinuxFileStampAsync(path, ct);
         if (stamp == null)
         {
-            if (requireReceipt)
+            if (requireReceipt || Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true)
                 throw new IOException("Unable to identify the local source file for a retained digest.");
             return await HashFileAsync(path, ct);
         }
@@ -146,7 +155,52 @@ public static class BenchmarkEvidenceService
         }
     }
 
-    internal static async Task<byte[]> HashWithReadLimitAsync(Stream stream, int mibPerSecond, CancellationToken ct)
+    internal static async Task<byte[]> HashDirectAsync(string path, long expectedLength, int mibPerSecond, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var start = new System.Diagnostics.ProcessStartInfo("dd")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+        foreach (string argument in new[] { $"if={Path.GetFullPath(path)}", "iflag=direct", "bs=1M", "status=none" })
+            start.ArgumentList.Add(argument);
+
+        using var process = System.Diagnostics.Process.Start(start)
+            ?? throw new IOException("Unable to start the direct file reader.");
+        using var cancel = ct.Register(() =>
+        {
+            try { process.Kill(); }
+            catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }
+        });
+        var stderr = process.StandardError.ReadToEndAsync(ct);
+        try
+        {
+            var (digest, bytesRead) = await HashPacedStreamAsync(process.StandardOutput.BaseStream, mibPerSecond, ct);
+            await process.WaitForExitAsync(ct);
+            string diagnostics = await stderr;
+            if (process.ExitCode != 0 || bytesRead != expectedLength)
+                throw new IOException($"Direct file read failed or had unexpected length ({bytesRead} of {expectedLength} bytes). {diagnostics.Trim()}");
+            return digest;
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                try { process.Kill(); }
+                catch (InvalidOperationException) { }
+                await process.WaitForExitAsync();
+            }
+        }
+    }
+
+    internal static async Task<byte[]> HashWithReadLimitAsync(Stream stream, int mibPerSecond, CancellationToken ct) =>
+        (await HashPacedStreamAsync(stream, mibPerSecond, ct)).Digest;
+
+    private static async Task<(byte[] Digest, long BytesRead)> HashPacedStreamAsync(
+        Stream stream, int mibPerSecond, CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(mibPerSecond);
         double bytesPerSecond = mibPerSecond * (1024d * 1024);
@@ -154,15 +208,17 @@ public static class BenchmarkEvidenceService
         using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = new byte[1024 * 1024];
         int read;
-        while ((read = await stream.ReadAsync(buffer, ct)) != 0)
+        long bytesRead = 0;
+        while ((read = await stream.ReadAtLeastAsync(buffer, buffer.Length, false, ct)) != 0)
         {
+            bytesRead += read;
             hasher.AppendData(buffer, 0, read);
             double delaySeconds = read / bytesPerSecond - stopwatch.Elapsed.TotalSeconds;
             if (delaySeconds > 0)
                 await Task.Delay(TimeSpan.FromSeconds(delaySeconds), ct);
             stopwatch.Restart();
         }
-        return hasher.GetHashAndReset();
+        return (hasher.GetHashAndReset(), bytesRead);
     }
 
     internal static string HashJson<T>(T value) => Convert.ToHexString(

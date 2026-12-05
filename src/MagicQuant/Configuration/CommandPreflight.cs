@@ -39,6 +39,10 @@ public static class CommandPreflight
                 throw new InvalidOperationException("qualified_rehearsal requires a positive artifact byte budget and token target.");
             if (rehearsal.MaximumHashReadMibPerSecond is <= 0)
                 throw new InvalidOperationException("maximum_hash_read_mib_per_second must be positive.");
+            if (rehearsal.UseDirectAuthoritativeHashReads &&
+                (!OperatingSystem.IsLinux() || !rehearsal.RetainAuthoritativeDigest ||
+                 rehearsal.MaximumHashReadMibPerSecond is not > 0))
+                throw new InvalidOperationException("Direct source hashing requires Linux, a retained digest and an explicit positive read limit.");
             if (rehearsal.PrepareAuthoritativeDigestOnly &&
                 (!OperatingSystem.IsLinux() || !rehearsal.RetainAuthoritativeDigest || !rehearsal.PrepareReferenceOnly))
                 throw new InvalidOperationException("Digest-only preparation requires Linux and retained digest mode on a reference-only profile.");

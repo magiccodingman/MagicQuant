@@ -6,6 +6,27 @@ namespace MagicQuant.Tests;
 public sealed class BenchmarkContractTests
 {
     [Fact]
+    public async Task Direct_digest_checks_full_length_and_handles_unaligned_eof()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            string path = Path.Combine(directory.FullName, "model.gguf");
+            byte[] bytes = new byte[2 * 1024 * 1024 + 13];
+            new Random(24).NextBytes(bytes);
+            await File.WriteAllBytesAsync(path, bytes);
+            Assert.Equal(System.Security.Cryptography.SHA256.HashData(bytes),
+                await BenchmarkEvidenceService.HashDirectAsync(path, bytes.Length, 1024, default));
+            await Assert.ThrowsAsync<IOException>(() =>
+                BenchmarkEvidenceService.HashDirectAsync(path, bytes.Length + 1, 1024, default));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
     public async Task Retained_authoritative_digest_rejects_same_size_change_with_restored_mtime()
     {
         if (!OperatingSystem.IsLinux())
