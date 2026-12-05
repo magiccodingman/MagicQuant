@@ -51,6 +51,11 @@ public static class BenchmarkEvidenceService
     public static Task<string> HashFileAsync(string path, CancellationToken ct = default) =>
         HashFileWithStampAsync(path, null, ct);
 
+    internal static Task<string> HashConfiguredAuthoritativeSourceAsync(string path, CancellationToken ct) =>
+        Config.Current.QualifiedRehearsal?.RetainAuthoritativeDigest == true && Cache.OutputDirectory is string output
+            ? HashAuthoritativeWithReceiptAsync(path, Path.Combine(output, AuthoritativeDigestReceiptFileName), ct)
+            : HashFileAsync(path, ct);
+
     private static async Task<string> HashFileWithStampAsync(string path, string? identityStamp, CancellationToken ct)
     {
         string fullPath = Path.GetFullPath(path);
@@ -405,10 +410,7 @@ public static class BenchmarkEvidenceService
         if (tokenTarget <= 0) throw new ArgumentOutOfRangeException(nameof(tokenTarget));
         var paths = new ModelArtifactPathService();
         string nativePath = paths.GetNativeBaseGgufPath();
-        string nativeHash = Config.Current.QualifiedRehearsal?.RetainAuthoritativeDigest == true &&
-                            Cache.OutputDirectory is string output
-            ? await HashAuthoritativeWithReceiptAsync(nativePath, Path.Combine(output, AuthoritativeDigestReceiptFileName), ct)
-            : await HashFileAsync(nativePath, ct);
+        string nativeHash = await HashConfiguredAuthoritativeSourceAsync(nativePath, ct);
         string evaluatorHash = await ToolchainHashAsync("llama-perplexity", ct);
         string plan = BenchmarkService.CurrentExecutionPlanFingerprint();
         string executionPolicyHash = SelectRecordedExecutionPolicy(

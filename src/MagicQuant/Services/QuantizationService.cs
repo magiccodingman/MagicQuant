@@ -1521,7 +1521,7 @@ public class QuantizationService
                 throw new IOException("A component artifact or qualification receipt already exists at the destination.");
 
             string nativePath = await EnsureBaseModelFileAsync();
-            string nativeHash = await BenchmarkEvidenceService.HashFileAsync(nativePath, ct);
+            string nativeHash = await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(nativePath, ct);
             if (!string.Equals(nativeHash, qualification.AuthoritativeSourceSha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Qualified component belongs to another authoritative checkpoint.");
 
