@@ -259,7 +259,8 @@ internal static class QualifiedRehearsalArchive
         var l = left.Evidence!;
         var r = right.Evidence!;
         return l.CompareLogits && r.CompareLogits && !l.SaveLogits && !r.SaveLogits &&
-               l.NativeSourceSha256 == r.NativeSourceSha256 && l.EvaluatorHash == r.EvaluatorHash &&
+               l.NativeSourceSha256 == r.NativeSourceSha256 && l.QualifiedPayloadIdentity == r.QualifiedPayloadIdentity &&
+               l.EvaluatorHash == r.EvaluatorHash &&
                l.ExecutionPolicyHash == r.ExecutionPolicyHash && l.TokenTarget == r.TokenTarget &&
                !l.AllowIndependentGpuTopology && !r.AllowIndependentGpuTopology && l.ImatrixApplied == r.ImatrixApplied &&
                left.LlamaBench?.Ngl is int leftNgl && leftNgl == right.LlamaBench?.Ngl &&

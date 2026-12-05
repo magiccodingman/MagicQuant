@@ -241,14 +241,15 @@ public sealed class ComponentQualificationManifestTests
         {
             var qualification = Create();
             var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
-            async Task<string> Record(string name, BaselineQuants carrier, ulong bytes, double kld, int ngl, bool external = false, string? restoreGroup = null)
+            async Task<string> Record(string name, BaselineQuants carrier, ulong bytes, double kld, int ngl,
+                bool external = false, string? restoreGroup = null, string? payload = null)
             {
                 string directory = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
                 var evidence = new BenchmarkEvidenceManifest
                 {
                     ModelSha256 = new(name[0], 64), RecipeHash = new('a', 64),
                     NativeSourceSha256 = NativeHash, EvaluatorHash = "evaluator", ExecutionPolicyHash = "route",
-                    QualifiedPayloadIdentity = QualifiedCloneRequest.Identity(qualification),
+                    QualifiedPayloadIdentity = payload ?? QualifiedCloneRequest.Identity(qualification),
                     TokenTarget = 256, CompareLogits = true,
                     Domains = new()
                     {
@@ -304,7 +305,7 @@ public sealed class ComponentQualificationManifestTests
                     placementHash = await BenchmarkEvidenceService.HashFileAsync(path);
                 }
                 var receipt = new QualifiedSampleReceipt(1, Guid.NewGuid(), objective.Identity,
-                    QualifiedCloneRequest.Identity(qualification), evidence.IdentityHash, evidence.ModelSha256,
+                    evidence.QualifiedPayloadIdentity!, evidence.IdentityHash, evidence.ModelSha256,
                     await BenchmarkEvidenceService.HashFileAsync(metrics), carrier.Names[0],
                     TensorConfigIdentity.ToKey((TensorConfig)candidate), null,
                     (long)bytes, 34, (long)bytes - 34, null, null, normalizedIdentity, originalRecipeHash, restoreGroup, restoreGroup == null ? null : "BF16", placementHash);
@@ -316,6 +317,7 @@ public sealed class ComponentQualificationManifestTests
             _ = await Record("b-different-route", BaselineQuants.Q8_0, 90, 0.0001, 11);
             string current = await Record("c-current", BaselineQuants.Q8_0, 120, 0.1, 12);
             string external = await Record("d-external", BaselineQuants.Q8_0, 116, 0.15, 12, external: true);
+            _ = await Record("e-different-component", BaselineQuants.Q4_0, 90, 0.0001, 12, payload: new('f', 64));
             await QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None);
             using var json = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(current, "qualified-frontier.json")));
             Assert.Equal(3, json.RootElement.GetProperty("ComparableMeasurements").GetInt32());
