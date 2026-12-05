@@ -7,5 +7,32 @@
   "test_launched": false,
   "gguf_bytes_written": 0,
   "log_sha256": "7650d1f4382fd1b7cace31d8ba8cbd58289ae498855c67fa0c85fa45a9032aa5",
-  "budget": "One existing 1B Gemma checkpoint conversion and one qualified construction fixture, CPU-only. One serial scope, 125% CPU, 6 GiB memory and zero scope swap, 8 minutes, 180 GiB world7 disk floor. Source also acts as the BF16 component donor; its normalized eligibility is synthetic. No calibration or inference. Remove rebuilt weights after recording test evidence."
+  "budget": "One existing 1B Gemma checkpoint conversion and one qualified construction fixture, CPU-only. One serial scope, 125% CPU, 6 GiB memory and zero scope swap, 8 minutes, 180 GiB world7 disk floor. Source also acts as the BF16 component donor; its normalized eligibility is synthetic. No calibration or inference. Remove rebuilt weights after recording test evidence.",
+  "guarded_retry": {
+    "head": "732757b62d69c008a6e52c52670e027e5cdede06",
+    "exit_code": 75,
+    "conversion_started": true,
+    "test_started": false,
+    "partial_bytes_reclaimed": 1415934752,
+    "stop": {
+      "time": "2026-12-05T01:01:52.062013+00:00",
+      "event": "stopping",
+      "reason": "sidecar pressure stop",
+      "disk_free_gib": {
+        "/mnt/world7": 648.85
+      },
+      "available_ram_mib": 68167,
+      "free_swap_mib": 40276,
+      "swapout_pages": 123422161,
+      "memory_full_avg10": 0.81,
+      "io_full_avg10": 6.38,
+      "free_vram_mib": {
+        "0000:03:00.0": 26318,
+        "0000:18:00.0": 31739
+      }
+    },
+    "resources_sha256": "9a01a217704fa3e0c2750915db9de1945c7ef549d792b9585cfb110358159e22",
+    "log_sha256": "0121ba78fbd511fac118ff320ff913341439680015e57f4eda8d2d691000357f",
+    "budget": "One CPU-only current-head Gemma fixture after one prior admission refusal with no physical test started. Continuous quiet admission window, 6 GiB RAM and no scope swap, 125% CPU, eight-minute timeout, 180 GiB disk floor. No inference. Remove rebuilt source and retain the test log."
+  }
 }
