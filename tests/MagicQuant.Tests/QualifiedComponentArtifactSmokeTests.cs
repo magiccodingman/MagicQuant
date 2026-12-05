@@ -1,3 +1,5 @@
+using System.Text.Json;
+using MagicQuant.Models;
 using MagicQuant.Configuration;
 using MagicQuant.Helpers;
 using MagicQuant.Services;
@@ -132,6 +134,34 @@ public sealed class QualifiedComponentArtifactSmokeTests
                 Assert.Equal(authoritative.ProtectedTensors[name], immutable.ProtectedTensors[name]);
                 Assert.Equal("Q4_0", immutable.TensorTypes["blk.0.attn_q.weight"]);
                 Assert.True(File.Exists(immutableOutput + ".quantize.log.preservation.json"));
+                var carrier = HybridQuant.CreatePureBaseline(BaselineQuants.Q4_0);
+                string manifestPath = await new CloneConfigManifestGenerationService(quantizer).GenerateAsync(root,
+                [
+                    new ExportedArtifactRecord
+                    {
+                        Snapshot = new() { Quant = carrier, Config = (TensorConfig)carrier, Kld = 0, Ppl = 1 },
+                        FileName = Path.GetFileName(immutableOutput),
+                        FullPath = immutableOutput,
+                        DisplayName = "Fixture Q4_0",
+                        ActualSizeBytes = (ulong)immutableFootprint.SerializedBytes,
+                        SourcePreservationFootprint = immutableFootprint
+                    }
+                ]);
+                var manifest = JsonSerializer.Deserialize<MagicQuantCloneManifest>(await File.ReadAllTextAsync(manifestPath));
+                var artifact = Assert.Single(manifest!.Artifacts);
+                Assert.Equal(immutableFootprint.ExcludedComponentBytes,
+                    artifact.SourcePreservationFootprint!.Value.GetProperty("ExcludedComponentBytes").GetInt64());
+                RepositoryCloneManifestService.VerifySourcePreservation(
+                    artifact.SourcePreservation!, sourceHash, Config.FreezeTensorNames);
+                string clone = Path.Combine(root, "reconstructed.gguf");
+                try
+                {
+                    await quantizer.BuildExportArtifactFromExactTensorMapAsync(artifact.TensorTypes, clone, artifact.BaseQuant);
+                    var rebuilt = await reader.ReadAsync(clone, root, protectedNames: [name]);
+                    Assert.Equal(immutable.ProtectedTensors[name], rebuilt.ProtectedTensors[name]);
+                    Assert.Equal(immutable.TensorTypes.OrderBy(x => x.Key), rebuilt.TensorTypes.OrderBy(x => x.Key));
+                }
+                finally { File.Delete(clone); }
             }
             finally
             {
