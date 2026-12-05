@@ -12,6 +12,9 @@ public sealed class BenchmarkContractTests
         Assert.Equal(6, BenchmarkService.ApplyOffloadCap(42, 6));
         Assert.Equal(4, BenchmarkService.ApplyOffloadCap(4, 6));
         Assert.Equal(0, BenchmarkService.ApplyOffloadCap(0, 6));
+        BenchmarkService.EnsureOffloadRequestWithinCap(6, 6);
+        BenchmarkService.EnsureOffloadRequestWithinCap(7, null);
+        Assert.Throws<InvalidOperationException>(() => BenchmarkService.EnsureOffloadRequestWithinCap(7, 6));
         Assert.Equal("policy", BenchmarkService.WithOffloadCapIdentity("policy", null));
         Assert.NotEqual(BenchmarkService.WithOffloadCapIdentity("policy", 6),
             BenchmarkService.WithOffloadCapIdentity("policy", 12));

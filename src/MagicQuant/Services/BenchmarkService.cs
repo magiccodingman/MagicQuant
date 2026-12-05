@@ -748,6 +748,9 @@ public class BenchmarkService
     {
         ct.ThrowIfCancellationRequested();
 
+        if (slot.UsesGpu)
+            EnsureOffloadRequestWithinCap(fixedNgl, Config.Current.Hardware.BenchmarkMaxOffloadLayers);
+
         string devices = slot.DeviceIndices.Length == 0
             ? "cpu"
             : string.Join("-", slot.DeviceIndices);
@@ -763,6 +766,10 @@ public class BenchmarkService
         stopwatch.Stop();
 
         if (!result.Success)
+            return new GpuProbeSample(fixedNgl, false, 0, stopwatch.Elapsed.TotalSeconds);
+
+        if (slot.UsesGpu && fixedNgl > 0 && Config.Current.Hardware.BenchmarkMaxOffloadLayers != null &&
+            BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
             return new GpuProbeSample(fixedNgl, false, 0, stopwatch.Elapsed.TotalSeconds);
 
         try
@@ -884,6 +891,14 @@ public class BenchmarkService
             independentProfile == null)
         {
             AnsiConsole.MarkupLine("[yellow]Execution-plan cache topology JSON was unreadable. Re-probing.[/]");
+            return null;
+        }
+
+        if (Config.Current.Hardware.BenchmarkMaxOffloadLayers is int cap &&
+            (new[] { maxOffloadNgl, row.StaticNgl, row.Q8StableNgl, row.NativeStableNgl }.Any(layers => layers > cap) ||
+             sharedProfile.Slots.Concat(independentProfile.Slots).Any(slot => slot.Q8StableNgl > cap)))
+        {
+            AnsiConsole.MarkupLine("[yellow]Execution-plan cache exceeds the configured offload ceiling.[/]");
             return null;
         }
 
@@ -1107,6 +1122,9 @@ public class BenchmarkService
         int fixedNgl,
         string probeRoot)
     {
+        if (slot.UsesGpu)
+            EnsureOffloadRequestWithinCap(fixedNgl, Config.Current.Hardware.BenchmarkMaxOffloadLayers);
+
         string logFile = Path.Combine(
             probeRoot,
             $"probe_llamabench_slot{slot.SlotId}_g{slot.DeviceCount}_ngl{fixedNgl}.md");
@@ -1137,6 +1155,9 @@ public class BenchmarkService
         string corpusPath,
         string probeRoot)
     {
+        if (slot.UsesGpu)
+            EnsureOffloadRequestWithinCap(fixedNgl, Config.Current.Hardware.BenchmarkMaxOffloadLayers);
+
         string logFile = Path.Combine(
             probeRoot,
             $"probe_ppl_general_slot{slot.SlotId}_g{slot.DeviceCount}_ngl{fixedNgl}.log");
@@ -1147,6 +1168,10 @@ public class BenchmarkService
         var result = await RunNativeCommandAsync(cmd, logFile, slot.BuildProcessEnv());
 
         if (!result.Success)
+            return false;
+
+        if (slot.UsesGpu && fixedNgl > 0 && Config.Current.Hardware.BenchmarkMaxOffloadLayers != null &&
+            BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
             return false;
 
         try
@@ -1269,6 +1294,12 @@ public class BenchmarkService
 
     internal static int ApplyOffloadCap(int proposedLayers, int? cap) =>
         Math.Max(0, Math.Min(proposedLayers, cap ?? int.MaxValue));
+
+    internal static void EnsureOffloadRequestWithinCap(int requestedLayers, int? cap)
+    {
+        if (cap is int ceiling && requestedLayers > ceiling)
+            throw new InvalidOperationException($"Requested {requestedLayers} GPU layers exceeds the configured {ceiling}-layer ceiling.");
+    }
 
     internal static string WithOffloadCapIdentity(string identity, int? cap) =>
         cap is int value ? $"{identity}|offload-cap:{value.ToString(CultureInfo.InvariantCulture)}" : identity;
@@ -2171,6 +2202,9 @@ public class BenchmarkService
         int fixedNgl,
         BenchmarkSlot slot)
     {
+        if (slot.UsesGpu)
+            EnsureOffloadRequestWithinCap(fixedNgl, Config.Current.Hardware.BenchmarkMaxOffloadLayers);
+
         string logFile = Path.Combine(benchDir, "llamabench.md");
 
         var cmd = BenchmarkCommands.Bench(_bins.Bench, modelPath, slot.UsesGpu,
@@ -2207,6 +2241,10 @@ public class BenchmarkService
         string? klLogitsDir,
         bool saveLogits)
     {
+        int? cap = Config.Current.Hardware.BenchmarkMaxOffloadLayers;
+        if (slot.UsesGpu)
+            EnsureOffloadRequestWithinCap(fixedNgl, cap);
+
         string logFile = Path.Combine(benchDir, $"perplexity_{domain}.log");
 
         string? logitsPath = null;
@@ -2238,6 +2276,10 @@ public class BenchmarkService
             slot: slot,
             attempts: 2,
             requirePplMarker: true);
+
+        if (slot.UsesGpu && fixedNgl > 0 && cap != null &&
+            BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
+            throw new InvalidDataException("The loader did not confirm the requested capped GPU offload route.");
 
         bool allowMissingKld = !expectKld;
         var parsed = BenchmarkLogParser.ParsePerplexity(logFile, allowMissingKld);
