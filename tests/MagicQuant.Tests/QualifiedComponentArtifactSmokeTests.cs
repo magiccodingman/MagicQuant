@@ -99,6 +99,7 @@ public sealed class QualifiedComponentArtifactSmokeTests
             Assert.True(File.Exists(normalizedLease.PrimaryLogPath));
 
             var restored = QualifiedCandidateSampleService.CreateCandidate(BaselineQuants.Q8_0, "attn_q", "BF16");
+            restored.SetExactOverride(TReg.AttnKV, TensorWeightScheme.BF16);
             var (lease, candidateFootprint, _) = await quantizer.BuildQualifiedRehearsalLeaseAsync(
                 restored, donorPath, qualification, 2L * 1024 * 1024 * 1024, donor: null, CancellationToken.None);
             await using (lease)
@@ -110,6 +111,8 @@ public sealed class QualifiedComponentArtifactSmokeTests
                     .Where(pair => pair.Key.EndsWith(".attn_q.weight", StringComparison.Ordinal)).ToArray();
                 Assert.NotEmpty(restoredTensors);
                 Assert.All(restoredTensors, pair => Assert.Equal("BF16", pair.Value));
+                Assert.Equal("BF16", candidateMetadata.TensorTypes["blk.0.attn_k.weight"]);
+                Assert.Equal("BF16", candidateMetadata.TensorTypes["blk.0.attn_v.weight"]);
                 Assert.Equal(tensor.ByteCount, candidateFootprint.ExcludedComponentBytes);
                 Assert.Equal(new FileInfo(lease.GgufPath).Length, candidateFootprint.SerializedBytes);
                 Assert.True(File.Exists(lease.GgufPath + ".qualification.json"));

@@ -1437,7 +1437,8 @@ public class QuantizationService
             (source, staging, directory, token) => RunLlamaQuantizeAsync(
                 source, staging, carrier, learnedOverrides, logPath: logPath ?? Path.GetFullPath(outputPath) + ".quantize.log",
                 metadataWorkingDirectory: directory, ct: token, qualifiedTensors: payload.Tensors),
-            exactTensorTypes: null, ct, restoredGroup: quant.Tensors.SingleOrDefault()?.TGroup.Name, maximumArtifactBytes);
+            exactTensorTypes: null, ct, restoredGroups: quant.Tensors.Select(tensor => tensor.TGroup.Name).ToHashSet(StringComparer.Ordinal),
+            maximumArtifactBytes);
     }
 
     internal async Task<(ScratchArtifactLease Lease, ModelResourceFootprint Footprint, NormalizedComponentRecipe? Recipe)>
@@ -1489,7 +1490,7 @@ public class QuantizationService
     private async Task<ModelResourceFootprint> BuildWithQualifiedPayloadAsync(
         string outputPath, string componentPath, ComponentQualificationManifest qualification,
         Func<string, string, string, CancellationToken, Task<QuantizationExecutionReport>> construct,
-        IReadOnlyDictionary<string, string>? exactTensorTypes, CancellationToken ct, string? restoredGroup = null,
+        IReadOnlyDictionary<string, string>? exactTensorTypes, CancellationToken ct, IReadOnlySet<string>? restoredGroups = null,
         long? maximumArtifactBytes = null)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
@@ -1534,8 +1535,8 @@ public class QuantizationService
                 ? await MonitorQualifiedOutputAsync(stagingPath, ceiling,
                     token => construct(nativePath, stagingPath, directory, token), ct)
                 : await construct(nativePath, stagingPath, directory, ct);
-            if (restoredGroup != null)
-                exactTensorTypes = construction.ResolvedOverrides.Where(item => item.GroupName == restoredGroup)
+            if (restoredGroups is { Count: > 0 })
+                exactTensorTypes = construction.ResolvedOverrides.Where(item => restoredGroups.Contains(item.GroupName))
                     .ToDictionary(item => item.TensorName, item => item.SchemeName, StringComparer.Ordinal);
 
             var staging = await _ggufMetadataReader.ReadAsync(stagingPath, directory, ct, protectedNames: names);
