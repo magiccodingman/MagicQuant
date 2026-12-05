@@ -1,0 +1,20 @@
+{
+  "source_revision": "d6f8ff2",
+  "tensor": "per_layer_token_embd.weight",
+  "fingerprint": {
+    "Scheme": "BF16",
+    "Shape": "128,160003584",
+    "ByteCount": 40960917504,
+    "Sha256": "e777baa9cd999d82c13ff4abefdf3ba2fe50be385ede6b959313bf99526536bd"
+  },
+  "absolute_offset": 1084781504,
+  "budget": "One read-only source receipt request. 40,960,917,504 payload bytes, 64 MiB/s, projected 611 seconds, 900-second deadline. 4 GiB scope cap, no GPU, no candidate, no new model artifact, original global pressure guard.",
+  "started_utc": "2026-12-05T06:56:49.056310+00:00",
+  "finished_utc": "2026-12-05T07:07:12.089239+00:00",
+  "exit_code": 0,
+  "peak_scope_ram_bytes": 878903296,
+  "peak_scope_swap_bytes": 0,
+  "gpu_requests": 0,
+  "candidate_requests": 0,
+  "retained_source_receipt_matches": true
+}
