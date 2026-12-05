@@ -20,6 +20,35 @@ The following observations supersede the initial source audit where they disagre
 
 A measured Qwen4 rehearsal should start with a confirmed payload, a compatible native reference receipt and calibration policy, then exercise verified construction and restart before enabling broader selection. The bounded `qualified_rehearsal` path stops after one candidate. It does not establish the production discovery lifecycle. Keep the existing historical campaign checkpoint and its original objective identifiable until the owner reviews the remaining gates.
 
+## Publication gate check at the Qwen4 pressure stop
+
+The Release suite at implementation revision `8acdfbc` passed 308 tests and skipped four. Draft PR #22 remained open. The workstation reinstated no reference after the guarded I/O stop. Keep the full campaign at owner review.
+
+| Gate | Disposition | Evidence and publication impact |
+| --- | --- | --- |
+| 1. Strict Engram fidelity | Inconclusive | Development data show Q8 tail damage in the aggressive trunk. Independent confirmation remains open. Blocks selection. |
+| 2. Cross-context confirmation | Inconclusive | Matched development contexts exist. Held-out and practical confirmation remain open. Blocks selection. |
+| 3. Exact component preservation | Inconclusive for Qwen4 | Exact construction and export fixtures cover byte parity. The Qwen4 publication path lacks a completed normalized export. |
+| 4. Source-immutable protection | Passed in regression scope | Existing protection, exact-name preservation and rejection of ownership conflicts are covered by fixtures. |
+| 5. Recipe learning and eligibility | Inconclusive for Qwen4 | Both learned maps passed metadata planning. Physical normalized carrier measurements remain open. |
+| 6. Normalized identities and comparisons | Inconclusive for Qwen4 | Identities bind the normalized map and fixed payload. Unequal Engram measurements remain historical. A matched physical donor comparison is outstanding. |
+| 7. Bit-family and size classification | Passed in regression scope | Candidate family ceilings are distinct from serialized and projected footprint caps. |
+| 8. Size mechanism audit | Passed for the documented source paths | Live isolation and near-anchor growth use verified exact-source footprints. The anomaly twin denominator now uses that common footprint. The replay covers the measured frontier and spacing. |
+| 9. Resource objective qualification | Inconclusive | A common constant preserves absolute deltas, ordering and span-based spacing. Percentage denominators and hard caps need the relevant axis. The independently qualified replacement path still lacks production-wide integration. |
+| 10. Placement and numerical route | Inconclusive | Runtime observations established the tested four-layer route. The mapping-advice attempt stopped on I/O pressure before emitting a reference. |
+| 11. Workstation and scheduling safety | Inconclusive | Guards stopped the native and mapping-advice attempts. Sustained safe Qwen4 execution remains unproven. |
+| 12. Conventional regressions | Passed in local Release suite | The default size denominator remains serialized bytes. |
+| 13. Anchor and candidate ceilings | Passed in local Release suite | Configured anchor and ceiling regressions remain covered. |
+| 14. Bounded Qwen4 rehearsal | Failed to complete | No compatible reference, normalized survivor export or end-to-end reconstruction was produced. |
+| 15. Clone and manifests | Inconclusive for Qwen4 | Physical fixture and manifest round trip passed earlier. A Qwen4 clone from a qualified export remains outstanding. |
+| 16. Restart and reuse | Inconclusive for Qwen4 | The source digest is reusable. Candidate measurement restart requires the compatible reference and physical rehearsal. |
+| 17. Model-card accounting | Inconclusive for Qwen4 | Fixture cards distinguish component and serialized bytes. No physical Qwen4 survivor card is available to verify. |
+| 18. Campaign configuration | Inconclusive | Strict preflight passed for the bounded profiles. A publication configuration still needs selected component and calibration identities. |
+| 19. Research evidence | Inconclusive | Existing evidence and negative results are retained. Final qualification receipts and the final report require the experiments above. |
+| 20. Exact-head CI | Inconclusive at this check | The secret scan passed on `8acdfbc`. The four platform/configuration test jobs were still running. |
+
+[Pressure stop receipt](evidence/qwen4-mmap-random-reference-stop.json) · [Main research record](qualified-components.md)
+
 ## Initial source audit
 
 ## Executive disposition
