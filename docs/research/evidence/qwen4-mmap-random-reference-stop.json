@@ -66,5 +66,12 @@
     }
   },
   "ledger_sha256": "bde13c1e51b8b041cab7933b69c4d6bc6ffd564961f35e18057be95acd8138db",
-  "evaluator_log_retained": false
+  "evaluator_log_retained": true,
+  "evaluator_log_sha256": "97933bc103c773672bce53fcf3b7b4f438a0838f10c92b79caf7be9bd7ae95b6",
+  "eager_prefetch_disabled_logged": true,
+  "random_advice_requested_logged": true,
+  "madvise_failure_logged": false,
+  "observed_offload_layers": 4,
+  "available_offload_layers": 42,
+  "scoring_started_at_evaluator_seconds": 38.327463
 }
