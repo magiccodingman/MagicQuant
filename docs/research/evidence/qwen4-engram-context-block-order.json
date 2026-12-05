@@ -1,0 +1,65 @@
+{
+  "scope": "Retrospective developmental comparison across three adjacent General blocks. Each carrier uses its own matched BF16 Engram control. Rounding bounds are not confidence intervals.",
+  "evidence": [
+    "qwen4-high-fidelity-local-six-layers.json",
+    "qwen4-balanced-local-six-layers.json",
+    "qwen4-aggressive-engram-block-sensitivity.json"
+  ],
+  "component": "Q8_0",
+  "gpu_index": 0,
+  "offload_layers": 6,
+  "new_physical_requests": 0,
+  "blocks": [
+    {
+      "block": 1,
+      "positions": 127,
+      "high_fidelity_mean_kld": {
+        "estimate": 0.01539,
+        "rounding_lower": 0.015385,
+        "rounding_upper": 0.015395
+      },
+      "balanced_mean_kld": {
+        "estimate": 0.02155,
+        "rounding_lower": 0.021545,
+        "rounding_upper": 0.021555
+      },
+      "aggressive_mean_kld": 0.05938404840052783,
+      "minimum_balanced_minus_high": 0.00615,
+      "minimum_aggressive_minus_balanced": 0.037829048
+    },
+    {
+      "block": 2,
+      "positions": 127,
+      "high_fidelity_mean_kld": {
+        "estimate": 0.00861,
+        "rounding_lower": 0.008595,
+        "rounding_upper": 0.008625
+      },
+      "balanced_mean_kld": {
+        "estimate": 0.01553,
+        "rounding_lower": 0.015515,
+        "rounding_upper": 0.015545
+      },
+      "aggressive_mean_kld": 0.08155231253630014,
+      "minimum_balanced_minus_high": 0.00689,
+      "minimum_aggressive_minus_balanced": 0.066007313
+    },
+    {
+      "block": 3,
+      "positions": 127,
+      "high_fidelity_mean_kld": {
+        "estimate": 0.01212,
+        "rounding_lower": 0.012095,
+        "rounding_upper": 0.012145
+      },
+      "balanced_mean_kld": {
+        "estimate": 0.01905,
+        "rounding_lower": 0.019025,
+        "rounding_upper": 0.019075
+      },
+      "aggressive_mean_kld": 0.06836645717225509,
+      "minimum_balanced_minus_high": 0.00688,
+      "minimum_aggressive_minus_balanced": 0.049291457
+    }
+  ]
+}
