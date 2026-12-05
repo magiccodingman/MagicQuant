@@ -36,12 +36,22 @@ public sealed class BenchmarkEvidenceTests
         try
         {
             using var fixture = await EvidenceFixture.CreateAsync();
-            await fixture.WriteMeasurementAsync();
+            var measurement = await fixture.WriteMeasurementAsync();
             Assert.NotNull(await fixture.ReadAsync());
+            string identity = measurement.Evidence!.IdentityHash;
+            Assert.False(await BenchmarkEvidenceService.IsCurrentAsync(fixture.Quant, identity));
+            using (BenchmarkEvidenceService.BeginRecordedDiagnosticRead())
+                Assert.True(await BenchmarkEvidenceService.IsCurrentAsync(fixture.Quant, identity));
 
             var service = new BenchmarkService(new PythonManager(fixture.Root));
             Assert.False(await service.TryReuseExistingBenchmarksAsync(
                 fixture.Quant, string.Empty, fixture.CandidateDir, fixture.LogitsDir, ["general"]));
+
+            var receipt = new SourcePreservationResourceReceipt(1, identity, measurement.Evidence.ModelSha256,
+                (long)measurement.ModelSizeBytes!.Value, 1, null, null);
+            await BenchmarkEvidenceService.AtomicWriteAsync(
+                Path.Combine(fixture.CandidateDir, SourcePreservationResourceReceipt.FileName), receipt, CancellationToken.None);
+            Assert.True(await BenchmarkEvidenceService.IsCurrentAsync(fixture.Quant, identity));
         }
         finally
         {

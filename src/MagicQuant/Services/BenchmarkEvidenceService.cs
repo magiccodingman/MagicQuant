@@ -358,7 +358,11 @@ public static class BenchmarkEvidenceService
     /// disk envelope; nullable legacy hashes and missing artifacts never become current evidence.</summary>
     public static async Task<bool> IsCurrentAsync(HybridQuant quant, string? evidenceIdentityHash,
         CancellationToken ct = default, IReadOnlyCollection<string>? domains = null)
-        => await ReadCurrentAsync(quant, evidenceIdentityHash, ct, domains) != null;
+    {
+        var current = await ReadCurrentAsync(quant, evidenceIdentityHash, ct, domains);
+        return current is { } measured && (RecordedDiagnosticRead.Value || !SourcePreservationResourceReceipt.RequiredForDiscovery ||
+            await SourcePreservationResourceReceipt.TryReadAsync(measured.BenchmarkDirectory, measured.Result, ct) != null);
+    }
 
     internal static async Task<(BenchmarkResult Result, string BenchmarkDirectory)?> ReadCurrentAsync(
         HybridQuant quant, string? evidenceIdentityHash, CancellationToken ct,
