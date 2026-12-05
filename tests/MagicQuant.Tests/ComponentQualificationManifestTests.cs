@@ -424,7 +424,7 @@ public sealed class ComponentQualificationManifestTests
             await QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None);
             using var json = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(current, "qualified-frontier.json")));
             Assert.Equal(3, json.RootElement.GetProperty("ComparableMeasurements").GetInt32());
-            Assert.Equal(5, json.RootElement.GetProperty("SchemaVersion").GetInt32());
+            Assert.Equal(6, json.RootElement.GetProperty("SchemaVersion").GetInt32());
             Assert.Equal(12, json.RootElement.GetProperty("ReferenceOffloadLayers").GetInt32());
             Assert.Equal(34, Assert.Single(json.RootElement.GetProperty("FixedComponentTensors").EnumerateArray())
                 .GetProperty("ByteCount").GetInt64());
@@ -536,6 +536,18 @@ public sealed class ComponentQualificationManifestTests
             var pairedTransfer = Assert.Single(pairedJson.RootElement.GetProperty("RestorationTransferChecks").EnumerateArray());
             Assert.Equal(94, pairedTransfer.GetProperty("PredictedOptimizationBytes").GetInt64());
             Assert.Equal(92, pairedTransfer.GetProperty("MeasuredOptimizationBytes").GetInt64());
+
+            Assert.Equal(JsonValueKind.Null, pairedJson.RootElement.GetProperty("RestorationInteraction").ValueKind);
+            _ = await Record("a-second-single-wrong-route", BaselineQuants.Q8_0, 121, 0.001, 11, restoreGroup: "attn_kv");
+            _ = await Record("a-second-single", BaselineQuants.Q8_0, 125, 0.09, 12, restoreGroup: "attn_kv");
+            await QualifiedRehearsalArchive.WriteFrontierAsync(paired, qualification, objective, CancellationToken.None);
+            using var pairedComplete = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(paired, "qualified-frontier.json")));
+            var interaction = pairedComplete.RootElement.GetProperty("RestorationInteraction");
+            Assert.Equal(2, interaction.GetProperty("SingleRestorationEvidenceIdentities").GetArrayLength());
+            Assert.Equal(94, interaction.GetProperty("AdditiveOptimizationBytes").GetInt64());
+            Assert.Equal(-2, interaction.GetProperty("OptimizationBytesInteraction").GetInt64());
+            Assert.Equal(0.07, interaction.GetProperty("AdditiveReferenceKld").GetDouble(), 10);
+            Assert.Equal(-0.01, interaction.GetProperty("ReferenceKldInteraction").GetDouble(), 10);
 
             string placementLog = Path.Combine(external, QualifiedRehearsalArchive.GeneralLogFile);
             string originalPlacementLog = await File.ReadAllTextAsync(placementLog);

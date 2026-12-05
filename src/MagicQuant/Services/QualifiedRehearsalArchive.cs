@@ -150,7 +150,7 @@ internal static class QualifiedRehearsalArchive
 
         string contextIdentity = BenchmarkEvidenceService.HashJson(new
         {
-            Schema = 5,
+            Schema = 6,
             Objective = objective.Identity,
             Current = currentMeasurement.EvidenceIdentityHash,
             current.Receipt.AppliedImatrixSha256,
@@ -173,7 +173,7 @@ internal static class QualifiedRehearsalArchive
 
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(currentDirectory, "qualified-frontier.json"), new
         {
-            SchemaVersion = 5,
+            SchemaVersion = 6,
             ObjectiveIdentity = objective.Identity,
             DiscoveryContextIdentity = contextIdentity,
             current.Receipt.AppliedImatrixSha256,
@@ -196,6 +196,8 @@ internal static class QualifiedRehearsalArchive
             },
             RestorationAgainstCarrier = restorationAgainstCarrier,
             RestorationTransferChecks = transferChecks,
+            RestorationInteraction = carrier == null ? null : MeasureRestorationInteraction(
+                currentMeasurement, carrier, measurements, footprints),
             Frontier = frontier.Select(DescribeFrontierRow).ToArray(),
             TotalSerializedFrontier = totalFrontier.Select(DescribeFrontierRow).ToArray()
         }, ct);
@@ -245,6 +247,44 @@ internal static class QualifiedRehearsalArchive
                 ReferenceKldError = predictedKld - measuredTarget.Kld
             };
         }
+    }
+
+    private static object? MeasureRestorationInteraction(
+        BenchmarkSnapshotRecord joint, BenchmarkSnapshotRecord carrier,
+        IReadOnlyList<BenchmarkSnapshotRecord> measurements, MeasuredDiscoveryFootprints footprints)
+    {
+        var assignments = RestorationAssignments(joint).ToArray();
+        if (assignments.Length < 2)
+            return null;
+
+        var singles = measurements
+            .Where(row => row.IsHybrid && row.Config.BaseQuant == joint.Config.BaseQuant && row.Quant.Tensors.Count == 1)
+            .ToLookup(row => RestorationAssignments(row).Single());
+        var matched = new List<BenchmarkSnapshotRecord>(assignments.Length);
+        foreach (var assignment in assignments)
+        {
+            var witnesses = singles[assignment].ToArray();
+            if (witnesses.Length != 1)
+                return null;
+            matched.Add(witnesses[0]);
+        }
+
+        ulong carrierBytes = footprints.GetOptimizationBytes(carrier);
+        decimal additiveBytes = carrierBytes + matched.Sum(row => (decimal)footprints.GetOptimizationBytes(row) - carrierBytes);
+        double additiveKld = carrier.Kld + matched.Sum(row => row.Kld - carrier.Kld);
+        ulong jointBytes = footprints.GetOptimizationBytes(joint);
+        return new
+        {
+            CarrierEvidenceIdentity = carrier.EvidenceIdentityHash,
+            JointEvidenceIdentity = joint.EvidenceIdentityHash,
+            SingleRestorationEvidenceIdentities = matched.Select(row => row.EvidenceIdentityHash).ToArray(),
+            AdditiveOptimizationBytes = additiveBytes,
+            MeasuredOptimizationBytes = jointBytes,
+            OptimizationBytesInteraction = jointBytes - additiveBytes,
+            AdditiveReferenceKld = additiveKld,
+            MeasuredReferenceKld = joint.Kld,
+            ReferenceKldInteraction = joint.Kld - additiveKld
+        };
     }
 
     private static IEnumerable<(byte Group, TensorWeightScheme? Scheme)> RestorationAssignments(BenchmarkSnapshotRecord row) =>
