@@ -9,6 +9,7 @@ import gguf
 import numpy as np
 
 EXPERT = re.compile(r"blk\.\d+\.ffn_(?:gate_up|gate|up|down)_exps\.weight$")
+LOW_VISIT_LIMIT = 16
 MATRIX_LAYOUT = ("imatrix.datasets", "imatrix.chunk_count", "imatrix.chunk_size", "imatrix.stats_schema")
 
 
@@ -17,6 +18,17 @@ def read_counts(tensor):
     if not counts.size or not np.isfinite(counts).all() or np.any(counts < 0) or np.any(counts != np.floor(counts)):
         raise ValueError(f"Invalid counts for {tensor.name}")
     return counts
+
+
+def compare_observed_moments(sums_a, sums_b, counts_a, counts_b, included):
+    means_a = sums_a[included] / counts_a[included, None]
+    means_b = sums_b[included] / counts_b[included, None]
+    scale = np.linalg.norm(means_a)
+    delta = np.linalg.norm(means_b - means_a)
+    return {
+        "slots": int(np.count_nonzero(included)),
+        "mean_square_relative_l2": float(delta / scale) if scale > 0 else None,
+    }
 
 
 def compare_tensor(anchor, candidate, name):
@@ -32,19 +44,22 @@ def compare_tensor(anchor, candidate, name):
     sums_b = np.asarray(b_tensor.data).reshape(b_counts.size, -1)
     if any(not np.isfinite(values).all() or np.any(values < 0) for values in (sums_a, sums_b)):
         raise ValueError(f"Invalid accumulated squared activations for {name}")
-    means_a = sums_a[shared] / a_counts[shared, None]
-    means_b = sums_b[shared] / b_counts[shared, None]
-    scale = np.linalg.norm(means_a)
-    delta = np.linalg.norm(means_b - means_a)
+    low_visits = shared & (np.minimum(a_counts, b_counts) <= LOW_VISIT_LIMIT)
+    all_observed = compare_observed_moments(sums_a, sums_b, a_counts, b_counts, shared)
+    low_observed = compare_observed_moments(sums_a, sums_b, a_counts, b_counts, low_visits)
+    higher_observed = compare_observed_moments(sums_a, sums_b, a_counts, b_counts, shared & ~low_visits)
 
     return dict(
         name=name, routed_expert_weights=bool(EXPERT.fullmatch(name)),
         slots=int(a_counts.size), shared_observed_slots=int(np.count_nonzero(shared)),
+        unobserved_in_both=int(np.count_nonzero(~a_seen & ~b_seen)),
         observed_only_in_bf16=int(np.count_nonzero(a_seen & ~b_seen)),
         observed_only_in_candidate=int(np.count_nonzero(b_seen & ~a_seen)),
         visit_count_changed_slots=int(np.count_nonzero(a_counts != b_counts)),
         absolute_visit_count_delta=int(np.abs(a_counts - b_counts).sum()),
-        shared_mean_square_relative_l2=float(delta / scale) if scale > 0 else None,
+        shared_mean_square_relative_l2=all_observed["mean_square_relative_l2"],
+        shared_low_visit_moments=low_observed,
+        shared_higher_visit_moments=higher_observed,
     )
 
 
@@ -70,6 +85,7 @@ def compare_pair(anchor_path, candidate_path):
 
     return dict(
         scope="Diagnostic comparison. Verify route, actual corpus bytes and component identity independently.",
+        shared_low_visit_limit_in_either_matrix=LOW_VISIT_LIMIT,
         bf16_sha256=hashes[0], candidate_sha256=hashes[1],
         chunks=int(readers[0].fields["imatrix.chunk_count"].contents()),
         chunk_size=int(readers[0].fields["imatrix.chunk_size"].contents()),
