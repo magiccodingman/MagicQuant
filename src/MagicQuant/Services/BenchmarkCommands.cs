@@ -17,7 +17,7 @@ internal static class BenchmarkCommands
     }
 
     public static NativeCommand Perplexity(string executable, string model, string corpus, bool gpu,
-        int ngl, string tensorSplit, string? logitsFile = null, bool compareLogits = false, string? lazyMode = null, int? maximumChunks = null, int contextLength = 2048, bool fixedRoute = false)
+        int ngl, string tensorSplit, string? logitsFile = null, bool compareLogits = false, string? lazyMode = null, int? maximumChunks = null, int contextLength = 2048, bool fixedRoute = false, bool reportPlacement = false)
     {
         List<string> args = ["-m", model, "-ngl", (gpu ? ngl : 0).ToString(CultureInfo.InvariantCulture)];
         if (gpu) args.AddRange(SplitArgs(tensorSplit));
@@ -25,6 +25,8 @@ internal static class BenchmarkCommands
         if (fixedRoute)
             args.AddRange(["-b", Math.Min(128, contextLength).ToString(CultureInfo.InvariantCulture),
                 "-ub", Math.Min(64, contextLength).ToString(CultureInfo.InvariantCulture), "--parallel", "1", "--no-warmup", "-fa", "off", "--verbose"]);
+        else if (reportPlacement)
+            args.Add("--verbose");
         if (maximumChunks is int chunks)
             args.AddRange(["--chunks", chunks.ToString(CultureInfo.InvariantCulture)]);
         if (logitsFile != null)

@@ -31,6 +31,10 @@ public static class CommandPreflight
              config.Flags.ForceImatrixRebuild || config.QualifiedRehearsal != null ||
              !command.Equals("pipeline", StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("imatrix.required_existing_sha256 requires a SHA-256 and enabled, reuse-only calibration on the ordinary pipeline.");
+        if (config.Hardware.RequireLazyComponentPlacement &&
+            (!string.Equals(config.Hardware.BenchmarkLazyMode, "on", StringComparison.OrdinalIgnoreCase) ||
+             config.Source.FreezeTensorNames is not { Count: > 0 }))
+            throw new InvalidOperationException("hardware.require_lazy_component_placement requires benchmark_lazy_mode: on and exact frozen tensor names.");
         PathSafety.ValidateFolderName(config.Paths.ExternalBaselineCacheDirName, "paths.external_baseline_cache_dir_name");
         PathSafety.ValidateFolderName(config.Output.OutputNamePrefix, "output.output_name_prefix");
         var custom = new[] { config.Paths.LlamaRoot, config.Paths.LlamaBin, config.Paths.ConvertScript };

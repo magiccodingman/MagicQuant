@@ -151,6 +151,7 @@ hardware:
   # Optional llama.cpp lazy placement request for benchmarks and GPU probes.
   # Set to "on", "off", or "auto" only with a compatible runtime.
   benchmark_lazy_mode:
+  require_lazy_component_placement: false
 
   # Opt-in single-root overlap for ordinary quantized samples.
   experimental_scratch_overlap: false

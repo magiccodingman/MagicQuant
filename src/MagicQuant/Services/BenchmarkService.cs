@@ -64,6 +64,8 @@ public class BenchmarkService
             string plan = _currentPlan == null || _currentPlanLazyMode != mode ||
                           _currentPlanOffloadCap != Config.Current.Hardware.BenchmarkMaxOffloadLayers
                 ? "undiscovered" : _currentPlan.MeasurementFingerprint();
+            if (Config.Current.Hardware.RequireLazyComponentPlacement)
+                plan += "|require-lazy-component-v1";
             return WithOffloadCapIdentity(BenchmarkCommands.WithPlacementIdentity(plan, mode),
                 Config.Current.Hardware.BenchmarkMaxOffloadLayers);
         }
@@ -2324,10 +2326,11 @@ public class BenchmarkService
 
         var fixedRehearsal = Config.Current.QualifiedRehearsal is { UseFixedSingleGpuRoute: true } settings ? settings : null;
         int contextLength = fixedRehearsal?.FixedContextLength ?? 2048;
+        bool requireLazyComponent = Config.Current.Hardware.RequireLazyComponentPlacement;
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
             fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), logitsPath, expectKld, Config.Current.Hardware.BenchmarkLazyMode,
             maximumChunks: fixedRehearsal?.TokenTarget / contextLength,
-            contextLength: contextLength, fixedRoute: fixedRehearsal != null);
+            contextLength: contextLength, fixedRoute: fixedRehearsal != null, reportPlacement: requireLazyComponent);
 
         await RunFixedCommandWithRetryAsync(
             label: $"perplexity-{domain}",
@@ -2340,6 +2343,13 @@ public class BenchmarkService
         if (slot.UsesGpu && fixedNgl > 0 && cap != null &&
             BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
             throw new InvalidDataException("The loader did not confirm the requested capped GPU offload route.");
+
+        if (requireLazyComponent)
+        {
+            var placement = BenchmarkLogParser.ParseLoaderPlacement(File.ReadLines(logFile), Config.FreezeTensorNames);
+            if (placement.Components.Count == 0 || placement.Components.Values.Any(value => value != "lazy-read-reported"))
+                throw new InvalidDataException("The loader did not confirm lazy reads for all configured component tensors.");
+        }
 
         bool allowMissingKld = !expectKld;
         var parsed = BenchmarkLogParser.ParsePerplexity(logFile, allowMissingKld);
