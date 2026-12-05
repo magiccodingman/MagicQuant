@@ -21,7 +21,7 @@ public sealed class BenchmarkContractTests
         var command = BenchmarkCommands.Perplexity("ppl", "model", "corpus", true, 6, "",
             maximumChunks: 1, contextLength: 256, fixedRoute: true);
         Assert.Equal(new[] { "-c", "256", "--file", "corpus", "-b", "128", "-ub", "64", "--parallel", "1",
-            "--no-warmup", "--chunks", "1" }, command.Arguments.TakeLast(13));
+            "--no-warmup", "--verbose", "--chunks", "1" }, command.Arguments.TakeLast(14));
     }
 
     [Fact]
