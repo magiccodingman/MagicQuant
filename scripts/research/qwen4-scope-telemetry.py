@@ -2,6 +2,28 @@
 from pathlib import Path
 
 
+def read_member_storage_counters(path, proc_root=Path("/proc")):
+    try:
+        members = (path / "cgroup.procs").read_text().split()
+    except OSError:
+        return {}
+
+    result = {}
+    for pid in members:
+        if not pid.isdecimal():
+            continue
+        try:
+            process = proc_root / pid
+            start = (process / "stat").read_text().rsplit(")", 1)[1].split()[19]
+            io = dict(line.split(":", 1) for line in (process / "io").read_text().splitlines())
+            # Verify the PID still refers to the same process after reading I/O.
+            if (process / "stat").read_text().rsplit(")", 1)[1].split()[19] == start:
+                result[f"{pid}:{start}"] = {key: int(io[key]) for key in ("read_bytes", "write_bytes")}
+        except (OSError, ValueError, KeyError, IndexError):
+            continue
+    return result
+
+
 def read_scope_io(path):
     try:
         pressure = next(line for line in (path / "io.pressure").read_text().splitlines()
@@ -21,6 +43,8 @@ def read_scope_io(path):
         result["io_by_device"] = devices
     except (OSError, ValueError):
         pass
+    if "io_by_device" not in result:
+        result["io_by_live_process"] = read_member_storage_counters(path)
     return result
 
 
