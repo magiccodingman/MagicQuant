@@ -6,6 +6,15 @@ namespace MagicQuant.Tests;
 public sealed class ModelResourceFootprintTests
 {
     [Fact]
+    public void Anomaly_smoke_uses_verified_component_excluded_denominator()
+    {
+        Assert.Equal(1d, AnomalyWorkflowService.PredictedSavingsPercent(1, 100, 0));
+        Assert.Equal(5d, AnomalyWorkflowService.PredictedSavingsPercent(1, 100, 80));
+        Assert.Null(AnomalyWorkflowService.PredictedSavingsPercent(20, 100, 80));
+        Assert.Null(AnomalyWorkflowService.PredictedSavingsPercent(1, 80, 80));
+    }
+
+    [Fact]
     public void Conventional_weight_objective_uses_serialized_bytes()
     {
         var footprint = ModelResourceFootprint.Measure(120, new(), new Dictionary<string, ProtectedTensor>());

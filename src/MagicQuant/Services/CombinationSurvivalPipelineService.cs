@@ -49,7 +49,7 @@ public sealed class CombinationSurvivalPipelineService
         _cloneConfigManifestService = new CloneConfigManifestGenerationService(_quantizationService);
         _namingService = new FinalArtifactNamingService();
         _isolationDiagnosticsManifestService = new IsolationDiagnosticsManifestService();
-        _anomalyWorkflowService = new AnomalyWorkflowService(_combinationStore, _benchmarkRepository, _quantizationService);
+        _anomalyWorkflowService = new AnomalyWorkflowService(_combinationStore, _benchmarkRepository, _quantizationService, nearBaselineExcludedBytes);
     }
 
     public async Task<CombinationSurvivalExecutionResult> RunAsync(
