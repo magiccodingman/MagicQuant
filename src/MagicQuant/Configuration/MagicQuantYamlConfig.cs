@@ -37,6 +37,7 @@ public sealed class RuntimeQualifiedRehearsalConfig
     public bool UseAuthoritativeSourceComponent { get; set; }
     public bool UseFixedSingleGpuRoute { get; set; }
     public bool PrepareReferenceOnly { get; set; }
+    public int? FixedContextLength { get; set; }
     public bool ReuseCompatibleMeasurement { get; set; }
     public bool RequireRetainedMeasurement { get; set; }
     public string? RestoreGroup { get; set; }

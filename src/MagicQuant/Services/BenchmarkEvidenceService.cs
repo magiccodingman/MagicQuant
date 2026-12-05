@@ -337,8 +337,15 @@ public static class BenchmarkEvidenceService
                     Corpus = corpusHash, Evaluator = evaluatorHash, Execution = executionPolicyHash, Context = 2048, Threads = 4,
                     Policy = "llama-perplexity-stored-logits-v1" })
             };
-            if (Config.Current.QualifiedRehearsal is { UseFixedSingleGpuRoute: true })
-                evidence.ReferenceDefinitionHash = HashJson(new { Definition = evidence.ReferenceDefinitionHash, MaximumTokens = tokenTarget });
+            if (Config.Current.QualifiedRehearsal is { UseFixedSingleGpuRoute: true } rehearsal)
+            {
+                int contextLength = rehearsal.FixedContextLength ?? 2048;
+                evidence.ReferenceDefinitionHash = HashJson(new
+                {
+                    Definition = evidence.ReferenceDefinitionHash, MaximumTokens = tokenTarget, Context = contextLength,
+                    Batch = Math.Min(128, contextLength), Microbatch = Math.Min(64, contextLength), Parallel = 1, Warmup = false
+                });
+            }
             if (compareLogits)
             {
                 if (string.IsNullOrWhiteSpace(klLogitsDir))

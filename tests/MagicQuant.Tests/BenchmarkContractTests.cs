@@ -8,8 +8,10 @@ public sealed class BenchmarkContractTests
     [Fact]
     public void Bounded_perplexity_passes_the_physical_chunk_limit()
     {
-        var command = BenchmarkCommands.Perplexity("ppl", "model", "corpus", true, 6, "", maximumChunks: 1);
-        Assert.Equal(new[] { "--chunks", "1" }, command.Arguments.TakeLast(2));
+        var command = BenchmarkCommands.Perplexity("ppl", "model", "corpus", true, 6, "",
+            maximumChunks: 1, contextLength: 256, fixedRoute: true);
+        Assert.Equal(new[] { "-c", "256", "--file", "corpus", "-b", "128", "-ub", "64", "--parallel", "1",
+            "--no-warmup", "--chunks", "1" }, command.Arguments.TakeLast(13));
     }
 
     [Fact]

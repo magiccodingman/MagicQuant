@@ -2319,9 +2319,11 @@ public class BenchmarkService
         }
 
         var fixedRehearsal = Config.Current.QualifiedRehearsal is { UseFixedSingleGpuRoute: true } settings ? settings : null;
+        int contextLength = fixedRehearsal?.FixedContextLength ?? 2048;
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
             fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), logitsPath, expectKld, Config.Current.Hardware.BenchmarkLazyMode,
-            maximumChunks: fixedRehearsal?.TokenTarget / 2048);
+            maximumChunks: fixedRehearsal?.TokenTarget / contextLength,
+            contextLength: contextLength, fixedRoute: fixedRehearsal != null);
 
         await RunFixedCommandWithRetryAsync(
             label: $"perplexity-{domain}",

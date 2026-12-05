@@ -37,9 +37,12 @@ public static class CommandPreflight
                 throw new InvalidOperationException("qualified_rehearsal requires a prepared source GGUF and an explicit benchmark GPU selection.");
             if (rehearsal.MaximumArtifactBytes <= 0 || rehearsal.TokenTarget <= 0)
                 throw new InvalidOperationException("qualified_rehearsal requires a positive artifact byte budget and token target.");
+            int context = rehearsal.FixedContextLength ?? 2048;
+            if (rehearsal.FixedContextLength != null && !rehearsal.UseFixedSingleGpuRoute)
+                throw new InvalidOperationException("fixed_context_length requires fixed rehearsal routing.");
             if (rehearsal.UseFixedSingleGpuRoute &&
-                (config.Hardware.BenchmarkMaxOffloadLayers is not > 0 || rehearsal.TokenTarget < 2048))
-                throw new InvalidOperationException("Fixed rehearsal routing requires a layer cap and at least one 2048-token context.");
+                (config.Hardware.BenchmarkMaxOffloadLayers is not > 0 || context < 4 || rehearsal.TokenTarget < context))
+                throw new InvalidOperationException("Fixed rehearsal routing requires a layer cap and a token target covering at least one valid context.");
             if (string.IsNullOrWhiteSpace(rehearsal.ReferenceLogitsDirectory))
                 throw new InvalidOperationException("A rehearsal reference directory is required.");
             if (rehearsal.PrepareReferenceOnly && Directory.Exists(rehearsal.ReferenceLogitsDirectory))
