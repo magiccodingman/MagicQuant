@@ -52,6 +52,7 @@ public class BenchmarkService
 
     private static BenchmarkExecutionPlan? _currentPlan;
     private static string? _currentPlanLazyMode;
+    private static int? _currentPlanOffloadCap;
     private static string _currentPlanQuantizationKey = "Q8_0";
     private static GpuResourceScheduler _resourceScheduler = new();
 
@@ -60,8 +61,11 @@ public class BenchmarkService
         lock (SlotSync)
         {
             string? mode = Config.Current.Hardware.BenchmarkLazyMode;
-            string plan = _currentPlan == null || _currentPlanLazyMode != mode ? "undiscovered" : _currentPlan.MeasurementFingerprint();
-            return BenchmarkCommands.WithPlacementIdentity(plan, mode);
+            string plan = _currentPlan == null || _currentPlanLazyMode != mode ||
+                          _currentPlanOffloadCap != Config.Current.Hardware.BenchmarkMaxOffloadLayers
+                ? "undiscovered" : _currentPlan.MeasurementFingerprint();
+            return WithOffloadCapIdentity(BenchmarkCommands.WithPlacementIdentity(plan, mode),
+                Config.Current.Hardware.BenchmarkMaxOffloadLayers);
         }
     }
 
@@ -144,6 +148,7 @@ public class BenchmarkService
         if (!forceRediscovery &&
             _currentPlan != null &&
             _currentPlanLazyMode == Config.Current.Hardware.BenchmarkLazyMode &&
+            _currentPlanOffloadCap == Config.Current.Hardware.BenchmarkMaxOffloadLayers &&
             string.Equals(_currentPlanQuantizationKey, normalizedQuantizationKey, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(_currentPlan.PlanModelPath, normalizedPath, StringComparison.OrdinalIgnoreCase))
         {
@@ -156,6 +161,7 @@ public class BenchmarkService
             if (!forceRediscovery &&
                 _currentPlan != null &&
                 _currentPlanLazyMode == Config.Current.Hardware.BenchmarkLazyMode &&
+                _currentPlanOffloadCap == Config.Current.Hardware.BenchmarkMaxOffloadLayers &&
                 string.Equals(_currentPlanQuantizationKey, normalizedQuantizationKey, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(_currentPlan.PlanModelPath, normalizedPath, StringComparison.OrdinalIgnoreCase))
             {
@@ -192,6 +198,7 @@ public class BenchmarkService
             {
                 _currentPlan = plan;
                 _currentPlanLazyMode = Config.Current.Hardware.BenchmarkLazyMode;
+                _currentPlanOffloadCap = Config.Current.Hardware.BenchmarkMaxOffloadLayers;
                 _currentPlanQuantizationKey = normalizedQuantizationKey;
                 _resourceScheduler = new GpuResourceScheduler();
             }
@@ -289,6 +296,7 @@ public class BenchmarkService
         {
             _currentPlan = plan;
             _currentPlanLazyMode = Config.Current.Hardware.BenchmarkLazyMode;
+            _currentPlanOffloadCap = Config.Current.Hardware.BenchmarkMaxOffloadLayers;
             _currentPlanQuantizationKey = normalizedQuantizationKey;
             _resourceScheduler = new GpuResourceScheduler();
         }
@@ -520,6 +528,7 @@ public class BenchmarkService
             : throw new InvalidOperationException(
                 "Q8 GGUF metadata did not expose a positive architecture block_count; " +
                 "an exact full-offload ceiling cannot be planned safely.");
+        maxOffloadNgl = ApplyOffloadCap(maxOffloadNgl, Config.Current.Hardware.BenchmarkMaxOffloadLayers);
 
         string probeCorpusDir = Path.Combine(probeRoot, "_ppl_corpora");
         Directory.CreateDirectory(probeCorpusDir);
@@ -635,7 +644,7 @@ public class BenchmarkService
         }
 
         AnsiConsole.MarkupLine(
-            $"[grey]Capacity probe:[/] {Markup.Escape(seed.DisplayName)} full-offload ngl={maxOffloadNgl}");
+            $"[grey]Capacity probe:[/] {Markup.Escape(seed.DisplayName)} probe ceiling ngl={maxOffloadNgl}");
 
         var full = await Probe(maxOffloadNgl);
         int stableNgl;
@@ -1002,7 +1011,9 @@ public class BenchmarkService
 
         if (Config.Current.Hardware.BenchmarkGpuIndex is int selectedIndex)
             hardwareFingerprint += $"|benchmark-gpu:{selectedIndex}";
-        hardwareFingerprint = BenchmarkCommands.WithPlacementIdentity(hardwareFingerprint, Config.Current.Hardware.BenchmarkLazyMode);
+        hardwareFingerprint = WithOffloadCapIdentity(
+            BenchmarkCommands.WithPlacementIdentity(hardwareFingerprint, Config.Current.Hardware.BenchmarkLazyMode),
+            Config.Current.Hardware.BenchmarkMaxOffloadLayers);
 
         return new ExecutionPlanCacheKey(
             hardwareFingerprint,
@@ -1217,13 +1228,12 @@ public class BenchmarkService
         if (_currentPlan == null || !_currentPlan.UsesGpu || !slot.UsesGpu)
             return 0;
 
-        if (modelSizeBytes == 0)
-            return Math.Max(0, _currentPlan.StaticNgl);
+        int? cap = Config.Current.Hardware.BenchmarkMaxOffloadLayers;
+        if (modelSizeBytes == 0 || _currentPlan.Q8ModelSizeBytes == 0 || _currentPlan.Q8StableNgl <= 0)
+            return ApplyOffloadCap(_currentPlan.StaticNgl, cap);
 
-        if (_currentPlan.Q8ModelSizeBytes == 0 || _currentPlan.Q8StableNgl <= 0)
-            return Math.Max(0, _currentPlan.StaticNgl);
-
-        int maxNgl = _currentPlan.MaxCandidateNgl > 0 ? _currentPlan.MaxCandidateNgl : _currentPlan.StaticNgl;
+        int maxNgl = ApplyOffloadCap(
+            _currentPlan.MaxCandidateNgl > 0 ? _currentPlan.MaxCandidateNgl : _currentPlan.StaticNgl, cap);
         int slotQ8StableNgl = slot.Q8StableNgl > 0
             ? slot.Q8StableNgl
             : _currentPlan.Q8StableNgl;
@@ -1256,6 +1266,12 @@ public class BenchmarkService
         int estimate = (int)Math.Clamp(estimateRaw, 0, maxNgl);
         return Math.Max(0, Math.Min(estimate, maxNgl));
     }
+
+    internal static int ApplyOffloadCap(int proposedLayers, int? cap) =>
+        Math.Max(0, Math.Min(proposedLayers, cap ?? int.MaxValue));
+
+    internal static string WithOffloadCapIdentity(string identity, int? cap) =>
+        cap is int value ? $"{identity}|offload-cap:{value.ToString(CultureInfo.InvariantCulture)}" : identity;
 
     private static List<int> BuildNglFallbackList(int startNgl)
     {
@@ -1550,6 +1566,7 @@ public class BenchmarkService
         lock (SlotSync)
         {
             if (_currentPlan == null || _currentPlanLazyMode != Config.Current.Hardware.BenchmarkLazyMode ||
+                _currentPlanOffloadCap != Config.Current.Hardware.BenchmarkMaxOffloadLayers ||
                 _currentPlan.SharedProfile.Slots.Count == 0 ||
                 _currentPlan.SharedProfile.Slots.Any(slot =>
                     slot.DeviceIndices.Length != 1 || slot.DeviceIndices[0] != device))
@@ -1567,7 +1584,7 @@ public class BenchmarkService
         lock (SlotSync)
         {
             int maximum = _currentPlan!.MaxCandidateNgl > 0 ? _currentPlan.MaxCandidateNgl : _currentPlan.StaticNgl;
-            if (layers > maximum)
+            if (layers > ApplyOffloadCap(maximum, Config.Current.Hardware.BenchmarkMaxOffloadLayers))
                 throw new InvalidDataException("The qualified reference offload exceeds the validated execution plan.");
         }
         return layers;

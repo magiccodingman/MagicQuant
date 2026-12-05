@@ -6,6 +6,18 @@ namespace MagicQuant.Tests;
 public sealed class BenchmarkContractTests
 {
     [Fact]
+    public void Offload_ceiling_only_reduces_proposals_and_changes_cache_identity()
+    {
+        Assert.Equal(42, BenchmarkService.ApplyOffloadCap(42, null));
+        Assert.Equal(6, BenchmarkService.ApplyOffloadCap(42, 6));
+        Assert.Equal(4, BenchmarkService.ApplyOffloadCap(4, 6));
+        Assert.Equal(0, BenchmarkService.ApplyOffloadCap(0, 6));
+        Assert.Equal("policy", BenchmarkService.WithOffloadCapIdentity("policy", null));
+        Assert.NotEqual(BenchmarkService.WithOffloadCapIdentity("policy", 6),
+            BenchmarkService.WithOffloadCapIdentity("policy", 12));
+    }
+
+    [Fact]
     public void Cpu_and_gpu_benchmark_arguments_preserve_runtime_policy()
     {
         var cpu = BenchmarkCommands.Bench("bench", "/models/a b.gguf", false, 99, "");
