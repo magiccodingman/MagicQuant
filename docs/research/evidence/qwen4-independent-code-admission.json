@@ -1,0 +1,25 @@
+{
+  "scope": "One independent code document; reference staging only",
+  "reservation": "qwen4-independent-code-reservation.json",
+  "reference_sha256": "e9704e9a01f2b4ca200c00128ba5696b3e2a4755515635ab05c1910cea2079b8",
+  "reference_bytes": 189225980,
+  "reference_coordinate_parity": true,
+  "physical_evaluations_started": 1,
+  "reference_completed": true,
+  "score_requests_started": 0,
+  "q8_status": "deferred",
+  "startup_refusals": [
+    {
+      "attempt": "self",
+      "exit_code": 75,
+      "reason": "Retry admission refused by the startup stability gate",
+      "log_sha256": "fdfad0f75ad9088e5df23f19643ae3ddd240c7b21f50159cfdb98d1c441d00e2"
+    },
+    {
+      "attempt": "self-retry",
+      "exit_code": 75,
+      "reason": "No continuous startup window within 120 seconds",
+      "log_sha256": "d53f6f86a47432960174e8d0e770101fc35138b05020345fcb538ec0c2faa1ba"
+    }
+  ]
+}

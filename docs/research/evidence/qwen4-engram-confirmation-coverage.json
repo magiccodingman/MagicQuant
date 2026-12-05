@@ -32,7 +32,14 @@
     {
       "context": "high-fidelity",
       "domain": "code",
-      "confirmation_status": "missing"
+      "confirmation_status": "missing",
+      "reference_only": true,
+      "reference_evidence": "qwen4-independent-code-admission.json",
+      "outstanding": [
+        "matched native self comparison",
+        "matched Q8_0 candidate",
+        "independent confirmation beyond the diagnostic document"
+      ]
     },
     {
       "context": "high-fidelity",
