@@ -1,0 +1,13 @@
+{
+  "authoritative_gguf_sha256": "c5848226a9b7d30f2c487f1df6164f9fd3adc25299db286d5c25db1db7a9083a",
+  "authoritative_source_file_stamp_still_matches": true,
+  "tensor": "per_layer_token_embd.weight",
+  "scheme": "BF16",
+  "shape": [128, 160003584],
+  "authoritative_tensor_file_offset": 1084781504,
+  "payload_bytes": 40960917504,
+  "historical_authoritative_payload_sha256": "e777baa9cd999d82c13ff4abefdf3ba2fe50be385ede6b959313bf99526536bd",
+  "matching_historical_artifacts": ["q4-engram-BF16.json", "q4-engram-Q8_0.json", "physical-sidecar/engram-Q8_0.json"],
+  "fresh_payload_scan": false,
+  "automated_reuse_admitted": false
+}
