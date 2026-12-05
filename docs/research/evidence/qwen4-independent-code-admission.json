@@ -4,10 +4,10 @@
   "reference_sha256": "e9704e9a01f2b4ca200c00128ba5696b3e2a4755515635ab05c1910cea2079b8",
   "reference_bytes": 189225980,
   "reference_coordinate_parity": true,
-  "physical_evaluations_started": 2,
+  "physical_evaluations_started": 3,
   "reference_completed": true,
-  "score_requests_started": 1,
-  "q8_status": "deferred",
+  "score_requests_started": 2,
+  "q8_status": "runtime-pressure-stop-no-scored-block",
   "startup_refusals": [
     {
       "attempt": "self",
@@ -44,5 +44,30 @@
     },
     "log_sha256": "756c8bbc1ca808f93e5c75f94640f226216a53bce1cee64155c960bc3836232c",
     "resources_sha256": "cba3732641aeafc2311d3306f744b547efd07d336dde014411f451533121bec0"
+  },
+  "request_budget_consumed": true,
+  "q8_stop": {
+    "exit_code": 75,
+    "completed_chunks": 0,
+    "stop": {
+      "time": "2026-12-05T00:33:42.858710+00:00",
+      "event": "stopping",
+      "reason": "retry pressure stop",
+      "disk_free_gib": {
+        "/mnt/world7": 650.19
+      },
+      "available_ram_mib": 71124,
+      "free_swap_mib": 35504,
+      "swapout_pages": 123355508,
+      "memory_full_avg10": 2.01,
+      "io_full_avg10": 0.56,
+      "free_vram_mib": {
+        "0000:03:00.0": 17883,
+        "0000:18:00.0": 31739
+      }
+    },
+    "log_sha256": "0b4ef4238d3009e6fcdd6791f3ccc7168f6806f6e255d000a114d547577316d9",
+    "resources_sha256": "2c884dd62de24dada0a92bd299e24129e09534bb637754044682e2eec9f77b8c",
+    "decision": "One remaining request from the three-request code diagnostic. Same exact reference and admitted GPU 0 route. Proceed as a diagnostic using the measured General same-route repeatability, because the code self-replay stopped. No code-specific noise floor and no confirmation claim. Preserve all guard thresholds. No retry."
   }
 }
