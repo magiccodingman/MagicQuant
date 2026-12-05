@@ -4,6 +4,21 @@
 
 **Scope:** assess current source behavior against the component-qualification initiative, using the Qwen4 Engram table as the concrete case. “Pending” means the initiative requires a design, implementation, regression, or empirical qualification that is not present in the inspected source. Historical observations and hypotheses are not treated as current measured qualification.
 
+## BF16 production follow-up
+
+The owner selected byte-exact authoritative BF16 Engram as the publication policy. Compressed clone options are separate work. The original mechanism review below remains a record of the earlier qualification design.
+
+| Launch gate | Implemented or measured | Remaining production proof |
+| --- | --- | --- |
+| Component authority | The guarded profile requires the named source tensor and BF16 type. Source preservation receipts bind the measured artifact and footprint. | Carry the same payload through a full Qwen4 discovery export and representative clone. |
+| Normalized comparisons | Exact-source overrides preserve the component during external rebuilds. Normalized external survivors require local reconstruction and matching measurement identity for export. | Measure one built-in and one normalized external-derived baseline through the same calibrated Qwen4 pipeline. |
+| Resource accounting | The opt-in objective separates component bytes from size-derived discovery calculations. Release metadata retains serialized bytes separately. | Trace the result through physical isolation, prediction, selection and curated export in the bounded run. |
+| Construction and runtime | Guarded CPU construction staged 58,367,897,472 bytes. Independent verification is resumable. A separate bounded GPU 0 reference confirmed lazy Engram reads and six-layer offload. | Complete the assembled artifact checksum and matched score, then qualify reliable normal-pipeline construction. |
+| Calibration and reference | The GPU 1 checkpoint remains preserved. Two bounded GPU 0 probes stopped before writing a matrix. The production preflight can pin an existing compatible imatrix digest. | Complete calibration on a qualified route and prepare compatible production references. |
+| Rehearsal and launch | The profile and software regressions can be evaluated independently of production authorization. | Complete bounded ordinary discovery, restart and evidence reuse, export, clone and cleanup. Review the final resource envelope before requesting launch authorization. |
+
+See the [implementation and experiment ledger](qualified-components.md) for exact evidence, stop conditions and later outcomes.
+
 ## December 5 verification
 
 | Area | Verified scope | Remaining work |
