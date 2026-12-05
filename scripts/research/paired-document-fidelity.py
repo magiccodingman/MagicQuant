@@ -48,7 +48,7 @@ def paired_bounds(payload, *, min_documents, family_tests, draws, seed, confiden
             raise ValueError("Each paired document must have a distinct SHA-256.")
         identities.add(identity)
         values = np.asarray([row[key] for key in FIELDS], dtype=np.float64)
-        if values.ndim != 2 or values.shape[1] == 0 or not np.isfinite(values).all() or np.any(values < 0):
+        if values.ndim != 2 or values.shape[1] == 0 or not np.isfinite(values).all() or np.any(values[3:] < 0):
             raise ValueError("Every document needs nonempty, finite and aligned per-position metrics.")
         documents.append(values)
 

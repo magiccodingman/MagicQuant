@@ -1,0 +1,95 @@
+--- a/tools/perplexity/perplexity.cpp
++++ b/tools/perplexity/perplexity.cpp
+@@ -11,6 +11,7 @@
+ #include <clocale>
+ #include <cmath>
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <ctime>
+ #include <fstream>
+@@ -188,7 +189,13 @@
+     size_t count            = 0.0;
+ };
+ 
+-static std::pair<double, float> log_softmax(int n_vocab, const float * logits, const uint16_t * base_log_prob, int tok, kl_divergence_result & kld) {
++struct paired_fidelity_position {
++    double kld;
++    float candidate_nll;
++    float reference_nll;
++};
++
++static std::pair<double, float> log_softmax(int n_vocab, const float * logits, const uint16_t * base_log_prob, int tok, kl_divergence_result & kld, paired_fidelity_position * position) {
+     float max_logit = logits[0];
+     int imax = 0;
+     for (int i = 1; i < n_vocab; ++i) {
+@@ -248,16 +255,19 @@
+     kld.sum_p_diff4 += p_diff2*p_diff2;
+     kld.max_p_diff = std::max(kld.max_p_diff, std::fabs(p_diff));
+ 
++    if (position) {
++        *position = {sum, nll, nll_base};
++    }
+     return std::make_pair(sum, p_diff);
+ }
+ 
+ static void process_logits(int n_vocab, const float * logits, const int * tokens, int n_token,
+         std::vector<std::thread> & workers, const std::vector<uint16_t> & base_log_probs, kl_divergence_result & kld,
+-        float * kld_values, float * p_diff_values) {
++        float * kld_values, float * p_diff_values, paired_fidelity_position * positions) {
+     std::mutex mutex;
+     const int nv = 2*((n_vocab + 1)/2) + 4;
+     int counter = 0;
+-    auto compute = [&mutex, &counter, &base_log_probs, &kld, n_vocab, logits, tokens, n_token, nv, kld_values, p_diff_values] () {
++    auto compute = [&mutex, &counter, &base_log_probs, &kld, n_vocab, logits, tokens, n_token, nv, kld_values, p_diff_values, positions] () {
+         kl_divergence_result local_kld;
+         while (true) {
+             std::unique_lock<std::mutex> lock(mutex);
+@@ -279,7 +289,7 @@
+                 break;
+             }
+             lock.unlock();
+-            std::pair<double, float> v = log_softmax(n_vocab, logits + size_t(i)*n_vocab, base_log_probs.data() + size_t(i)*nv, tokens[i+1], local_kld);
++            std::pair<double, float> v = log_softmax(n_vocab, logits + size_t(i)*n_vocab, base_log_probs.data() + size_t(i)*nv, tokens[i+1], local_kld, positions ? positions + i : nullptr);
+             kld_values[i]    = (float)v.first;
+             p_diff_values[i] = v.second;
+         }
+@@ -1739,6 +1749,10 @@
+ 
+     common_batch batch(ctx);
+ 
++    const char * paired_metrics_env = std::getenv("LLAMA_PPL_PAIRED_POSITIONS");
++    const bool write_paired_metrics = paired_metrics_env && std::strcmp(paired_metrics_env, "1") == 0;
++    std::vector<paired_fidelity_position> paired_positions(write_paired_metrics ? n_ctx - 1 - n_ctx/2 : 0);
++
+     std::vector<uint16_t> log_probs_uint16(size_t(n_ctx - 1 - n_ctx/2) * nv);
+     std::vector<float>    kld_values(size_t(n_ctx - 1 - n_ctx/2)*n_chunk);
+     std::vector<float> p_diff_values(size_t(n_ctx - 1 - n_ctx/2)*n_chunk);
+@@ -1851,7 +1865,15 @@
+             const float * all_logits = num_batches > 1 ? logits.data() : llama_get_logits_ith(ctx, seq*n_ctx + first);
+ 
+             process_logits(n_vocab, all_logits, tokens.data() + start + seq*n_ctx + first, n_ctx - 1 - first,
+-                    workers, log_probs_uint16, kld, kld_ptr, p_diff_ptr);
++                    workers, log_probs_uint16, kld, kld_ptr, p_diff_ptr,
++                    write_paired_metrics ? paired_positions.data() : nullptr);
++            if (write_paired_metrics) {
++                for (size_t position = 0; position < paired_positions.size(); ++position) {
++                    const auto & sample = paired_positions[position];
++                    LOG("MQ_PAIRED_POSITION %d %zu %.17g %.9g %.9g\n",
++                            i + seq, size_t(first) + position + 1, sample.kld, sample.candidate_nll, sample.reference_nll);
++                }
++            }
+             p_diff_ptr += n_ctx - 1 - first;
+             kld_ptr    += n_ctx - 1 - first;
+ 
+@@ -1887,6 +1909,10 @@
+     }
+ 
+     LOG("\n");
++
++    if (write_paired_metrics) {
++        LOG("MQ_PAIRED_COMPLETE %zu\n", kld.count);
++    }
+ 
+     if (kld.count < 100) return; // we do not wish to do statistics on so few values
+ 
