@@ -164,6 +164,9 @@ public sealed class QualifiedComponentArtifactSmokeTests
                 };
                 var resourceReceipt = SourcePreservationResourceReceipt.FromMeasurement(benchmark, immutableFootprint);
                 Assert.True(resourceReceipt.Matches(benchmark));
+                var sourcePolicy = new SourceTensorPreservation(sourceHash, [name]);
+                Assert.Equal(immutableFootprint, await MeasuredDiscoveryFootprints.CaptureExactSourceAsync(
+                    benchmark, immutableOutput, authoritative, sourcePolicy, reader, root, CancellationToken.None));
                 Assert.False((resourceReceipt with { PreservedComponentBytes = resourceReceipt.PreservedComponentBytes + 1 }).Matches(benchmark));
                 var equivalentEvidence = new BenchmarkEvidenceManifest
                 {
@@ -182,6 +185,8 @@ public sealed class QualifiedComponentArtifactSmokeTests
                 Assert.Throws<InvalidDataException>(() => resourceReceipt.ForEquivalentMeasurement(benchmark, equivalent));
                 benchmarkEvidence.ModelSha256 = new string('a', 64);
                 Assert.False(resourceReceipt.Matches(benchmark));
+                await Assert.ThrowsAsync<InvalidDataException>(() => MeasuredDiscoveryFootprints.CaptureExactSourceAsync(
+                    benchmark, immutableOutput, authoritative, sourcePolicy, reader, root, CancellationToken.None));
                 var immutable = await reader.ReadAsync(immutableOutput, root, protectedNames: [name]);
                 Assert.Equal(authoritative.ProtectedTensors[name], immutable.ProtectedTensors[name]);
                 Assert.Equal("Q4_0", immutable.TensorTypes["blk.0.attn_q.weight"]);
