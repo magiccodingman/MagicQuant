@@ -59,3 +59,10 @@ regexes = [
     '''^\s*"ordered_token_bytes_sha256": "c83bcccedf13f1a5dc8b5f1f9980a322001e9c3ddf864d83a60ed04a448ea045",?\s*$''',
     '''^\s*"ordered_token_bytes_sha256": "c83bcccedf13f1a5dc8b5f1f9980a322001e9c3ddf864d83a60ed04a448ea045",?\s*$''',
 ]
+
+[[allowlists]]
+description = "Exact Qwen4 Code reference token-stream SHA-256"
+condition = "AND"
+paths = ['''^docs/research/evidence/qwen4-balanced-code-reference\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"ordered_token_bytes_sha256": "13af273e032a73866b127cce36a2efdef38ff996ec5cb80e4628089ec2b5de3d",?\s*$''']
