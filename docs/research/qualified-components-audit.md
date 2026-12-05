@@ -11,13 +11,19 @@ The owner selected byte-exact authoritative BF16 Engram as the publication polic
 | Launch gate | Implemented or measured | Remaining production proof |
 | --- | --- | --- |
 | Component authority | The guarded profile requires the named source tensor and BF16 type. Source preservation receipts bind the measured artifact and footprint. | Carry the same payload through a full Qwen4 discovery export and representative clone. |
-| Normalized comparisons | Exact-source overrides preserve the component during external rebuilds. Normalized external survivors require local reconstruction and matching measurement identity for export. | Measure one built-in and one normalized external-derived baseline through the same calibrated Qwen4 pipeline. |
+| Normalized comparisons | The retained Unsloth Q8 recipe produced a verified 911-tensor carrier, and the loader imported its authoritative BF16 Engram. | Complete a matched score and measure one built-in and one external-derived baseline through ordinary calibrated discovery. |
 | Resource accounting | The opt-in objective separates component bytes from size-derived discovery calculations. Release metadata retains serialized bytes separately. | Trace the result through physical isolation, prediction, selection and curated export in the bounded run. |
-| Construction and runtime | Guarded CPU construction staged 58,367,897,472 bytes. Independent verification is resumable. A separate bounded GPU 0 reference confirmed lazy Engram reads and six-layer offload. | Complete the assembled artifact checksum and matched score, then qualify reliable normal-pipeline construction. |
-| Calibration and reference | The GPU 1 checkpoint remains preserved. Two bounded GPU 0 probes stopped before writing a matrix. The production preflight can pin an existing compatible imatrix digest. | Complete calibration on a qualified route and prepare compatible production references. |
+| Construction and runtime | The 58,367,897,472-byte Q3 assembly passed full verification. Its GPU 0 comparison reproduced the separated donor result at printed precision. The external Q8 carrier passed its digest and map checks. | Qualify normal-pipeline construction and complete the external evaluation within workstation guards. |
+| Calibration and reference | The historical GPU 1 checkpoint remains preserved. One fresh eight-layer GPU 0 chunk produced a valid matrix. Its continuation loaded it and began collecting, then stopped before writing. | Establish sustained safe calibration, complete the owner matrix, and prepare compatible production references. |
 | Rehearsal and launch | The profile and software regressions can be evaluated independently of production authorization. | Complete bounded ordinary discovery, restart and evidence reuse, export, clone and cleanup. Review the final resource envelope before requesting launch authorization. |
 
 See the [implementation and experiment ledger](qualified-components.md) for exact evidence, stop conditions and later outcomes.
+
+### Ordinary discovery and external storage
+
+The first ordinary run of a configured external baseline downloads its GGUF. A split baseline additionally stages a merged GGUF before deleting the shards, so both are on disk at once. Reconstruction then uses the authoritative native source and its own scratch lease. Later runs can rebuild from persisted learned tensor truth without the provider download.
+
+The retained Qwen4 header maps preserve original assignments and provider provenance under component-only eligibility. The guarded Q8 reconstruction adds physical map and loader evidence. Ordinary discovery has no entry point for importing those receipts as measured learning. The physical rehearsal needs a storage budget for acquisition and reconstruction, plus the qualified matrix and matched reference. See [external acquisition](../../src/MagicQuant/Services/HuggingFaceBaselineService.cs), [construction and learned-truth reuse](../../src/MagicQuant/Services/QuantizationService.cs), and the [normalized carrier receipt](evidence/qwen4-normalized-q8-verified-score-stop.json).
 
 ## December 5 verification
 
