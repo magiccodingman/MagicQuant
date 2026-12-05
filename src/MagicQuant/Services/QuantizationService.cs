@@ -559,6 +559,7 @@ public class QuantizationService
                             forceBaselineRelearn: forceBaselineRelearn,
                             ct: ct);
                         benchmarkModelPath = preparedExternalBaseline.BenchmarkModelPath;
+                        quantizationReport = preparedExternalBaseline.QuantizationReport;
                     }
                     else
                     {
@@ -823,11 +824,12 @@ public class QuantizationService
                 throw new InvalidOperationException(
                     $"Custom baseline '{quant.BaseQuant.Names[0]}' was marked as already learned, but no blanket learned tensor mapping could be loaded.");
 
+            QuantizationExecutionReport? report = null;
             if (!File.Exists(rebuiltOutputPath) || forceBaselineRelearn)
             {
                 AnsiConsole.MarkupLine(
                     $"[cyan]Rebuilding normalized custom baseline from learned truth:[/] {Markup.Escape(quant.BaseQuant.Names[0])}");
-                await RunLlamaQuantizeAsync(
+                report = await RunLlamaQuantizeAsync(
                     nativeBasePath,
                     rebuiltOutputPath,
                     quant,
@@ -841,6 +843,7 @@ public class QuantizationService
             {
                 BenchmarkModelPath = rebuiltOutputPath,
                 DownloadedExternalModelPath = downloadedExternalBaselinePath,
+                QuantizationReport = report,
                 HasPreparedLearningTruth = false
             };
         }
@@ -928,7 +931,7 @@ public class QuantizationService
 
         AnsiConsole.MarkupLine(
             $"[cyan]Rebuilding normalized benchmark artifact for custom baseline:[/] {Markup.Escape(quant.BaseQuant.Names[0])}");
-        await RunLlamaQuantizeAsync(
+        var quantizationReport = await RunLlamaQuantizeAsync(
             nativeBasePath,
             rebuiltOutputPath,
             quant,
@@ -948,6 +951,7 @@ public class QuantizationService
             UnresolvedTensorNames = audit.IllegalUnresolved.Select(x => x.TensorName).ToList(),
             BaseQuantExceptionRows = audit.BaseQuantExceptions,
             Verification = verification,
+            QuantizationReport = quantizationReport,
             HasPreparedLearningTruth = true
         };
     }
@@ -3517,6 +3521,7 @@ public class QuantizationService
     private sealed class PreparedExternalBaselineBuild
     {
         public string BenchmarkModelPath { get; set; } = string.Empty;
+        public QuantizationExecutionReport? QuantizationReport { get; set; }
         public string? DownloadedExternalModelPath { get; set; }
         public Dictionary<string, LearnedTensorTruth>? TruthByTensor { get; set; }
         public IReadOnlyDictionary<string, TensorGroupingResult>? GroupedByTensor { get; set; }
