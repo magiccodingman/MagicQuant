@@ -36,6 +36,7 @@ internal static class QualifiedRehearsalArchive
         currentDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(currentDirectory));
         double sizeGate = maximumSmallGainPercent ?? IsolationPruningConfig.BadTradeMaxSizeDeltaPercent;
         double nearGrowth = Config.SelectionNearBaselineMaxSizeGrowthPercent;
+        double badTradeKldMultiplier = IsolationPruningConfig.BadTradeKldMultiplier;
         string root = Path.GetDirectoryName(currentDirectory)!;
         var current = await ReadAsync(currentDirectory, ct);
         if (!IsSameEvaluation(current.Result, current.Result))
@@ -86,7 +87,7 @@ internal static class QualifiedRehearsalArchive
         var currentMeasurement = snapshots.Last();
         var sizeGates = measurements
             .Where(peer => peer.CandidateIdentity != currentMeasurement.CandidateIdentity)
-            .Select(peer => CompareSizeGates(currentMeasurement, peer, footprints, objective, sizeGate, nearGrowth))
+            .Select(peer => CompareSizeGates(currentMeasurement, peer, footprints, objective, sizeGate, nearGrowth, badTradeKldMultiplier))
             .ToArray();
 
         var stockCarriers = measurements.Where(peer => !peer.IsHybrid && peer.NormalizedRecipeIdentity == null)
@@ -111,6 +112,7 @@ internal static class QualifiedRehearsalArchive
             ComparableCount = snapshots.Count,
             SizeGate = sizeGate,
             NearAnchorGrowth = nearGrowth,
+            BadTradeKldMultiplier = badTradeKldMultiplier,
             Measurements = measurements.OrderBy(row => row.CandidateIdentity, StringComparer.Ordinal).Select(row => new
             {
                 Candidate = row.CandidateIdentity, row.EvidenceIdentityHash,
@@ -126,6 +128,7 @@ internal static class QualifiedRehearsalArchive
             ComparableMeasurements = snapshots.Count,
             BadTradeSizeGateMaxPercent = sizeGate,
             NearAnchorMaxGrowthPercent = nearGrowth,
+            BadTradeKldMultiplier = badTradeKldMultiplier,
             SizeGatesAgainstCurrent = sizeGates,
             RestorationAgainstCarrier = restorationAgainstCarrier,
             RestorationTransferChecks = transferChecks,
@@ -174,7 +177,7 @@ internal static class QualifiedRehearsalArchive
 
     private static object CompareSizeGates(BenchmarkSnapshotRecord current, BenchmarkSnapshotRecord peer,
         MeasuredDiscoveryFootprints footprints, DiscoveryResourceObjective objective,
-        double maximumPercent, double nearGrowth)
+        double maximumPercent, double nearGrowth, double badTradeKldMultiplier)
     {
         var (anchor, candidate) = current.SizeBytes >= peer.SizeBytes ? (current, peer) : (peer, current);
         ulong anchorBytes = footprints.GetOptimizationBytes(anchor);
@@ -193,6 +196,10 @@ internal static class QualifiedRehearsalArchive
             ObjectiveGainPercent = objectiveGainPercent,
             TotalSmallGain = totalSmallGain,
             ObjectiveSmallGain = objectiveSmallGain,
+            TotalKldOnlyBadTrade = IsolationOptimizationService.IsKldOnlyBadTrade(
+                anchor.SizeBytes, candidate.SizeBytes, anchor.Kld, candidate.Kld, maximumPercent, badTradeKldMultiplier, out _),
+            ObjectiveKldOnlyBadTrade = IsolationOptimizationService.IsKldOnlyBadTrade(
+                anchorBytes, candidateBytes, anchor.Kld, candidate.Kld, maximumPercent, badTradeKldMultiplier, out _),
             NearAnchorEvidenceIdentity = candidate.EvidenceIdentityHash,
             NearCandidateEvidenceIdentity = anchor.EvidenceIdentityHash,
             NearTotalSerializedCeiling = totalNearLimit,

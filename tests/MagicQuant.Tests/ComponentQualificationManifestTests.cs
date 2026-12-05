@@ -382,6 +382,10 @@ public sealed class ComponentQualificationManifestTests
             var changedGate = Assert.Single(json.RootElement.GetProperty("SizeGatesAgainstCurrent").EnumerateArray(),
                 pair => pair.GetProperty("TotalSmallGain").GetBoolean() != pair.GetProperty("ObjectiveSmallGain").GetBoolean());
             Assert.True(changedGate.GetProperty("TotalSmallGain").GetBoolean());
+            Assert.False(changedGate.GetProperty("TotalKldOnlyBadTrade").GetBoolean());
+            Assert.False(changedGate.GetProperty("ObjectiveKldOnlyBadTrade").GetBoolean());
+            Assert.True(IsolationOptimizationService.IsKldOnlyBadTrade(120, 116, 0.1, 0.3, 4, 2.5, out _));
+            Assert.False(IsolationOptimizationService.IsKldOnlyBadTrade(86, 82, 0.1, 0.3, 4, 2.5, out _));
             Assert.Equal(100d * 4 / 120, changedGate.GetProperty("TotalGainPercent").GetDouble(), 10);
             Assert.Equal(100d * 4 / 86, changedGate.GetProperty("ObjectiveGainPercent").GetDouble(), 10);
             Assert.Equal(Config.SelectionNearBaselineMaxSizeGrowthPercent,

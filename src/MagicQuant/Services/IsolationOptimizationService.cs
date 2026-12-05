@@ -785,16 +785,14 @@ public class IsolationOptimizationService
     {
         reason = string.Empty;
 
-        if (!HasSmallSizeGain(anchor.SizeBytes, candidate.SizeBytes, out double sizeDeltaPercent))
+        if (!IsKldOnlyBadTrade(anchor.SizeBytes, candidate.SizeBytes, anchor.Kld, candidate.Kld,
+                IsolationPruningConfig.BadTradeMaxSizeDeltaPercent, IsolationPruningConfig.BadTradeKldMultiplier,
+                out double sizeDeltaPercent))
             return false;
 
         double kldRatio = anchor.Kld <= IsolationPruningConfig.FloatingPointEpsilon
             ? double.PositiveInfinity
             : candidate.Kld / anchor.Kld;
-
-        bool kldBadTrade = candidate.Kld > anchor.Kld * IsolationPruningConfig.BadTradeKldMultiplier;
-        if (!kldBadTrade)
-            return false;
 
         reason =
             $"Reason: small size gain ({sizeDeltaPercent:F2}%) but disproportionate KLD damage after PPL was ignored for synergy review (KLD x{kldRatio:F2}).";
@@ -1118,6 +1116,12 @@ public class IsolationOptimizationService
         gainPercent = SizeReductionRatio(anchorBytes, candidateBytes) * 100d;
         return anchorBytes > candidateBytes && !(gainPercent > maximumPercent);
     }
+
+    internal static bool IsKldOnlyBadTrade(
+        ulong anchorBytes, ulong candidateBytes, double anchorKld, double candidateKld,
+        double maximumSizeGainPercent, double kldMultiplier, out double sizeGainPercent) =>
+        HasSmallSizeGain(anchorBytes, candidateBytes, maximumSizeGainPercent, out sizeGainPercent) &&
+        candidateKld > anchorKld * kldMultiplier;
 
     internal static double SizeReductionRatio(ulong baselineBytes, ulong candidateBytes)
     {
