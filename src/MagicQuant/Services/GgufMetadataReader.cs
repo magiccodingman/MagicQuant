@@ -261,6 +261,17 @@ internal sealed class GgufMetadataReader
             if (!string.IsNullOrWhiteSpace(result.Error))
                 throw new InvalidOperationException($"Failed to read GGUF metadata: {result.Error}");
 
+            if (Config.Current.Source.ExpectedFrozenTensorTypes is { Count: > 0 } expected &&
+                Config.Current.Source.GgufPath is string authoritative &&
+                Path.GetFullPath(authoritative).Equals(Path.GetFullPath(ggufPath),
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            {
+                foreach (var (name, scheme) in expected)
+                    if (!result.TensorTypes.TryGetValue(name, out var actual) ||
+                        !string.Equals(actual, scheme, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException($"Authoritative tensor '{name}' must be {scheme}; found {actual ?? "missing"}.");
+            }
+
             return result;
         }
         finally

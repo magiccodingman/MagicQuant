@@ -58,6 +58,7 @@ source:
   # Match encoded GGUF types. Matched payloads and companion scales are immutable.
   freeze_formats: []
   freeze_tensor_names: []
+  expected_frozen_tensor_types: {}
 
 flags:
   # Whether MagicQuant should use an imatrix when supported and configured.

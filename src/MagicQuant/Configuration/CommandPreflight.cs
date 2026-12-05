@@ -15,6 +15,11 @@ public static class CommandPreflight
             throw new InvalidOperationException("baselines.standard_baselines_mode must be all, selected, or none.");
         if (config.Source.FreezeTensorNames?.Any(string.IsNullOrWhiteSpace) == true)
             throw new InvalidOperationException("source.freeze_tensor_names requires non-empty exact GGUF tensor names.");
+        if (config.Source.ExpectedFrozenTensorTypes is { Count: > 0 } expectedTypes &&
+            (string.IsNullOrWhiteSpace(config.Source.GgufPath) ||
+             expectedTypes.Any(item => string.IsNullOrWhiteSpace(item.Value) ||
+                 !(config.Source.FreezeTensorNames?.Contains(item.Key, StringComparer.Ordinal) ?? false))))
+            throw new InvalidOperationException("source.expected_frozen_tensor_types requires a prepared GGUF and matching exact source.freeze_tensor_names.");
         if (config.RequiresVerifiedComponentFootprints &&
             (config.Source.FreezeTensorNames is not { Count: > 0 } || config.QualifiedRehearsal != null))
             throw new InvalidOperationException("Component-excluded size percentages require source.freeze_tensor_names on the ordinary pipeline.");
