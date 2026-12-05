@@ -79,6 +79,15 @@ internal sealed class DiscoveryResourceObjective
     internal static ulong ApplySerializedGrowthLimit(ulong serializedBytes, double percent) =>
         ApplyGrowthLimit(serializedBytes, percent, 0);
 
+    internal static ulong ResolveNearBaselineUpperBound(
+        ulong lowerAnchorBytes, ulong upperAnchorBytes, double growthPercent, DiscoveryResourceObjective? objective = null)
+    {
+        ulong growthLimit = objective == null
+            ? ApplySerializedGrowthLimit(lowerAnchorBytes, growthPercent)
+            : objective.ApplyNormalizedGrowthLimit(lowerAnchorBytes, growthPercent);
+        return Math.Min(upperAnchorBytes, growthLimit);
+    }
+
     private static ulong ApplyGrowthLimit(ulong serializedBytes, double percent, ulong excludedBytes)
     {
         if (excludedBytes > 0 && serializedBytes <= excludedBytes)

@@ -150,7 +150,7 @@ internal static class QualifiedRehearsalArchive
 
         string contextIdentity = BenchmarkEvidenceService.HashJson(new
         {
-            Schema = 6,
+            Schema = 7,
             Objective = objective.Identity,
             Current = currentMeasurement.EvidenceIdentityHash,
             current.Receipt.AppliedImatrixSha256,
@@ -173,7 +173,7 @@ internal static class QualifiedRehearsalArchive
 
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(currentDirectory, "qualified-frontier.json"), new
         {
-            SchemaVersion = 6,
+            SchemaVersion = 7,
             ObjectiveIdentity = objective.Identity,
             DiscoveryContextIdentity = contextIdentity,
             current.Receipt.AppliedImatrixSha256,
@@ -303,8 +303,10 @@ internal static class QualifiedRehearsalArchive
             anchor.SizeBytes, candidate.SizeBytes, maximumPercent, out double totalGainPercent);
         bool objectiveSmallGain = IsolationOptimizationService.HasSmallSizeGain(
             anchorBytes, candidateBytes, maximumPercent, out double objectiveGainPercent);
-        ulong totalNearLimit = DiscoveryResourceObjective.ApplySerializedGrowthLimit(candidate.SizeBytes, nearGrowth);
-        ulong objectiveNearLimit = objective.ApplyNormalizedGrowthLimit(candidate.SizeBytes, nearGrowth);
+        ulong totalNearLimit = DiscoveryResourceObjective.ResolveNearBaselineUpperBound(
+            candidate.SizeBytes, anchor.SizeBytes, nearGrowth);
+        ulong objectiveNearLimit = DiscoveryResourceObjective.ResolveNearBaselineUpperBound(
+            candidate.SizeBytes, anchor.SizeBytes, nearGrowth, objective);
         double? referencePpl = reportByEvidence[anchor.EvidenceIdentityHash!].ReferencePpl;
         bool hasMatchedReferencePpl = referencePpl is double value && double.IsFinite(value) && value > 0 &&
                                       referencePpl == reportByEvidence[candidate.EvidenceIdentityHash!].ReferencePpl;

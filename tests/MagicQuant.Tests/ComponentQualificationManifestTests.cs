@@ -228,6 +228,9 @@ public sealed class ComponentQualificationManifestTests
         var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, Create());
 
         Assert.Equal(103UL, objective.ApplyNormalizedGrowthLimit(100, 5));
+        Assert.Equal(104UL, DiscoveryResourceObjective.ResolveNearBaselineUpperBound(100, 104, 5));
+        Assert.Equal(103UL, DiscoveryResourceObjective.ResolveNearBaselineUpperBound(100, 104, 5, objective));
+        Assert.Equal(102UL, DiscoveryResourceObjective.ResolveNearBaselineUpperBound(100, 102, 5, objective));
         Assert.Equal(94, objective.ResolveSerializedCeiling(100, 60));
         Assert.Equal(100, objective.ResolveSerializedCeiling(100, 200));
         Assert.Equal(100, objective.ResolveSerializedCeiling(100, null));
@@ -424,7 +427,7 @@ public sealed class ComponentQualificationManifestTests
             await QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None);
             using var json = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(current, "qualified-frontier.json")));
             Assert.Equal(3, json.RootElement.GetProperty("ComparableMeasurements").GetInt32());
-            Assert.Equal(6, json.RootElement.GetProperty("SchemaVersion").GetInt32());
+            Assert.Equal(7, json.RootElement.GetProperty("SchemaVersion").GetInt32());
             Assert.Equal(12, json.RootElement.GetProperty("ReferenceOffloadLayers").GetInt32());
             Assert.Equal(34, Assert.Single(json.RootElement.GetProperty("FixedComponentTensors").EnumerateArray())
                 .GetProperty("ByteCount").GetInt64());
@@ -462,9 +465,9 @@ public sealed class ComponentQualificationManifestTests
             Assert.Equal(100d * 4 / 86, changedGate.GetProperty("ObjectiveGainPercent").GetDouble(), 10);
             Assert.Equal(Config.SelectionNearBaselineMaxSizeGrowthPercent,
                 json.RootElement.GetProperty("NearAnchorMaxGrowthPercent").GetDouble());
-            Assert.Equal(DiscoveryResourceObjective.ApplySerializedGrowthLimit(116, Config.SelectionNearBaselineMaxSizeGrowthPercent),
+            Assert.Equal(DiscoveryResourceObjective.ResolveNearBaselineUpperBound(116, 120, Config.SelectionNearBaselineMaxSizeGrowthPercent),
                 changedGate.GetProperty("NearTotalSerializedCeiling").GetUInt64());
-            Assert.Equal(objective.ApplyNormalizedGrowthLimit(116, Config.SelectionNearBaselineMaxSizeGrowthPercent),
+            Assert.Equal(DiscoveryResourceObjective.ResolveNearBaselineUpperBound(116, 120, Config.SelectionNearBaselineMaxSizeGrowthPercent, objective),
                 changedGate.GetProperty("NearObjectiveSerializedCeiling").GetUInt64());
 
             string qualificationPath = Path.Combine(root, "qualification.json");

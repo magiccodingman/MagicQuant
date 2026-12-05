@@ -1007,10 +1007,8 @@ public sealed class PredictionGuidedHybridSelectionService
             }
 
             ulong realMin = lowerSizeHigherDamage.SizeBytes;
-            ulong realMax = DiscoveryResourceObjective.ApplySerializedGrowthLimit(realMin, Config.SelectionNearBaselineMaxSizeGrowthPercent);
-
-            if (realMax > upperSizeLowerDamage.SizeBytes)
-                realMax = upperSizeLowerDamage.SizeBytes;
+            ulong realMax = DiscoveryResourceObjective.ResolveNearBaselineUpperBound(
+                realMin, upperSizeLowerDamage.SizeBytes, Config.SelectionNearBaselineMaxSizeGrowthPercent);
 
             if (realMax <= realMin)
             {
@@ -1044,10 +1042,8 @@ public sealed class PredictionGuidedHybridSelectionService
             }
 
             ulong predictionMin = predictedLowerSizeHigherDamage.PredictedSizeBytes;
-            ulong predictionMax = DiscoveryResourceObjective.ApplySerializedGrowthLimit(predictionMin, Config.SelectionNearBaselineMaxSizeGrowthPercent);
-
-            if (predictionMax > predictedUpperSizeLowerDamage.PredictedSizeBytes)
-                predictionMax = predictedUpperSizeLowerDamage.PredictedSizeBytes;
+            ulong predictionMax = DiscoveryResourceObjective.ResolveNearBaselineUpperBound(
+                predictionMin, predictedUpperSizeLowerDamage.PredictedSizeBytes, Config.SelectionNearBaselineMaxSizeGrowthPercent);
 
             if (predictionMax <= predictionMin || realMax <= realMin)
             {
