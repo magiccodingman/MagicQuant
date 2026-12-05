@@ -39,9 +39,23 @@ public static class CommandPreflight
                 throw new InvalidOperationException("qualified_rehearsal requires a positive artifact byte budget and token target.");
             if (config.Flags.ForceRefreshHardwareProbe || config.Flags.ForceImatrixRebuild)
                 throw new InvalidOperationException("qualified_rehearsal reuses existing hardware and calibration evidence.");
-            foreach (string path in new[] { rehearsal.QualificationPath, rehearsal.ComponentGgufPath, rehearsal.CorpusPath })
-                if (!File.Exists(path))
-                    throw new FileNotFoundException("A qualified_rehearsal input file is missing.", path);
+            if (!File.Exists(rehearsal.CorpusPath))
+                throw new FileNotFoundException("The rehearsal corpus is missing.", rehearsal.CorpusPath);
+            if (rehearsal.UseAuthoritativeSourceComponent)
+            {
+                if (config.Source.FreezeTensorNames is not { Count: > 0 } ||
+                    !string.IsNullOrWhiteSpace(rehearsal.QualificationPath) ||
+                    !string.IsNullOrWhiteSpace(rehearsal.ComponentGgufPath) ||
+                    rehearsal.ExternalRecipePath != null || rehearsal.ReuseCompatibleMeasurement || rehearsal.RequireRetainedMeasurement ||
+                    rehearsal.MaximumOptimizationBytes is <= 0)
+                    throw new InvalidOperationException("Authoritative rehearsal requires exact source tensor names and one fresh built-in candidate without a component donor.");
+            }
+            else
+            {
+                foreach (string path in new[] { rehearsal.QualificationPath, rehearsal.ComponentGgufPath })
+                    if (!File.Exists(path))
+                        throw new FileNotFoundException("A qualified_rehearsal input file is missing.", path);
+            }
             if ((rehearsal.ExternalRecipePath == null) != (rehearsal.ExternalRecipeCarrier == null))
                 throw new InvalidOperationException("Set both external_recipe_path and external_recipe_carrier for a normalized rehearsal.");
             if ((rehearsal.RestoreGroup != null &&
@@ -59,9 +73,12 @@ public static class CommandPreflight
             foreach (string name in new[] { "kld_logits_general.bin", "kld_logits_general.evidence.json" })
                 if (!File.Exists(Path.Combine(rehearsal.ReferenceLogitsDirectory, name)))
                     throw new FileNotFoundException("qualified_rehearsal requires general reference logits and their evidence sidecar.", name);
-            var qualification = ComponentQualificationManifest.Read(File.ReadAllText(rehearsal.QualificationPath));
-            var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
-            _ = objective.ResolveSerializedCeiling(rehearsal.MaximumArtifactBytes, rehearsal.MaximumOptimizationBytes);
+            if (!rehearsal.UseAuthoritativeSourceComponent)
+            {
+                var qualification = ComponentQualificationManifest.Read(File.ReadAllText(rehearsal.QualificationPath));
+                var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
+                _ = objective.ResolveSerializedCeiling(rehearsal.MaximumArtifactBytes, rehearsal.MaximumOptimizationBytes);
+            }
         }
         if (command.Equals("initialize-llama-cpp", StringComparison.OrdinalIgnoreCase)) return;
         string model = config.Paths.ModelDir ?? "";

@@ -173,7 +173,6 @@ public class QuantizationPipeline : ICommand
         if (Config.Current.QualifiedRehearsal is { } rehearsal)
         {
             var ct = MagicQuant.Runtime.RunCancellation.Token;
-            var qualification = ComponentQualificationManifest.Read(await File.ReadAllTextAsync(rehearsal.QualificationPath, ct));
             string nativePrecision = (Cache.TorchType ?? Cache.MainTorchType.BF16).ToString();
             var calibration = await imatrixService.EnsureImatrixAsync(imatrixRequest, ct, reuseOnly: true);
             var carrier = rehearsal.ExternalRecipeCarrier is string carrierName
@@ -193,12 +192,23 @@ public class QuantizationPipeline : ICommand
             var candidate = QualifiedCandidateSampleService.CreateCandidateWithRestorations(carrier,
                 rehearsal.RestoreGroup is string singleGroup ? [singleGroup] : rehearsal.RestoreGroups,
                 TensorWeightScheme.GetCurrentNativePrecisionScheme().Names[0]);
-            await new QualifiedCandidateSampleService(quantizationService, benchmarkService).RunAsync(
-                candidate, qualification, rehearsal.ComponentGgufPath,
-                Cache.OutputDirectory!, rehearsal.CorpusPath, rehearsal.ReferenceLogitsDirectory,
-                rehearsal.MaximumArtifactBytes, rehearsal.TokenTarget, ct, donor, rehearsal.MaximumOptimizationBytes,
-                rehearsal.ReuseCompatibleMeasurement, rehearsal.RequireRetainedMeasurement);
-            AnsiConsole.WriteLine("Qualified rehearsal completed with one compatible candidate measurement.");
+            var sample = new QualifiedCandidateSampleService(quantizationService, benchmarkService);
+            if (rehearsal.UseAuthoritativeSourceComponent)
+            {
+                await sample.RunAuthoritativeAsync(candidate, nativeSourceFootprint
+                        ?? throw new InvalidOperationException("Authoritative rehearsal requires a native component footprint."),
+                    Cache.OutputDirectory!, rehearsal.CorpusPath, rehearsal.ReferenceLogitsDirectory,
+                    rehearsal.MaximumArtifactBytes, rehearsal.MaximumOptimizationBytes, rehearsal.TokenTarget, ct);
+            }
+            else
+            {
+                var qualification = ComponentQualificationManifest.Read(await File.ReadAllTextAsync(rehearsal.QualificationPath, ct));
+                await sample.RunAsync(candidate, qualification, rehearsal.ComponentGgufPath,
+                    Cache.OutputDirectory!, rehearsal.CorpusPath, rehearsal.ReferenceLogitsDirectory,
+                    rehearsal.MaximumArtifactBytes, rehearsal.TokenTarget, ct, donor, rehearsal.MaximumOptimizationBytes,
+                    rehearsal.ReuseCompatibleMeasurement, rehearsal.RequireRetainedMeasurement);
+            }
+            AnsiConsole.WriteLine("Rehearsal completed with one compatible candidate measurement.");
             return;
         }
 

@@ -35,6 +35,61 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
         return candidate;
     }
 
+    internal async Task RunAuthoritativeAsync(
+        HybridQuant quant, ModelResourceFootprint sourceFootprint, string evidenceRoot, string corpusPath,
+        string referenceLogitsDirectory, long maximumArtifactBytes, long? maximumOptimizationBytes,
+        int tokenTarget, CancellationToken ct)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, RunCancellation.Token);
+        ct = linked.Token;
+        using var cancellationScope = RunCancellation.Use(ct);
+        long serializedCeiling = DiscoveryResourceObjective.ResolveSerializedCeiling(
+            maximumArtifactBytes, maximumOptimizationBytes, sourceFootprint.ExcludedComponentBytes);
+        string directory = Path.Combine(Path.GetFullPath(evidenceRoot), "authoritative-rehearsal", Guid.NewGuid().ToString("N"));
+        var prerequisites = await BenchmarkEvidenceService.CreateAsync(quant, string.Empty, directory, referenceLogitsDirectory,
+            ["general"], tokenTarget, allowIndependentGpuTopology: false, ct: ct,
+            corpusOverrides: new Dictionary<string, string> { ["general"] = corpusPath });
+        int offloadLayers = await BenchmarkService.ResolveQualifiedReferenceOffloadAsync(prerequisites, referenceLogitsDirectory, ct);
+        string? appliedImatrix = prerequisites.ImatrixApplied
+            ? await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync(ct)
+            : null;
+
+        var (lease, footprint) = await quantizer.BuildAuthoritativeRehearsalLeaseAsync(quant, serializedCeiling, ct);
+        await using var artifactLifetime = lease;
+        if (PathSafety.Contains(lease.LeaseDirectory, directory))
+            throw new InvalidOperationException("Authoritative rehearsal evidence must be retained outside the candidate lease.");
+        if (footprint.ExcludedComponentBytes != sourceFootprint.ExcludedComponentBytes)
+            throw new InvalidDataException("The candidate does not preserve the authoritative component footprint.");
+
+        var result = await benchmarker.RunQualifiedCandidateBenchmarkAsync(
+            quant, lease.GgufPath, directory, referenceLogitsDirectory, corpusPath, tokenTarget, qualifiedPayloadIdentity: null);
+        var evidence = result.Evidence ?? throw new InvalidDataException("Authoritative rehearsal is missing numerical evidence.");
+        string? measuredImatrix = evidence.ImatrixApplied
+            ? await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync(ct)
+            : null;
+        if (!BenchmarkEvidenceService.IsCompatible(evidence, prerequisites) || measuredImatrix != appliedImatrix ||
+            result.LlamaBench?.Ngl != offloadLayers)
+            throw new InvalidDataException("Authoritative rehearsal inputs changed during construction or measurement.");
+
+        var resource = SourcePreservationResourceReceipt.FromMeasurement(result, footprint);
+        await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, SourcePreservationResourceReceipt.FileName),
+            resource, ct);
+        string logPath = Path.Combine(directory, QualifiedRehearsalArchive.GeneralLogFile);
+        await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, "authoritative-rehearsal.json"), new
+        {
+            SchemaVersion = 1,
+            Ownership = "authoritative-exact-source",
+            resource.EvidenceIdentity,
+            resource.ArtifactSha256,
+            OffloadLayers = offloadLayers,
+            AppliedImatrixSha256 = appliedImatrix,
+            MaximumArtifactBytes = maximumArtifactBytes,
+            MaximumOptimizationBytes = maximumOptimizationBytes,
+            LogSha256 = await BenchmarkEvidenceService.HashFileAsync(logPath, ct),
+            Loader = BenchmarkLogParser.ParseLoaderPlacement(File.ReadLines(logPath), Config.FreezeTensorNames)
+        }, ct);
+    }
+
     internal async Task<BenchmarkResult> RunAsync(
         HybridQuant quant, ComponentQualificationManifest qualification, string componentPath,
         string evidenceRoot, string corpusPath, string referenceLogitsDirectory,

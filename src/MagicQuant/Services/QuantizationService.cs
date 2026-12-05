@@ -1659,8 +1659,33 @@ public class QuantizationService
         return outputPath;
     }
 
+    internal async Task<(ScratchArtifactLease Lease, ModelResourceFootprint Footprint)> BuildAuthoritativeRehearsalLeaseAsync(
+        HybridQuant quant, long maximumArtifactBytes, CancellationToken ct)
+    {
+        if (Config.FreezeTensorNames.Length == 0 || quant.BaseQuant.IsExternalRepositoryBaseline)
+            throw new InvalidOperationException("Authoritative rehearsal requires an exact-name policy and a built-in carrier.");
+
+        var lease = await _scratchStorage.AcquireAsync(ScratchArtifactKind.QuantizedSample, GenerateHybridName(quant),
+            ct: ct, reservationBytes: Config.Current.Hardware.ExperimentalScratchOverlap ? maximumArtifactBytes : 0);
+        try
+        {
+            if (maximumArtifactBytes > new DriveInfo(lease.ScratchRoot).AvailableFreeSpace)
+                throw new IOException("Insufficient scratch space for the source-preserved candidate.");
+            var footprint = await MonitorQualifiedOutputAsync(lease.GgufPath, maximumArtifactBytes,
+                token => BuildExportArtifactWithFootprintAsync(quant, lease.GgufPath, true, token, lease.PrimaryLogPath), ct)
+                ?? throw new InvalidDataException("The candidate has no verified source component footprint.");
+            await lease.PublishForEvaluationAsync(ct);
+            return (lease, footprint);
+        }
+        catch
+        {
+            await lease.DisposeAsync();
+            throw;
+        }
+    }
+
     internal async Task<ModelResourceFootprint?> BuildExportArtifactWithFootprintAsync(
-        HybridQuant quant, string outputPath, bool forceRebuild, CancellationToken ct)
+        HybridQuant quant, string outputPath, bool forceRebuild, CancellationToken ct, string? logPath = null)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -1692,6 +1717,7 @@ public class QuantizationService
                 outputFile: outputPath,
                 quant: quantToExecute,
                 temporaryCarrierOverrides: temporaryCarrierOverrides,
+                logPath: logPath,
                 ct: ct);
 
             await File.WriteAllTextAsync(outputPath + ".success.json", "{\"status\":\"success\"}", ct);

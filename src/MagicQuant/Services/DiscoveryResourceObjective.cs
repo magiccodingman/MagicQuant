@@ -63,14 +63,18 @@ internal sealed class DiscoveryResourceObjective
     }
 
     internal long ResolveSerializedCeiling(long maximumArtifactBytes, long? maximumOptimizationBytes)
+        => ResolveSerializedCeiling(maximumArtifactBytes, maximumOptimizationBytes, _excludedBytes);
+
+    internal static long ResolveSerializedCeiling(long maximumArtifactBytes, long? maximumOptimizationBytes, long excludedBytes)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(excludedBytes);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumArtifactBytes);
-        if (maximumArtifactBytes <= _excludedBytes)
+        if (maximumArtifactBytes <= excludedBytes)
             throw new InvalidDataException("The artifact byte budget must leave room beyond the fixed component.");
         if (maximumOptimizationBytes is not long optimization)
             return maximumArtifactBytes;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(optimization);
-        return Math.Min(optimization, maximumArtifactBytes - _excludedBytes) + _excludedBytes;
+        return Math.Min(optimization, maximumArtifactBytes - excludedBytes) + excludedBytes;
     }
 
     internal ulong ApplyNormalizedGrowthLimit(ulong normalizedSerializedBytes, double percent) =>

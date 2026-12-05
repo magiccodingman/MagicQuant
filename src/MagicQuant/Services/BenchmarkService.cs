@@ -1623,7 +1623,7 @@ public class BenchmarkService
 
     internal async Task<BenchmarkResult> RunQualifiedCandidateBenchmarkAsync(
         HybridQuant quant, string modelPath, string benchDir, string referenceLogitsDirectory,
-        string corpusPath, int tokenTarget, string qualifiedPayloadIdentity, string? normalizedRecipeIdentity = null)
+        string corpusPath, int tokenTarget, string? qualifiedPayloadIdentity, string? normalizedRecipeIdentity = null)
     {
         EnsureQualifiedCandidateBenchmarkRoute();
         Directory.CreateDirectory(benchDir);

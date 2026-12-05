@@ -187,6 +187,16 @@ public sealed class QualifiedComponentArtifactSmokeTests
                 Assert.Equal("Q4_0", immutable.TensorTypes["blk.0.attn_q.weight"]);
                 Assert.True(File.Exists(immutableOutput + ".quantize.log.preservation.json"));
                 var carrier = HybridQuant.CreatePureBaseline(BaselineQuants.Q4_0);
+                var (authoritativeLease, rehearsalFootprint) = await quantizer.BuildAuthoritativeRehearsalLeaseAsync(
+                    carrier, 2 * 1024 * 1024, CancellationToken.None);
+                await using (authoritativeLease)
+                {
+                    var staged = await reader.ReadAsync(authoritativeLease.GgufPath, root, protectedNames: [name]);
+                    Assert.Equal(authoritative.ProtectedTensors[name], staged.ProtectedTensors[name]);
+                    Assert.Equal(immutableFootprint, rehearsalFootprint);
+                }
+                Assert.False(Directory.Exists(authoritativeLease.LeaseDirectory));
+                Assert.True(File.Exists(authoritativeLease.PrimaryLogPath));
                 string manifestPath = await new CloneConfigManifestGenerationService(quantizer).GenerateAsync(root,
                 [
                     new ExportedArtifactRecord
