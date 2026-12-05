@@ -31,6 +31,11 @@ public static class CommandPreflight
              config.Flags.ForceImatrixRebuild || config.QualifiedRehearsal != null ||
              !command.Equals("pipeline", StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("imatrix.required_existing_sha256 requires a SHA-256 and enabled, reuse-only calibration on the ordinary pipeline.");
+        if ((config.Imatrix.RequiredExistingChunkCount.HasValue || config.Imatrix.RequiredExistingChunkSize.HasValue) &&
+            (config.Imatrix.RequiredExistingChunkCount is not > 0 ||
+             config.Imatrix.RequiredExistingChunkSize is not > 0 ||
+             config.Imatrix.RequiredExistingSha256 == null))
+            throw new InvalidOperationException("Imatrix coverage requires a positive required_existing_chunk_count and required_existing_chunk_size with required_existing_sha256.");
         if (config.Hardware.RequireLazyComponentPlacement &&
             (!string.Equals(config.Hardware.BenchmarkLazyMode, "on", StringComparison.OrdinalIgnoreCase) ||
              config.Source.FreezeTensorNames is not { Count: > 0 }))

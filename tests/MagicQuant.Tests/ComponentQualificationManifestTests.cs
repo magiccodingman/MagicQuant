@@ -256,6 +256,21 @@ public sealed class ComponentQualificationManifestTests
         Assert.Throws<InvalidDataException>(() => QualifiedCandidateSampleService.VerifyExpectedImatrix(expected, new string('b', 64)));
     }
 
+    [Theory]
+    [InlineData(2936, 512, true)]
+    [InlineData(898, 512, false)]
+    [InlineData(2936, 256, false)]
+    [InlineData(null, null, false)]
+    public void Pinned_production_calibration_rejects_partial_or_incompatible_coverage(
+        int? actualCount, int? actualSize, bool compatible)
+    {
+        var metadata = new GgufTensorReadResult { ImatrixChunkCount = actualCount, ImatrixChunkSize = actualSize };
+        if (compatible)
+            ImatrixService.ValidateRequiredCoverage(metadata, 2936, 512);
+        else
+            Assert.Throws<InvalidDataException>(() => ImatrixService.ValidateRequiredCoverage(metadata, 2936, 512));
+    }
+
     [Fact]
     public void Qualified_rehearsal_preflight_requires_a_bounded_explicit_request()
     {

@@ -108,6 +108,8 @@ public sealed class RuntimeReadmeConfig
 public sealed class RuntimeImatrixConfig
 {
     public string? RequiredExistingSha256 { get; set; }
+    public int? RequiredExistingChunkCount { get; set; }
+    public int? RequiredExistingChunkSize { get; set; }
     public string? ImatrixUrl { get; set; }
     public string? DatasetRepo { get; set; }
     public string? DatasetSplit { get; set; }

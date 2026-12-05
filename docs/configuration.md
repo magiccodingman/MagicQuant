@@ -197,6 +197,8 @@ For a bounded ordinary-pipeline rehearsal, `discovery.maximum_physical_quantizat
 
 Set `imatrix.required_existing_sha256` to a qualified matrix digest when the ordinary discovery run must use existing calibration. The matrix must pass the existing corpus and source compatibility checks. The pipeline refuses missing or mismatched calibration before targeted relearning and cannot silently regenerate it. Enable `flags.use_imatrix` and leave force rebuild disabled.
 
+For segmented GGUF calibration, also set `imatrix.required_existing_chunk_count` and `imatrix.required_existing_chunk_size` to the full expected coverage. The pipeline checks both values in the GGUF header before targeted relearning. These fields require the pinned digest and reject legacy matrices that lack the required metadata.
+
 Enable `hardware.require_lazy_component_placement` with `benchmark_lazy_mode: on` on a runtime that reports lazy reads for exact frozen tensor names. The perplexity evaluator records verbose loader output and rejects a result if the named component is absent from the lazy-read report. The stricter requirement changes the numerical route's evidence identity. The report confirms the loader's policy for the tensor. Physical host residency, storage traffic and accelerator allocation require separate measurements.
 
 When component exclusion and required lazy placement are both enabled, provide an explicit benchmark GPU and offload cap. The ordinary benchmark scheduler caps its initial route at the smaller of the measured native and carrier offload depths, subject to that configured cap. It does not extrapolate from serialized artifact bytes in this mode. The evaluator can still use the existing lower-offload recovery path.

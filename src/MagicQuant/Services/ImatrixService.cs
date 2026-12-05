@@ -12,6 +12,15 @@ namespace MagicQuant.Services;
 
 public sealed class ImatrixService
 {
+    internal static void ValidateRequiredCoverage(GgufTensorReadResult metadata, int chunkCount, int chunkSize)
+    {
+        if (metadata.ImatrixChunkCount != chunkCount || metadata.ImatrixChunkSize != chunkSize)
+            throw new InvalidDataException(
+                $"Calibration requires {chunkCount} chunks of {chunkSize} tokens. " +
+                $"The existing imatrix reports {metadata.ImatrixChunkCount?.ToString() ?? "unknown"} chunks " +
+                $"of {metadata.ImatrixChunkSize?.ToString() ?? "unknown"} tokens.");
+    }
+
     private readonly JsonSerializerOptions _json = new()
     {
         WriteIndented = true
