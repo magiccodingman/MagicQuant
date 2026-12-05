@@ -97,6 +97,23 @@ public sealed class ComponentQualificationManifestTests
     }
 
     [Fact]
+    public void Source_preservation_manifest_requires_the_checkpoint_and_exact_policy()
+    {
+        var artifact = new MagicQuantCloneArtifact
+        {
+            SourcePreservation = new(NativeHash, ["per_layer_token_embd.weight", "Other.weight"])
+        };
+        var restored = JsonSerializer.Deserialize<MagicQuantCloneArtifact>(JsonSerializer.Serialize(artifact))!;
+        var policy = Assert.IsType<SourceTensorPreservation>(restored.SourcePreservation);
+        RepositoryCloneManifestService.VerifySourcePreservation(policy, NativeHash,
+            ["Other.weight", "per_layer_token_embd.weight"]);
+        Assert.Throws<InvalidDataException>(() => RepositoryCloneManifestService.VerifySourcePreservation(
+            policy, new string('b', 64), policy.ExactNames));
+        Assert.Throws<InvalidDataException>(() => RepositoryCloneManifestService.VerifySourcePreservation(
+            policy, NativeHash, ["per_layer_token_embd.weight", "other.weight"]));
+    }
+
+    [Fact]
     public void Resolved_clone_footprint_describes_the_current_measured_artifact()
     {
         var qualification = Create();

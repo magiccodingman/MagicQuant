@@ -58,6 +58,7 @@ public sealed class CloneConfigManifestGenerationService
         WriteCloneLog($"Starting clone manifest generation for {orderedArtifacts.Count:N0} finalist artifacts.");
 
         int index = 0;
+        string? preservationSourceHash = null;
         foreach (var artifact in orderedArtifacts)
         {
             ct.ThrowIfCancellationRequested();
@@ -86,6 +87,22 @@ public sealed class CloneConfigManifestGenerationService
             WriteCloneLog(
                 $"[{index:N0}/{orderedArtifacts.Count:N0}] Resolved '{artifact.DisplayName}' via {resolution.SourceDescription} in {FormatDuration(artifactSw.Elapsed)}; tensors={resolution.TensorTypes.Count:N0}.");
 
+            SourceTensorPreservation? sourcePreservation = null;
+            var frozenNames = Config.FreezeTensorNames;
+            if (!artifact.IsExternalReference && frozenNames.Length > 0)
+            {
+                if (artifact.FullPath == null)
+                    throw new InvalidDataException("Cannot record source preservation without a local export.");
+                string proofPath = artifact.FullPath + ".quantize.log.preservation.json";
+                using var proof = JsonDocument.Parse(await File.ReadAllTextAsync(proofPath, ct));
+                var verifiedNames = proof.RootElement.GetProperty("ExactNames").Deserialize<string[]>();
+                if (verifiedNames == null || !verifiedNames.SequenceEqual(frozenNames, StringComparer.Ordinal))
+                    throw new InvalidDataException("The export preservation proof does not match the exact-name policy.");
+                preservationSourceHash ??= await BenchmarkEvidenceService.HashFileAsync(
+                    new ModelArtifactPathService().GetNativeBaseGgufPath(), ct);
+                sourcePreservation = new(preservationSourceHash, frozenNames);
+            }
+
             manifest.Artifacts.Add(new MagicQuantCloneArtifact
             {
                 FileName = ResolveManifestFileName(artifact),
@@ -96,6 +113,7 @@ public sealed class CloneConfigManifestGenerationService
                 BaseQuant = ResolveBaseQuantName(artifact),
                 IsHybrid = artifact.Snapshot.IsHybrid,
                 UsedImatrix = Cache.UseImatrix && Cache.IsImatrixAvailable,
+                SourcePreservation = sourcePreservation,
                 SourceKld = artifact.Snapshot.Kld,
                 SourcePpl = artifact.Snapshot.Ppl,
                 SourcePplDeltaPercent = FinalReleaseMetadataService.CalculatePplDeltaPercent(artifact.Snapshot.Ppl, referencePpl),

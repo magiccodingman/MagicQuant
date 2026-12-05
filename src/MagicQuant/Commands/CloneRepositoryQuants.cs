@@ -158,10 +158,21 @@ public sealed class CloneRepositoryQuants : ICommand
         var cloneBuildService = new CloneManifestTensorMapBuildService(quantizationService, imatrixService);
 
         string baseModelGgufPath = await quantizationService.EnsureBaseModelFileAsync(true);
+        var preservationPolicies = manifest.Artifacts.Select(artifact => artifact.SourcePreservation)
+            .OfType<SourceTensorPreservation>().ToArray();
+        string? nativeHash = null;
+        if (preservationPolicies.Length > 0)
+        {
+            nativeHash = await BenchmarkEvidenceService.HashFileAsync(
+                baseModelGgufPath, MagicQuant.Runtime.RunCancellation.Token);
+            foreach (var policy in preservationPolicies)
+                RepositoryCloneManifestService.VerifySourcePreservation(policy, nativeHash, Config.FreezeTensorNames);
+        }
+
         if (qualifiedArtifacts.Count > 0)
         {
             var ct = MagicQuant.Runtime.RunCancellation.Token;
-            string nativeHash = await BenchmarkEvidenceService.HashFileAsync(baseModelGgufPath, ct);
+            nativeHash ??= await BenchmarkEvidenceService.HashFileAsync(baseModelGgufPath, ct);
             var componentReader = new GgufMetadataReader(pyManager);
             var nativeMetadata = await componentReader.ReadAsync(baseModelGgufPath, Cache.ModelMagicQuantDirectory!, ct,
                 freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames, fingerprintProtectedPayloads: false);

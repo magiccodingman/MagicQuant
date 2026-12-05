@@ -30,6 +30,9 @@ public sealed class MagicQuantCloneArtifact
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public System.Text.Json.JsonElement? ComponentQualification { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SourceTensorPreservation? SourcePreservation { get; set; }
+
     public double? SourceKld { get; set; }
     public double? SourcePpl { get; set; }
     public double? SourcePplDeltaPercent { get; set; }
@@ -43,6 +46,9 @@ public sealed class MagicQuantCloneArtifact
     /// </summary>
     public Dictionary<string, string> TensorTypes { get; set; } = new(StringComparer.Ordinal);
 }
+
+public sealed record SourceTensorPreservation(
+    string AuthoritativeSourceSha256, IReadOnlyList<string> ExactNames);
 
 public sealed class CloneArtifactBuildRecord
 {

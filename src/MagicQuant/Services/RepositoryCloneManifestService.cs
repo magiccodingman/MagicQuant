@@ -38,6 +38,19 @@ public sealed class RepositoryCloneManifestService
         });
     }
 
+    internal static void VerifySourcePreservation(
+        SourceTensorPreservation policy, string sourceSha256, IReadOnlyCollection<string> configuredNames)
+    {
+        if (policy.AuthoritativeSourceSha256 is not { Length: 64 } digest || !digest.All(Uri.IsHexDigit) ||
+            policy.ExactNames is not { Count: > 0 } || policy.ExactNames.Any(string.IsNullOrWhiteSpace) ||
+            policy.ExactNames.Distinct(StringComparer.Ordinal).Count() != policy.ExactNames.Count)
+            throw new InvalidDataException("Clone manifest contains an invalid source preservation policy.");
+        if (!string.Equals(digest, sourceSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The clone source differs from the authoritative source preservation checkpoint.");
+        if (!configuredNames.ToHashSet(StringComparer.Ordinal).SetEquals(policy.ExactNames))
+            throw new InvalidDataException("Clone requires the manifest's exact source.freeze_tensor_names policy.");
+    }
+
     private readonly HuggingFaceBaselineService _huggingFace;
 
     public RepositoryCloneManifestService(HuggingFaceBaselineService huggingFace)
