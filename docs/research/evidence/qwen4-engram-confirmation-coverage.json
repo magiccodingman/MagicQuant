@@ -65,7 +65,17 @@
     {
       "context": "balanced",
       "domain": "code",
-      "confirmation_status": "missing"
+      "confirmation_status": "missing",
+      "development_mean_local_kld": 0.014847,
+      "development_p95_local_kld": 0.050235,
+      "development_positions": 127,
+      "development_offload_layers": 6,
+      "development_evidence": "qwen4-balanced-code-q8-retry.json",
+      "outstanding": [
+        "independent Code documents",
+        "same-route Code repeatability",
+        "absolute and practical evaluation"
+      ]
     },
     {
       "context": "balanced",
