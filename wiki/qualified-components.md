@@ -32,7 +32,7 @@ Qwen4 development measured Engram sensitivity across three matched trunks. On th
 
 Build pairs with a byte-identical trunk. Match the rendered input, ordered token IDs, evaluated positions, chunk boundaries, evaluator version, and numerical execution route. Repeat the same-artifact control to estimate resolution. Before independent confirmation, specify the required contexts and domains, tail and mean fidelity limits, practical checks, and how to handle outliers. Keep the development observations separate from held-out results.
 
-Choose the smallest actual payload that meets every required limit. Keep authoritative BF16 as the conservative control until the evidence supports a compressed representation. A byte saving never compensates for exceeding the fidelity envelope. Nominal format names do not prove monotonic quality.
+Choose the smallest actual payload that meets every required limit and any required deployment benefit. Set the manifest limit `requireDeploymentBenefitEvidence` when the policy requires a measured gain beyond download size. Each alternative then needs its own deployment evidence identity and a result against the frozen deployment criteria. Keep authoritative BF16 as the conservative control until the evidence supports a compressed representation. A byte saving never compensates for exceeding the fidelity envelope. Nominal format names do not prove monotonic quality.
 
 ## Name the reference with every comparison
 

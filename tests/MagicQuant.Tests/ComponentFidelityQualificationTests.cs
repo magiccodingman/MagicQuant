@@ -8,6 +8,31 @@ public sealed class ComponentFidelityQualificationTests
     private static readonly ComponentFidelityLimits Limits = new(0.01, 0.01, 0.01, 0.02);
 
     [Fact]
+    public void Required_deployment_benefit_prevents_size_only_selection()
+    {
+        var row = new ComponentFidelityObservation("balanced", "general", 0, 0, 0, 0, true, true, new string('a', 64));
+        var shared = new ComponentDeploymentBenefit(new string('f', 64), true);
+        var alternatives = new ComponentFidelityAlternative[]
+        {
+            new("download-only", 100, [row], DeploymentBenefit: new(new string('e', 64), false)),
+            new("missing", 110, [row with { EvidenceIdentity = new string('b', 64) }]),
+            new("shared-first", 120, [row with { EvidenceIdentity = new string('c', 64) }], DeploymentBenefit: shared),
+            new("shared-second", 130, [row with { EvidenceIdentity = new string('d', 64) }], DeploymentBenefit: shared),
+            new("verified", 140, [row with { EvidenceIdentity = new string('1', 64) }],
+                DeploymentBenefit: new(new string('2', 64), true))
+        };
+
+        var result = ComponentFidelityQualification.Select([("balanced", "general")],
+            Limits with { RequireDeploymentBenefitEvidence = true }, alternatives);
+
+        Assert.Equal("verified", result.Selected);
+        Assert.Equal(["failed", "inconclusive", "inconclusive", "inconclusive", "passed"],
+            result.Decisions.Select(x => x.Disposition));
+        Assert.Equal("download-only", ComponentFidelityQualification.Select(
+            [("balanced", "general")], Limits, alternatives).Selected);
+    }
+
+    [Fact]
     public void Chooses_smallest_passing_payload_without_assuming_monotone_damage()
     {
         var good = new ComponentFidelityObservation("balanced", "general", 0.002, -0.001, 0, 0.005, true, true, new string('a', 64));

@@ -5,7 +5,8 @@ internal sealed record ComponentFidelityLimits(
     double LocalKldUpperBound,
     double AbsoluteKldIncreaseUpperBound,
     double RelativePerplexityIncreaseUpperBound,
-    double LocalTailKldUpperBound);
+    double LocalTailKldUpperBound,
+    bool RequireDeploymentBenefitEvidence = false);
 
 internal sealed record ComponentFidelityObservation(
     string Context,
@@ -18,11 +19,15 @@ internal sealed record ComponentFidelityObservation(
     bool PracticalChecksPassed,
     string? EvidenceIdentity = null);
 
+/// <summary>Deployment reading from the frozen evaluation scope for one alternative.</summary>
+internal sealed record ComponentDeploymentBenefit(string EvidenceIdentity, bool MeetsRequiredBenefit);
+
 internal sealed record ComponentFidelityAlternative(
     string ConstructionIdentity,
     long EncodedBytes,
     IReadOnlyList<ComponentFidelityObservation> Confirmation,
-    string? PayloadIdentity = null);
+    string? PayloadIdentity = null,
+    ComponentDeploymentBenefit? DeploymentBenefit = null);
 
 internal sealed record ComponentFidelityDecision(string ConstructionIdentity, string Disposition, IReadOnlyList<string> Reasons);
 
@@ -53,6 +58,13 @@ internal static class ComponentFidelityQualification
             .Select(group => group.Key)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        var reusedDeploymentEvidence = alternatives.Select(alternative => alternative.DeploymentBenefit?.EvidenceIdentity)
+            .OfType<string>()
+            .GroupBy(identity => identity, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         string? selected = null;
         var decisions = new List<ComponentFidelityDecision>();
         foreach (var alternative in alternatives.OrderBy(x => x.EncodedBytes).ThenBy(x => x.ConstructionIdentity, StringComparer.Ordinal))
@@ -62,6 +74,16 @@ internal static class ComponentFidelityQualification
             var failures = new List<string>();
             if (!observed.SetEquals(required) || observed.Count != alternative.Confirmation.Count)
                 incomplete.Add("Confirmation does not cover each required context/domain cell exactly once.");
+
+            if (limits.RequireDeploymentBenefitEvidence)
+            {
+                var deployment = alternative.DeploymentBenefit;
+                if (deployment == null || !IsDigest(deployment.EvidenceIdentity) ||
+                    reusedDeploymentEvidence.Contains(deployment.EvidenceIdentity))
+                    incomplete.Add("Missing or reused deployment benefit evidence.");
+                else if (!deployment.MeetsRequiredBenefit)
+                    failures.Add("Measured deployment benefit did not meet the frozen policy.");
+            }
 
             foreach (var row in alternative.Confirmation)
             {
