@@ -4,6 +4,24 @@
 
 **Scope:** assess current source behavior against the component-qualification initiative, using the Qwen4 Engram table as the concrete case. “Pending” means the initiative requires a design, implementation, regression, or empirical qualification that is not present in the inspected source. Historical observations and hypotheses are not treated as current measured qualification.
 
+## Implementation and readiness checkpoint
+
+The following observations supersede the initial source audit where they disagree. The original audit below preserves the state and questions at the start of this work.
+
+| Mechanism | Current implementation evidence | Publication gate still open |
+| --- | --- | --- |
+| Component ownership | The qualification manifest recomputes the candidate decision. The exact builder verifies source and component identities, checks immutable ownership, inserts the verified payload, and rereads emitted types. [Construction](../../src/MagicQuant/Services/QuantizationService.cs) | Qwen4's component remains unselected. The successful historical Gemma fixture uses synthetic confirmation. A current-head physical fixture was interrupted before the test. |
+| Donor learning and normalization | Complete eligible donor maps can go through the bounded builder. The original donor identity and normalized map are retained; numerical reuse additionally binds the construction-policy hash. Both Qwen4 donor maps passed metadata-only exact planning. [Evidence](../../src/MagicQuant/Services/BenchmarkEvidenceService.cs) · [Donor plans](evidence/qwen4-normalized-donor-plan-audit.json) | Neither external donor has been admitted as a physical, normalized Qwen4 discovery carrier. The stopped builds produced no KLD. |
+| Footprint objective | The qualified stage records an independently checked payload and serialized size. The replay uses the exact common component to compare size ceilings and measured frontiers. [Archive](../../src/MagicQuant/Services/QualifiedRehearsalArchive.cs) · [Physical comparisons](evidence/qwen4-matched-retrospective-frontiers.json) | Live discovery still needs a verified normalized size coordinate for eligible baselines, measured isolation, and generated predictions. Runtime bytes require placement evidence. |
+| Prediction and selection | Replay compares the bad-trade and near-anchor percentage deductions on the measured axis. Restoration transfer compares a prediction from the measured source carrier with an independent target measurement. [Selection path](../../src/MagicQuant/Services/PredictionGuidedHybridSelectionService.cs) | The production selector still uses serialized sizes. Candidate admission and cache identity require the same normalized objective before any live axis change. |
+| Runtime and repeatability | The bounded runner follows the recorded numerical route. Research results cover three trunks on GPU 0 at six layers, a native self-replay and explicit weight allocations. Corrected owner preflight exposes only physical GPU 0. [Preflight](evidence/qwen4-owner-review-gpu0-preflight.json) | Single-route development and guarded stops do not establish independent domain fidelity, general scheduling safety, or full deployment fit. |
+| Calibration | Qualified rehearsal checks that the applied matrix identity and policy remain the same before and after the run. The partial historical BF16 checkpoint remains available. [Rehearsal source](../../src/MagicQuant/Services/QualifiedCandidateSampleService.cs) | The original matrix's transfer to a compressed table remains unknown. No compatible full matrix or automatic checkpoint transition was admitted. |
+| Export and clone | Exact component-aware clone construction is reachable, and resolved manifests and cards report measured component, other payload, overhead and total bytes. [Clone command](../../src/MagicQuant/Commands/CloneRepositoryQuants.cs) | Normal production survivor export has yet to carry the new axis and component qualification through to a Qwen4 release. A physical end-to-end Qwen4 clone is still required. |
+
+A measured Qwen4 rehearsal should start with a confirmed payload, a compatible native reference receipt and calibration policy, then exercise verified construction and restart before enabling broader selection. The bounded `qualified_rehearsal` path stops after one candidate. It does not establish the production discovery lifecycle. Keep the existing historical campaign checkpoint and its original objective identifiable until the owner reviews the remaining gates.
+
+## Initial source audit
+
 ## Executive disposition
 
 | Area | Existing mechanism that can be reused | Audit disposition |
