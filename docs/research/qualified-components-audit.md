@@ -4,6 +4,20 @@
 
 **Scope:** assess current source behavior against the component-qualification initiative, using the Qwen4 Engram table as the concrete case. “Pending” means the initiative requires a design, implementation, regression, or empirical qualification that is not present in the inspected source. Historical observations and hypotheses are not treated as current measured qualification.
 
+## December 5 verification
+
+| Area | Verified scope | Remaining work |
+| --- | --- | --- |
+| Exact-source discovery | Source preservation receipts bind component bytes to measured artifacts. An opt-in uses the shared component footprint in live isolation ratios, anomaly denominators, and near-baseline growth. The normalized external reconstruction carries the preservation report when it reaches benchmarking. | Complete a physical Qwen4 normalized baseline and trace its receipt through live search. |
+| Independently qualified replacement | The bounded pipeline can assemble one candidate and the clone command can reconstruct a manifest-bound payload. The ordinary pipeline reaches external acquisition after the bounded path returns. | Make the qualified payload and normalization policy available throughout ordinary discovery and survivor export. |
+| Native reference | The fixed route completed one 256-token General reference with 127 ordered positions on physical GPU 0 at six layers and flash attention off. | Extend coverage for calibrated and independent confirmation comparisons. |
+| Bounded candidate | The mapped and direct-read attempts stopped at workstation pressure guards before construction. The retry reduced observed scope memory to 1.20 GB at its stop. | Obtain a verified physical build, benchmark, restart and Qwen4 export or clone under the resource limits. |
+| Calibration and launch | Three owner-review and engineering profiles passed configuration and input-path validation. The owner corpus remains the calibration input, at 898 of 2,936 completed chunks. | Finish and verify the matrix, resolve calibration transfer after any Engram replacement, and obtain owner authorization. |
+
+At `cb71d4c`, the local Release suite passed 314 tests and skipped four optional physical smokes. All five GitHub checks passed on the same-head rerun. The first Ubuntu Debug attempt returned an invalid-input error during a Linux direct-read test, which did not recur. Draft PR #22 remains open. The native reference and component fingerprints are evidence for their recorded identities. Full publication remains gated.
+
+[Native reference](evidence/qwen4-pipeline-native-reference-completed.json) · [Mapped stop](evidence/qwen4-bounded-authoritative-candidate-fingerprint-stop.json) · [Direct-read stop](evidence/qwen4-bounded-authoritative-candidate-direct-stop.json) · [Retained Engram fingerprint audit](evidence/qwen4-retained-engram-fingerprint.json)
+
 ## Implementation and readiness checkpoint
 
 The following observations supersede the initial source audit where they disagree. The original audit below preserves the state and questions at the start of this work.
