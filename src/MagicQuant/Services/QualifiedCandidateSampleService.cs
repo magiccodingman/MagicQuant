@@ -55,6 +55,11 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
             corpusOverrides: new Dictionary<string, string> { ["general"] = corpusPath }, qualifiedPayloadIdentity: payloadIdentity);
 
         await BenchmarkService.ResolveQualifiedReferenceOffloadAsync(prerequisites, referenceLogitsDirectory, linked.Token);
+        string? appliedImatrix = prerequisites.ImatrixApplied
+            ? await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync(linked.Token)
+            : null;
+        if (prerequisites.ImatrixApplied && appliedImatrix == null)
+            throw new InvalidDataException("Qualified construction requires the applied imatrix identity.");
 
         var (lease, footprint, recipe) = await quantizer.BuildQualifiedRehearsalLeaseAsync(
             quant, componentPath, qualification, serializedCeiling, donor, linked.Token);
@@ -71,6 +76,13 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
             result.ModelSizeBytes != checked((ulong)footprint.SerializedBytes))
             throw new InvalidDataException("The qualified candidate benchmark does not match its serialized footprint.");
 
+        string? measuredImatrix = evidence.ImatrixApplied
+            ? await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync(linked.Token)
+            : null;
+        if (prerequisites.ImatrixApplied != evidence.ImatrixApplied ||
+            !string.Equals(appliedImatrix, measuredImatrix, StringComparison.Ordinal))
+            throw new InvalidDataException("The applied imatrix changed during qualified construction or measurement.");
+
         string metricsHash = await BenchmarkEvidenceService.HashFileAsync(
             Path.Combine(directory, QualifiedRehearsalArchive.MetricsFile), linked.Token);
         string benchmarkLog = Path.Combine(directory, QualifiedRehearsalArchive.GeneralLogFile);
@@ -85,7 +97,7 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
         var receipt = new QualifiedSampleReceipt(1, lease.LeaseId, objective.Identity,
             payloadIdentity, evidence.IdentityHash, evidence.ModelSha256, metricsHash,
             quant.BaseQuant.Names[0], TensorConfigIdentity.ToKey((TensorConfig)quant),
-            evidence.ImatrixApplied ? await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync(linked.Token) : null,
+            appliedImatrix,
             footprint.SerializedBytes, footprint.ExcludedComponentBytes, footprint.OptimizationBytes,
             footprint.NonComponentTensorPayloadBytes, footprint.SerializedOverheadBytes, recipe?.Identity,
             donor == null ? null : BenchmarkEvidenceService.HashJson(donor),
