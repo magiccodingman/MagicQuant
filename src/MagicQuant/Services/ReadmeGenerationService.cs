@@ -95,6 +95,10 @@ public sealed class ReadmeGenerationService
                 var artifact = record.ManifestArtifact;
                 if ((QualifiedCloneRequest.Read(artifact) != null) != record.MeasuredComponentBytes.HasValue)
                     throw new InvalidDataException("The clone card's measured component footprint does not match its manifest policy.");
+                if (record.ResourceFootprint is { } footprint &&
+                    ((ulong)footprint.SerializedBytes != record.ActualSizeBytes ||
+                     (ulong)footprint.ExcludedComponentBytes != record.MeasuredComponentBytes))
+                    throw new InvalidDataException("The clone card's measured footprint does not match its artifact sizes.");
                 string rawName = string.IsNullOrWhiteSpace(artifact.ShortName)
                     ? Path.GetFileNameWithoutExtension(artifact.FileName)
                     : artifact.ShortName;
@@ -112,6 +116,7 @@ public sealed class ReadmeGenerationService
                     PplDeltaPercent = record.PplDeltaPercent,
                     SizeBytes = record.ActualSizeBytes,
                     QualifiedComponentBytes = record.MeasuredComponentBytes,
+                    ResourceFootprint = record.ResourceFootprint,
                     DownloadTarget = MagicQuantManifestPathService.HuggingFaceGgufResolvePath(artifact.FileName)
                 };
             })
@@ -190,14 +195,19 @@ public sealed class ReadmeGenerationService
         {
             sb.AppendLine("### Qualified component footprints");
             sb.AppendLine();
-            sb.AppendLine("| Artifact | Qualified component bytes | GGUF bytes excluding component |");
-            sb.AppendLine("| --- | ---: | ---: |");
+            sb.AppendLine("| Artifact | Qualified component bytes | Other tensor payload bytes | GGUF overhead bytes | GGUF bytes excluding component | Total GGUF bytes |");
+            sb.AppendLine("| --- | ---: | ---: | ---: | ---: | ---: |");
             foreach (var row in qualifiedRows)
             {
                 ulong component = row.QualifiedComponentBytes!.Value;
                 if (component >= row.SizeBytes)
                     throw new InvalidDataException("Qualified component byte count exceeds the clone artifact footprint.");
-                sb.AppendLine(FormattableString.Invariant($"| {row.NameCell} | {component:N0} | {row.SizeBytes - component:N0} |"));
+                string other = row.ResourceFootprint?.NonComponentTensorPayloadBytes is long otherBytes
+                    ? FormattableString.Invariant($"{otherBytes:N0}") : "—";
+                string overhead = row.ResourceFootprint?.SerializedOverheadBytes is long overheadBytes
+                    ? FormattableString.Invariant($"{overheadBytes:N0}") : "—";
+                sb.AppendLine(FormattableString.Invariant(
+                    $"| {row.NameCell} | {component:N0} | {other} | {overhead} | {row.SizeBytes - component:N0} | {row.SizeBytes:N0} |"));
             }
             sb.AppendLine();
             sb.AppendLine("The component-excluded footprint includes GGUF metadata and padding. Runtime memory depends on placement and context.");
@@ -739,6 +749,7 @@ public sealed class ReadmeGenerationService
         public double? PplDeltaPercent { get; init; }
         public ulong SizeBytes { get; init; }
         public ulong? QualifiedComponentBytes { get; init; }
+        public ModelResourceFootprint? ResourceFootprint { get; init; }
         public string DownloadTarget { get; init; } = string.Empty;
     }
 

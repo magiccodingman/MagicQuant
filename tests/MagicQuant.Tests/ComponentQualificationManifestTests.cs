@@ -148,9 +148,21 @@ public sealed class ComponentQualificationManifestTests
         string directory = Directory.CreateTempSubdirectory().FullName;
         try
         {
+            var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, manifest);
+            var footprint = objective.Measure(100, new GgufTensorReadResult
+            {
+                TensorNames = ["table", "trunk"],
+                ProtectedTensors = new(manifest.SelectedPayload!.Tensors),
+                ProtectedOptions = manifest.SelectedPayload.TensorOptions,
+                TensorPayloadBytes = new() { ["table"] = 34, ["trunk"] = 50 }
+            });
             string card = await new ReadmeGenerationService().GenerateCloneAsync(directory,
-                "sample", "local map", false, [new() { ManifestArtifact = artifact, ActualSizeBytes = 100, MeasuredComponentBytes = 34 }]);
-            Assert.Contains("| 34 | 66 |", await File.ReadAllTextAsync(card));
+                "sample", "local map", false, [new()
+                {
+                    ManifestArtifact = artifact, ActualSizeBytes = 100, MeasuredComponentBytes = 34,
+                    ResourceFootprint = footprint
+                }]);
+            Assert.Contains("| 34 | 50 | 16 | 66 | 100 |", await File.ReadAllTextAsync(card));
         }
         finally
         {
