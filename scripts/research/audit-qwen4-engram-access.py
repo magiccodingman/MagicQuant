@@ -53,7 +53,7 @@ def project_pages(rows, row_bytes, alignment, page_size=4096):
     }
 
 
-def audit(native, reference, library, formats=("Q8_0",), pages_only=False):
+def derive_accesses(native, reference):
     model = gguf.GGUFReader(native)
     field = lambda key: model.fields[key].contents()
     ple = lambda key: field("qwen4exp.ple." + key)
@@ -85,6 +85,12 @@ def audit(native, reference, library, formats=("Q8_0",), pages_only=False):
             sequence[0] = int(field("tokenizer.ggml.bos_token_id"))
         accesses.update(lookup_rows(sequence, ngram, heads, eos, multipliers, sizes, offsets))
 
+    return model, table, token_bytes, context, chunks, accesses
+
+
+def audit(native, reference, library, formats=("Q8_0",), pages_only=False):
+    model, table, token_bytes, context, chunks, accesses = derive_accesses(native, reference)
+    width, row_count = map(int, table.shape)
     if pages_only:
         widths = {"BF16": 2 * width}
         for name in formats:
