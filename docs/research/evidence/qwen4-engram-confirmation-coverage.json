@@ -13,13 +13,12 @@
       "context": "high-fidelity",
       "domain": "general",
       "confirmation_status": "missing",
-      "same_route_self_result": "watchdog stop before KLD result",
+      "same_route_self_result": "completed on matched 381 General positions",
       "evidence": [
         "qwen4-normalization-calibration-followup.json",
         "qwen4-high-fidelity-self-stop.json"
       ],
       "outstanding": [
-        "successful same-route native self repeat",
         "independent held-out confirmation",
         "independent practical confirmation"
       ],
@@ -27,7 +26,8 @@
       "development_p95_local_kld": 0.040341,
       "development_positions": 381,
       "development_offload_layers": 6,
-      "development_evidence": "qwen4-high-fidelity-local-six-layers.json"
+      "development_evidence": "qwen4-high-fidelity-local-six-layers.json",
+      "same_route_self_evidence": "qwen4-native-self-six-layers.json"
     },
     {
       "context": "high-fidelity",
@@ -69,7 +69,17 @@
       "context": "aggressive",
       "domain": "general",
       "confirmation_status": "missing",
-      "construction_stop_evidence": "qwen4-aggressive-stock-construction-stop.json"
+      "construction_stop_evidence": "qwen4-aggressive-stock-construction-stop.json",
+      "development_mean_local_kld": 0.069768,
+      "development_p95_local_kld": 0.216918,
+      "development_positions": 381,
+      "development_offload_layers": 6,
+      "development_evidence": "qwen4-aggressive-matched-six-layers.json",
+      "matched_native_absolute_evidence": "qwen4-aggressive-matched-six-layers.json",
+      "outstanding": [
+        "independent held-out confirmation",
+        "independent practical confirmation"
+      ]
     },
     {
       "context": "aggressive",

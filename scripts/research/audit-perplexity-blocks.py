@@ -13,7 +13,7 @@ import re
 NUMBER = r"[+-]?\d+\.\d+"
 RUN = re.compile(r"kl_divergence: computing over (\d+) chunks, n_ctx=(\d+), batch_size=(\d+), n_seq=(\d+)")
 ROW = re.compile(
-    rf"^\s*(\d+)\s+{NUMBER} ±\s*{NUMBER}\s+({NUMBER}) ±\s*{NUMBER}"
+    rf"^\s*(\d+)\s+{NUMBER} ±\s*{NUMBER}\s+({NUMBER}) ±\s*(?:{NUMBER}|-?nan)"
     rf"\s+({NUMBER}) ±\s*{NUMBER}\s+{NUMBER} ±\s*{NUMBER}\s*%\s+{NUMBER} ±\s*{NUMBER}\s*%\s*$"
 )
 MEAN = re.compile(rf"^Mean\s+KLD:\s*({NUMBER})", re.MULTILINE)
