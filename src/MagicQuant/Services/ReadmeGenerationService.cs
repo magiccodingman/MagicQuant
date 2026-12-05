@@ -244,6 +244,9 @@ public sealed class ReadmeGenerationService
         {
             sb.AppendLine();
             sb.AppendLine($"Check the [clone configuration manifest]({MagicQuantManifestPathService.ManifestDirectoryName}/{MagicQuantManifestPathService.CloneConfigsFileName}) for each artifact's component and source requirements. Exact-source preservation requires the authoritative weights and the manifest's exact tensor names in `source.freeze_tensor_names`.");
+            string componentManifest = MagicQuantManifestPathService.RelativeManifestPath(MagicQuantManifestPathService.ComponentsFileName);
+            if (File.Exists(Path.Combine(outputDirectory, componentManifest)))
+                sb.AppendLine($"See the [component evidence manifest]({componentManifest}) for the default policy and verified payload identities.");
         }
         sb.AppendLine();
         AppendProviderCredits(sb, exportedArtifacts);

@@ -122,6 +122,10 @@ public sealed class QualifiedComponentArtifactSmokeTests
 
             config.Source.FreezeTensorNames = [name];
             var authoritative = await reader.ReadAsync(config.Source.GgufPath, root, freezeTensorNames: [name]);
+            string authoritativeScheme = authoritative.TensorTypes[name];
+            config.Source.ExpectedFrozenTensorTypes[name] = authoritativeScheme == "BF16" ? "Q8_0" : "BF16";
+            await Assert.ThrowsAsync<InvalidDataException>(() => reader.ReadAsync(config.Source.GgufPath, root));
+            config.Source.ExpectedFrozenTensorTypes[name] = authoritativeScheme;
             var nativeMetadata = await reader.ReadAsync(config.Source.GgufPath, root, freezeTensorNames: [name],
                 fingerprintProtectedPayloads: false);
             var nativeFootprint = ModelResourceFootprint.MeasureAuthoritativeComponent(
@@ -202,6 +206,7 @@ public sealed class QualifiedComponentArtifactSmokeTests
                 }
                 Assert.False(Directory.Exists(authoritativeLease.LeaseDirectory));
                 Assert.True(File.Exists(authoritativeLease.PrimaryLogPath));
+                config.Discovery.ExcludeExactSourceComponent = true;
                 string manifestPath = await new CloneConfigManifestGenerationService(quantizer).GenerateAsync(root,
                 [
                     new ExportedArtifactRecord
@@ -216,6 +221,12 @@ public sealed class QualifiedComponentArtifactSmokeTests
                 ]);
                 var manifest = JsonSerializer.Deserialize<MagicQuantCloneManifest>(await File.ReadAllTextAsync(manifestPath));
                 var artifact = Assert.Single(manifest!.Artifacts);
+                using var components = JsonDocument.Parse(await File.ReadAllTextAsync(
+                    Path.Combine(Path.GetDirectoryName(manifestPath)!, MagicQuantManifestPathService.ComponentsFileName)));
+                Assert.Equal(sourceHash, components.RootElement.GetProperty("AuthoritativeSourceSha256").GetString());
+                Assert.Equal(immutableFootprint.ExcludedComponentBytes,
+                    components.RootElement.GetProperty("EncodedComponentBytes").GetInt64());
+                Assert.Empty(components.RootElement.GetProperty("Alternatives").EnumerateArray());
                 Assert.Equal(immutableFootprint.ExcludedComponentBytes,
                     artifact.SourcePreservationFootprint!.Value.GetProperty("ExcludedComponentBytes").GetInt64());
                 RepositoryCloneManifestService.VerifySourcePreservation(
