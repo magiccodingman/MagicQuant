@@ -247,10 +247,18 @@ public class QuantizationPipeline : ICommand
         }
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        await new TargetedRelearnService().PlanConfirmAndExecuteAsync(resolvedCustomBaselines);
+        string? requiredImatrix = Config.Current.Imatrix.RequiredExistingSha256;
+        if (requiredImatrix == null)
+            await new TargetedRelearnService().PlanConfirmAndExecuteAsync(resolvedCustomBaselines);
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        var imatrixEnsureResult = await imatrixService.EnsureImatrixAsync(imatrixRequest, ct: MagicQuant.Runtime.RunCancellation.Token);
+        var imatrixEnsureResult = await imatrixService.EnsureImatrixAsync(imatrixRequest,
+            ct: MagicQuant.Runtime.RunCancellation.Token, reuseOnly: requiredImatrix != null);
+        if (requiredImatrix != null)
+        {
+            QualifiedCandidateSampleService.VerifyExpectedImatrix(requiredImatrix, Cache.ActiveImatrixIdentityHash);
+            await new TargetedRelearnService().PlanConfirmAndExecuteAsync(resolvedCustomBaselines);
+        }
 
         if (imatrixEnsureResult.Enabled)
         {

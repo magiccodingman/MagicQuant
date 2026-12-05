@@ -167,6 +167,7 @@ hardware:
   gpu_memory_limits_gb: {}
 
 imatrix:
+  required_existing_sha256:
   # Optional remote imatrix URL if your flow supports fetching one.
   imatrix_url:
 
