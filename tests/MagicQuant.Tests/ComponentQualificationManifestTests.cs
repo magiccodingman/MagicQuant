@@ -374,6 +374,7 @@ public sealed class ComponentQualificationManifestTests
                         "I add: tensor table (size = 0 MiB) lazy read enabled",
                         "I add: tensor other (size = 0 MiB) lazy read enabled",
                         "I load_tensors: ROCm0 model buffer size = 2.50 MiB",
+                        $"I load_tensors: offloaded {ngl}/42 layers to GPU",
                         "Mean PPL(base) : 2.0 ± 0.1"
                     ];
                     await File.WriteAllLinesAsync(log, lines);
@@ -514,6 +515,25 @@ public sealed class ComponentQualificationManifestTests
             await Assert.ThrowsAsync<InvalidDataException>(() =>
                 QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None));
             await File.WriteAllTextAsync(placementLog, originalPlacementLog);
+
+            string placementPath = Path.Combine(external, QualifiedRehearsalArchive.PlacementFile);
+            string savedPlacement = await File.ReadAllTextAsync(placementPath);
+            var placementReceipt = JsonSerializer.Deserialize<QualifiedLoaderPlacementReceipt>(savedPlacement)!;
+            await File.WriteAllTextAsync(placementLog, originalPlacementLog.Replace("offloaded 12/42", "offloaded 11/42"));
+            await BenchmarkEvidenceService.AtomicWriteAsync(placementPath, placementReceipt with
+            {
+                LogSha256 = await BenchmarkEvidenceService.HashFileAsync(placementLog)
+            });
+            string receiptPath = Path.Combine(external, QualifiedRehearsalArchive.ReceiptFile);
+            await BenchmarkEvidenceService.AtomicWriteAsync(receiptPath, externalReceipt with
+            {
+                PlacementReceiptSha256 = await BenchmarkEvidenceService.HashFileAsync(placementPath)
+            });
+            var wrongRoute = await Assert.ThrowsAsync<InvalidDataException>(() => Reuse(12, 116, null));
+            Assert.Contains("recorded offload route", wrongRoute.Message);
+            await File.WriteAllTextAsync(placementLog, originalPlacementLog);
+            await File.WriteAllTextAsync(placementPath, savedPlacement);
+            await BenchmarkEvidenceService.AtomicWriteAsync(receiptPath, externalReceipt);
 
             // A metrics edit cannot reuse the previous receipt.
             await File.AppendAllTextAsync(Path.Combine(original, QualifiedRehearsalArchive.MetricsFile), "\n");

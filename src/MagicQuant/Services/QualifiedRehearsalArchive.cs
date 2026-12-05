@@ -315,9 +315,12 @@ internal static class QualifiedRehearsalArchive
                 placement.LogSha256 != Convert.ToHexStringLower(SHA256.HashData(logBytes)))
                 throw new InvalidDataException("The retained loader placement and benchmark evidence do not agree.");
 
+            string verifiedLog = BenchmarkLogParser.StripAnsi(System.Text.Encoding.UTF8.GetString(logBytes));
+            if (BenchmarkLogParser.ReadActualOffloadLayers(verifiedLog.Split('\n')) != placement.OffloadLayers)
+                throw new InvalidDataException("The verified comparison log does not confirm the recorded offload route.");
+
             var general = result.Perplexity["general"];
-            double? loggedReferencePpl = BenchmarkLogParser.ReadMatchedReferencePerplexity(
-                BenchmarkLogParser.StripAnsi(System.Text.Encoding.UTF8.GetString(logBytes)));
+            double? loggedReferencePpl = BenchmarkLogParser.ReadMatchedReferencePerplexity(verifiedLog);
             if (general.ReferencePpl is double recorded && recorded != loggedReferencePpl)
                 throw new InvalidDataException("Retained reference perplexity does not match the verified comparison log.");
             general.ReferencePpl = loggedReferencePpl;

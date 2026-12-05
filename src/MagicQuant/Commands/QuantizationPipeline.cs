@@ -193,7 +193,7 @@ public class QuantizationPipeline : ICommand
                 Cache.OutputDirectory!, rehearsal.CorpusPath, rehearsal.ReferenceLogitsDirectory,
                 rehearsal.MaximumArtifactBytes, rehearsal.TokenTarget, ct, donor, rehearsal.MaximumOptimizationBytes,
                 rehearsal.ReuseCompatibleMeasurement);
-            AnsiConsole.WriteLine("Qualified rehearsal completed one measured candidate.");
+            AnsiConsole.WriteLine("Qualified rehearsal completed with one compatible candidate measurement.");
             return;
         }
 
