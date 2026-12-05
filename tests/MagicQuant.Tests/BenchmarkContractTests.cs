@@ -41,6 +41,13 @@ public sealed class BenchmarkContractTests
     }
 
     [Fact]
+    public void Parses_matched_reference_perplexity_from_comparison_summary()
+    {
+        WithLog("Mean PPL(Q) : 21.399351 ± 6.056812\nMean PPL(base) : 21.826269 ± 6.195995\nMean KLD: 0.002",
+            path => Assert.Equal(21.826269, BenchmarkLogParser.ParsePerplexity(path, false).ReferencePpl));
+    }
+
+    [Fact]
     public void Missing_kld_is_allowed_only_for_native_reference_logs()
     {
         WithLog("PPL = 12.5 +/- 0.2", path =>

@@ -319,7 +319,7 @@ public sealed class ComponentQualificationManifestTests
             var qualification = Create();
             var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
             async Task<string> Record(string name, BaselineQuants carrier, ulong bytes, double kld, int ngl,
-                bool external = false, string? restoreGroup = null, string? payload = null)
+                bool external = false, string? restoreGroup = null, string? payload = null, double? referencePpl = null)
             {
                 string directory = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
                 var evidence = new BenchmarkEvidenceManifest
@@ -363,7 +363,7 @@ public sealed class ComponentQualificationManifestTests
                 await BenchmarkEvidenceService.AtomicWriteAsync(metrics, new BenchmarkResult
                 {
                     Evidence = evidence, ModelSizeBytes = bytes, LlamaBench = new() { Ngl = ngl },
-                    Perplexity = new() { ["general"] = new() { Ppl = 2, Kld = kld } }
+                    Perplexity = new() { ["general"] = new() { Ppl = 2, Kld = kld, ReferencePpl = referencePpl } }
                 });
                 string? placementHash = null;
                 if (external)
@@ -398,20 +398,24 @@ public sealed class ComponentQualificationManifestTests
 
             string original = await Record("a-original", BaselineQuants.Q4_0, 100, 0.2, 12);
             _ = await Record("b-different-route", BaselineQuants.Q8_0, 90, 0.0001, 11);
-            string current = await Record("c-current", BaselineQuants.Q8_0, 120, 0.1, 12);
-            string external = await Record("d-external", BaselineQuants.Q8_0, 116, 0.15, 12, external: true);
+            string current = await Record("c-current", BaselineQuants.Q8_0, 120, 0.1, 12, referencePpl: 2);
+            string external = await Record("d-external", BaselineQuants.Q8_0, 116, 0.15, 12, external: true, referencePpl: 2);
             _ = await Record("e-different-component", BaselineQuants.Q4_0, 90, 0.0001, 12, payload: new('f', 64));
             await QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None);
             using var json = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(current, "qualified-frontier.json")));
             Assert.Equal(3, json.RootElement.GetProperty("ComparableMeasurements").GetInt32());
-            Assert.Equal(2, json.RootElement.GetProperty("SchemaVersion").GetInt32());
-            Assert.Equal("KLD-only", json.RootElement.GetProperty("IsolationBadTradeRule").GetString());
+            Assert.Equal(3, json.RootElement.GetProperty("SchemaVersion").GetInt32());
             Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("AppliedImatrixSha256").ValueKind);
             Assert.Equal(new long[] { 86, 82, 66 }, json.RootElement.GetProperty("Frontier").EnumerateArray()
                 .Select(row => row.GetProperty("OptimizationBytes").GetInt64()));
 
             var changedGate = Assert.Single(json.RootElement.GetProperty("SizeGatesAgainstCurrent").EnumerateArray(),
                 pair => pair.GetProperty("TotalSmallGain").GetBoolean() != pair.GetProperty("ObjectiveSmallGain").GetBoolean());
+            Assert.Equal(2, changedGate.GetProperty("MatchedReferencePpl").GetDouble());
+            Assert.False(changedGate.GetProperty("TotalCombinedBadTrade").GetBoolean());
+            Assert.False(changedGate.GetProperty("ObjectiveCombinedBadTrade").GetBoolean());
+            Assert.Contains(json.RootElement.GetProperty("SizeGatesAgainstCurrent").EnumerateArray(),
+                pair => pair.GetProperty("TotalCombinedBadTrade").ValueKind == JsonValueKind.Null);
             Assert.True(changedGate.GetProperty("TotalSmallGain").GetBoolean());
             Assert.False(changedGate.GetProperty("TotalKldOnlyBadTrade").GetBoolean());
             Assert.False(changedGate.GetProperty("ObjectiveKldOnlyBadTrade").GetBoolean());

@@ -45,6 +45,7 @@ internal static class QualifiedRehearsalArchive
 
         var footprints = new MeasuredDiscoveryFootprints(objective);
         var snapshots = new List<BenchmarkSnapshotRecord>();
+        var referencePplByEvidence = new Dictionary<string, double?>(StringComparer.Ordinal);
 
         var completedDirectories = Directory.EnumerateDirectories(root)
             .Where(directory => File.Exists(Path.Combine(directory, ReceiptFile)))
@@ -68,6 +69,7 @@ internal static class QualifiedRehearsalArchive
                 throw new InvalidDataException("The qualified rehearsal receipt does not describe its recorded carrier.");
 
             footprints.AddRetained(result.Evidence!, receipt, QualifiedCloneRequest.Identity(qualification));
+            referencePplByEvidence[receipt.EvidenceIdentityHash] = result.Perplexity["general"].ReferencePpl;
             snapshots.Add(new BenchmarkSnapshotRecord
             {
                 EvidenceIdentityHash = receipt.EvidenceIdentityHash, Config = config, Quant = quant,
@@ -93,7 +95,7 @@ internal static class QualifiedRehearsalArchive
         var currentMeasurement = snapshots.Last();
         var sizeGates = measurements
             .Where(peer => peer.CandidateIdentity != currentMeasurement.CandidateIdentity)
-            .Select(peer => CompareSizeGates(currentMeasurement, peer, footprints, objective, sizeGate, nearGrowth, badTradeKldMultiplier))
+            .Select(peer => CompareSizeGates(currentMeasurement, peer, footprints, objective, sizeGate, nearGrowth, badTradeKldMultiplier, referencePplByEvidence))
             .ToArray();
 
         var stockCarriers = measurements.Where(peer => !peer.IsHybrid && peer.NormalizedRecipeIdentity == null)
@@ -112,7 +114,7 @@ internal static class QualifiedRehearsalArchive
 
         string contextIdentity = BenchmarkEvidenceService.HashJson(new
         {
-            Schema = 2,
+            Schema = 3,
             Objective = objective.Identity,
             Current = currentMeasurement.EvidenceIdentityHash,
             current.Receipt.AppliedImatrixSha256,
@@ -120,26 +122,28 @@ internal static class QualifiedRehearsalArchive
             SizeGate = sizeGate,
             NearAnchorGrowth = nearGrowth,
             BadTradeKldMultiplier = badTradeKldMultiplier,
+            BadTradePplMultiplier = IsolationPruningConfig.BadTradePplMultiplier,
             SpacingFraction = spacingFraction,
             Measurements = measurements.OrderBy(row => row.CandidateIdentity, StringComparer.Ordinal).Select(row => new
             {
                 Candidate = row.CandidateIdentity, row.EvidenceIdentityHash,
-                Bytes = footprints.GetOptimizationBytes(row), row.Kld, row.Ppl
+                Bytes = footprints.GetOptimizationBytes(row), row.Kld, row.Ppl,
+                ReferencePpl = referencePplByEvidence[row.EvidenceIdentityHash!]
             }).ToArray()
         });
 
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(currentDirectory, "qualified-frontier.json"), new
         {
-            SchemaVersion = 2,
+            SchemaVersion = 3,
             ObjectiveIdentity = objective.Identity,
             DiscoveryContextIdentity = contextIdentity,
             current.Receipt.AppliedImatrixSha256,
-            IsolationBadTradeRule = "KLD-only",
-            FullIsolationBadTradeUnavailableReason = "Matched reference perplexity is absent from retained rehearsal evidence.",
+            IsolationBadTradeRule = "KLD-only with combined KLD/PPL assessment when matched reference perplexity is available",
             ComparableMeasurements = snapshots.Count,
             BadTradeSizeGateMaxPercent = sizeGate,
             NearAnchorMaxGrowthPercent = nearGrowth,
             BadTradeKldMultiplier = badTradeKldMultiplier,
+            BadTradePplMultiplier = IsolationPruningConfig.BadTradePplMultiplier,
             SizeGatesAgainstCurrent = sizeGates,
             Spacing = new
             {
@@ -152,7 +156,8 @@ internal static class QualifiedRehearsalArchive
             Frontier = frontier.Select(row => new
             {
                 row.DisplayName, ConfigKey = TensorConfigIdentity.ToKey(row.Config), row.NormalizedRecipeIdentity, row.EvidenceIdentityHash,
-                SerializedBytes = row.SizeBytes, OptimizationBytes = footprints.GetOptimizationBytes(row), row.Kld, row.Ppl
+                SerializedBytes = row.SizeBytes, OptimizationBytes = footprints.GetOptimizationBytes(row), row.Kld, row.Ppl,
+                ReferencePpl = referencePplByEvidence[row.EvidenceIdentityHash!]
             }).ToArray()
         }, ct);
     }
@@ -194,7 +199,8 @@ internal static class QualifiedRehearsalArchive
 
     private static object CompareSizeGates(BenchmarkSnapshotRecord current, BenchmarkSnapshotRecord peer,
         MeasuredDiscoveryFootprints footprints, DiscoveryResourceObjective objective,
-        double maximumPercent, double nearGrowth, double badTradeKldMultiplier)
+        double maximumPercent, double nearGrowth, double badTradeKldMultiplier,
+        IReadOnlyDictionary<string, double?> referencePplByEvidence)
     {
         var (anchor, candidate) = current.SizeBytes >= peer.SizeBytes ? (current, peer) : (peer, current);
         ulong anchorBytes = footprints.GetOptimizationBytes(anchor);
@@ -205,8 +211,19 @@ internal static class QualifiedRehearsalArchive
             anchorBytes, candidateBytes, maximumPercent, out double objectiveGainPercent);
         ulong totalNearLimit = DiscoveryResourceObjective.ApplySerializedGrowthLimit(candidate.SizeBytes, nearGrowth);
         ulong objectiveNearLimit = objective.ApplyNormalizedGrowthLimit(candidate.SizeBytes, nearGrowth);
+        double? referencePpl = referencePplByEvidence[anchor.EvidenceIdentityHash!];
+        bool hasMatchedReferencePpl = referencePpl is double value && double.IsFinite(value) && value > 0 &&
+                                      referencePpl == referencePplByEvidence[candidate.EvidenceIdentityHash!];
+        bool? CombinedBadTrade(ulong baselineBytes, ulong testedBytes) => hasMatchedReferencePpl
+            ? IsolationOptimizationService.ShouldEliminateAsBadTrade(baselineBytes, testedBytes, anchor.Kld, candidate.Kld,
+                (anchor.Ppl / referencePpl!.Value - 1) * 100,
+                (candidate.Ppl / referencePpl.Value - 1) * 100, maximumPercent, out _)
+            : null;
         return new
         {
+            MatchedReferencePpl = hasMatchedReferencePpl ? referencePpl : null,
+            TotalCombinedBadTrade = CombinedBadTrade(anchor.SizeBytes, candidate.SizeBytes),
+            ObjectiveCombinedBadTrade = CombinedBadTrade(anchorBytes, candidateBytes),
             AnchorEvidenceIdentity = anchor.EvidenceIdentityHash,
             CandidateEvidenceIdentity = candidate.EvidenceIdentityHash,
             TotalGainPercent = totalGainPercent,

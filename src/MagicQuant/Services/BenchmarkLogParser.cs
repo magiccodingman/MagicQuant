@@ -130,6 +130,12 @@ public static class BenchmarkLogParser
         metrics.Ppl = double.Parse(pplMatch.Groups[1].Value, CultureInfo.InvariantCulture);
         metrics.PplError = double.Parse(pplMatch.Groups[2].Value, CultureInfo.InvariantCulture);
 
+        var reference = Regex.Match(cleanText, @"^\s*Mean PPL\(base\)[ \t]*:[ \t]*(?<value>[0-9]+(?:[.][0-9]+)?(?:[eE][-+]?[0-9]+)?)[ \t]*(?:±|\+/-)",
+            RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant);
+        if (reference.Success && double.TryParse(reference.Groups["value"].Value, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out double referencePpl) && double.IsFinite(referencePpl) && referencePpl > 0)
+            metrics.ReferencePpl = referencePpl;
+
         var kldMatch = Regex.Match(
             cleanText,
             @"(?:Mean\s+KLD|Mean\s+KL|KL[-_\s]*divergence|KLD|kl[-_\s]*div)\s*[:=]\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)",
