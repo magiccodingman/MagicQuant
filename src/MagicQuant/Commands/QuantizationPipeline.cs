@@ -97,6 +97,19 @@ public class QuantizationPipeline : ICommand
         if (string.IsNullOrEmpty(Cache.LlamaBin))
             AnsiConsole.MarkupLine("[yellow]Warning:[/] Llama binaries path not set in Cache. (Did Initialization run?)");
 
+        if (Config.Current.QualifiedRehearsal is { PrepareReferenceOnly: true } referenceRehearsal)
+        {
+            string nativePath = new ModelArtifactPathService().GetNativeBaseGgufPath();
+            var referenceBenchmarker = new BenchmarkService(new PythonManager(Cache.MagicQuantDirectory!));
+            BenchmarkService.ConfigureFixedRehearsalRoute(nativePath);
+            string benchDirectory = Path.Combine(Cache.OutputDirectory!, "reference-preparation", Guid.NewGuid().ToString("N"));
+            await referenceBenchmarker.PrepareFixedRehearsalReferenceAsync(nativePath, benchDirectory,
+                referenceRehearsal.ReferenceLogitsDirectory, referenceRehearsal.CorpusPath, referenceRehearsal.TokenTarget,
+                MagicQuant.Runtime.RunCancellation.Token);
+            AnsiConsole.WriteLine("Rehearsal reference preparation completed.");
+            return;
+        }
+
         AnsiConsole.MarkupLine("[grey]Acquiring unique model ID...[/]");
         Cache.CurrentModelId = await MagicQuantModelId.GetRunModelIdAsync(Cache.ModelDirectory);
         AnsiConsole.MarkupLine($"[green]Model ID Created/Found:[/] [cyan]{Markup.Escape(Cache.CurrentModelId)}[/]");
@@ -175,14 +188,6 @@ public class QuantizationPipeline : ICommand
             var ct = MagicQuant.Runtime.RunCancellation.Token;
             if (rehearsal.UseFixedSingleGpuRoute)
                 BenchmarkService.ConfigureFixedRehearsalRoute(bf16ModelGgufPath);
-            if (rehearsal.PrepareReferenceOnly)
-            {
-                string benchDirectory = Path.Combine(Cache.OutputDirectory!, "reference-preparation", Guid.NewGuid().ToString("N"));
-                await benchmarkService.PrepareFixedRehearsalReferenceAsync(bf16ModelGgufPath, benchDirectory,
-                    rehearsal.ReferenceLogitsDirectory, rehearsal.CorpusPath, rehearsal.TokenTarget, ct);
-                AnsiConsole.WriteLine("Rehearsal reference preparation completed.");
-                return;
-            }
             string nativePrecision = (Cache.TorchType ?? Cache.MainTorchType.BF16).ToString();
             var calibration = await imatrixService.EnsureImatrixAsync(imatrixRequest, ct, reuseOnly: true);
             var carrier = rehearsal.ExternalRecipeCarrier is string carrierName
