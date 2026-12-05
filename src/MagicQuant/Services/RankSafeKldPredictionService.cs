@@ -317,7 +317,10 @@ public sealed class RankSafeKldPredictionService
             baseOnlySnapshotsByBaselineId: baseOnlyByBaselineId,
             isolationByGroupAndBaseline: isolationByGroupAndBaseline,
             isolationDominanceBitTruthByGroupAndBaseline: isolationDominanceBitTruthByGroupAndBaseline,
-            notes: notes);
+            notes: notes)
+        {
+            VerifiedFixedComponentBytes = _nearBaselineExcludedBytes
+        };
     }
 
     private async Task<List<FitObservation>> LoadFitRowsAsync(
@@ -750,9 +753,9 @@ public sealed class RankSafeKldPredictionService
             total += (long)resolved.Snapshot.SizeBytes - q8ExactBlanketSize;
         }
 
-        if (total <= 0)
+        if (total <= 0 || (ulong)total <= context.VerifiedFixedComponentBytes)
         {
-            notes.Add($"Predicted size collapsed to {total:N0} bytes. Size prediction is not safe for selection.");
+            notes.Add($"Predicted size {total:N0} bytes leaves no room beyond the fixed {context.VerifiedFixedComponentBytes:N0}-byte component. Size prediction is not safe for selection.");
             canPredictSize = false;
             return 0;
         }
@@ -1218,6 +1221,7 @@ public sealed class RankSafeKldPredictionService
         public Dictionary<byte, BenchmarkSnapshotRecord> BaseOnlySnapshotsByBaselineId { get; }
         public Dictionary<(byte GroupId, byte BaselineId), BenchmarkSnapshotRecord> IsolationByGroupAndBaseline { get; }
         public Dictionary<(byte GroupId, byte BaselineId), double> IsolationDominanceBitTruthByGroupAndBaseline { get; }
+        public ulong VerifiedFixedComponentBytes { get; init; }
         public IReadOnlyList<string> Notes { get; set; }
         public RankSafePredictionFit Fit { get; set; } = new();
         public IReadOnlyList<string> FitTrainingConfigKeys { get; set; } = Array.Empty<string>();
