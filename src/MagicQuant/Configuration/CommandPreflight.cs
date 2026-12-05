@@ -35,6 +35,9 @@ public static class CommandPreflight
             (!string.Equals(config.Hardware.BenchmarkLazyMode, "on", StringComparison.OrdinalIgnoreCase) ||
              config.Source.FreezeTensorNames is not { Count: > 0 }))
             throw new InvalidOperationException("hardware.require_lazy_component_placement requires benchmark_lazy_mode: on and exact frozen tensor names.");
+        if (config.Discovery.ExcludeExactSourceComponent && config.Hardware.RequireLazyComponentPlacement &&
+            (config.Hardware.BenchmarkGpuIndex is not >= 0 || config.Hardware.BenchmarkMaxOffloadLayers is not > 0))
+            throw new InvalidOperationException("Component-aware GPU scheduling requires an explicit benchmark GPU and a positive offload cap.");
         PathSafety.ValidateFolderName(config.Paths.ExternalBaselineCacheDirName, "paths.external_baseline_cache_dir_name");
         PathSafety.ValidateFolderName(config.Output.OutputNamePrefix, "output.output_name_prefix");
         var custom = new[] { config.Paths.LlamaRoot, config.Paths.LlamaBin, config.Paths.ConvertScript };

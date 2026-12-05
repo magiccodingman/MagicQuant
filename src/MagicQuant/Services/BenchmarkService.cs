@@ -66,6 +66,8 @@ public class BenchmarkService
                 ? "undiscovered" : _currentPlan.MeasurementFingerprint();
             if (Config.Current.Hardware.RequireLazyComponentPlacement)
                 plan += "|require-lazy-component-v1";
+            if (UsesMeasuredComponentOffloadLimit())
+                plan += "|measured-component-offload-v1";
             return WithOffloadCapIdentity(BenchmarkCommands.WithPlacementIdentity(plan, mode),
                 Config.Current.Hardware.BenchmarkMaxOffloadLayers);
         }
@@ -1256,6 +1258,10 @@ public class BenchmarkService
             return 0;
 
         int? cap = Config.Current.Hardware.BenchmarkMaxOffloadLayers;
+        if (UsesMeasuredComponentOffloadLimit())
+            return ResolveMeasuredComponentOffloadLimit(_currentPlan.NativeStableNgl,
+                slot.Q8StableNgl > 0 ? slot.Q8StableNgl : _currentPlan.Q8StableNgl, cap);
+
         if (modelSizeBytes == 0 || _currentPlan.Q8ModelSizeBytes == 0 || _currentPlan.Q8StableNgl <= 0)
             return ApplyOffloadCap(_currentPlan.StaticNgl, cap);
 
@@ -1296,6 +1302,16 @@ public class BenchmarkService
 
     internal static int ApplyOffloadCap(int proposedLayers, int? cap) =>
         Math.Max(0, Math.Min(proposedLayers, cap ?? int.MaxValue));
+
+    private static bool UsesMeasuredComponentOffloadLimit() =>
+        Config.Current.Discovery.ExcludeExactSourceComponent && Config.Current.Hardware.RequireLazyComponentPlacement;
+
+    internal static int ResolveMeasuredComponentOffloadLimit(int nativeStableLayers, int carrierStableLayers, int? cap)
+    {
+        if (nativeStableLayers <= 0 || carrierStableLayers <= 0)
+            throw new InvalidOperationException("Component-aware GPU scheduling requires successful native and carrier offload probes.");
+        return ApplyOffloadCap(Math.Min(nativeStableLayers, carrierStableLayers), cap);
+    }
 
     internal static void EnsureOffloadRequestWithinCap(int requestedLayers, int? cap)
     {
