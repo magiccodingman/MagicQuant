@@ -1647,6 +1647,13 @@ public class QuantizationService
         bool forceRebuild = false,
         CancellationToken ct = default)
     {
+        await BuildExportArtifactWithFootprintAsync(quant, outputPath, forceRebuild, ct);
+        return outputPath;
+    }
+
+    internal async Task<ModelResourceFootprint?> BuildExportArtifactWithFootprintAsync(
+        HybridQuant quant, string outputPath, bool forceRebuild, CancellationToken ct)
+    {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
         ct.ThrowIfCancellationRequested();
@@ -1660,7 +1667,7 @@ public class QuantizationService
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
         if (!forceRebuild && !Config.HasSourcePreservation && Config.Current.Source.GgufPath == null && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
-            return outputPath;
+            return null;
 
         if (File.Exists(outputPath) && (forceRebuild || Config.Current.Source.GgufPath != null || Config.HasSourcePreservation))
             await HardDeleteHelper.DeleteFileIfExistsAsync(outputPath);
@@ -1672,7 +1679,7 @@ public class QuantizationService
         {
             string nativeBasePath = await EnsureBaseModelFileAsync();
 
-            await RunLlamaQuantizeAsync(
+            var report = await RunLlamaQuantizeAsync(
                 inputFile: nativeBasePath,
                 outputFile: outputPath,
                 quant: quantToExecute,
@@ -1680,7 +1687,7 @@ public class QuantizationService
                 ct: ct);
 
             await File.WriteAllTextAsync(outputPath + ".success.json", "{\"status\":\"success\"}", ct);
-            return outputPath;
+            return report.SourcePreservationFootprint;
         }
         catch
         {
@@ -1992,14 +1999,15 @@ public class QuantizationService
                 $"Quantization process exited successfully but produced no valid GGUF output: {outputFile}");
         }
 
-        await VerifyProtectedOutputAsync(inputTensorMetadata, outputFile, metadataDir, quantizeLogPath, ct);
+        var sourcePreservationFootprint = await VerifyProtectedOutputAsync(inputTensorMetadata, outputFile, metadataDir, quantizeLogPath, ct);
 
         AnsiConsole.MarkupLine($"[green]Quantized model ready:[/] {Markup.Escape(outputFile)}");
 
         return new QuantizationExecutionReport
         {
             LogPath = quantizeLogPath,
-            ResolvedOverrides = concreteOverrides
+            ResolvedOverrides = concreteOverrides,
+            SourcePreservationFootprint = sourcePreservationFootprint
         };
     }
 
@@ -2055,12 +2063,12 @@ public class QuantizationService
         }));
     }
 
-    private async Task VerifyProtectedOutputAsync(
+    private async Task<ModelResourceFootprint?> VerifyProtectedOutputAsync(
         GgufTensorReadResult source, string output, string workingDirectory, string logPath, CancellationToken ct)
     {
         var expected = source.ProtectedTensors;
         if (expected.Count == 0)
-            return;
+            return null;
 
         try
         {
@@ -2069,6 +2077,23 @@ public class QuantizationService
 
             await File.WriteAllTextAsync(logPath + ".preservation.json",
                 JsonSerializer.Serialize(new { Formats = Config.FreezeFormats, ExactNames = Config.FreezeTensorNames, Tensors = expected, Options = source.ProtectedOptions }), ct);
+
+            var exactNames = Config.FreezeTensorNames;
+            if (exactNames.Length == 0)
+                return null;
+            var component = new Dictionary<string, ProtectedTensor>(StringComparer.Ordinal);
+            foreach (var name in exactNames)
+            {
+                component[name] = expected[name];
+                string prefix = name.EndsWith(".weight", StringComparison.Ordinal) ? name[..^7] : name;
+                foreach (var suffix in new[] { ".scale", ".input_scale" })
+                {
+                    string companionName = prefix + suffix;
+                    if (expected.TryGetValue(companionName, out var companion))
+                        component[companionName] = companion;
+                }
+            }
+            return ModelResourceFootprint.Measure(new FileInfo(output).Length, actual, component);
         }
         catch
         {
@@ -3469,6 +3494,7 @@ public class QuantizationService
     {
         public string LogPath { get; set; } = string.Empty;
         public List<ConcreteTensorOverride> ResolvedOverrides { get; set; } = new();
+        public ModelResourceFootprint? SourcePreservationFootprint { get; set; }
     }
 
     private sealed class RequestedTensorOverride

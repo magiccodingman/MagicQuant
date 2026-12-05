@@ -120,8 +120,14 @@ public sealed class QualifiedComponentArtifactSmokeTests
             string immutableOutput = Path.Combine(root, "source-immutable.gguf");
             try
             {
-                await quantizer.BuildExportArtifactAsync(
-                    HybridQuant.CreatePureBaseline(BaselineQuants.Q4_0), immutableOutput, forceRebuild: true);
+                var immutableFootprint = await quantizer.BuildExportArtifactWithFootprintAsync(
+                    HybridQuant.CreatePureBaseline(BaselineQuants.Q4_0), immutableOutput, forceRebuild: true,
+                    ct: CancellationToken.None);
+                Assert.NotNull(immutableFootprint);
+                Assert.Equal(authoritative.ProtectedTensors[name].ByteCount, immutableFootprint.ExcludedComponentBytes);
+                Assert.Equal(new FileInfo(immutableOutput).Length, immutableFootprint.SerializedBytes);
+                Assert.Equal(immutableFootprint.OptimizationBytes,
+                    immutableFootprint.NonComponentTensorPayloadBytes + immutableFootprint.SerializedOverheadBytes);
                 var immutable = await reader.ReadAsync(immutableOutput, root, protectedNames: [name]);
                 Assert.Equal(authoritative.ProtectedTensors[name], immutable.ProtectedTensors[name]);
                 Assert.Equal("Q4_0", immutable.TensorTypes["blk.0.attn_q.weight"]);

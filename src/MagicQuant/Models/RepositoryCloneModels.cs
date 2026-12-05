@@ -33,6 +33,9 @@ public sealed class MagicQuantCloneArtifact
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SourceTensorPreservation? SourcePreservation { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public System.Text.Json.JsonElement? SourcePreservationFootprint { get; set; }
+
     public double? SourceKld { get; set; }
     public double? SourcePpl { get; set; }
     public double? SourcePplDeltaPercent { get; set; }

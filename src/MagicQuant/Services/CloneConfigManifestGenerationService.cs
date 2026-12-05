@@ -114,6 +114,9 @@ public sealed class CloneConfigManifestGenerationService
                 IsHybrid = artifact.Snapshot.IsHybrid,
                 UsedImatrix = Cache.UseImatrix && Cache.IsImatrixAvailable,
                 SourcePreservation = sourcePreservation,
+                SourcePreservationFootprint = artifact.SourcePreservationFootprint is { } footprint
+                    ? JsonSerializer.SerializeToElement(footprint)
+                    : null,
                 SourceKld = artifact.Snapshot.Kld,
                 SourcePpl = artifact.Snapshot.Ppl,
                 SourcePplDeltaPercent = FinalReleaseMetadataService.CalculatePplDeltaPercent(artifact.Snapshot.Ppl, referencePpl),

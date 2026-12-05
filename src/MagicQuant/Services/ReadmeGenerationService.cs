@@ -60,7 +60,13 @@ public sealed class ReadmeGenerationService
                     Ppl = artifact.Snapshot.Ppl,
                     PplDeltaPercent =
                         FinalReleaseMetadataService.CalculatePplDeltaPercent(artifact.Snapshot.Ppl, referencePpl),
-                    SizeBytes = artifact.Snapshot.SizeBytes,
+                    SizeBytes = artifact.SourcePreservationFootprint is { } footprint
+                        ? checked((ulong)footprint.SerializedBytes)
+                        : artifact.Snapshot.SizeBytes,
+                    QualifiedComponentBytes = artifact.SourcePreservationFootprint is { } preserved
+                        ? checked((ulong)preserved.ExcludedComponentBytes)
+                        : null,
+                    ResourceFootprint = artifact.SourcePreservationFootprint,
                     DownloadTarget = download
                 };
             })
@@ -193,9 +199,9 @@ public sealed class ReadmeGenerationService
         var qualifiedRows = rows.Where(row => row.QualifiedComponentBytes.HasValue).ToArray();
         if (qualifiedRows.Length > 0)
         {
-            sb.AppendLine("### Qualified component footprints");
+            sb.AppendLine("### Preserved component footprints");
             sb.AppendLine();
-            sb.AppendLine("| Artifact | Qualified component bytes | Other tensor payload bytes | GGUF overhead bytes | GGUF bytes excluding component | Total GGUF bytes |");
+            sb.AppendLine("| Artifact | Preserved component bytes | Other tensor payload bytes | GGUF overhead bytes | GGUF bytes excluding component | Total GGUF bytes |");
             sb.AppendLine("| --- | ---: | ---: | ---: | ---: | ---: |");
             foreach (var row in qualifiedRows)
             {
