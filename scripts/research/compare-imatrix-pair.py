@@ -20,14 +20,14 @@ def read_counts(tensor):
     return counts
 
 
-def compare_observed_moments(sums_a, sums_b, counts_a, counts_b, included):
+def compare_observed_moments(sums_a, sums_b, counts_a, counts_b, included, metric):
     means_a = sums_a[included] / counts_a[included, None]
     means_b = sums_b[included] / counts_b[included, None]
     scale = np.linalg.norm(means_a)
     delta = np.linalg.norm(means_b - means_a)
     return {
         "slots": int(np.count_nonzero(included)),
-        "mean_square_relative_l2": float(delta / scale) if scale > 0 else None,
+        metric: float(delta / scale) if scale > 0 else None,
     }
 
 
@@ -44,10 +44,24 @@ def compare_tensor(anchor, candidate, name):
     sums_b = np.asarray(b_tensor.data).reshape(b_counts.size, -1)
     if any(not np.isfinite(values).all() or np.any(values < 0) for values in (sums_a, sums_b)):
         raise ValueError(f"Invalid accumulated squared activations for {name}")
+    mean_relative_l2 = None
+    first_a, first_b = (tensors.get(name + ".in_sum") for tensors in (anchor, candidate))
+    if (first_a is None) != (first_b is None):
+        raise ValueError(f"Incompatible first-moment availability for {name}")
+    if first_a is not None and first_b is not None:
+        if not np.array_equal(first_a.shape, a_tensor.shape) or not np.array_equal(first_b.shape, b_tensor.shape):
+            raise ValueError(f"Incompatible first-moment layout for {name}")
+        values_a = np.asarray(first_a.data).reshape(a_counts.size, -1)
+        values_b = np.asarray(first_b.data).reshape(b_counts.size, -1)
+        if not np.isfinite(values_a).all() or not np.isfinite(values_b).all():
+            raise ValueError(f"Invalid accumulated activations for {name}")
+        mean_relative_l2 = compare_observed_moments(
+            values_a, values_b, a_counts, b_counts, shared, "mean_relative_l2")["mean_relative_l2"]
+
     low_visits = shared & (np.minimum(a_counts, b_counts) <= LOW_VISIT_LIMIT)
-    all_observed = compare_observed_moments(sums_a, sums_b, a_counts, b_counts, shared)
-    low_observed = compare_observed_moments(sums_a, sums_b, a_counts, b_counts, low_visits)
-    higher_observed = compare_observed_moments(sums_a, sums_b, a_counts, b_counts, shared & ~low_visits)
+    all_observed = compare_observed_moments(sums_a, sums_b, a_counts, b_counts, shared, "mean_square_relative_l2")
+    low_observed = compare_observed_moments(sums_a, sums_b, a_counts, b_counts, low_visits, "mean_square_relative_l2")
+    higher_observed = compare_observed_moments(sums_a, sums_b, a_counts, b_counts, shared & ~low_visits, "mean_square_relative_l2")
 
     return dict(
         name=name, routed_expert_weights=bool(EXPERT.fullmatch(name)),
@@ -57,6 +71,8 @@ def compare_tensor(anchor, candidate, name):
         observed_only_in_candidate=int(np.count_nonzero(b_seen & ~a_seen)),
         visit_count_changed_slots=int(np.count_nonzero(a_counts != b_counts)),
         absolute_visit_count_delta=int(np.abs(a_counts - b_counts).sum()),
+        first_moments_available=first_a is not None,
+        shared_mean_relative_l2=mean_relative_l2,
         shared_mean_square_relative_l2=all_observed["mean_square_relative_l2"],
         shared_low_visit_moments=low_observed,
         shared_higher_visit_moments=higher_observed,
@@ -73,6 +89,8 @@ def compare_pair(anchor_path, candidate_path):
             raise ValueError(f"Calibration metadata mismatch: {name}")
 
     a, b = [{tensor.name: tensor for tensor in reader.tensors} for reader in readers]
+    if len(a) != len(readers[0].tensors) or len(b) != len(readers[1].tensors):
+        raise ValueError("Duplicate calibration tensor name")
     names_a = {name.removesuffix(".in_sum2") for name in a if name.endswith(".in_sum2")}
     names_b = {name.removesuffix(".in_sum2") for name in b if name.endswith(".in_sum2")}
     rows = [compare_tensor(a, b, name) for name in sorted(names_a & names_b)]
