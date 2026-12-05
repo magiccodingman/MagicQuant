@@ -1,0 +1,11 @@
+{
+  "scope": "Current-head CPU-only opt-in Gemma construction regression attempt",
+  "attempted_head": "c27db256b0383198ea3abca18618f7c869f76b04",
+  "status": "startup-refused",
+  "exit_code": 75,
+  "writer_launched": false,
+  "test_launched": false,
+  "gguf_bytes_written": 0,
+  "log_sha256": "7650d1f4382fd1b7cace31d8ba8cbd58289ae498855c67fa0c85fa45a9032aa5",
+  "budget": "One existing 1B Gemma checkpoint conversion and one qualified construction fixture, CPU-only. One serial scope, 125% CPU, 6 GiB memory and zero scope swap, 8 minutes, 180 GiB world7 disk floor. Source also acts as the BF16 component donor; its normalized eligibility is synthetic. No calibration or inference. Remove rebuilt weights after recording test evidence."
+}
