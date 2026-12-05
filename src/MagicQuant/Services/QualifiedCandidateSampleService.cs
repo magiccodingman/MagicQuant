@@ -164,7 +164,7 @@ internal sealed class QualifiedCandidateSampleService(QuantizationService quanti
         if (PathSafety.Contains(lease.LeaseDirectory, directory))
             throw new InvalidOperationException("Qualified measurements must be retained outside the candidate lease.");
 
-        string artifactSha256 = await BenchmarkEvidenceService.HashFileAsync(lease.GgufPath, linked.Token);
+        string artifactSha256 = await BenchmarkEvidenceService.HashBenchmarkArtifactAsync(lease.GgufPath, linked.Token);
         var result = await benchmarker.RunQualifiedCandidateBenchmarkAsync(
             quant, lease.GgufPath, directory, referenceLogitsDirectory, corpusPath, tokenTarget, payloadIdentity, recipe?.Identity);
         var evidence = result.Evidence ?? throw new InvalidDataException("Qualified candidate benchmark lacks numerical evidence.");

@@ -51,12 +51,15 @@ public static class BenchmarkEvidenceService
     public static Task<string> HashFileAsync(string path, CancellationToken ct = default) =>
         HashFileWithStampAsync(path, null, ct);
 
+    internal static Task<string> HashBenchmarkArtifactAsync(string path, CancellationToken ct) =>
+        HashFileWithStampAsync(path, null, ct, benchmarkArtifact: true);
+
     internal static Task<string> HashConfiguredAuthoritativeSourceAsync(string path, CancellationToken ct) =>
         Config.Current.QualifiedRehearsal?.RetainAuthoritativeDigest == true && Cache.OutputDirectory is string output
             ? HashAuthoritativeWithReceiptAsync(path, Path.Combine(output, AuthoritativeDigestReceiptFileName), ct)
             : HashFileAsync(path, ct);
 
-    private static async Task<string> HashFileWithStampAsync(string path, string? identityStamp, CancellationToken ct)
+    private static async Task<string> HashFileWithStampAsync(string path, string? identityStamp, CancellationToken ct, bool benchmarkArtifact = false)
     {
         string fullPath = Path.GetFullPath(path);
         var before = new FileInfo(fullPath);
@@ -65,14 +68,18 @@ public static class BenchmarkEvidenceService
         string stamp = $"{fullPath}|{before.Length}|{before.LastWriteTimeUtc.Ticks}|{before.CreationTimeUtc.Ticks}";
         if (identityStamp != null)
             stamp += $"|{identityStamp}";
+        bool directRead = Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true &&
+            (identityStamp != null || (benchmarkArtifact && before.Length >= 1024L * 1024 * 1024));
+        if (directRead)
+            stamp += "|direct";
         var task = FileHashes.GetOrAdd(stamp, _ => new Lazy<Task<string>>(async () =>
         {
             int? readLimit = Config.Current.QualifiedRehearsal?.MaximumHashReadMibPerSecond;
             byte[] hash;
-            if (identityStamp != null && Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true)
+            if (directRead)
             {
                 hash = await HashDirectAsync(fullPath, before.Length,
-                    readLimit ?? throw new InvalidOperationException("Direct source hashing requires a read limit."), ct);
+                    readLimit ?? throw new InvalidOperationException("Direct model hashing requires a read limit."), ct);
             }
             else
             {
@@ -486,7 +493,7 @@ public static class BenchmarkEvidenceService
             QuantizerThreadCount = threadCount, ScratchWriterCapacity = writerCapacity, ImatrixApplied = imatrixApplied,
             AllowIndependentGpuTopology = allowIndependentGpuTopology,
             ModelSha256 = string.IsNullOrWhiteSpace(modelPath) ? string.Empty :
-                Path.GetFullPath(modelPath) == Path.GetFullPath(nativePath) ? nativeHash : await HashFileAsync(modelPath, ct)
+                Path.GetFullPath(modelPath) == Path.GetFullPath(nativePath) ? nativeHash : await HashBenchmarkArtifactAsync(modelPath, ct)
         };
         if (saveLogits && !string.IsNullOrEmpty(manifest.ModelSha256) && manifest.ModelSha256 != nativeHash)
             throw new InvalidOperationException("Native reference generation was given an artifact different from the native source GGUF.");
