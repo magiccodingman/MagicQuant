@@ -1,0 +1,141 @@
+{
+  "calibration": {
+    "scope": "existing artifact metadata only; no activation comparison or new calibration",
+    "original_checkpoint_chunks": {
+      "complete": 898,
+      "planned": 2936
+    },
+    "artifacts": [
+      {
+        "file": "segment-0897-0898.gguf",
+        "bytes": 389519040,
+        "gguf_tensor_entries": 2532,
+        "has_direct_engram_table_entry": false,
+        "ple_activation_entry_examples": [
+          "blk.1.ple_conv1d.weight.in_sum2",
+          "blk.1.ple_conv1d.weight.counts",
+          "blk.1.ple_conv1d.weight.in_sum",
+          "blk.1.ple_conv1d.weight.stats",
+          "blk.1.ple_key.weight.in_sum2",
+          "blk.1.ple_key.weight.counts",
+          "blk.1.ple_key.weight.in_sum",
+          "blk.1.ple_key.weight.stats",
+          "blk.1.ple_value.weight.in_sum2",
+          "blk.1.ple_value.weight.counts",
+          "blk.1.ple_value.weight.in_sum",
+          "blk.1.ple_value.weight.stats"
+        ],
+        "fields": {
+          "imatrix.chunk_count": 898,
+          "imatrix.chunk_size": 512,
+          "imatrix.stats_schema": {
+            "entries": 12
+          }
+        }
+      },
+      {
+        "file": "smoke-imatrix.gguf",
+        "bytes": 389436512,
+        "gguf_tensor_entries": 2532,
+        "has_direct_engram_table_entry": false,
+        "ple_activation_entry_examples": [
+          "blk.1.ple_conv1d.weight.in_sum2",
+          "blk.1.ple_conv1d.weight.counts",
+          "blk.1.ple_conv1d.weight.in_sum",
+          "blk.1.ple_conv1d.weight.stats",
+          "blk.1.ple_key.weight.in_sum2",
+          "blk.1.ple_key.weight.counts",
+          "blk.1.ple_key.weight.in_sum",
+          "blk.1.ple_key.weight.stats",
+          "blk.1.ple_value.weight.in_sum2",
+          "blk.1.ple_value.weight.counts",
+          "blk.1.ple_value.weight.in_sum",
+          "blk.1.ple_value.weight.stats"
+        ],
+        "fields": {
+          "imatrix.chunk_count": 1,
+          "imatrix.chunk_size": 256,
+          "imatrix.stats_schema": {
+            "entries": 12
+          }
+        }
+      }
+    ]
+  },
+  "original_donors": {
+    "repository": "unsloth/Qwen4-35B-A3B-GGUF",
+    "revision": "85a51187d937d87d799be9a10fa30732ee31432c",
+    "scope": "bounded HTTP 206 header audit, no new full-file verification",
+    "recipes": {
+      "UD-IQ2_M": {
+        "original_shards": [
+          {
+            "path": "UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf",
+            "bytes": 15092736096,
+            "expected_digest_from_pinned_tree": "01099c649b59bf60a5560403b198c0b95267fa631393d108e8ad2580b130be38",
+            "prefix_sha256": "8801c306a8dca1a16fc4741e6d1d63d9f395f5287033971f16da3123438f8461"
+          },
+          {
+            "path": "UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00002-of-00002.gguf",
+            "bytes": 11520258240,
+            "expected_digest_from_pinned_tree": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
+            "prefix_sha256": "230058dd70f689a19474e76ec324fd8cc0c78788ba549502e9cfab5f34e22441"
+          }
+        ],
+        "serialized_bytes": 26612994336,
+        "engram": {
+          "shape": [
+            128,
+            160003584
+          ],
+          "type": "IQ4_NL",
+          "bytes": 11520258048,
+          "offset": 192
+        },
+        "eligible_group_policy": "research proposal only",
+        "other_tensor_bytes": 15081729536,
+        "hypothetical_bf16_normalized_tensor_bytes": 56042647040
+      },
+      "UD-Q8_K_XL": {
+        "original_shards": [
+          {
+            "path": "UD-Q8_K_XL/Qwen4-35B-A3B-UD-Q8_K_XL-00001-of-00002.gguf",
+            "bytes": 40530169952,
+            "expected_digest_from_pinned_tree": "fd55f4db710a8b485d1cbc9fdf251e3e66291c23b97c7215cd97f327687fa9c7",
+            "prefix_sha256": "cbff93e5f0ed02b5ed6177a2104bb823018e30cc4526f7670bbbf7957b4b4729"
+          },
+          {
+            "path": "UD-Q8_K_XL/Qwen4-35B-A3B-UD-Q8_K_XL-00002-of-00002.gguf",
+            "bytes": 21760487616,
+            "expected_digest_from_pinned_tree": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e",
+            "prefix_sha256": "e05a75870a8280eccadb1718765bf7013be50459d9bda971f98829cc0ca83f07"
+          }
+        ],
+        "serialized_bytes": 62290657568,
+        "engram": {
+          "shape": [
+            128,
+            160003584
+          ],
+          "type": "Q8_0",
+          "bytes": 21760487424,
+          "offset": 192
+        },
+        "eligible_group_policy": "research proposal only",
+        "other_tensor_bytes": 40519163392,
+        "hypothetical_bf16_normalized_tensor_bytes": 81480080896
+      }
+    }
+  },
+  "high_fidelity_reference": {
+    "scope": "physical GPU 0, four offloaded layers, lazy on, one matched General chunk, 256 context",
+    "observed_ppl": 19.6548,
+    "rocm_model_weight_mib": 4217.3,
+    "reference_exit_code": 0,
+    "reference_logits_sha256": "b57e4328ea2c86a704e9a01dd7398aab606bca50ca17c286ac00fee77734263d",
+    "minimum_sampled_gpu0_free_mib": 21195,
+    "variant_outcome": "resource stop before GGUF completion; temporary output removed; no matched KLD observed",
+    "stop_reason": "sustained memory stalls or heavy swap writes",
+    "stop_memory_full_avg10": 6.81
+  }
+}

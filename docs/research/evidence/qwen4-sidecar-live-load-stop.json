@@ -1,0 +1,16 @@
+{
+  "scope": "one matched four-layer native-trunk Q8_0 sidecar comparison, GPU 0 only",
+  "outcome": "watchdog stopped model loading before scoring",
+  "exit_code": 75,
+  "log_sha256": "ddbb5d36242b7036a6e1511017553b1dcead6c8d085fad78f271ccfcc340af8e",
+  "named_override": true,
+  "named_lazy_read": true,
+  "confirmed_offload_layers": null,
+  "kld": null,
+  "started_utc": "2026-12-04T23:26:55.154590+00:00",
+  "stopped_utc": "2026-12-04T23:27:07.159519+00:00",
+  "memory_full_psi_at_stop": 2.91,
+  "host_available_mib_at_stop": 65956,
+  "lowest_gpu0_free_mib": 26322,
+  "new_model_and_logit_bytes": 0
+}

@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using MQ.DB.Data;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using MagicQuant.Runtime;
 using MagicQuant.Configuration;
 using MagicQuant.Helpers;
 using MQ.DB;
@@ -97,6 +99,12 @@ public sealed class HuggingFaceBaselineService
                         $"Custom baseline include '{include.BaselineFamily}' in repo '{repo.RepoId}' could not be matched to a built-in baseline family.");
 
                 string resolvedFileName = ResolveRepoFileName(repoFiles, include, standardFamily);
+                var splitFiles = ResolveSplitFileNames(resolvedFileName, repo.Revision);
+                foreach (string shard in splitFiles)
+                {
+                    if (!repoFiles.Contains(shard, StringComparer.Ordinal))
+                        throw new InvalidOperationException($"Configured split baseline '{resolvedFileName}' is missing shard '{shard}'.");
+                }
                 string normalizedRepo = BaselineDefinitionResolver.NormalizeRepoId(repo.RepoId);
                 string normalizedFile = BaselineDefinitionResolver.NormalizeFileName(resolvedFileName);
                 string canonicalKey = BuildCanonicalKey(Cache.CurrentArchitectureFamilyName, repo.RepoId, resolvedFileName);
@@ -308,6 +316,9 @@ public sealed class HuggingFaceBaselineService
         var spec = Config.GetResolvedCustomBaseline(baseline.CanonicalKey)
             ?? throw new InvalidOperationException($"No resolved custom baseline spec exists for canonical key '{baseline.CanonicalKey}'.");
 
+        var splitFiles = ResolveSplitFileNames(spec.SourceFileName, spec.Revision);
+        bool split = splitFiles.Count > 0;
+
         Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
 
         string payloadPath = Path.Combine(Path.GetDirectoryName(destinationPath)!, $"hf_download_{Guid.NewGuid():N}.json");
@@ -322,6 +333,7 @@ public sealed class HuggingFaceBaselineService
                 repo_id = spec.RepoId,
                 revision = spec.Revision,
                 file_name = spec.SourceFileName,
+                split_files = splitFiles,
                 target_path = destinationPath,
                 force_redownload = forceRedownload,
                 result_path = resultPath
@@ -342,19 +354,18 @@ public sealed class HuggingFaceBaselineService
             os.makedirs(os.path.dirname(target_path), exist_ok=True)
 
             try:
-                downloaded = hf_hub_download(
-                    repo_id=payload['repo_id'],
-                    revision=payload.get('revision') or None,
-                    filename=payload['file_name'],
-                    local_dir=os.path.dirname(target_path),
-                    force_download=payload.get('force_redownload', False),
-                )
-
-                result = {
-                    'ok': True,
-                    'downloaded_path': downloaded,
-                    'size_bytes': os.path.getsize(downloaded) if os.path.exists(downloaded) else 0,
-                }
+                names = payload['split_files'] or [payload['file_name']]
+                paths = [
+                    hf_hub_download(
+                        repo_id=payload['repo_id'],
+                        revision=payload.get('revision') or None,
+                        filename=name,
+                        local_dir=os.path.dirname(target_path),
+                        force_download=payload.get('force_redownload', False),
+                    )
+                    for name in names
+                ]
+                result = {'ok': True, 'downloaded_paths': paths}
             except Exception as ex:
                 result = {
                     'ok': False,
@@ -366,21 +377,43 @@ public sealed class HuggingFaceBaselineService
             """;
 
             await File.WriteAllTextAsync(scriptPath, py, ct);
-            await _python.RunPythonScriptAsync(scriptPath, $"\"{payloadPath}\"");
+            await _python.RunPythonScriptAsync(scriptPath, [payloadPath], ct: ct);
 
             var json = JsonDocument.Parse(await File.ReadAllTextAsync(resultPath, ct)).RootElement;
             if (!json.GetProperty("ok").GetBoolean())
                 throw new InvalidOperationException($"External baseline download failed: {json.GetProperty("error").GetString()}");
 
-            string downloadedPath = json.GetProperty("downloaded_path").GetString()
-                ?? throw new InvalidOperationException("External baseline download did not return a source path.");
-            if (!File.Exists(downloadedPath) || new FileInfo(downloadedPath).Length == 0)
-                throw new InvalidOperationException($"External baseline download completed but produced no file: {downloadedPath}");
-            if (!HasGgufMagic(downloadedPath))
-                throw new InvalidOperationException($"Downloaded external baseline is not a GGUF file: {downloadedPath}");
+            string destinationDirectory = Path.GetDirectoryName(Path.GetFullPath(destinationPath))!;
+            var downloadedPaths = json.GetProperty("downloaded_paths").EnumerateArray()
+                .Select(path => path.GetString() ?? throw new InvalidOperationException("External baseline download returned a null path."))
+                .ToArray();
+            if (downloadedPaths.Length != (split ? splitFiles.Count : 1))
+                throw new InvalidOperationException("External baseline download returned an incomplete file list.");
 
-            bool reused = CanReuseDownloadedFile(downloadedPath, destinationPath);
-            if (!reused && !PathsReferToSameLocation(downloadedPath, destinationPath))
+            foreach (string path in downloadedPaths)
+            {
+                if (!IsPathInsideDirectory(path, destinationDirectory))
+                    throw new InvalidOperationException($"External baseline download escaped its staging directory: {path}");
+                if (!File.Exists(path) || !HasGgufMagic(path))
+                    throw new InvalidOperationException($"Downloaded external baseline is not a valid GGUF file: {path}");
+            }
+
+            string downloadedPath = downloadedPaths[0];
+            bool reused = !split && CanReuseDownloadedFile(downloadedPath, destinationPath);
+            if (split)
+            {
+                string llamaBin = Cache.LlamaBin ?? throw new InvalidOperationException("llama.cpp binaries are not configured.");
+                string executable = Path.Combine(llamaBin, OperatingSystem.IsWindows() ? "llama-gguf-split.exe" : "llama-gguf-split");
+                if (!File.Exists(executable))
+                    throw new FileNotFoundException("Split external baselines require llama-gguf-split in llama_bin.", executable);
+
+                var command = new NativeCommand(executable, ["--merge", downloadedPath, atomicStagingPath]);
+                var result = await new ProcessRunner().RunAsync(command.CreateStartInfo(), ct: ct);
+                if (result.ExitCode != 0 || !File.Exists(atomicStagingPath) || !HasGgufMagic(atomicStagingPath))
+                    throw new InvalidOperationException($"External baseline split merge failed: {result.StdErr}");
+                File.Move(atomicStagingPath, destinationPath, overwrite: true);
+            }
+            else if (!reused && !PathsReferToSameLocation(downloadedPath, destinationPath))
             {
                 await CopyDownloadedFileAtomicallyAsync(downloadedPath, atomicStagingPath, destinationPath, ct);
             }
@@ -388,16 +421,10 @@ public sealed class HuggingFaceBaselineService
             if (!File.Exists(destinationPath) || new FileInfo(destinationPath).Length == 0 || !HasGgufMagic(destinationPath))
                 throw new InvalidOperationException($"External baseline staging produced no valid GGUF file: {destinationPath}");
 
-            if (!PathsReferToSameLocation(downloadedPath, destinationPath))
+            foreach (string path in downloadedPaths)
             {
-                string destinationDirectory = Path.GetDirectoryName(Path.GetFullPath(destinationPath))!;
-                if (!IsPathInsideDirectory(downloadedPath, destinationDirectory))
-                {
-                    throw new InvalidOperationException(
-                        $"Refusing to delete Hugging Face staging artifact outside the external baseline cache: {downloadedPath}");
-                }
-
-                await HardDeleteHelper.DeleteFileIfExistsAsync(downloadedPath);
+                if (!PathsReferToSameLocation(path, destinationPath))
+                    await HardDeleteHelper.DeleteFileIfExistsAsync(path);
             }
 
             AnsiConsole.MarkupLine(reused
@@ -412,6 +439,25 @@ public sealed class HuggingFaceBaselineService
             TryDelete(resultPath);
             TryDelete(atomicStagingPath);
         }
+    }
+
+    internal static IReadOnlyList<string> ResolveSplitFileNames(string fileName, string? revision)
+    {
+        var shard = Regex.Match(fileName, @"^(.+)-([0-9]{5})-of-([0-9]{5})\.gguf$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!shard.Success)
+            return [];
+
+        string countText = shard.Groups[3].Value;
+        int count = int.Parse(countText, System.Globalization.CultureInfo.InvariantCulture);
+        if (shard.Groups[2].Value != "00001" || count < 2)
+            throw new InvalidOperationException("A split baseline include must specify the first GGUF shard.");
+        if (revision == null || !Regex.IsMatch(revision, @"\A[0-9a-fA-F]{40}\z"))
+            throw new InvalidOperationException("A split baseline requires a full Hugging Face commit SHA.");
+
+        return Enumerable.Range(1, count)
+            .Select(number => FormattableString.Invariant($"{shard.Groups[1].Value}-{number:00000}-of-{countText}.gguf"))
+            .ToArray();
     }
 
     internal static bool CanReuseDownloadedFile(string downloadedPath, string destinationPath)

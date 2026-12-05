@@ -1,0 +1,51 @@
+{
+  "scope": "Existing GPU 0 six-layer observations only. Encoded tensor payloads are used as size proxies; no serialized size or scheduler capacity is inferred.",
+  "source": "qwen4-matched-retrospective-frontiers.json",
+  "source_sha256": "cb7a98198b28b3594acc8b66cec9b7a17e2315f21049321ab44b037352d5f0c8",
+  "paired_changes": [
+    {
+      "source": "Q4_K_M/BF16",
+      "target": "Q3_K_M/BF16",
+      "total_tensor_payload_bytes_change_percent": -7.293181890692124,
+      "non_engram_payload_bytes_change_percent": -20.880173652089507,
+      "offloaded_weight_mib_change_percent": -22.558426658515184
+    },
+    {
+      "source": "Q4_K_M/Q8_0",
+      "target": "Q3_K_M/Q8_0",
+      "total_tensor_payload_bytes_change_percent": -10.494111893035974,
+      "non_engram_payload_bytes_change_percent": -20.880173652089507,
+      "offloaded_weight_mib_change_percent": -22.558426658515184
+    },
+    {
+      "source": "BF16/BF16",
+      "target": "BF16/Q8_0",
+      "total_tensor_payload_bytes_change_percent": -17.021660731013665,
+      "non_engram_payload_bytes_change_percent": 0.0,
+      "offloaded_weight_mib_change_percent": 0.0
+    },
+    {
+      "source": "Q4_K_M/BF16",
+      "target": "Q4_K_M/Q8_0",
+      "total_tensor_payload_bytes_change_percent": -30.50215239717452,
+      "non_engram_payload_bytes_change_percent": 0.0,
+      "offloaded_weight_mib_change_percent": 0.0
+    },
+    {
+      "source": "Q3_K_M/BF16",
+      "target": "Q3_K_M/Q8_0",
+      "total_tensor_payload_bytes_change_percent": -32.90173583695897,
+      "non_engram_payload_bytes_change_percent": 0.0,
+      "offloaded_weight_mib_change_percent": 0.0
+    }
+  ],
+  "strict_total_payload_order_inversions": [
+    {
+      "smaller_payload_larger_gpu_weights": "Q4_K_M/Q8_0",
+      "larger_payload_smaller_gpu_weights": "Q3_K_M/BF16",
+      "payload_difference_bytes": 14609533440,
+      "gpu_weight_difference_mib": 568.2399999999998
+    }
+  ],
+  "new_physical_requests": 0
+}

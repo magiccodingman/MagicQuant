@@ -1,0 +1,110 @@
+{
+  "implementation": "53867b9",
+  "rate_mib_per_second": 64,
+  "soft_io_pressure": 0.75,
+  "pause_events": 22,
+  "resume_events": 21,
+  "completed_copy": false,
+  "partial_reclaimed": true,
+  "verification_launched": false,
+  "physical_gpu_requests": 0,
+  "copy_exit_code": 75,
+  "verification_driver_exit_code": 1,
+  "ledger_sha256": "c37f513ccf9a7270140842aed98278d752513ae3c7c1d2fcf36f42c6c1eb4f84",
+  "previous_sample": {
+    "time": "2026-12-05T03:41:29.922252+00:00",
+    "event": "sample",
+    "seconds_without_output": 60,
+    "disk_free_gib": {
+      "/mnt/world7": 617.31,
+      "/": 129.48
+    },
+    "available_ram_mib": 65920,
+    "free_swap_mib": 43644,
+    "swapout_pages": 123589472,
+    "memory_full_avg10": 0.03,
+    "io_full_avg10": 5.06,
+    "free_vram_mib": {
+      "0000:03:00.0": 26198,
+      "0000:18:00.0": 11683
+    },
+    "scope_memory": {
+      "io_full_avg10": 0.02,
+      "io_by_live_process": {
+        "2803545:68748082": {
+          "read_bytes": 0,
+          "write_bytes": 417792
+        },
+        "2803546:68748086": {
+          "read_bytes": 0,
+          "write_bytes": 0
+        },
+        "2803547:68748087": {
+          "read_bytes": 1060864,
+          "write_bytes": 33272430592
+        },
+        "2803548:68748090": {
+          "read_bytes": 33273413632,
+          "write_bytes": 0
+        }
+      },
+      "memory_current_bytes": 24547328,
+      "swap_current_bytes": 0,
+      "memory_full_avg10": 0.0,
+      "memory_events": {
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0
+      }
+    }
+  },
+  "stop": {
+    "time": "2026-12-05T03:41:29.922874+00:00",
+    "event": "stopping",
+    "reason": "source staging pressure stop",
+    "disk_free_gib": {
+      "/mnt/world7": 617.31,
+      "/": 129.48
+    },
+    "available_ram_mib": 65920,
+    "free_swap_mib": 43644,
+    "swapout_pages": 123589472,
+    "memory_full_avg10": 0.03,
+    "io_full_avg10": 5.06,
+    "free_vram_mib": {
+      "0000:03:00.0": 26198,
+      "0000:18:00.0": 11683
+    },
+    "scope_memory": {
+      "io_full_avg10": 0.02,
+      "io_by_live_process": {
+        "2803545:68748082": {
+          "read_bytes": 0,
+          "write_bytes": 421888
+        },
+        "2803546:68748086": {
+          "read_bytes": 0,
+          "write_bytes": 0
+        },
+        "2803547:68748087": {
+          "read_bytes": 1060864,
+          "write_bytes": 33272430592
+        },
+        "2803548:68748090": {
+          "read_bytes": 33273413632,
+          "write_bytes": 0
+        }
+      },
+      "memory_current_bytes": 24547328,
+      "swap_current_bytes": 0,
+      "memory_full_avg10": 0.0,
+      "memory_events": {
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0
+      }
+    }
+  }
+}

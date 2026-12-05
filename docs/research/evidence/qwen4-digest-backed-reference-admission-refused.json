@@ -1,0 +1,11 @@
+{
+  "implementation": "435a771",
+  "startup_admissions_attempted": 1,
+  "physical_evaluator_requests": 0,
+  "completed_references": 0,
+  "verified_retained_digest": true,
+  "exit_code": 75,
+  "reason": "Startup stability gate refused before launching the pipeline; specific triggering sample was not recorded.",
+  "log_sha256": "fdfad0f75ad9088e5df23f19643ae3ddd240c7b21f50159cfdb98d1c441d00e2",
+  "digest_receipt_sha256": "35c502fdad7628c63d9d9beb939185d9ca091d06cee8878bdaa8196f62584a15"
+}

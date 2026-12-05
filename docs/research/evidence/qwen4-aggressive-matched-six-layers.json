@@ -1,0 +1,197 @@
+{
+  "gpu_index": 0,
+  "offload_layers": 6,
+  "scored_positions": 381,
+  "scope": "same-corpus General development; four sequential requests",
+  "evaluation_coordinates_match": true,
+  "native_reference_sha256": "bdc276473727279601f04d29dc0c660c2a0878549d70dc7d2f9dc12fcdc3c2b5",
+  "local_reference_sha256": "0db978488332356dadb57bac34d7709097a22b028ab5854007ce518581385a3c",
+  "budget": "Development only, existing General corpus and its three reserved 256-token blocks. Maximum four evaluator requests on GPU 0, at six layers: aggressive BF16-Engram reference, Q8_0 component-local, and the two table encodings against the existing authoritative BF16 reference. One request at a time, 240 seconds each, 12 GiB free GPU 0 and 32 GiB available host floors, 2% memory and 5% I/O full pressure stops. Stop on any lost route, mismatch, or guard exit. No automatic retry. One logits file under 200 MiB, no new GGUFs, no production scoring. Activate only after verified physical map and metadata loader checks.",
+  "runs": {
+    "local-reference": {
+      "exit_code": 0,
+      "log_sha256": "2a604635787013c66dc9c2c259b61f6746bf90147e699a6dfbd81632a63007d5",
+      "resource_log_sha256": "8bfc53885288245dcbcc24b652de6858ddab2ea3b05fc93f3d3582a5fe513c0c",
+      "gpu_weight_mib": 1950.73,
+      "min_gpu0_free_mib": 23545,
+      "min_available_ram_mib": 63294
+    },
+    "local-q8": {
+      "exit_code": 0,
+      "log_sha256": "9c86227f2fb2e126ec8ed91a077b6e3429522a8eadf419aeac23102a17921472",
+      "resource_log_sha256": "33ef268a0f70a6e72a8ea782bdcfe2f3261e76d60f5f653f2a17639a6a21a28c",
+      "gpu_weight_mib": 1950.73,
+      "min_gpu0_free_mib": 23567,
+      "min_available_ram_mib": 63594,
+      "mean_kld": 0.069768,
+      "p95_kld": 0.216918
+    },
+    "absolute-bf16": {
+      "exit_code": 0,
+      "log_sha256": "7fe2a68688001d165bfc4bfa90711e9dfac55149642dd82945c1d7467483659b",
+      "resource_log_sha256": "32bcf3b06b732e31710a050fd57052e3c86c639879acae1170c5fb1dd46221c1",
+      "gpu_weight_mib": 1950.73,
+      "min_gpu0_free_mib": 23671,
+      "min_available_ram_mib": 63757,
+      "mean_kld": 2.035417,
+      "p95_kld": 5.042846
+    },
+    "absolute-q8": {
+      "exit_code": 0,
+      "log_sha256": "d784d17c59f60a98f94bd862b867b5d5fb8cf638d649bd4d268f8461e02d7317",
+      "resource_log_sha256": "9a53d53fc5306506bdb9b01e386af5a5c17acc8afd0f057a3ac70634559dd8d4",
+      "gpu_weight_mib": 1950.73,
+      "min_gpu0_free_mib": 23667,
+      "min_available_ram_mib": 63519,
+      "mean_kld": 2.033921,
+      "p95_kld": 5.336718
+    }
+  },
+  "signed_absolute_mean_change": -0.001496,
+  "blocks": {
+    "local-q8.log": {
+      "log_sha256": "9c86227f2fb2e126ec8ed91a077b6e3429522a8eadf419aeac23102a17921472",
+      "context": 256,
+      "batch": 128,
+      "parallel_sequences": 1,
+      "scored_positions_per_block": 127,
+      "blocks": [
+        {
+          "chunk": 1,
+          "mean_reference_kld": {
+            "estimate": 0.05938,
+            "rounding_lower": 0.059375,
+            "rounding_upper": 0.059385
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": 0.10128,
+            "rounding_lower": 0.101275,
+            "rounding_upper": 0.101285
+          }
+        },
+        {
+          "chunk": 2,
+          "mean_reference_kld": {
+            "estimate": 0.08156,
+            "rounding_lower": 0.081545,
+            "rounding_upper": 0.081575
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": -0.05796,
+            "rounding_lower": -0.057975,
+            "rounding_upper": -0.057945
+          }
+        },
+        {
+          "chunk": 3,
+          "mean_reference_kld": {
+            "estimate": 0.06837,
+            "rounding_lower": 0.068345,
+            "rounding_upper": 0.068395
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": -0.01275,
+            "rounding_lower": -0.012775,
+            "rounding_upper": -0.012725
+          }
+        }
+      ]
+    },
+    "absolute-bf16.log": {
+      "log_sha256": "7fe2a68688001d165bfc4bfa90711e9dfac55149642dd82945c1d7467483659b",
+      "context": 256,
+      "batch": 128,
+      "parallel_sequences": 1,
+      "scored_positions_per_block": 127,
+      "blocks": [
+        {
+          "chunk": 1,
+          "mean_reference_kld": {
+            "estimate": 2.15996,
+            "rounding_lower": 2.159955,
+            "rounding_upper": 2.159965
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": 1.97871,
+            "rounding_lower": 1.978705,
+            "rounding_upper": 1.978715
+          }
+        },
+        {
+          "chunk": 2,
+          "mean_reference_kld": {
+            "estimate": 2.07374,
+            "rounding_lower": 2.073725,
+            "rounding_upper": 2.073755
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": 1.57175,
+            "rounding_lower": 1.571735,
+            "rounding_upper": 1.571765
+          }
+        },
+        {
+          "chunk": 3,
+          "mean_reference_kld": {
+            "estimate": 1.87256,
+            "rounding_lower": 1.872535,
+            "rounding_upper": 1.872585
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": 1.52143,
+            "rounding_lower": 1.521405,
+            "rounding_upper": 1.521455
+          }
+        }
+      ]
+    },
+    "absolute-q8.log": {
+      "log_sha256": "d784d17c59f60a98f94bd862b867b5d5fb8cf638d649bd4d268f8461e02d7317",
+      "context": 256,
+      "batch": 128,
+      "parallel_sequences": 1,
+      "scored_positions_per_block": 127,
+      "blocks": [
+        {
+          "chunk": 1,
+          "mean_reference_kld": {
+            "estimate": 2.24515,
+            "rounding_lower": 2.245145,
+            "rounding_upper": 2.245155
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": 2.06266,
+            "rounding_lower": 2.062655,
+            "rounding_upper": 2.062665
+          }
+        },
+        {
+          "chunk": 2,
+          "mean_reference_kld": {
+            "estimate": 2.00259,
+            "rounding_lower": 2.002575,
+            "rounding_upper": 2.002605
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": 1.46938,
+            "rounding_lower": 1.469365,
+            "rounding_upper": 1.469395
+          }
+        },
+        {
+          "chunk": 3,
+          "mean_reference_kld": {
+            "estimate": 1.85402,
+            "rounding_lower": 1.853995,
+            "rounding_upper": 1.854045
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": 1.50691,
+            "rounding_lower": 1.506885,
+            "rounding_upper": 1.506935
+          }
+        }
+      ]
+    }
+  }
+}

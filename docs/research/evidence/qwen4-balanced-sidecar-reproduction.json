@@ -1,0 +1,66 @@
+{
+  "scope": "balanced Q4 sidecar versus matched Q4 BF16 Engram reference; development reproduction only",
+  "actual_gpu_offload_layers": 12,
+  "physical_gpu_index": 0,
+  "sidecar_log_sha256": "757b592c51314bb2364ea21de7564e2da5183f38ff1942056722cccc6f7a985f",
+  "original_merged_log_sha256": "8bd2594f0f325ed3377a4926ea68c20000b90237528521b718c19cadf92ed229",
+  "metrics": {
+    "mean_kld": 0.022743,
+    "p95_kld": 0.081032,
+    "ppl": 21.399351,
+    "same_top_percent": 89.764
+  },
+  "matches_merged_at_printed_precision": true,
+  "blocks": {
+    "local-q8-repeat.log": {
+      "log_sha256": "8bd2594f0f325ed3377a4926ea68c20000b90237528521b718c19cadf92ed229",
+      "context": 256,
+      "batch": 128,
+      "parallel_sequences": 1,
+      "scored_positions_per_block": 127,
+      "blocks": [
+        {
+          "chunk": 1,
+          "mean_reference_kld": {
+            "estimate": 0.02274,
+            "rounding_lower": 0.022735,
+            "rounding_upper": 0.022745
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": -0.01975,
+            "rounding_lower": -0.019755,
+            "rounding_upper": -0.019745
+          }
+        }
+      ]
+    },
+    "matched-q4-q8.log": {
+      "log_sha256": "757b592c51314bb2364ea21de7564e2da5183f38ff1942056722cccc6f7a985f",
+      "context": 256,
+      "batch": 128,
+      "parallel_sequences": 1,
+      "scored_positions_per_block": 127,
+      "blocks": [
+        {
+          "chunk": 1,
+          "mean_reference_kld": {
+            "estimate": 0.02274,
+            "rounding_lower": 0.022735,
+            "rounding_upper": 0.022745
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": -0.01975,
+            "rounding_lower": -0.019755,
+            "rounding_upper": -0.019745
+          }
+        }
+      ]
+    }
+  },
+  "initial_admission_refused_never_launched": true,
+  "minimum_sampled_gpu0_free_mib": 20241,
+  "minimum_sampled_host_available_mib": 66268,
+  "max_sampled_host_memory_full_psi": 0.93,
+  "loader_reported_gpu_weight_mib": 5474.82,
+  "new_gguf_or_logits_bytes": 0
+}

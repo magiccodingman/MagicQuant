@@ -8,6 +8,15 @@ public class BenchmarkGpuPlanningTests
     private const ulong Q8Size = 29_047_084_736UL;
 
     [Fact]
+    public void Component_offload_stays_within_both_measured_anchors_and_explicit_cap()
+    {
+        Assert.Equal(4, BenchmarkService.ResolveMeasuredComponentOffloadLimit(6, 11, 4));
+        Assert.Equal(6, BenchmarkService.ResolveMeasuredComponentOffloadLimit(6, 11, 12));
+        Assert.Equal(5, BenchmarkService.ResolveMeasuredComponentOffloadLimit(8, 5, 12));
+        Assert.Throws<InvalidOperationException>(() => BenchmarkService.ResolveMeasuredComponentOffloadLimit(0, 11, 4));
+    }
+
+    [Fact]
     public void Measurement_topology_ignores_timings_and_preserves_numerical_routing()
     {
         var first = new BenchmarkTopologyProfile("shared",

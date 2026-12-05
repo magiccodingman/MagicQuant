@@ -1,0 +1,13 @@
+{
+  "implementation": "5155b05",
+  "physical_reference_requests": 0,
+  "guarded_pipeline_attempts": 1,
+  "exit_code": 1,
+  "disposition": "Exited in unnecessary quantization metadata setup before evaluator launch",
+  "maximum_memory_full_psi": 0.63,
+  "maximum_io_full_psi": 0.93,
+  "min_available_ram_mib": 65797,
+  "min_gpu0_free_mib": 26378,
+  "log_sha256": "1931fd13d4fa2c6b259e374228c1777ef1b2315a2c76eae7a67e771df0b5ffcb",
+  "resource_ledger_sha256": "ae67c08f485a2b8f4ee90c35a0acc8cef5cbe54dc708467ea6e4b910eb6f6b16"
+}

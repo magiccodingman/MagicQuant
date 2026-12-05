@@ -1,0 +1,19 @@
+{
+  "tensor_count": 911,
+  "engram_present": false,
+  "payload_bytes": 17395973376,
+  "file_bytes": 17406979872,
+  "construction_exit_code": 0,
+  "construction_log_sha256": "89e7b4c5b15f5e9035749e6694c8fc006044470c5803e41a05fbf17cf800c9d2",
+  "resources_sha256": "4815327860ed4c7aaa5a4d98315a849dac33baf3fab035059abf060379900be2",
+  "gpu_used_for_construction": false,
+  "minimum_world7_free_gib": 650.71,
+  "minimum_available_ram_mib": 64768,
+  "maximum_memory_full_pressure_percent": 0.78,
+  "maximum_io_full_pressure_percent": 1.19,
+  "loader_without_component_rejected": true,
+  "q8_assembled_payload_bytes": 39156460800,
+  "q8_loader_log_sha256": "60f20c899b11dda139a601807c57894b5e4698f86015cad89b212f903f287b71",
+  "bf16_assembled_payload_bytes": 58356890880,
+  "bf16_loader_log_sha256": "9d4034c8e5fec5675a04692ee4e09546ad09e4a9f3c88a79bd8339f10ef82763"
+}

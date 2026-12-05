@@ -173,3 +173,19 @@ A representative hardware campaign should then establish the following:
 6. **Judge quality on independent data.** Compare credible finalists with their incumbents on the same independent chunks and predefined byte ceilings. Record request counts, physical builds, evaluator work, and elapsed time separately. A new prediction, changed shortlist, or larger archive is not a measured quality gain.
 
 These runtime controls provide an auditable experiment path. They do not run the complete offline factorial, refit the general predictor after every result, or establish global saturation.
+
+## Resource-aware discovery for a fixed component
+
+Under a common exact payload, ordering by model size, absolute differences, and full-span spacing are invariant to subtracting its constant size. Percentage savings, size premiums, and absolute footprint ceilings need the chosen denominator or axis. Record total serialized bytes separately so release size and disk planning retain their original meaning. Model-weight estimates and live VRAM require additional placement and runtime evidence.
+
+The qualified rehearsal preserves component-excluded measured sizes and builds a frontier from compatible receipts. Full pipeline pruning, prediction, and production selection still need the resource axis wired through their normalized candidates. [Detailed methodology](../wiki/qualified-components.md).
+
+Interpret the component-excluded objective as a serialized size axis. Removing a constant payload preserves pairwise byte savings, but changes percentage denominators and does not predict device placement, context state, or scratch peaks.
+
+Qualified rehearsal replay also reports a size-only near-anchor check for each measured peer. It compares the total-size ceiling with the ceiling obtained by applying the configured growth percentage to verified component-excluded bytes and then adding the fixed payload back. Both ceilings use serialized coordinates for straightforward comparison with measured files. The percentage is part of derived replay identity. This diagnostic uses measured peers and does not change the live prediction store or run candidate selection.
+
+The replay also applies the production KLD-only bad-trade predicate to both footprints for each comparable measured peer. It records the damage multiplier in the derived context. This exposes when the denominator alone changes a KLD-only decision. Group-level pruning also evaluates perplexity and contextual eligibility. The replay does not recreate those inputs or apply a live ban.
+
+Survivor spacing uses a fraction of the measured frontier's byte span. A single verified, fixed payload cancels from both the span and each neighbor gap. Qualified rehearsal replay now runs the same spacing implementation on total and component-excluded byte coordinates and records both survivor identity lists. A regression exercises an actual spacing collapse and confirms the lists agree. This invariance depends on a common excluded payload across the cohort.
+
+For a live search with a verified source-preserved component excluded from the objective, prediction-space anomaly screening uses the remaining bytes of the comparison twin as the denominator for relative savings and smoke scores. The predicted GGUF sizes and absolute savings still report serialized bytes.

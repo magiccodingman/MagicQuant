@@ -13,6 +13,31 @@ public static class CommandPreflight
         string? Get(string name) => args.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase))?.Value;
         if (!new[] { "all", "none", "selected" }.Contains(config.Baselines.StandardBaselinesMode.Trim(), StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException("baselines.standard_baselines_mode must be all, selected, or none.");
+        if (config.Source.FreezeTensorNames?.Any(string.IsNullOrWhiteSpace) == true)
+            throw new InvalidOperationException("source.freeze_tensor_names requires non-empty exact GGUF tensor names.");
+        if (config.Source.ExpectedFrozenTensorTypes is { Count: > 0 } expectedTypes &&
+            (string.IsNullOrWhiteSpace(config.Source.GgufPath) ||
+             expectedTypes.Any(item => string.IsNullOrWhiteSpace(item.Value) ||
+                 !(config.Source.FreezeTensorNames?.Contains(item.Key, StringComparer.Ordinal) ?? false))))
+            throw new InvalidOperationException("source.expected_frozen_tensor_types requires a prepared GGUF and matching exact source.freeze_tensor_names.");
+        if (config.RequiresVerifiedComponentFootprints &&
+            (config.Source.FreezeTensorNames is not { Count: > 0 } || config.QualifiedRehearsal != null))
+            throw new InvalidOperationException("Component-excluded size percentages require source.freeze_tensor_names on the ordinary pipeline.");
+        if (config.Discovery.MaximumPhysicalQuantizations is int buildLimit &&
+            (buildLimit < 1 || !command.Equals("pipeline", StringComparison.OrdinalIgnoreCase) || config.QualifiedRehearsal != null))
+            throw new InvalidOperationException("discovery.maximum_physical_quantizations requires a positive limit on the ordinary pipeline.");
+        if (config.Imatrix.RequiredExistingSha256 is string matrixDigest &&
+            (matrixDigest.Length != 64 || !matrixDigest.All(Uri.IsHexDigit) || !config.Flags.UseImatrix ||
+             config.Flags.ForceImatrixRebuild || config.QualifiedRehearsal != null ||
+             !command.Equals("pipeline", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("imatrix.required_existing_sha256 requires a SHA-256 and enabled, reuse-only calibration on the ordinary pipeline.");
+        if (config.Hardware.RequireLazyComponentPlacement &&
+            (!string.Equals(config.Hardware.BenchmarkLazyMode, "on", StringComparison.OrdinalIgnoreCase) ||
+             config.Source.FreezeTensorNames is not { Count: > 0 }))
+            throw new InvalidOperationException("hardware.require_lazy_component_placement requires benchmark_lazy_mode: on and exact frozen tensor names.");
+        if (config.Discovery.ExcludeExactSourceComponent && config.Hardware.RequireLazyComponentPlacement &&
+            (config.Hardware.BenchmarkGpuIndex is not >= 0 || config.Hardware.BenchmarkMaxOffloadLayers is not > 0))
+            throw new InvalidOperationException("Component-aware GPU scheduling requires an explicit benchmark GPU and a positive offload cap.");
         PathSafety.ValidateFolderName(config.Paths.ExternalBaselineCacheDirName, "paths.external_baseline_cache_dir_name");
         PathSafety.ValidateFolderName(config.Output.OutputNamePrefix, "output.output_name_prefix");
         var custom = new[] { config.Paths.LlamaRoot, config.Paths.LlamaBin, config.Paths.ConvertScript };
@@ -22,6 +47,88 @@ public static class CommandPreflight
                 throw new InvalidOperationException("Provide all three custom llama.cpp paths: llama_root, llama_bin, convert_script.");
             if (!Directory.Exists(custom[0]) || !Directory.Exists(custom[1]) || !File.Exists(custom[2]))
                 throw new InvalidOperationException("One or more custom llama.cpp paths do not exist.");
+        }
+        if (config.QualifiedRehearsal is { } rehearsal)
+        {
+            if (!command.Equals("pipeline", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("qualified_rehearsal is only available through pipeline.");
+            if (config.Source.GgufPath == null || config.Hardware.BenchmarkGpuIndex == null)
+                throw new InvalidOperationException("qualified_rehearsal requires a prepared source GGUF and an explicit benchmark GPU selection.");
+            if (rehearsal.MaximumArtifactBytes <= 0 || rehearsal.TokenTarget <= 0)
+                throw new InvalidOperationException("qualified_rehearsal requires a positive artifact byte budget and token target.");
+            if (rehearsal.ExpectedAppliedImatrixSha256 is string expectedImatrix &&
+                (expectedImatrix.Length != 64 || !expectedImatrix.All(Uri.IsHexDigit) ||
+                 !config.Flags.UseImatrix || rehearsal.PrepareReferenceOnly))
+                throw new InvalidOperationException("expected_applied_imatrix_sha256 requires a SHA-256 and an imatrix-enabled candidate rehearsal.");
+            if (rehearsal.MaximumHashReadMibPerSecond is <= 0)
+                throw new InvalidOperationException("maximum_hash_read_mib_per_second must be positive.");
+            if (rehearsal.UseDirectAuthoritativeHashReads &&
+                (!OperatingSystem.IsLinux() || !rehearsal.RetainAuthoritativeDigest ||
+                 rehearsal.MaximumHashReadMibPerSecond is not > 0))
+                throw new InvalidOperationException("Direct source hashing requires Linux, a retained digest and an explicit positive read limit.");
+            if (rehearsal.PrepareAuthoritativeDigestOnly &&
+                (!OperatingSystem.IsLinux() || !rehearsal.RetainAuthoritativeDigest || !rehearsal.PrepareReferenceOnly))
+                throw new InvalidOperationException("Digest-only preparation requires Linux and retained digest mode on a reference-only profile.");
+            int context = rehearsal.FixedContextLength ?? 2048;
+            if (rehearsal.FixedContextLength != null && !rehearsal.UseFixedSingleGpuRoute)
+                throw new InvalidOperationException("fixed_context_length requires fixed rehearsal routing.");
+            if (rehearsal.UseFixedSingleGpuRoute &&
+                (config.Hardware.BenchmarkMaxOffloadLayers is not > 0 || context < 4 || rehearsal.TokenTarget < context))
+                throw new InvalidOperationException("Fixed rehearsal routing requires a layer cap and a token target covering at least one valid context.");
+            if (string.IsNullOrWhiteSpace(rehearsal.ReferenceLogitsDirectory))
+                throw new InvalidOperationException("A rehearsal reference directory is required.");
+            if (rehearsal.PrepareReferenceOnly && Directory.Exists(rehearsal.ReferenceLogitsDirectory))
+                throw new IOException("Reference preparation requires a new output directory.");
+            if (rehearsal.PrepareReferenceOnly &&
+                (!rehearsal.UseFixedSingleGpuRoute || !rehearsal.UseAuthoritativeSourceComponent))
+                throw new InvalidOperationException("Reference preparation requires the authoritative component and fixed single-GPU route.");
+            if (config.Flags.ForceRefreshHardwareProbe || config.Flags.ForceImatrixRebuild)
+                throw new InvalidOperationException("qualified_rehearsal reuses existing hardware and calibration evidence.");
+            if (!File.Exists(rehearsal.CorpusPath))
+                throw new FileNotFoundException("The rehearsal corpus is missing.", rehearsal.CorpusPath);
+            if (rehearsal.UseAuthoritativeSourceComponent)
+            {
+                if (config.Source.FreezeTensorNames is not { Count: > 0 } ||
+                    !string.IsNullOrWhiteSpace(rehearsal.QualificationPath) ||
+                    !string.IsNullOrWhiteSpace(rehearsal.ComponentGgufPath) ||
+                    rehearsal.ExternalRecipePath != null || rehearsal.ReuseCompatibleMeasurement || rehearsal.RequireRetainedMeasurement ||
+                    rehearsal.MaximumOptimizationBytes is <= 0)
+                    throw new InvalidOperationException("Authoritative rehearsal requires exact source tensor names and one fresh built-in candidate without a component donor.");
+            }
+            else
+            {
+                foreach (string path in new[] { rehearsal.QualificationPath, rehearsal.ComponentGgufPath })
+                    if (!File.Exists(path))
+                        throw new FileNotFoundException("A qualified_rehearsal input file is missing.", path);
+            }
+            if ((rehearsal.ExternalRecipePath == null) != (rehearsal.ExternalRecipeCarrier == null))
+                throw new InvalidOperationException("Set both external_recipe_path and external_recipe_carrier for a normalized rehearsal.");
+            if ((rehearsal.RestoreGroup != null &&
+                 (string.IsNullOrWhiteSpace(rehearsal.RestoreGroup) || rehearsal.RestoreGroups.Count != 0)) ||
+                rehearsal.RestoreGroups.Any(string.IsNullOrWhiteSpace) ||
+                rehearsal.RestoreGroups.Distinct(StringComparer.OrdinalIgnoreCase).Count() != rehearsal.RestoreGroups.Count ||
+                (rehearsal.ExternalRecipePath != null && (rehearsal.RestoreGroup != null || rehearsal.RestoreGroups.Count != 0)))
+                throw new InvalidOperationException("Use one restoration field with distinct semantic groups on a built-in candidate.");
+            if (rehearsal.ExternalRecipePath is string recipePath)
+            {
+                if (BaselineQuants.ResolveBuiltInStandardBaseline(rehearsal.ExternalRecipeCarrier!) == null)
+                    throw new InvalidOperationException("external_recipe_carrier must name a built-in quantizer carrier.");
+                _ = ComponentRecipeNormalization.ReadDiscoveryDonor(File.ReadAllText(recipePath));
+            }
+            foreach (string name in new[] { "kld_logits_general.bin", "kld_logits_general.evidence.json" })
+            {
+                string path = Path.Combine(rehearsal.ReferenceLogitsDirectory, name);
+                if (rehearsal.PrepareReferenceOnly && File.Exists(path))
+                    throw new IOException("Reference preparation needs a fresh output directory.");
+                if (!rehearsal.PrepareReferenceOnly && !File.Exists(path))
+                    throw new FileNotFoundException("qualified_rehearsal requires general reference logits and their evidence sidecar.", name);
+            }
+            if (!rehearsal.UseAuthoritativeSourceComponent)
+            {
+                var qualification = ComponentQualificationManifest.Read(File.ReadAllText(rehearsal.QualificationPath));
+                var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
+                _ = objective.ResolveSerializedCeiling(rehearsal.MaximumArtifactBytes, rehearsal.MaximumOptimizationBytes);
+            }
         }
         if (command.Equals("initialize-llama-cpp", StringComparison.OrdinalIgnoreCase)) return;
         string model = config.Paths.ModelDir ?? "";

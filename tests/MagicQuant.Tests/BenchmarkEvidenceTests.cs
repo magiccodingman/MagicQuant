@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MagicQuant.Services;
 using MagicQuant.Configuration;
+using MagicQuant.Helpers;
 using Microsoft.EntityFrameworkCore;
 using MQ.DB;
 using MQ.DB.Data;
@@ -19,6 +20,93 @@ public sealed class BenchmarkEvidenceTests
     public void Live_selection_uses_current_routing_when_available(string plan, bool diagnostic, string? expected)
     {
         Assert.Equal(expected, BenchmarkEvidenceService.SelectRecordedExecutionPolicy("prior", plan, diagnostic));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Resource_aware_reuse_requires_a_verified_preservation_receipt(bool isolation, bool selection)
+    {
+        var previous = Config.Current;
+        var config = MagicQuantYamlConfig.CreateDefault();
+        config.Source.FreezeTensorNames = ["some.weight"];
+        config.IsolationPruning.ExcludeExactSourceComponentFromSizeRatios = isolation;
+        config.CandidateSelection.ExcludeExactSourceComponentFromNearBaselineGrowth = selection;
+        Config.Load(config);
+        try
+        {
+            using var fixture = await EvidenceFixture.CreateAsync();
+            var measurement = await fixture.WriteMeasurementAsync();
+            Assert.NotNull(await fixture.ReadAsync());
+            string identity = measurement.Evidence!.IdentityHash;
+            Assert.False(await BenchmarkEvidenceService.IsCurrentAsync(fixture.Quant, identity));
+            using (BenchmarkEvidenceService.BeginRecordedDiagnosticRead())
+                Assert.True(await BenchmarkEvidenceService.IsCurrentAsync(fixture.Quant, identity));
+
+            var service = new BenchmarkService(new PythonManager(fixture.Root));
+            Assert.False(await service.TryReuseExistingBenchmarksAsync(
+                fixture.Quant, string.Empty, fixture.CandidateDir, fixture.LogitsDir, ["general"]));
+
+            var receipt = new SourcePreservationResourceReceipt(1, identity, measurement.Evidence.ModelSha256,
+                (long)measurement.ModelSizeBytes!.Value, 1, null, null);
+            await BenchmarkEvidenceService.AtomicWriteAsync(
+                Path.Combine(fixture.CandidateDir, SourcePreservationResourceReceipt.FileName), receipt, CancellationToken.None);
+            Assert.True(await BenchmarkEvidenceService.IsCurrentAsync(fixture.Quant, identity));
+        }
+        finally
+        {
+            Config.Load(previous);
+        }
+    }
+
+    [Fact]
+    public void Qualified_route_uses_observed_loader_offload()
+    {
+        Assert.Equal(4, BenchmarkLogParser.ReadActualOffloadLayers(["load_tensors: offloaded 4/42 layers to GPU"]));
+        Assert.Null(BenchmarkLogParser.ReadActualOffloadLayers(["command requested -ngl 4"]));
+        Assert.Null(BenchmarkLogParser.ReadActualOffloadLayers(
+            ["load_tensors: offloaded 4/42 layers to GPU", "load_tensors: offloaded 3/42 layers to GPU"]));
+    }
+
+    [Fact]
+    public async Task Qualified_reference_requires_recorded_gpu_and_offload_route()
+    {
+        using var f = await EvidenceFixture.CreateAsync();
+        var candidate = await BenchmarkEvidenceService.CreateAsync(
+            f.Quant, f.CandidatePath, f.CandidateDir, f.LogitsDir, ["general"]);
+        await Assert.ThrowsAsync<InvalidDataException>(() => BenchmarkEvidenceService.ReadQualifiedReferenceOffloadAsync(
+            candidate, f.LogitsDir, "general", 0, CancellationToken.None));
+
+        var native = await BenchmarkEvidenceService.CreateAsync(
+            f.NativeQuant, f.NativePath, f.NativeDir, f.LogitsDir, ["general"], saveLogits: true);
+        await BenchmarkEvidenceService.WriteReferenceEvidenceAsync(native, f.LogitsDir, "general",
+            offloadLayers: 4, deviceIndices: [0]);
+        Assert.Equal(4, await BenchmarkEvidenceService.ReadQualifiedReferenceOffloadAsync(
+            candidate, f.LogitsDir, "general", 0, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidDataException>(() => BenchmarkEvidenceService.ReadQualifiedReferenceOffloadAsync(
+            candidate, f.LogitsDir, "general", 1, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Normalized_recipe_is_required_when_revalidating_measurement_inputs()
+    {
+        using var f = await EvidenceFixture.CreateAsync();
+        string payloadIdentity = new('a', 64);
+        string recipeIdentity = new('b', 64);
+        string[] domains = ["general"];
+        var evidence = await BenchmarkEvidenceService.CreateAsync(
+            f.Quant, f.CandidatePath, f.CandidateDir, f.LogitsDir, domains,
+            qualifiedPayloadIdentity: payloadIdentity, normalizedRecipeIdentity: recipeIdentity);
+
+        await BenchmarkEvidenceService.ValidateExecutionInputsAsync(
+            evidence, f.Quant, f.CandidatePath, f.CandidateDir, f.LogitsDir, domains, null,
+            CancellationToken.None, recipeIdentity);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => BenchmarkEvidenceService.ValidateExecutionInputsAsync(
+            evidence, f.Quant, f.CandidatePath, f.CandidateDir, f.LogitsDir, domains, null,
+            CancellationToken.None, new string('c', 64)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => BenchmarkEvidenceService.ValidateExecutionInputsAsync(
+            evidence, f.Quant, f.CandidatePath, f.CandidateDir, f.LogitsDir, domains, null,
+            CancellationToken.None));
     }
 
     [Fact]
@@ -52,6 +140,10 @@ public sealed class BenchmarkEvidenceTests
             Assert.NotNull(await fixture.ReadAsync());
 
             alternate.Source.FreezeFormats = ["NVFP4"];
+            Assert.Null(await fixture.ReadAsync());
+            alternate.Source.FreezeFormats.Clear();
+            Assert.NotNull(await fixture.ReadAsync());
+            alternate.Source.FreezeTensorNames = ["per_layer_token_embd.weight"];
             Assert.Null(await fixture.ReadAsync());
         }
         finally { Config.Load(previous); }
@@ -172,6 +264,26 @@ public sealed class BenchmarkEvidenceTests
         await EvidenceFixture.ReplaceAsync(Cache.ActiveImatrixPath!, "calibration-B");
         string? second = await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync();
         Assert.NotEqual(first, second);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Archive_copies_only_the_footprint_for_the_archived_measurement(bool matching)
+    {
+        using var fixture = await EvidenceFixture.CreateAsync();
+        var measurement = await fixture.WriteMeasurementAsync();
+        var evidence = measurement.Evidence!;
+        var receipt = new SourcePreservationResourceReceipt(1, evidence.IdentityHash,
+            matching ? evidence.ModelSha256 : new string('f', 64),
+            (long)measurement.ModelSizeBytes!.Value, 1, null, null);
+        await BenchmarkEvidenceService.AtomicWriteAsync(
+            Path.Combine(fixture.CandidateDir, SourcePreservationResourceReceipt.FileName), receipt);
+        await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(fixture.CandidateDir);
+        string archive = Assert.Single(Directory.GetDirectories(Path.Combine(fixture.CandidateDir, "history")));
+        Assert.Equal(matching ? receipt : null,
+            await SourcePreservationResourceReceipt.TryReadAsync(archive, measurement, CancellationToken.None));
+        Assert.Equal(matching, File.Exists(Path.Combine(archive, SourcePreservationResourceReceipt.FileName)));
     }
 
     [Fact]
@@ -412,7 +524,7 @@ internal sealed class EvidenceFixture : IDisposable
         File.WriteAllText(NativePath, "native GGUF fixture bytes");
         File.WriteAllText(CandidatePath, "quantized GGUF fixture bytes");
         File.WriteAllText(CorpusPath, new string('a', 131072));
-        foreach (string name in new[] { "llama-perplexity", "llama-quantize" })
+        foreach (string name in new[] { "llama-perplexity", "llama-quantize", "llama-bench", "llama-cli" })
             File.WriteAllText(Path.Combine(BinDir, name + (OperatingSystem.IsWindows() ? ".exe" : "")), "binary fixture " + name);
         File.WriteAllText(ReferencePath, "native serialized logits fixture");
     }
