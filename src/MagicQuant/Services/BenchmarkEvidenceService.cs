@@ -170,7 +170,9 @@ public static class BenchmarkEvidenceService
     internal static async Task<byte[]> HashDirectAsync(string path, long expectedLength, int mibPerSecond, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var start = new System.Diagnostics.ProcessStartInfo("dd")
+        // Ubuntu can ship GNU dd alongside uutils releases with unaligned O_DIRECT buffers.
+        string directReader = File.Exists("/usr/bin/gnudd") ? "/usr/bin/gnudd" : "dd";
+        var start = new System.Diagnostics.ProcessStartInfo(directReader)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -194,7 +196,9 @@ public static class BenchmarkEvidenceService
             await process.WaitForExitAsync(ct);
             string diagnostics = await stderr;
             if (process.ExitCode != 0 || bytesRead != expectedLength)
-                throw new IOException($"Direct file read failed or had unexpected length ({bytesRead} of {expectedLength} bytes). {diagnostics.Trim()}");
+                throw new IOException(
+                    $"Direct file read with {directReader} failed or had unexpected length ({bytesRead} of {expectedLength} bytes). " +
+                    $"{diagnostics.Trim()} Direct hashing requires a dd implementation and filesystem that support aligned direct reads.");
             return digest;
         }
         finally
