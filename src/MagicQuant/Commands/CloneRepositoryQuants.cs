@@ -160,10 +160,11 @@ public sealed class CloneRepositoryQuants : ICommand
         string baseModelGgufPath = await quantizationService.EnsureBaseModelFileAsync(true);
         var preservationPolicies = manifest.Artifacts.Select(artifact => artifact.SourcePreservation)
             .OfType<SourceTensorPreservation>().ToArray();
+        GgufTensorReadResult? preservationSource = null;
         string? nativeHash = null;
         if (preservationPolicies.Length > 0)
         {
-            nativeHash = await BenchmarkEvidenceService.HashFileAsync(
+            nativeHash = await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(
                 baseModelGgufPath, MagicQuant.Runtime.RunCancellation.Token);
             foreach (var policy in preservationPolicies)
                 RepositoryCloneManifestService.VerifySourcePreservation(policy, nativeHash, Config.FreezeTensorNames);
@@ -396,6 +397,17 @@ public sealed class CloneRepositoryQuants : ICommand
                     if (bench.ModelSizeBytes != checked((ulong)footprint.SerializedBytes))
                         throw new InvalidDataException("The qualified clone benchmark and artifact report different serialized sizes.");
                     resourceObjectiveIdentity = objective.Identity;
+                }
+                else if (artifact.SourcePreservation is { } preserved)
+                {
+                    var ct = MagicQuant.Runtime.RunCancellation.Token;
+                    var reader = new GgufMetadataReader(pyManager);
+                    preservationSource ??= await reader.ReadAsync(baseModelGgufPath, artifactBenchDir, ct,
+                        freezeTensorNames: preserved.ExactNames);
+                    if (await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(baseModelGgufPath, ct) != nativeHash)
+                        throw new InvalidDataException("The authoritative clone source changed during reconstruction.");
+                    footprint = await MeasuredDiscoveryFootprints.CaptureExactSourceAsync(bench, outputFile,
+                        preservationSource, preserved, reader, artifactBenchDir, ct);
                 }
 
                 records.Add(new CloneArtifactBuildRecord

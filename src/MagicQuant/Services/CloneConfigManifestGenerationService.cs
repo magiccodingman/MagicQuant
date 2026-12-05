@@ -98,7 +98,7 @@ public sealed class CloneConfigManifestGenerationService
                 var verifiedNames = proof.RootElement.GetProperty("ExactNames").Deserialize<string[]>();
                 if (verifiedNames == null || !verifiedNames.SequenceEqual(frozenNames, StringComparer.Ordinal))
                     throw new InvalidDataException("The export preservation proof does not match the exact-name policy.");
-                preservationSourceHash ??= await BenchmarkEvidenceService.HashFileAsync(
+                preservationSourceHash ??= await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(
                     new ModelArtifactPathService().GetNativeBaseGgufPath(), ct);
                 sourcePreservation = new(preservationSourceHash, frozenNames);
             }

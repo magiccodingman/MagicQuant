@@ -11,6 +11,24 @@ internal sealed class MeasuredDiscoveryFootprints
 
     internal MeasuredDiscoveryFootprints(DiscoveryResourceObjective objective) => _objective = objective;
 
+    internal static async Task<ModelResourceFootprint> CaptureExactSourceAsync(
+        BenchmarkResult measurement, string path, GgufTensorReadResult source, SourceTensorPreservation policy,
+        GgufMetadataReader reader, string workingDirectory, CancellationToken ct)
+    {
+        var evidence = measurement.Evidence
+            ?? throw new InvalidDataException("The source-preserved clone has no numerical benchmark evidence.");
+        RepositoryCloneManifestService.VerifySourcePreservation(policy, evidence.NativeSourceSha256, Config.FreezeTensorNames);
+        var actual = await reader.ReadAsync(path, workingDirectory, ct, protectedNames: source.ProtectedTensors.Keys.ToArray());
+        QuantizationService.EnsureProtectedOutputMatches(source, actual);
+        var footprint = ModelResourceFootprint.Measure(new FileInfo(path).Length, actual,
+            ModelResourceFootprint.ResolveExactSourceComponent(source, policy.ExactNames));
+        string artifactHash = await BenchmarkEvidenceService.HashBenchmarkArtifactAsync(path, ct);
+        if (!string.Equals(artifactHash, evidence.ModelSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The source-preserved clone footprint describes a different artifact from the benchmark.");
+        _ = SourcePreservationResourceReceipt.FromMeasurement(measurement, footprint);
+        return footprint;
+    }
+
     internal async Task<ModelResourceFootprint> CaptureAsync(
         BenchmarkEvidenceManifest evidence, string path, GgufMetadataReader reader, string workingDirectory,
         CancellationToken cancellationToken)
