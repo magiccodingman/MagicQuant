@@ -372,19 +372,18 @@ public sealed class CloneRepositoryQuants : ICommand
                     corpusOverrides: corpusOverrides);
 
                 var general = bench.Perplexity.TryGetValue("general", out var ppl) ? ppl : null;
-                ulong? measuredComponentBytes = null;
+                ModelResourceFootprint? footprint = null;
                 string? resourceObjectiveIdentity = null;
                 if (qualification != null)
                 {
                     var objective = new DiscoveryResourceObjective(DiscoveryResourceAxis.SerializedBytesExcludingFixedComponent, qualification);
                     var footprints = new MeasuredDiscoveryFootprints(objective);
-                    var footprint = await footprints.CaptureAsync(
+                    footprint = await footprints.CaptureAsync(
                         bench.Evidence ?? throw new InvalidDataException("The qualified clone has no numerical benchmark evidence."),
                         outputFile, new GgufMetadataReader(pyManager), artifactBenchDir,
                         MagicQuant.Runtime.RunCancellation.Token);
                     if (bench.ModelSizeBytes != checked((ulong)footprint.SerializedBytes))
                         throw new InvalidDataException("The qualified clone benchmark and artifact report different serialized sizes.");
-                    measuredComponentBytes = checked((ulong)footprint.ExcludedComponentBytes);
                     resourceObjectiveIdentity = objective.Identity;
                 }
 
@@ -393,7 +392,8 @@ public sealed class CloneRepositoryQuants : ICommand
                     ManifestArtifact = artifact,
                     OutputPath = outputFile,
                     ActualSizeBytes = File.Exists(outputFile) ? (ulong)new FileInfo(outputFile).Length : 0UL,
-                    MeasuredComponentBytes = measuredComponentBytes,
+                    MeasuredComponentBytes = footprint == null ? null : checked((ulong)footprint.ExcludedComponentBytes),
+                    ResourceFootprint = footprint,
                     ResourceObjectiveIdentity = resourceObjectiveIdentity,
                     Kld = general?.Kld,
                     Ppl = general?.Ppl,
@@ -797,6 +797,23 @@ public sealed class CloneRepositoryQuants : ICommand
                 continue;
 
             recordByFileName.TryGetValue(fileName, out var record);
+            artifactNode.Remove("resourceFootprint");
+            if (record?.ResourceFootprint is { } footprint)
+            {
+                artifactNode["resourceFootprint"] = JsonSerializer.SerializeToNode(new
+                {
+                    SchemaVersion = 1,
+                    record.ResourceObjectiveIdentity,
+                    record.ArtifactSha256,
+                    record.EvidenceIdentityHash,
+                    footprint.SerializedBytes,
+                    footprint.ExcludedComponentBytes,
+                    footprint.OptimizationBytes,
+                    footprint.NonComponentTensorPayloadBytes,
+                    footprint.SerializedOverheadBytes
+                }, JsonOptions);
+            }
+
             cloneBuildResults.TryGetValue(fileName, out var buildResult);
             sourcePolicies.TryGetValue(fileName, out var sourcePolicy);
 
@@ -979,6 +996,9 @@ public sealed class CloneRepositoryQuants : ICommand
                 SizeBytes = x.ActualSizeBytes,
                 MeasuredComponentBytes = x.MeasuredComponentBytes,
                 ResourceObjectiveIdentity = x.ResourceObjectiveIdentity,
+                OptimizationBytes = x.ResourceFootprint?.OptimizationBytes,
+                NonComponentTensorPayloadBytes = x.ResourceFootprint?.NonComponentTensorPayloadBytes,
+                SerializedOverheadBytes = x.ResourceFootprint?.SerializedOverheadBytes,
                 SizeGB = x.ActualSizeBytes / 1000d / 1000d / 1000d,
                 SizeGiB = x.ActualSizeBytes / 1024d / 1024d / 1024d,
                 SourceKld = x.ManifestArtifact.SourceKld,
@@ -1127,6 +1147,9 @@ public sealed class CloneRepositoryQuants : ICommand
         public ulong? MeasuredComponentBytes { get; set; }
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public string? ResourceObjectiveIdentity { get; set; }
+        public long? OptimizationBytes { get; set; }
+        public long? NonComponentTensorPayloadBytes { get; set; }
+        public long? SerializedOverheadBytes { get; set; }
         public double SizeGB { get; set; }
         public double SizeGiB { get; set; }
         public double? SourceKld { get; set; }

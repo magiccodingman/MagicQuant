@@ -51,6 +51,7 @@ public sealed class CloneArtifactBuildRecord
     public ulong ActualSizeBytes { get; set; }
     public ulong? MeasuredComponentBytes { get; init; }
     public string? ResourceObjectiveIdentity { get; init; }
+    internal Services.ModelResourceFootprint? ResourceFootprint { get; init; }
     public double? Kld { get; set; }
     public double? Ppl { get; set; }
     public double? PplDeltaPercent { get; set; }
