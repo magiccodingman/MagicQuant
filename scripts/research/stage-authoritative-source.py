@@ -113,7 +113,7 @@ def stage(source, destination, expected, rate_mib, pacer=None):
 
 def linux_stamp(path):
     return subprocess.check_output(
-        ["stat", "--dereference", "--format=%d:%i:%s:%y:%z", "--", path], text=True)
+        ["stat", "--dereference", "--format=%d:%i:%s:%y:%z", "--", path], text=True).removesuffix("\n")
 
 
 def verify_matched_ranges(source, partial, directory, expected, rate_mib, pacer, source_receipt):
