@@ -137,6 +137,24 @@ internal sealed record SourcePreservationResourceReceipt(
         }
     }
 
+    internal static async Task VerifySnapshotAsync(
+        MagicQuant.Models.BenchmarkSnapshotRecord snapshot, ulong excludedBytes, CancellationToken ct)
+    {
+        var paths = new ModelArtifactPathService();
+        bool native = snapshot.Quant.BaseQuant.UniqueId == MQ.DB.Models.BaselineQuants.NativeSourceUniqueId &&
+                      snapshot.Quant.Tensors.Count == 0;
+        string directory = native
+            ? Path.Combine(paths.BenchDir, (MQ.DB.Cache.TorchType ?? MQ.DB.Cache.MainTorchType.BF16).ToString())
+            : paths.GetBenchmarkDir(QuantizationService.GetHybridName(snapshot.Quant));
+        string metricsPath = Path.Combine(directory, "bench_metrics.json");
+        var result = System.Text.Json.JsonSerializer.Deserialize<MQ.DB.Models.BenchmarkResult>(
+            await File.ReadAllTextAsync(metricsPath, ct));
+        if (result?.Evidence is not { } evidence || evidence.IdentityHash != snapshot.EvidenceIdentityHash)
+            throw new InvalidDataException($"The retained benchmark changed for '{snapshot.DisplayName}'.");
+        var receipt = await TryReadAsync(directory, result, ct);
+        _ = IsolationOptimizationService.ResolveVerifiedDecisionBytes(snapshot.SizeBytes, excludedBytes, receipt);
+    }
+
     internal SourcePreservationResourceReceipt ForEquivalentMeasurement(
         MQ.DB.Models.BenchmarkResult source, MQ.DB.Models.BenchmarkResult equivalent)
     {

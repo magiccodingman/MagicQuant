@@ -36,17 +36,19 @@ public sealed class PredictionGuidedHybridSelectionService
     private readonly FinalRealBenchmarkEliminationService _finalEliminator;
     private readonly RemainingCombinationStore _predictedStore;
     private readonly SmartBaselineTuningFallbackService _smartFallbackService;
+    private readonly ulong _nearBaselineExcludedBytes;
 
     public PredictionGuidedHybridSelectionService(
         QuantizationService quantizationService,
         HybridBenchmarkRepository repository,
         FinalRealBenchmarkEliminationService finalEliminator,
-        RemainingCombinationStore predictedStore)
+        RemainingCombinationStore predictedStore, ulong nearBaselineExcludedBytes = 0)
     {
         _quantizationService = quantizationService;
         _repository = repository;
         _finalEliminator = finalEliminator;
         _predictedStore = predictedStore;
+        _nearBaselineExcludedBytes = nearBaselineExcludedBytes;
         _smartFallbackService = new SmartBaselineTuningFallbackService(repository);
     }
 
@@ -1006,9 +1008,14 @@ public sealed class PredictionGuidedHybridSelectionService
                 continue;
             }
 
+            if (_nearBaselineExcludedBytes != 0)
+            {
+                await SourcePreservationResourceReceipt.VerifySnapshotAsync(lowerSizeHigherDamage, _nearBaselineExcludedBytes, ct);
+                await SourcePreservationResourceReceipt.VerifySnapshotAsync(upperSizeLowerDamage, _nearBaselineExcludedBytes, ct);
+            }
             ulong realMin = lowerSizeHigherDamage.SizeBytes;
-            ulong realMax = DiscoveryResourceObjective.ResolveNearBaselineUpperBound(
-                realMin, upperSizeLowerDamage.SizeBytes, Config.SelectionNearBaselineMaxSizeGrowthPercent);
+            ulong realMax = DiscoveryResourceObjective.ResolveSourcePreservedNearBaselineUpperBound(
+                realMin, upperSizeLowerDamage.SizeBytes, Config.SelectionNearBaselineMaxSizeGrowthPercent, _nearBaselineExcludedBytes);
 
             if (realMax <= realMin)
             {
@@ -1042,8 +1049,9 @@ public sealed class PredictionGuidedHybridSelectionService
             }
 
             ulong predictionMin = predictedLowerSizeHigherDamage.PredictedSizeBytes;
-            ulong predictionMax = DiscoveryResourceObjective.ResolveNearBaselineUpperBound(
-                predictionMin, predictedUpperSizeLowerDamage.PredictedSizeBytes, Config.SelectionNearBaselineMaxSizeGrowthPercent);
+            ulong predictionMax = DiscoveryResourceObjective.ResolveSourcePreservedNearBaselineUpperBound(
+                predictionMin, predictedUpperSizeLowerDamage.PredictedSizeBytes,
+                Config.SelectionNearBaselineMaxSizeGrowthPercent, _nearBaselineExcludedBytes);
 
             if (predictionMax <= predictionMin || realMax <= realMin)
             {
@@ -2934,7 +2942,7 @@ public sealed class PredictionGuidedHybridSelectionService
         };
     }
 
-    private static async Task WriteSelectionPhaseDiagnosticsAsync(
+    private async Task WriteSelectionPhaseDiagnosticsAsync(
         IReadOnlyList<SelectionPhaseDiagnostic> phaseDiagnostics,
         IReadOnlyList<CandidateValidationResult> validationFailures,
         IReadOnlyList<CandidateValidationResult> validationAttempts,
@@ -2952,6 +2960,7 @@ public sealed class PredictionGuidedHybridSelectionService
             config = new
             {
                 nearBaselineMaxSizeGrowthPercent = Config.SelectionNearBaselineMaxSizeGrowthPercent,
+                nearBaselineExcludedSourceComponentBytes = _nearBaselineExcludedBytes,
                 interiorWindowFractions = Config.SelectionInteriorWindowFractions,
                 completeInteriorCoverage = Config.SelectionCompleteInteriorCoverage,
                 maxCandidatesPerInteriorWindow = Config.SelectionMaxCandidatesPerInteriorWindow,

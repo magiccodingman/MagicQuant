@@ -229,6 +229,10 @@ public sealed class ComponentQualificationManifestTests
 
         Assert.Equal(103UL, objective.ApplyNormalizedGrowthLimit(100, 5));
         Assert.Equal(104UL, DiscoveryResourceObjective.ResolveNearBaselineUpperBound(100, 104, 5));
+        Assert.Equal(104UL, DiscoveryResourceObjective.ResolveSourcePreservedNearBaselineUpperBound(100, 104, 5, 0));
+        Assert.Equal(103UL, DiscoveryResourceObjective.ResolveSourcePreservedNearBaselineUpperBound(100, 104, 5, 34));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            DiscoveryResourceObjective.ResolveSourcePreservedNearBaselineUpperBound(34, 104, 5, 34));
         Assert.Equal(103UL, DiscoveryResourceObjective.ResolveNearBaselineUpperBound(100, 104, 5, objective));
         Assert.Equal(102UL, DiscoveryResourceObjective.ResolveNearBaselineUpperBound(100, 102, 5, objective));
         Assert.Equal(94, objective.ResolveSerializedCeiling(100, 60));

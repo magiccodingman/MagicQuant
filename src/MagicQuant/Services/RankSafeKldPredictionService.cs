@@ -20,13 +20,15 @@ public sealed class RankSafeKldPredictionService
 {
     private readonly HybridBenchmarkRepository _repository;
     private readonly EffectiveCandidateStateResolverService _effectiveResolver;
+    private readonly ulong _nearBaselineExcludedBytes;
 
     public RankSafeKldPredictionService(
         HybridBenchmarkRepository repository,
-        EffectiveCandidateStateResolverService effectiveResolver)
+        EffectiveCandidateStateResolverService effectiveResolver, ulong nearBaselineExcludedBytes = 0)
     {
         _repository = repository;
         _effectiveResolver = effectiveResolver;
+        _nearBaselineExcludedBytes = nearBaselineExcludedBytes;
     }
 
     internal async Task<RankSafePredictionModel> BuildModelAsync(
@@ -271,6 +273,16 @@ public sealed class RankSafeKldPredictionService
                         $"A normalized surrogate {FormatBaselineForNote(disabledSurrogateId)} (id '{disabledSurrogateId}') exists, but surrogate isolation fallback is intentionally disabled.");
                 }
             }
+        }
+
+        if (_nearBaselineExcludedBytes != 0)
+        {
+            var inputs = pureByBaselineId.Values.Concat(baseOnlyByBaselineId.Values)
+                .Concat(isolationByGroupAndBaseline.Values)
+                .DistinctBy(snapshot => snapshot.EvidenceIdentityHash);
+            foreach (var input in inputs)
+                await SourcePreservationResourceReceipt.VerifySnapshotAsync(input, _nearBaselineExcludedBytes, ct);
+            notes.Add($"Verified a common {_nearBaselineExcludedBytes:N0}-byte exact-source component in prediction size inputs. Predictions retain serialized coordinates.");
         }
 
         var missingQ8IsolationGroups = activeGroups

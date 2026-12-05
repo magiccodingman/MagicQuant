@@ -500,7 +500,11 @@ public class QuantizationPipeline : ICommand
 
         var finalIsolationManifestPlan = mergedPlan.MergeWith(archivalCoveragePlan);
 
-        var survivalPipeline = new CombinationSurvivalPipelineService(quantizationService);
+        ulong nearBaselineExcludedBytes = Config.Current.CandidateSelection.ExcludeExactSourceComponentFromNearBaselineGrowth
+            ? checked((ulong)(nativeSourceFootprint?.ExcludedComponentBytes
+                ?? throw new InvalidOperationException("Component-excluded near-baseline growth requires a verified native footprint.")))
+            : 0;
+        var survivalPipeline = new CombinationSurvivalPipelineService(quantizationService, nearBaselineExcludedBytes);
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         var finalizationResult = await survivalPipeline.RunAsync(
             isolationSamplePlan: finalIsolationManifestPlan,

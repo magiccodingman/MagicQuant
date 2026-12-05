@@ -88,6 +88,10 @@ internal sealed class DiscoveryResourceObjective
         return Math.Min(upperAnchorBytes, growthLimit);
     }
 
+    internal static ulong ResolveSourcePreservedNearBaselineUpperBound(
+        ulong lowerAnchorBytes, ulong upperAnchorBytes, double growthPercent, ulong verifiedExcludedBytes) =>
+        Math.Min(upperAnchorBytes, ApplyGrowthLimit(lowerAnchorBytes, growthPercent, verifiedExcludedBytes));
+
     private static ulong ApplyGrowthLimit(ulong serializedBytes, double percent, ulong excludedBytes)
     {
         if (excludedBytes > 0 && serializedBytes <= excludedBytes)
