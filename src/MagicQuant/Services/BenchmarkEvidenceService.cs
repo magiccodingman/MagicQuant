@@ -507,7 +507,8 @@ public static class BenchmarkEvidenceService
                 evidence.ReferenceDefinitionHash = HashJson(new
                 {
                     Definition = evidence.ReferenceDefinitionHash, MaximumTokens = tokenTarget, Context = contextLength,
-                    Batch = Math.Min(128, contextLength), Microbatch = Math.Min(64, contextLength), Parallel = 1, Warmup = false
+                    Batch = Math.Min(128, contextLength), Microbatch = Math.Min(64, contextLength), Parallel = 1,
+                    Warmup = false, FlashAttention = "off"
                 });
             }
             if (compareLogits)

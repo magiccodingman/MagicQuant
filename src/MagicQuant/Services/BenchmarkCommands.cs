@@ -24,7 +24,7 @@ internal static class BenchmarkCommands
         args.AddRange(["-t", "4", "-c", contextLength.ToString(CultureInfo.InvariantCulture), "--file", corpus]);
         if (fixedRoute)
             args.AddRange(["-b", Math.Min(128, contextLength).ToString(CultureInfo.InvariantCulture),
-                "-ub", Math.Min(64, contextLength).ToString(CultureInfo.InvariantCulture), "--parallel", "1", "--no-warmup", "--verbose"]);
+                "-ub", Math.Min(64, contextLength).ToString(CultureInfo.InvariantCulture), "--parallel", "1", "--no-warmup", "-fa", "off", "--verbose"]);
         if (maximumChunks is int chunks)
             args.AddRange(["--chunks", chunks.ToString(CultureInfo.InvariantCulture)]);
         if (logitsFile != null)
