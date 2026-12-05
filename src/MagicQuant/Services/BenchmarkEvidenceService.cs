@@ -12,8 +12,8 @@ using MQ.DB.Models.DbModels;
 namespace MagicQuant.Services;
 
 /// <summary>
-/// Fail-closed, content-based benchmark reuse. File hashes are memoized only in this process,
-/// by path/length/write/creation time, after reading the complete contents once. Artifacts
+/// Fail-closed, content-based benchmark reuse. General file hashes are memoized in this process,
+/// by path/length/write/creation time. Bounded rehearsals can opt into a retained authoritative digest. Artifacts
 /// must not be modified in place while a campaign is running.
 /// </summary>
 public static class BenchmarkEvidenceService
@@ -47,13 +47,18 @@ public static class BenchmarkEvidenceService
         }
     }
 
-    public static async Task<string> HashFileAsync(string path, CancellationToken ct = default)
+    public static Task<string> HashFileAsync(string path, CancellationToken ct = default) =>
+        HashFileWithStampAsync(path, null, ct);
+
+    private static async Task<string> HashFileWithStampAsync(string path, string? identityStamp, CancellationToken ct)
     {
         string fullPath = Path.GetFullPath(path);
         var before = new FileInfo(fullPath);
         if (!before.Exists || before.Length == 0)
             throw new FileNotFoundException("Evidence input is absent or empty.", fullPath);
         string stamp = $"{fullPath}|{before.Length}|{before.LastWriteTimeUtc.Ticks}|{before.CreationTimeUtc.Ticks}";
+        if (identityStamp != null)
+            stamp += $"|{identityStamp}";
         var task = FileHashes.GetOrAdd(stamp, _ => new Lazy<Task<string>>(async () =>
         {
             await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read,
@@ -69,6 +74,71 @@ public static class BenchmarkEvidenceService
         })).Value;
         try { return await task.WaitAsync(ct); }
         catch { FileHashes.TryRemove(stamp, out _); throw; }
+    }
+
+    private sealed record AuthoritativeDigestReceipt(int SchemaVersion, string FullPath, string FileStamp, string Sha256);
+
+    internal static async Task<string> HashAuthoritativeWithReceiptAsync(string path, string receiptPath, CancellationToken ct)
+    {
+        path = Path.GetFullPath(path);
+        receiptPath = Path.GetFullPath(receiptPath);
+        if (path == receiptPath)
+            throw new InvalidOperationException("An authoritative digest receipt must be separate from the source model.");
+        string? stamp = await ReadLinuxFileStampAsync(path, ct);
+        if (stamp == null)
+            return await HashFileAsync(path, ct);
+
+        if (File.Exists(receiptPath) &&
+            (new FileInfo(receiptPath).Length > 64 * 1024 || await ReadLinuxFileStampAsync(receiptPath, ct) == stamp))
+            throw new IOException("The configured digest receipt location is occupied by a non-receipt file.");
+
+        try
+        {
+            if (File.Exists(receiptPath))
+            {
+                var receipt = JsonSerializer.Deserialize<AuthoritativeDigestReceipt>(await File.ReadAllTextAsync(receiptPath, ct));
+                if (receipt is { SchemaVersion: 1 } && receipt.FullPath == path && receipt.FileStamp == stamp &&
+                    IsSha256(receipt.Sha256) && await ReadLinuxFileStampAsync(path, ct) == stamp)
+                    return receipt.Sha256;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // A missing or unreadable receipt cannot supply evidence.
+        }
+
+        string hash = await HashFileWithStampAsync(path, stamp, ct);
+        if (await ReadLinuxFileStampAsync(path, ct) != stamp)
+            throw new IOException("The authoritative source changed while hashing.");
+        await AtomicWriteAsync(receiptPath, new AuthoritativeDigestReceipt(1, path, stamp, hash), ct);
+        return hash;
+    }
+
+    private static async Task<string?> ReadLinuxFileStampAsync(string path, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+            return null;
+        var start = new System.Diagnostics.ProcessStartInfo("stat")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+        foreach (string argument in new[] { "--dereference", "--format=%d:%i:%s:%y:%z", "--", path })
+            start.ArgumentList.Add(argument);
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(start);
+            if (process == null)
+                return null;
+            string result = await process.StandardOutput.ReadToEndAsync(ct);
+            await process.WaitForExitAsync(ct);
+            return process.ExitCode == 0 && !string.IsNullOrWhiteSpace(result) ? result.Trim() : null;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
     }
 
     internal static async Task<byte[]> HashWithReadLimitAsync(Stream stream, int mibPerSecond, CancellationToken ct)
@@ -273,7 +343,11 @@ public static class BenchmarkEvidenceService
     {
         if (tokenTarget <= 0) throw new ArgumentOutOfRangeException(nameof(tokenTarget));
         var paths = new ModelArtifactPathService();
-        string nativeHash = await HashFileAsync(paths.GetNativeBaseGgufPath(), ct);
+        string nativePath = paths.GetNativeBaseGgufPath();
+        string nativeHash = Config.Current.QualifiedRehearsal?.RetainAuthoritativeDigest == true &&
+                            Cache.OutputDirectory is string output
+            ? await HashAuthoritativeWithReceiptAsync(nativePath, Path.Combine(output, "authoritative-source-digest.json"), ct)
+            : await HashFileAsync(nativePath, ct);
         string evaluatorHash = await ToolchainHashAsync("llama-perplexity", ct);
         string plan = BenchmarkService.CurrentExecutionPlanFingerprint();
         string executionPolicyHash = SelectRecordedExecutionPolicy(
@@ -344,7 +418,8 @@ public static class BenchmarkEvidenceService
             ExecutionPolicyHash = executionPolicyHash,
             QuantizerThreadCount = threadCount, ScratchWriterCapacity = writerCapacity, ImatrixApplied = imatrixApplied,
             AllowIndependentGpuTopology = allowIndependentGpuTopology,
-            ModelSha256 = string.IsNullOrWhiteSpace(modelPath) ? string.Empty : await HashFileAsync(modelPath, ct)
+            ModelSha256 = string.IsNullOrWhiteSpace(modelPath) ? string.Empty :
+                Path.GetFullPath(modelPath) == Path.GetFullPath(nativePath) ? nativeHash : await HashFileAsync(modelPath, ct)
         };
         if (saveLogits && !string.IsNullOrEmpty(manifest.ModelSha256) && manifest.ModelSha256 != nativeHash)
             throw new InvalidOperationException("Native reference generation was given an artifact different from the native source GGUF.");

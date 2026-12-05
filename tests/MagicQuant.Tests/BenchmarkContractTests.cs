@@ -6,6 +6,35 @@ namespace MagicQuant.Tests;
 public sealed class BenchmarkContractTests
 {
     [Fact]
+    public async Task Retained_authoritative_digest_rejects_same_size_change_with_restored_mtime()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            string source = Path.Combine(directory.FullName, "model.gguf");
+            string receipt = Path.Combine(directory.FullName, "source-digest.json");
+            await File.WriteAllTextAsync(source, "model-first");
+            DateTime originalWriteTime = File.GetLastWriteTimeUtc(source);
+            string first = await BenchmarkEvidenceService.HashAuthoritativeWithReceiptAsync(source, receipt, default);
+            Assert.True(File.Exists(receipt));
+            Assert.Equal(first, await BenchmarkEvidenceService.HashAuthoritativeWithReceiptAsync(source, receipt, default));
+
+            await File.WriteAllTextAsync(source, "model-other");
+            File.SetLastWriteTimeUtc(source, originalWriteTime);
+            string changed = await BenchmarkEvidenceService.HashAuthoritativeWithReceiptAsync(source, receipt, default);
+            Assert.NotEqual(first, changed);
+            Assert.Equal(await BenchmarkEvidenceService.HashFileAsync(source), changed);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Paced_digest_preserves_sha256_across_read_chunks()
     {
         byte[] bytes = new byte[2 * 1024 * 1024 + 13];

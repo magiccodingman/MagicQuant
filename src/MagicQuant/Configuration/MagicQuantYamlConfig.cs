@@ -39,6 +39,7 @@ public sealed class RuntimeQualifiedRehearsalConfig
     public bool PrepareReferenceOnly { get; set; }
     public int? FixedContextLength { get; set; }
     public int? MaximumHashReadMibPerSecond { get; set; }
+    public bool RetainAuthoritativeDigest { get; set; }
     public bool ReuseCompatibleMeasurement { get; set; }
     public bool RequireRetainedMeasurement { get; set; }
     public string? RestoreGroup { get; set; }
