@@ -181,3 +181,5 @@ Under a common exact payload, ordering by model size, absolute differences, and 
 The qualified rehearsal preserves component-excluded measured sizes and builds a frontier from compatible receipts. Full pipeline pruning, prediction, and production selection still need the resource axis wired through their normalized candidates. [Detailed methodology](../wiki/qualified-components.md).
 
 Interpret the component-excluded objective as a serialized size axis. Removing a constant payload preserves pairwise byte savings, but changes percentage denominators and does not predict device placement, context state, or scratch peaks.
+
+Qualified rehearsal replay also reports a size-only near-anchor check for each measured peer. It compares the total-size ceiling with the ceiling obtained by applying the configured growth percentage to verified component-excluded bytes and then adding the fixed payload back. Both ceilings use serialized coordinates for straightforward comparison with measured files. The percentage is part of derived replay identity. This diagnostic uses measured peers and does not change the live prediction store or run candidate selection.

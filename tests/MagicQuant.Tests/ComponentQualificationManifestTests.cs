@@ -378,6 +378,12 @@ public sealed class ComponentQualificationManifestTests
             Assert.True(changedGate.GetProperty("TotalSmallGain").GetBoolean());
             Assert.Equal(100d * 4 / 120, changedGate.GetProperty("TotalGainPercent").GetDouble(), 10);
             Assert.Equal(100d * 4 / 86, changedGate.GetProperty("ObjectiveGainPercent").GetDouble(), 10);
+            Assert.Equal(Config.SelectionNearBaselineMaxSizeGrowthPercent,
+                json.RootElement.GetProperty("NearAnchorMaxGrowthPercent").GetDouble());
+            Assert.Equal(DiscoveryResourceObjective.ApplySerializedGrowthLimit(116, Config.SelectionNearBaselineMaxSizeGrowthPercent),
+                changedGate.GetProperty("NearTotalSerializedCeiling").GetUInt64());
+            Assert.Equal(objective.ApplyNormalizedGrowthLimit(116, Config.SelectionNearBaselineMaxSizeGrowthPercent),
+                changedGate.GetProperty("NearObjectiveSerializedCeiling").GetUInt64());
 
             string qualificationPath = Path.Combine(root, "qualification.json");
             await File.WriteAllTextAsync(qualificationPath, qualification.Write());

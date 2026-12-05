@@ -35,6 +35,7 @@ internal static class QualifiedRehearsalArchive
     {
         currentDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(currentDirectory));
         double sizeGate = maximumSmallGainPercent ?? IsolationPruningConfig.BadTradeMaxSizeDeltaPercent;
+        double nearGrowth = Config.SelectionNearBaselineMaxSizeGrowthPercent;
         string root = Path.GetDirectoryName(currentDirectory)!;
         var current = await ReadAsync(currentDirectory, ct);
         if (!IsSameEvaluation(current.Result, current.Result))
@@ -85,7 +86,7 @@ internal static class QualifiedRehearsalArchive
         var currentMeasurement = snapshots.Last();
         var sizeGates = measurements
             .Where(peer => peer.CandidateIdentity != currentMeasurement.CandidateIdentity)
-            .Select(peer => CompareSizeGates(currentMeasurement, peer, footprints, sizeGate))
+            .Select(peer => CompareSizeGates(currentMeasurement, peer, footprints, objective, sizeGate, nearGrowth))
             .ToArray();
 
         var stockCarriers = measurements.Where(peer => !peer.IsHybrid && peer.NormalizedRecipeIdentity == null)
@@ -109,6 +110,7 @@ internal static class QualifiedRehearsalArchive
             Current = currentMeasurement.EvidenceIdentityHash,
             ComparableCount = snapshots.Count,
             SizeGate = sizeGate,
+            NearAnchorGrowth = nearGrowth,
             Measurements = measurements.OrderBy(row => row.CandidateIdentity, StringComparer.Ordinal).Select(row => new
             {
                 Candidate = row.CandidateIdentity, row.EvidenceIdentityHash,
@@ -123,6 +125,7 @@ internal static class QualifiedRehearsalArchive
             DiscoveryContextIdentity = contextIdentity,
             ComparableMeasurements = snapshots.Count,
             BadTradeSizeGateMaxPercent = sizeGate,
+            NearAnchorMaxGrowthPercent = nearGrowth,
             SizeGatesAgainstCurrent = sizeGates,
             RestorationAgainstCarrier = restorationAgainstCarrier,
             RestorationTransferChecks = transferChecks,
@@ -170,7 +173,8 @@ internal static class QualifiedRehearsalArchive
     }
 
     private static object CompareSizeGates(BenchmarkSnapshotRecord current, BenchmarkSnapshotRecord peer,
-        MeasuredDiscoveryFootprints footprints, double maximumPercent)
+        MeasuredDiscoveryFootprints footprints, DiscoveryResourceObjective objective,
+        double maximumPercent, double nearGrowth)
     {
         var (anchor, candidate) = current.SizeBytes >= peer.SizeBytes ? (current, peer) : (peer, current);
         ulong anchorBytes = footprints.GetOptimizationBytes(anchor);
@@ -179,6 +183,8 @@ internal static class QualifiedRehearsalArchive
             anchor.SizeBytes, candidate.SizeBytes, maximumPercent, out double totalGainPercent);
         bool objectiveSmallGain = IsolationOptimizationService.HasSmallSizeGain(
             anchorBytes, candidateBytes, maximumPercent, out double objectiveGainPercent);
+        ulong totalNearLimit = DiscoveryResourceObjective.ApplySerializedGrowthLimit(candidate.SizeBytes, nearGrowth);
+        ulong objectiveNearLimit = objective.ApplyNormalizedGrowthLimit(candidate.SizeBytes, nearGrowth);
         return new
         {
             AnchorEvidenceIdentity = anchor.EvidenceIdentityHash,
@@ -186,7 +192,13 @@ internal static class QualifiedRehearsalArchive
             TotalGainPercent = totalGainPercent,
             ObjectiveGainPercent = objectiveGainPercent,
             TotalSmallGain = totalSmallGain,
-            ObjectiveSmallGain = objectiveSmallGain
+            ObjectiveSmallGain = objectiveSmallGain,
+            NearAnchorEvidenceIdentity = candidate.EvidenceIdentityHash,
+            NearCandidateEvidenceIdentity = anchor.EvidenceIdentityHash,
+            NearTotalSerializedCeiling = totalNearLimit,
+            NearObjectiveSerializedCeiling = objectiveNearLimit,
+            NearTotalSizeEligible = anchor.SizeBytes <= totalNearLimit,
+            NearObjectiveSizeEligible = anchor.SizeBytes <= objectiveNearLimit
         };
     }
 
