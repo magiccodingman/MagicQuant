@@ -1,0 +1,30 @@
+{
+  "scope": "CPU-only paced exact-map normalized donor retry",
+  "exit_code": 75,
+  "completed_carrier": false,
+  "partial_bytes_reclaimed": 26902657952,
+  "last_source_tensor_index": 604,
+  "elapsed_seconds": 804.412958,
+  "average_serialized_mib_per_second": 31.89453088333364,
+  "stop": {
+    "time": "2026-12-05T00:54:28.622071+00:00",
+    "event": "stopping",
+    "reason": "sidecar pressure stop",
+    "disk_free_gib": {
+      "/mnt/world7": 625.12
+    },
+    "available_ram_mib": 64778,
+    "free_swap_mib": 38637,
+    "swapout_pages": 123412390,
+    "memory_full_avg10": 0.0,
+    "io_full_avg10": 6.53,
+    "free_vram_mib": {
+      "0000:03:00.0": 26233,
+      "0000:18:00.0": 31739
+    }
+  },
+  "budget": "One CPU-only paced UD-Q8_K_XL exact-map carrier after the prior unpaced runtime stop. BF16 Engram external. 16 MiB quantizer slabs, 32 MiB/s application cap on payload writes, 43 GiB file ceiling, 180 GiB disk and 32 GiB host available floors, 2% memory/5% I/O full pressure stops. Timeout 1500 seconds. No retries or scoring.",
+  "log_sha256": "4e29752585fd40e699530638be358d1aed5045bb7508c06249c11ad87ff4b9f2",
+  "resource_sha256": "67651fa794d7ec4448e03d2a5bdc4e881090424ae29e004443802702d14c97df",
+  "scoring_started": false
+}
