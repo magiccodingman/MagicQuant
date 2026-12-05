@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import time
 
 import gguf
@@ -93,6 +94,10 @@ def build(args):
     receipts = {}
     pending_writeback = 0
     dropped_output_end = 0
+    pacer = None
+    if args.pause_at_io_pressure is not None:
+        pacer_type = runpy.run_path(str(Path(__file__).with_name("stage-authoritative-source.py")))["IoPressurePacer"]
+        pacer = pacer_type(args.pause_at_io_pressure)
 
     with open(args.native, "rb", buffering=0) as source, open(args.trunk or args.native, "rb", buffering=0) as original:
         for tensor in tensors:
@@ -105,6 +110,8 @@ def build(args):
             writer.write_padding(out, out.tell())
             dest_start = out.tell()
             while remaining:
+                if pacer is not None:
+                    pacer.wait()
                 block_started = time.monotonic()
                 take = min(remaining, BLOCK)
                 data = os.pread(file.fileno(), take, offset)
@@ -168,9 +175,13 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--scheme", choices=("BF16", "Q8_0"), required=True)
     parser.add_argument("--mib-per-second", type=int, default=48)
+    parser.add_argument("--pause-at-io-pressure", type=float,
+                        help="pause between slabs at this system full I/O pressure percentage")
     options = parser.parse_args()
     if options.separated_trunk and (options.trunk is None or not options.expected_native_table_sha256):
         parser.error("Separated assembly requires --trunk and the expected authoritative table SHA-256")
     if options.mib_per_second < 0:
         parser.error("--mib-per-second must be nonnegative")
+    if options.pause_at_io_pressure is not None and not 0 < options.pause_at_io_pressure <= 100:
+        parser.error("--pause-at-io-pressure must be above 0 and at most 100")
     build(options)
