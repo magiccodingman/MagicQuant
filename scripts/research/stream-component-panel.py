@@ -12,6 +12,16 @@ import numpy as np
 
 TABLE = "per_layer_token_embd.weight"
 BLOCK = 8 * 1024 * 1024
+PAGE = os.sysconf("SC_PAGESIZE")
+
+
+def flush_output(out, previous_end):
+    out.flush()
+    os.fdatasync(out.fileno())
+    end = out.tell() // PAGE * PAGE
+    if end > previous_end:
+        os.posix_fadvise(out.fileno(), previous_end, end - previous_end, os.POSIX_FADV_DONTNEED)
+    return end
 
 
 def prepare_writer(output, trunk, table, scheme, tensors, component_only):
@@ -82,6 +92,7 @@ def build(args):
     source_hash = hashlib.sha256()
     receipts = {}
     pending_writeback = 0
+    dropped_output_end = 0
 
     with open(args.native, "rb", buffering=0) as source, open(args.trunk or args.native, "rb", buffering=0) as original:
         for tensor in tensors:
@@ -115,9 +126,7 @@ def build(args):
                 remaining -= take
                 pending_writeback += len(data)
                 if pending_writeback >= 8 * BLOCK:
-                    out.flush()
-                    os.fdatasync(out.fileno())
-                    os.posix_fadvise(out.fileno(), 0, out.tell(), os.POSIX_FADV_DONTNEED)
+                    dropped_output_end = flush_output(out, dropped_output_end)
                     pending_writeback = 0
                 if args.mib_per_second:
                     time.sleep(max(0, len(data) / (args.mib_per_second * 1024**2) - (time.monotonic() - block_started)))
@@ -125,8 +134,7 @@ def build(args):
             receipts[tensor.name] = {"offset": dest_start, "bytes": size, "sha256": payload.hexdigest()}
             writer.write_padding(out, size)
             print(f"{tensor.name} {size} bytes", flush=True)
-    out.flush()
-    os.fdatasync(out.fileno())
+    flush_output(out, dropped_output_end)
     writer.close()
     reader = gguf.GGUFReader(tmp)
     if [tensor.name for tensor in reader.tensors] != [tensor.name for tensor in tensors]:
