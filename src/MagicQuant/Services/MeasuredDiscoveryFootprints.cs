@@ -54,6 +54,11 @@ internal sealed class MeasuredDiscoveryFootprints
             receipt.OptimizationBytes != _objective.ProjectNormalizedEstimate(receipt.SerializedBytes) ||
             receipt.SerializedBytes - receipt.OptimizationBytes != receipt.ExcludedComponentBytes)
             throw new InvalidDataException("Retained footprint does not match this qualified resource objective.");
+        if ((receipt.NonComponentTensorPayloadBytes == null) != (receipt.SerializedOverheadBytes == null) ||
+            (receipt.NonComponentTensorPayloadBytes is long other &&
+             (other < 0 || other > receipt.OptimizationBytes ||
+              receipt.SerializedOverheadBytes != receipt.OptimizationBytes - other)))
+            throw new InvalidDataException("Retained tensor payload and overhead do not reconcile with the qualified resource objective.");
         Register(evidence.IdentityHash, receipt.SerializedBytes, receipt.OptimizationBytes);
     }
 

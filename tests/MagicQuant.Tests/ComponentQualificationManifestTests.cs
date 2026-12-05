@@ -394,7 +394,7 @@ public sealed class ComponentQualificationManifestTests
                     evidence.QualifiedPayloadIdentity!, evidence.IdentityHash, evidence.ModelSha256,
                     await BenchmarkEvidenceService.HashFileAsync(metrics), carrier.Names[0],
                     TensorConfigIdentity.ToKey((TensorConfig)candidate), null,
-                    (long)bytes, 34, (long)bytes - 34, null, null, normalizedIdentity, originalRecipeHash, restoreGroup,
+                    (long)bytes, 34, (long)bytes - 34, (long)bytes - 38, 4, normalizedIdentity, originalRecipeHash, restoreGroup,
                     restoreGroup == null && restoreGroups == null ? null : "BF16", placementHash, RestoredGroups: restoreGroups);
                 await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.ReceiptFile), receipt);
                 return directory;
@@ -406,6 +406,8 @@ public sealed class ComponentQualificationManifestTests
             string external = await Record("d-external", BaselineQuants.Q8_0, 116, 0.15, 12, external: true);
             _ = await Record("e-different-component", BaselineQuants.Q4_0, 90, 0.0001, 12, payload: new('f', 64));
             var (externalReceipt, externalMetrics) = await QualifiedRehearsalArchive.ReadAsync(external, CancellationToken.None);
+            Assert.Throws<InvalidDataException>(() => new MeasuredDiscoveryFootprints(objective).AddRetained(
+                externalMetrics.Evidence!, externalReceipt with { SerializedOverheadBytes = 5 }, externalReceipt.PayloadIdentity));
             Task<(string Directory, BenchmarkResult Result)?> Reuse(int layers, long ceiling, string? imatrix)
                 => QualifiedRehearsalArchive.FindReusableAsync(root, objective, externalReceipt.PayloadIdentity,
                     externalReceipt.ConfigKey, externalReceipt.OriginalRecipeHash, imatrix, layers, ceiling,
@@ -422,7 +424,14 @@ public sealed class ComponentQualificationManifestTests
             await QualifiedRehearsalArchive.WriteFrontierAsync(current, qualification, objective, CancellationToken.None);
             using var json = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(current, "qualified-frontier.json")));
             Assert.Equal(3, json.RootElement.GetProperty("ComparableMeasurements").GetInt32());
-            Assert.Equal(3, json.RootElement.GetProperty("SchemaVersion").GetInt32());
+            Assert.Equal(4, json.RootElement.GetProperty("SchemaVersion").GetInt32());
+            Assert.Equal(12, json.RootElement.GetProperty("ReferenceOffloadLayers").GetInt32());
+            Assert.Equal(34, Assert.Single(json.RootElement.GetProperty("FixedComponentTensors").EnumerateArray())
+                .GetProperty("ByteCount").GetInt64());
+            var firstRow = json.RootElement.GetProperty("Frontier")[0];
+            Assert.Equal(34, firstRow.GetProperty("FixedComponentBytes").GetInt64());
+            Assert.Equal(82, firstRow.GetProperty("OtherTensorPayloadBytes").GetInt64());
+            Assert.Equal(4, firstRow.GetProperty("GgufOverheadBytes").GetInt64());
             Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("AppliedImatrixSha256").ValueKind);
             Assert.Equal(new long[] { 86, 82, 66 }, json.RootElement.GetProperty("Frontier").EnumerateArray()
                 .Select(row => row.GetProperty("OptimizationBytes").GetInt64()));
