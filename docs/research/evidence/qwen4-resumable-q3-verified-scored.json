@@ -1,0 +1,39 @@
+{
+  "file_sha256": "fbf86b5461966ad095d37fba14021dc501a1aa8a98f9fa1b9a4f8b33017b6c76",
+  "file_bytes": 58367897472,
+  "tensor_count": 912,
+  "tensor_bytes": 58356890880,
+  "authoritative_table_sha256": "e777baa9cd999d82c13ff4abefdf3ba2fe50be385ede6b959313bf99526536bd",
+  "test_class": "bounded engineering comparison",
+  "reference": "Authoritative native BF16, three held-out General blocks, 256 tokens per block, 127 evaluated positions per block",
+  "scanned_windows": [
+    4,
+    6,
+    7,
+    8,
+    9
+  ],
+  "scoring_requests": 1,
+  "metrics": {
+    "assembled": {
+      "log_sha256": "66367de617908d176ada8925b3c7a2ee3f7e11031f7467dd034c96cc85675b5f",
+      "physical_gpu": 0,
+      "offload_layers": 6,
+      "lazy_engram_observed": true,
+      "mean_kld": 2.035417,
+      "p95_kld": 5.042846,
+      "same_top_percent": 47.244,
+      "prompt_tokens_per_second": 22.66
+    },
+    "donor": {
+      "log_sha256": "7fe2a68688001d165bfc4bfa90711e9dfac55149642dd82945c1d7467483659b",
+      "physical_gpu": 0,
+      "offload_layers": 6,
+      "lazy_engram_observed": true,
+      "mean_kld": 2.035417,
+      "p95_kld": 5.042846,
+      "same_top_percent": 47.244,
+      "prompt_tokens_per_second": 72.3
+    }
+  }
+}
