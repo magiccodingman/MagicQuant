@@ -83,6 +83,20 @@ def checkpoint_state(path, identity):
     return library, state, lambda value: save(path, {"identity": identity, **value})
 
 
+def checkpoint_plan(path, identity, sources, receipt, original_stamps):
+    if path.exists():
+        cached = json.loads(path.read_text())
+        if cached["identity"] != identity:
+            raise ValueError("Verification range plan identity changed")
+        return cached["plan"]
+    plan = stage_plan(*sources, receipt)
+    if [stamp(source) for source in sources] != original_stamps:
+        raise OSError("Assembly or source changed while preparing the range plan")
+    save = runpy.run_path(str(Path(__file__).with_name("checkpoint-component-assembly.py")))["save"]
+    save(path, {"identity": identity, "plan": plan})
+    return plan
+
+
 def stamp(path):
     info = os.stat(path)
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
@@ -235,19 +249,13 @@ def main():
     size = stamps[0][2]
     receipt_bytes = args.receipt.read_bytes()
     receipt = json.loads(receipt_bytes)
-    if args.checkpointed:
-        extents, table_extent, tensor_count = stage_plan(*sources, receipt)
-        table_digest = table_extent[2]
-    else:
-        extents = extent_plan(*sources, receipt)
-        table_extent, tensor_count = None, len(extents)
-        table_digest = receipt["authoritative_table_sha256"]
-    previous = 0
-    for begin, end, name, _ in extents:
-        if begin < previous or end > size:
-            raise ValueError(f"Invalid physical extent for {name}")
-        previous = end
     if args.verification_checkpoint is None:
+        if args.checkpointed:
+            extents, table_extent, tensor_count = stage_plan(*sources, receipt)
+        else:
+            extents = extent_plan(*sources, receipt)
+            table_extent, tensor_count = None, len(extents)
+        validate_extents(extents, size)
         digest = scan(args.candidate, size, extents, args.mib_per_second * 1024**2, table_extent, wait_for_io)
     else:
         if not args.checkpointed:
@@ -257,13 +265,24 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             identity = [[str(p.resolve()), list(s)] for p, s in zip(sources, stamps, strict=True)]
             identity.append(hashlib.sha256(receipt_bytes).hexdigest())
+            plan_path = path.with_suffix(path.suffix + ".plan")
+            extents, table_extent, tensor_count = checkpoint_plan(plan_path, identity, sources, receipt, stamps)
+            validate_extents(extents, size)
             checkpoint = checkpoint_state(path, identity)
             digest = scan(args.candidate, size, extents, args.mib_per_second * 1024**2, table_extent, wait_for_io, checkpoint)
     if [stamp(path) for path in sources] != stamps:
         raise OSError("Assembly or source identity changed during verification")
     print(json.dumps({"file_sha256": digest, "file_bytes": size, "tensor_count": tensor_count,
                       "tensor_bytes": sum(end - start for start, end, _, _ in extents),
-                      "authoritative_table_sha256": table_digest}, indent=2))
+                      "authoritative_table_sha256": table_extent[2] if table_extent else receipt["authoritative_table_sha256"]}, indent=2))
+
+
+def validate_extents(extents, size):
+    previous = 0
+    for begin, end, name, _ in extents:
+        if not previous <= begin < end <= size:
+            raise ValueError(f"Invalid physical extent for {name}")
+        previous = end
 
 
 if __name__ == "__main__":
