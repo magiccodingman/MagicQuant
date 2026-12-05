@@ -95,6 +95,7 @@ public sealed class RuntimeImatrixConfig
 
 public sealed class RuntimeIsolationPruningConfig
 {
+    public bool ExcludeExactSourceComponentFromSizeRatios { get; set; }
     public double MinimumIsolationReductionToContinueRatio { get; set; } = 0.04d;
     public double MinimumIsolationReductionToSuppressBf16Ratio { get; set; } = 0.10d;
     public double MaximumIsolationPplDeltaPercent { get; set; } = 5.0d;

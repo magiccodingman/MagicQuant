@@ -336,7 +336,10 @@ public class QuantizationPipeline : ICommand
 
         AnsiConsole.MarkupLine("[bold magenta]Pipeline progress:[/] startup sampling finished. Learned-baseline early pruning remains disabled for subsequent phases.");
 
-        var isolationOptimizer = new IsolationOptimizationService();
+        var isolationOptimizer = Config.Current.IsolationPruning.ExcludeExactSourceComponentFromSizeRatios
+            ? new IsolationOptimizationService(checked((ulong)(nativeSourceFootprint?.ExcludedComponentBytes
+                ?? throw new InvalidOperationException("Component-excluded isolation requires a verified native footprint."))))
+            : new IsolationOptimizationService();
 
         AnsiConsole.Write(new Rule("[yellow]Initial Probe Analysis[/]") { Justification = Justify.Left });
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();

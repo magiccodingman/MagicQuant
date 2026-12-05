@@ -200,8 +200,13 @@ public static class BenchmarkEvidenceService
     /// disk envelope; nullable legacy hashes and missing artifacts never become current evidence.</summary>
     public static async Task<bool> IsCurrentAsync(HybridQuant quant, string? evidenceIdentityHash,
         CancellationToken ct = default, IReadOnlyCollection<string>? domains = null)
+        => await ReadCurrentAsync(quant, evidenceIdentityHash, ct, domains) != null;
+
+    internal static async Task<(BenchmarkResult Result, string BenchmarkDirectory)?> ReadCurrentAsync(
+        HybridQuant quant, string? evidenceIdentityHash, CancellationToken ct,
+        IReadOnlyCollection<string>? domains = null)
     {
-        if (!IsSha256(evidenceIdentityHash)) return false;
+        if (!IsSha256(evidenceIdentityHash)) return null;
         var requestedDomains = domains ?? new[] { "general" };
         var paths = new ModelArtifactPathService();
         bool native = quant.BaseQuant.UniqueId == BaselineQuants.NativeSourceUniqueId && quant.Tensors.Count == 0;
@@ -211,18 +216,20 @@ public static class BenchmarkEvidenceService
         try
         {
             string metricsPath = Path.Combine(benchDir, "bench_metrics.json");
-            if (!File.Exists(metricsPath)) return false;
+            if (!File.Exists(metricsPath)) return null;
             var stored = JsonSerializer.Deserialize<BenchmarkResult>(await File.ReadAllTextAsync(metricsPath, ct));
             if (stored?.Evidence is not { } recorded || recorded.IdentityHash != evidenceIdentityHash ||
-                !HasValidMetrics(stored, requestedDomains, requireKld: !native)) return false;
+                !HasValidMetrics(stored, requestedDomains, requireKld: !native)) return null;
             // Offline queries do not need to discover hardware or recreate the old CPU
             // allocation. Live selection with a known plan requires current routing.
             var expected = await CreateCoreAsync(quant, string.Empty, benchDir, paths.GetBaseLogitsDirectory(),
                 requestedDomains, DefaultTokenTarget, native, recorded.AllowIndependentGpuTopology, ct, null, recorded);
             return IsCompatible(recorded, expected) &&
-                   (!native || await ReferencesAreCompatibleAsync(expected, paths.GetBaseLogitsDirectory(), ct));
+                   (!native || await ReferencesAreCompatibleAsync(expected, paths.GetBaseLogitsDirectory(), ct))
+                ? (stored, benchDir)
+                : null;
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException) { return false; }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException) { return null; }
     }
 
     public static Task<BenchmarkEvidenceManifest> CreateAsync(HybridQuant quant, string modelPath,

@@ -303,6 +303,16 @@ public sealed class ComponentQualificationManifestTests
     }
 
     [Fact]
+    public void Isolation_requires_consistent_source_preservation_coordinates()
+    {
+        var footprint = new SourcePreservationResourceReceipt(1, "unused", "unused", 120, 34, 82, 4);
+        Assert.Equal(86UL, IsolationOptimizationService.ResolveVerifiedDecisionBytes(120, 34, footprint));
+        Assert.Throws<InvalidDataException>(() => IsolationOptimizationService.ResolveVerifiedDecisionBytes(120, 34, null));
+        Assert.Throws<InvalidDataException>(() => IsolationOptimizationService.ResolveVerifiedDecisionBytes(121, 34, footprint));
+        Assert.Throws<InvalidDataException>(() => IsolationOptimizationService.ResolveVerifiedDecisionBytes(120, 33, footprint));
+    }
+
+    [Fact]
     public void Isolation_bad_trade_uses_resource_denominator_and_preserves_mixed_tradeoffs()
     {
         Assert.True(IsolationOptimizationService.ShouldEliminateAsBadTrade(
