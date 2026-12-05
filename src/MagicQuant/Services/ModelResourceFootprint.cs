@@ -61,3 +61,34 @@ internal sealed record ModelResourceFootprint
         return new ModelResourceFootprint(serializedBytes, excludedBytes, tensorPayloadBytes);
     }
 }
+
+/// <summary>Serialized source-preservation facts retained independently of numerical evidence.</summary>
+internal sealed record SourcePreservationResourceReceipt(
+    int SchemaVersion, string EvidenceIdentity, string ArtifactSha256, long SerializedBytes,
+    long PreservedComponentBytes, long? OtherTensorPayloadBytes, long? GgufOverheadBytes)
+{
+    internal const string FileName = "source-preservation-resource.json";
+
+    internal static SourcePreservationResourceReceipt FromMeasurement(
+        MQ.DB.Models.BenchmarkResult benchmark, ModelResourceFootprint footprint)
+    {
+        var evidence = benchmark.Evidence ?? throw new InvalidDataException("The preserved artifact lacks benchmark evidence.");
+        var receipt = new SourcePreservationResourceReceipt(1, evidence.IdentityHash, evidence.ModelSha256,
+            footprint.SerializedBytes, footprint.ExcludedComponentBytes, footprint.NonComponentTensorPayloadBytes,
+            footprint.SerializedOverheadBytes);
+        if (!receipt.Matches(benchmark))
+            throw new InvalidDataException("The preserved artifact footprint does not match its benchmark.");
+        return receipt;
+    }
+
+    internal bool Matches(MQ.DB.Models.BenchmarkResult benchmark) =>
+        SchemaVersion == 1 && ArtifactSha256 is { Length: 64 } && ArtifactSha256.All(Uri.IsHexDigit) &&
+        benchmark.Evidence is { } evidence && EvidenceIdentity == evidence.IdentityHash &&
+        EvidenceIdentity == BenchmarkEvidenceService.ComputeIdentityHash(evidence) &&
+        ArtifactSha256 == evidence.ModelSha256 && SerializedBytes > 0 &&
+        benchmark.ModelSizeBytes == (ulong)SerializedBytes &&
+        PreservedComponentBytes > 0 && PreservedComponentBytes < SerializedBytes &&
+        ((OtherTensorPayloadBytes == null && GgufOverheadBytes == null) ||
+         (OtherTensorPayloadBytes is long other && other >= 0 && other <= SerializedBytes - PreservedComponentBytes &&
+          GgufOverheadBytes == SerializedBytes - PreservedComponentBytes - other));
+}

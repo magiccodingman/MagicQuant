@@ -625,6 +625,13 @@ public class QuantizationService
                     domainsOverride: new[] { "general" },
                     allowIndependentGpuTopology: allowIndependentGpuTopology,
                     forceRebenchmark: forceBaselineRelearn);
+                if (quantizationReport?.SourcePreservationFootprint is { } sourceFootprint)
+                {
+                    var resourceReceipt = SourcePreservationResourceReceipt.FromMeasurement(benchmarkResult, sourceFootprint);
+                    await BenchmarkEvidenceService.AtomicWriteAsync(
+                        Path.Combine(modelBenchDir, SourcePreservationResourceReceipt.FileName), resourceReceipt, ct);
+                }
+
                 stageMilliseconds["benchmark_with_identity_and_persistence"] = benchmarkClock.Elapsed.TotalMilliseconds;
                 foreach (var item in benchmarkResult.StageMilliseconds)
                     stageMilliseconds[item.Key] = item.Value;

@@ -133,6 +133,22 @@ public sealed class QualifiedComponentArtifactSmokeTests
                 Assert.Equal(new FileInfo(immutableOutput).Length, immutableFootprint.SerializedBytes);
                 Assert.Equal(immutableFootprint.OptimizationBytes,
                     immutableFootprint.NonComponentTensorPayloadBytes + immutableFootprint.SerializedOverheadBytes);
+                var benchmarkEvidence = new BenchmarkEvidenceManifest
+                {
+                    ModelSha256 = await BenchmarkEvidenceService.HashFileAsync(immutableOutput, CancellationToken.None),
+                    NativeSourceSha256 = sourceHash
+                };
+                benchmarkEvidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(benchmarkEvidence);
+                var benchmark = new BenchmarkResult
+                {
+                    Evidence = benchmarkEvidence,
+                    ModelSizeBytes = (ulong)immutableFootprint.SerializedBytes
+                };
+                var resourceReceipt = SourcePreservationResourceReceipt.FromMeasurement(benchmark, immutableFootprint);
+                Assert.True(resourceReceipt.Matches(benchmark));
+                Assert.False((resourceReceipt with { PreservedComponentBytes = resourceReceipt.PreservedComponentBytes + 1 }).Matches(benchmark));
+                benchmarkEvidence.ModelSha256 = new string('a', 64);
+                Assert.False(resourceReceipt.Matches(benchmark));
                 var immutable = await reader.ReadAsync(immutableOutput, root, protectedNames: [name]);
                 Assert.Equal(authoritative.ProtectedTensors[name], immutable.ProtectedTensors[name]);
                 Assert.Equal("Q4_0", immutable.TensorTypes["blk.0.attn_q.weight"]);
