@@ -1,0 +1,16 @@
+{
+  "revision": "7913237",
+  "budget": "One CPU-only sequential Q3_K_M trunk plus exact BF16 Engram assembly with cooperative I/O yielding at 2% full pressure. 32 MiB/s, 8 MiB blocks, 4 GiB scope cap, same hard watchdog, 3000s physical deadline after passive admission. Expected 58.37 GB. No GPU, calibration, publication, or automatic retry. Reclaim a partial after a stop.",
+  "stop_utc": "2026-12-05T07:45:43.801555+00:00",
+  "exit_code": 75,
+  "pause_count": 3,
+  "resume_count": 2,
+  "stopped_while_paused": true,
+  "system_full_io_pressure_percent": 5.79,
+  "scope_full_io_pressure_percent": 3.63,
+  "scope_ram_bytes": 1977499648,
+  "scope_swap_bytes": 0,
+  "written_bytes": 5074513920,
+  "cleanup": "Removed abandoned partial after guarded scope exit: 5074065536 bytes",
+  "assembly_completed": false
+}
