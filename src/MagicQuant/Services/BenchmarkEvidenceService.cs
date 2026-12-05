@@ -80,11 +80,19 @@ public static class BenchmarkEvidenceService
         return HashJson(new { Recipe = recipeHash, QualifiedPayload = payloadIdentity });
     }
 
-    internal static string BindNormalizedRecipe(string recipeIdentity, string carrierCanonicalKey, string? payloadIdentity)
+    internal static string BindNormalizedRecipe(string recipeIdentity, string carrierCanonicalKey, string? payloadIdentity,
+        string? constructionPolicyHash = null)
     {
         if (!IsSha256(recipeIdentity) || payloadIdentity == null)
             throw new InvalidDataException("Normalized recipe evidence requires the exact recipe and qualified payload identities.");
-        return BindQualifiedRecipe(HashJson(new { Recipe = recipeIdentity, Carrier = carrierCanonicalKey }), payloadIdentity);
+        string identity = HashJson(new { Recipe = recipeIdentity, Carrier = carrierCanonicalKey });
+        if (constructionPolicyHash != null)
+        {
+            if (!IsSha256(constructionPolicyHash))
+                throw new InvalidDataException("The normalized construction policy identity must be a SHA-256 digest.");
+            identity = HashJson(new { Recipe = identity, ConstructionPolicy = constructionPolicyHash });
+        }
+        return BindQualifiedRecipe(identity, payloadIdentity);
     }
 
     internal static string? GetQualifiedRestorationIdentity(HybridQuant candidate)
@@ -115,6 +123,8 @@ public static class BenchmarkEvidenceService
         });
         if (manifest.QualifiedPayloadIdentity != null)
             identity = HashJson(new { Evidence = identity, QualifiedPayload = manifest.QualifiedPayloadIdentity });
+        if (manifest.NormalizedConstructionPolicyHash != null)
+            identity = HashJson(new { Evidence = identity, NormalizedConstructionPolicy = manifest.NormalizedConstructionPolicyHash });
         return manifest.QualifiedRestorationIdentity == null ? identity
             : HashJson(new { Evidence = identity, Restoration = manifest.QualifiedRestorationIdentity });
     }
@@ -128,6 +138,7 @@ public static class BenchmarkEvidenceService
             stored.IdentityHash != ComputeIdentityHash(stored) ||
             stored.RecipeHash != expected.RecipeHash || stored.QualifiedPayloadIdentity != expected.QualifiedPayloadIdentity ||
             stored.QualifiedRestorationIdentity != expected.QualifiedRestorationIdentity ||
+            stored.NormalizedConstructionPolicyHash != expected.NormalizedConstructionPolicyHash ||
             stored.NativeSourceSha256 != expected.NativeSourceSha256 ||
             stored.EvaluatorHash != expected.EvaluatorHash || stored.TokenTarget != expected.TokenTarget ||
             stored.ExecutionPolicyHash != expected.ExecutionPolicyHash ||
@@ -284,7 +295,8 @@ public static class BenchmarkEvidenceService
         {
             RecipeHash = normalizedRecipeIdentity == null
                 ? BindQualifiedRecipe(recipeHash, qualifiedPayloadIdentity)
-                : BindNormalizedRecipe(normalizedRecipeIdentity, quant.BaseQuant.CanonicalKey, qualifiedPayloadIdentity),
+                : BindNormalizedRecipe(normalizedRecipeIdentity, quant.BaseQuant.CanonicalKey, qualifiedPayloadIdentity, recipeHash),
+            NormalizedConstructionPolicyHash = normalizedRecipeIdentity == null ? null : recipeHash,
             QualifiedPayloadIdentity = qualifiedPayloadIdentity,
             QualifiedRestorationIdentity = qualifiedPayloadIdentity == null ? null : GetQualifiedRestorationIdentity(quant),
             NativeSourceSha256 = nativeHash,

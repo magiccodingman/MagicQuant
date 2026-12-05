@@ -254,11 +254,12 @@ internal static class QualifiedRehearsalArchive
                 ComponentRecipeNormalization.ComputeIdentity(normalized.OriginalArtifactIdentity, receipt.PayloadIdentity,
                     normalized.EffectiveTensorAssignments) != expectedIdentity ||
                 BaselineQuants.ResolveBuiltInStandardBaseline(receipt.Baseline) is not { } carrier ||
-                BenchmarkEvidenceService.BindNormalizedRecipe(expectedIdentity, carrier.CanonicalKey, receipt.PayloadIdentity) != evidence.RecipeHash)
+                BenchmarkEvidenceService.BindNormalizedRecipe(expectedIdentity, carrier.CanonicalKey, receipt.PayloadIdentity,
+                    evidence.NormalizedConstructionPolicyHash) != evidence.RecipeHash)
                 throw new InvalidDataException("The external rehearsal recipe does not match the retained numerical evidence.");
         }
 
-        else if (receipt.OriginalRecipeHash != null)
+        else if (receipt.OriginalRecipeHash != null || evidence.NormalizedConstructionPolicyHash != null)
             throw new InvalidDataException("The rehearsal receipt has an original recipe without a normalized comparison.");
 
         return (receipt, result);

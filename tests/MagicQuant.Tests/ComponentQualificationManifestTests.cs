@@ -318,7 +318,13 @@ public sealed class ComponentQualificationManifestTests
                     normalizedIdentity = ComponentRecipeNormalization.ComputeIdentity(
                         donor.OriginalArtifactIdentity, evidence.QualifiedPayloadIdentity!, effective);
                     var normalized = new NormalizedComponentRecipe(donor.OriginalArtifactIdentity, normalizedIdentity, effective);
-                    evidence.RecipeHash = BenchmarkEvidenceService.BindNormalizedRecipe(normalizedIdentity, carrier.CanonicalKey, evidence.QualifiedPayloadIdentity);
+                    evidence.NormalizedConstructionPolicyHash = new string('1', 64);
+                    evidence.RecipeHash = BenchmarkEvidenceService.BindNormalizedRecipe(normalizedIdentity, carrier.CanonicalKey,
+                        evidence.QualifiedPayloadIdentity, evidence.NormalizedConstructionPolicyHash);
+                    Assert.NotEqual(evidence.RecipeHash, BenchmarkEvidenceService.BindNormalizedRecipe(
+                        normalizedIdentity, carrier.CanonicalKey, evidence.QualifiedPayloadIdentity, new string('2', 64)));
+                    Assert.NotEqual(evidence.RecipeHash, BenchmarkEvidenceService.BindNormalizedRecipe(
+                        normalizedIdentity, carrier.CanonicalKey, evidence.QualifiedPayloadIdentity));
                     await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.OriginalRecipeFile), donor);
                     await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, QualifiedRehearsalArchive.NormalizedRecipeFile), normalized);
                 }
