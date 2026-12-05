@@ -140,7 +140,7 @@ internal sealed record SourcePreservationResourceReceipt(
         }
     }
 
-    internal static async Task VerifySnapshotAsync(
+    internal static async Task<SourcePreservationResourceReceipt> VerifySnapshotAsync(
         MagicQuant.Models.BenchmarkSnapshotRecord snapshot, ulong excludedBytes, CancellationToken ct)
     {
         var paths = new ModelArtifactPathService();
@@ -156,6 +156,7 @@ internal sealed record SourcePreservationResourceReceipt(
             throw new InvalidDataException($"The retained benchmark changed for '{snapshot.DisplayName}'.");
         var receipt = await TryReadAsync(directory, result, ct);
         _ = IsolationOptimizationService.ResolveVerifiedDecisionBytes(snapshot.SizeBytes, excludedBytes, receipt);
+        return receipt ?? throw new InvalidDataException($"No verified footprint for '{snapshot.DisplayName}'.");
     }
 
     internal SourcePreservationResourceReceipt ForEquivalentMeasurement(
