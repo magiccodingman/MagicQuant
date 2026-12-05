@@ -16,6 +16,18 @@ The current draft supports bounded rehearsals and source-bound cloning. Full res
 
 Identify the component by source checkpoint, tensor name and shape, type, payload digest, and companion options. For Qwen4 the table is `per_layer_token_embd.weight` with shape 128 × 160,003,584. PLE projections and normalization have distinct roles and need their own placement and sensitivity evidence.
 
+## Choose the component ownership policy
+
+| Policy | How the encoded payload is chosen |
+| --- | --- |
+| Discoverable | MagicQuant may change the component while comparing eligible candidates. |
+| Independently qualified and fixed | A separate matched panel selects an exact encoded payload. Subsequent normalized candidates reuse those bytes. |
+| Authoritative immutable | The named tensors and companion values retain their original encoded bytes from the authoritative source. |
+
+Use `source.freeze_tensor_names` to preserve the authoritative Engram tensor in Qwen4. This leaves other BF16 tensors eligible for compression. The source preservation policy has its own run identity. Local export manifests record the source GGUF and names needed for a verified reconstruction. Independently qualified components keep their own qualification receipt. [Configuration](../docs/configuration.md) · [Manifests and cloning](../docs/manifests-and-cloning.md).
+
+Qwen4 development measured Engram sensitivity across three matched trunks. On the tested six-layer route, changing BF16 Engram to Q8_0 saved approximately 19.20 GB of encoded payload while leaving each trunk's GPU weight allocation unchanged. The aggressive trunk had a larger local KLD effect than the native and balanced trunks. Keep authoritative BF16 as the conservative working baseline while independent confirmation remains open. [Development measurements](../docs/research/evidence/qwen4-matched-retrospective-frontiers.json) · [Qualification record](../docs/research/qualified-components.md).
+
 ## Qualify before optimizing size
 
 Build pairs with a byte-identical trunk. Match the rendered input, ordered token IDs, evaluated positions, chunk boundaries, evaluator version, and numerical execution route. Repeat the same-artifact control to estimate resolution. Before independent confirmation, specify the required contexts and domains, tail and mean fidelity limits, practical checks, and how to handle outliers. Keep the development observations separate from held-out results.
