@@ -114,6 +114,23 @@ public sealed class QualifiedComponentArtifactSmokeTests
             }
             Assert.False(Directory.Exists(lease.LeaseDirectory));
             Assert.True(File.Exists(lease.PrimaryLogPath));
+
+            config.Source.FreezeTensorNames = [name];
+            var authoritative = await reader.ReadAsync(config.Source.GgufPath, root, freezeTensorNames: [name]);
+            string immutableOutput = Path.Combine(root, "source-immutable.gguf");
+            try
+            {
+                await quantizer.BuildExportArtifactAsync(
+                    HybridQuant.CreatePureBaseline(BaselineQuants.Q4_0), immutableOutput, forceRebuild: true);
+                var immutable = await reader.ReadAsync(immutableOutput, root, protectedNames: [name]);
+                Assert.Equal(authoritative.ProtectedTensors[name], immutable.ProtectedTensors[name]);
+                Assert.Equal("Q4_0", immutable.TensorTypes["blk.0.attn_q.weight"]);
+                Assert.True(File.Exists(immutableOutput + ".quantize.log.preservation.json"));
+            }
+            finally
+            {
+                File.Delete(immutableOutput);
+            }
         }
         finally
         {
