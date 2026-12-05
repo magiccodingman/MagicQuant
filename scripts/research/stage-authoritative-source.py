@@ -111,7 +111,68 @@ def stage(source, destination, expected, rate_mib, pacer=None):
     return before[2]
 
 
-def stage_resumable(source, destination, expected, rate_mib, pacer=None):
+def linux_stamp(path):
+    return subprocess.check_output(
+        ["stat", "--dereference", "--format=%d:%i:%s:%y:%z", "--", path], text=True)
+
+
+def verify_matched_ranges(source, partial, directory, expected, rate_mib, pacer, source_receipt):
+    authority = json.loads(source_receipt.read_text())
+    if (authority.get("SchemaVersion") != 1 or authority.get("FullPath") != str(source.resolve()) or
+            authority.get("Sha256") != expected or authority.get("FileStamp") != linux_stamp(source)):
+        raise ValueError("Source digest receipt does not match the current authoritative file")
+
+    identity = {"source": list(stamp(source)), "partial": list(stamp(partial)), "sha256": expected}
+    total = identity["source"][2]
+    if total != identity["partial"][2]:
+        raise ValueError("Range verification requires a complete staged copy")
+    progress = directory / "verified-ranges.json"
+    offset = 0
+    if progress.exists():
+        saved = json.loads(progress.read_text())
+        if saved.get("identity") != identity:
+            raise ValueError("A range verification input changed")
+        offset = saved["verified_prefix_bytes"]
+        if not isinstance(offset, int) or not 0 <= offset <= total or (offset != total and offset % (64 * MIB)):
+            raise ValueError("Invalid verified prefix length")
+    print(f"Verifying matching source and destination ranges from {offset // MIB} MiB", flush=True)
+    source_fd = os.open(source, os.O_RDONLY | os.O_DIRECT)
+    try:
+        partial_fd = os.open(partial, os.O_RDONLY | os.O_DIRECT | os.O_NOFOLLOW)
+        try:
+            with mmap.mmap(-1, MIB) as source_bytes, mmap.mmap(-1, MIB) as staged_bytes:
+                while offset < total:
+                    if pacer is not None:
+                        pacer.wait()
+                    started = time.monotonic()
+                    size = min(MIB, total - offset)
+                    if (os.preadv(source_fd, [source_bytes], offset) != size or
+                            os.preadv(partial_fd, [staged_bytes], offset) != size):
+                        raise OSError(f"Short direct read at byte {offset}")
+                    with memoryview(source_bytes)[:size] as a, memoryview(staged_bytes)[:size] as b:
+                        if a != b:
+                            raise ValueError(f"Staged bytes differ from the authoritative source at range {offset}")
+                    offset += size
+                    if offset % (64 * MIB) == 0 or offset == total:
+                        if list(stamp(source)) != identity["source"] or list(stamp(partial)) != identity["partial"]:
+                            raise ValueError("A range verification input changed")
+                        with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as file:
+                            temporary = Path(file.name)
+                            json.dump({"identity": identity, "verified_prefix_bytes": offset}, file)
+                            file.flush()
+                            os.fsync(file.fileno())
+                        temporary.replace(progress)
+                    time.sleep(max(0, 2 * size / (rate_mib * MIB) - (time.monotonic() - started)))
+        finally:
+            os.close(partial_fd)
+    finally:
+        os.close(source_fd)
+    if (list(stamp(source)) != identity["source"] or list(stamp(partial)) != identity["partial"] or
+            authority["FileStamp"] != linux_stamp(source)):
+        raise ValueError("A verified input changed before publication")
+
+
+def stage_resumable(source, destination, expected, rate_mib, pacer=None, source_receipt=None):
     before = stamp(source)
     if before[2] == 0 or destination.exists():
         raise ValueError("Source must be nonempty and destination must be new")
@@ -138,16 +199,21 @@ def stage_resumable(source, destination, expected, rate_mib, pacer=None):
         if size > (before[2] + 4095) // 4096 * 4096:
             raise ValueError("Checkpoint exceeds source size")
         if size != before[2]:
+            if source_receipt is not None:
+                raise ValueError("Range verification requires a complete staged copy")
             offset = min(size, before[2] - 1) // MIB * MIB
             print(f"Resuming direct copy from {offset // MIB} MiB", flush=True)
             copy_direct(source, partial, offset, before[2], rate_mib, pacer)
 
-        saved = stamp(partial)
-        digest = hashlib.sha256()
-        print("Verifying complete staged bytes before publication", flush=True)
-        paced_read(partial, 0, rate_mib, pacer, digest.update)
-        if stamp(partial) != saved or stamp(source) != before or digest.hexdigest() != expected:
-            raise ValueError("Staged bytes failed verification or the source changed")
+        if source_receipt is not None:
+            verify_matched_ranges(source, partial, directory, expected, rate_mib, pacer, source_receipt)
+        else:
+            saved = stamp(partial)
+            digest = hashlib.sha256()
+            print("Verifying complete staged bytes before publication", flush=True)
+            paced_read(partial, 0, rate_mib, pacer, digest.update)
+            if stamp(partial) != saved or stamp(source) != before or digest.hexdigest() != expected:
+                raise ValueError("Staged bytes failed verification or the source changed")
         os.link(partial, destination)
         partial.unlink()
     return before[2]
@@ -161,6 +227,7 @@ if __name__ == "__main__":
     parser.add_argument("--rate-mib", type=int, required=True)
     parser.add_argument("--soft-io-pressure", type=float)
     parser.add_argument("--resumable", action="store_true")
+    parser.add_argument("--verified-source-receipt", type=Path)
     args = parser.parse_args()
     if args.rate_mib <= 0 or len(args.sha256) != 64 or any(c not in "0123456789abcdef" for c in args.sha256):
         parser.error("provide a positive rate and a lowercase SHA-256")
@@ -168,5 +235,10 @@ if __name__ == "__main__":
     if threshold is not None and (not math.isfinite(threshold) or not 0 < threshold <= 100):
         parser.error("soft I/O pressure must be a finite percentage above zero")
     pacer = IoPressurePacer(threshold) if threshold is not None else None
-    run = stage_resumable if args.resumable else stage
-    print(f"Staged {run(args.source, args.destination, args.sha256, args.rate_mib, pacer)} verified bytes.")
+    if args.verified_source_receipt is not None and not args.resumable:
+        parser.error("range verification requires --resumable")
+    if args.resumable:
+        size = stage_resumable(args.source, args.destination, args.sha256, args.rate_mib, pacer, args.verified_source_receipt)
+    else:
+        size = stage(args.source, args.destination, args.sha256, args.rate_mib, pacer)
+    print(f"Staged {size} verified bytes.")
