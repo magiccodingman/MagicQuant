@@ -98,6 +98,14 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(recovery.observe(sample(memory=2), 97, 1), 'expired')
         self.assertEqual(recovery.remaining, 0)
 
+    def test_longer_io_backoff_does_not_extend_memory_pause(self):
+        recovery = guard.PressureRecovery(2, io_backoff_seconds=120)
+        recovery.pause(10, 'sustained global I/O pressure')
+        self.assertIsNone(recovery.observe(sample(io=6), 56, 1))
+        self.assertEqual(recovery.observe(sample(io=6), 130, 1), 'expired')
+        recovery.pause(150, 'sustained global memory pressure')
+        self.assertEqual(recovery.observe(sample(memory=4), 195, 1), 'expired')
+
     def test_cancellation_signals_owned_process_group(self):
         self.assert_owned_cancellation(False)
 

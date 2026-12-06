@@ -123,18 +123,21 @@ def snapshot(args, scope):
 
 
 class PressureRecovery:
-    def __init__(self, retries):
+    def __init__(self, retries, io_backoff_seconds=45):
+        self.io_backoff_seconds = io_backoff_seconds
+        self.pause_limit = 45
         self.remaining = retries
         self.paused_at = None
         self.quiet = 0
 
-    def pause(self, elapsed):
+    def pause(self, elapsed, reason=None):
+        self.pause_limit = self.io_backoff_seconds if reason == 'sustained global I/O pressure' else 45
         self.remaining -= 1
         self.paused_at = elapsed
         self.quiet = 0
 
     def observe(self, row, elapsed, dt):
-        if elapsed - self.paused_at >= 45:
+        if elapsed - self.paused_at >= self.pause_limit:
             return 'expired'
         ready = row['memory']['full']['avg10'] < 1 and row['io']['full']['avg10'] < 2
         self.quiet = self.quiet + dt if ready else 0
@@ -174,6 +177,7 @@ def main():
         parser.add_argument(f'--{key}', type=int, required=True)
     parser.add_argument('--admit-swap-mib-s', type=float, default=0)
     parser.add_argument('--pressure-retries', type=int, default=0, choices=range(4))
+    parser.add_argument('--io-backoff-seconds', type=int, default=45, choices=range(45, 181), metavar='45–180')
     parser.add_argument('--events', required=True, type=Path)
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -230,7 +234,7 @@ def main():
         return 75
 
     policy = Policy()
-    recovery = PressureRecovery(args.pressure_retries)
+    recovery = PressureRecovery(args.pressure_retries, args.io_backoff_seconds)
     child = subprocess.Popen(command, env=env, start_new_session=True)
     started = last = time.monotonic()
     try:
@@ -266,7 +270,7 @@ def main():
                     continue
             elif reason in ('sustained global memory pressure', 'sustained global I/O pressure') and recovery.remaining:
                 os.killpg(child.pid, signal.SIGSTOP)
-                recovery.pause(elapsed)
+                recovery.pause(elapsed, reason)
                 record('paused', elapsed=elapsed, reason=reason, **row)
                 continue
             if reason:
