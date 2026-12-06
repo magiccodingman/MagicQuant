@@ -19,6 +19,7 @@ def sample(memory=0, io=0, ram=65000, vram=16000, events=None, swapout=0, disk=1
             'io': {'full': {'avg10': io}}, 'local_memory': {'full': {'avg10': local}}}
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "Linux cgroup and signal semantics")
 class PolicyTests(unittest.TestCase):
     def setUp(self):
         self.policy = guard.Policy()
@@ -32,6 +33,11 @@ class PolicyTests(unittest.TestCase):
             reason, warnings = self.check(sample(memory=5), elapsed=now)
             self.assertIsNone(reason)
             self.assertEqual(warnings, ['global memory pressure'] if now == 1 else [])
+
+    def test_admission_rate_is_based_on_swap_pages_and_measured_time(self):
+        pages = 2**20 // os.sysconf('SC_PAGE_SIZE')
+        self.assertEqual(guard.swapout_mib_s(sample(swapout=10+pages), sample(swapout=10), 4), 0.25)
+        self.assertEqual(guard.swapout_mib_s(sample(swapout=10), sample(swapout=10), 4), 0)
 
     def test_sustained_stop_and_warning_recovery(self):
         for _ in range(9):
