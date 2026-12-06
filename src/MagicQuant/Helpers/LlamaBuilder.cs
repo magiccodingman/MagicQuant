@@ -68,6 +68,7 @@ public class LlamaBuilder
             }
 
             await RunRequiredAsync("git", ["init", "--quiet"], checkout);
+            await RunRequiredAsync("git", ["config", "--local", "core.autocrlf", "false"], checkout);
             await RunRequiredAsync("git", ["remote", "add", "origin", RepositoryUrl], checkout);
             await RunRequiredAsync("git", ["fetch", "--depth", "1", "origin", revision!], checkout);
             await RunRequiredAsync("git", ["checkout", "--detach", "FETCH_HEAD"], checkout);
@@ -161,8 +162,8 @@ public class LlamaBuilder
 
     internal static async Task ApplyPatchAsync(string checkout, string patchPath)
     {
-        await RunRequiredAsync("git", ["apply", "--check", patchPath], checkout);
-        await RunRequiredAsync("git", ["apply", patchPath], checkout);
+        await RunRequiredAsync("git", ["-c", "core.autocrlf=false", "apply", "--check", patchPath], checkout);
+        await RunRequiredAsync("git", ["-c", "core.autocrlf=false", "apply", patchPath], checkout);
     }
 
     internal static LlamaRuntimeReceipt ValidateReceipt(string root, string mode, string? revision, string? patchHash)
