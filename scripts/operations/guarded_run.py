@@ -32,6 +32,10 @@ def pressure(path):
         return {}
 
 
+def swapout_mib_s(row, previous, seconds):
+    return (row['swapout'] - previous['swapout']) * os.sysconf('SC_PAGE_SIZE') / (2**20 * seconds)
+
+
 class Policy:
     def __init__(self, grace=30):
         self.grace = grace
@@ -54,7 +58,7 @@ class Policy:
             return 'scope hard limit or OOM', []
         if full('memory') >= 10 or full('io') >= 30:
             return 'severe global pressure', []
-        swap_rate = (row['swapout'] - previous['swapout']) * os.sysconf('SC_PAGE_SIZE') / (2**20 * dt)
+        swap_rate = swapout_mib_s(row, previous, dt)
         if swap_rate >= 100:
             return 'severe active swap-out', []
         local_high = events.get('high', 0) > previous['events'].get('high', 0)
@@ -155,14 +159,15 @@ def main():
     for key in ('ram-mib', 'admit-ram-mib', 'vram-mib', 'admit-vram-mib', 'seconds',
                 'expected-high-gib', 'expected-max-gib'):
         parser.add_argument(f'--{key}', type=int, required=True)
+    parser.add_argument('--admit-swap-mib-s', type=float, default=0)
     parser.add_argument('--pressure-retries', type=int, default=0, choices=range(4))
     parser.add_argument('--events', required=True, type=Path)
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     args.disk = [(path, float(floor)) for path, floor in args.disk]
     command = args.command[1:] if args.command[:1] == ['--'] else args.command
-    if not command or args.seconds <= 0:
-        parser.error('a workload and positive time ceiling are required')
+    if not command or args.seconds <= 0 or not 0 <= args.admit_swap_mib_s <= 5:
+        parser.error('provide a workload, positive time ceiling, and admission swap rate between 0 and 5 MiB/s')
     scope = Path('/sys/fs/cgroup') / Path('/proc/self/cgroup').read_text().strip().split('::', 1)[1].lstrip('/')
     for name, value in (('memory.high', args.expected_high_gib * 2**30),
                         ('memory.max', args.expected_max_gib * 2**30), ('memory.swap.max', 0)):
@@ -186,15 +191,18 @@ def main():
     signal.signal(signal.SIGTERM, interrupt)
     quiet = 0
     previous = None
+    last_admission = time.monotonic()
     for _ in range(36):
+        admission_time = time.monotonic()
         row = snapshot(args, scope)
         record('admission', **row)
         ready = (row['ram_mib'] >= args.admit_ram_mib and row['vram_mib'] >= args.admit_vram_mib
                  and all(row['disk_gib'][p] >= floor for p, floor in args.disk)
                  and row['memory']['full']['avg10'] < 1 and row['io']['full']['avg10'] < 2
-                 and previous is not None and row['swapout'] == previous['swapout'])
+                 and previous is not None
+                 and 0 <= swapout_mib_s(row, previous, admission_time - last_admission) <= args.admit_swap_mib_s)
         quiet = quiet + 1 if ready else 0
-        previous = row
+        previous, last_admission = row, admission_time
         if quiet >= 8:
             break
         time.sleep(5)
