@@ -37,3 +37,5 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Independent component qualification research](qualified-components.md) tracks request budgets, fidelity controls, and implementation status.
 
 - [Dedicated GPU 1 Qwen4 operational qualification](qwen4-dedicated-gpu1.md) records calibration continuation attempts, host pressure stops and recovery gates.
+
+- [Single-GPU Qwen4 operational recovery](qwen4-single-gpu-recovery.md) records revised watchdog behavior, memory-limit controls, and the remaining swap and host-pressure gate.
