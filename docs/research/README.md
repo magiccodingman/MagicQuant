@@ -43,3 +43,5 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Qwen4 overnight calibration recovery](qwen4-overnight-calibration.md) records the temporary dual-GPU trials, verified source relocation and final checkpoint disposition.
 
 - [Qwen4 paced single-GPU calibration](qwen4-paced-single-gpu.md) records the direct I/O and pageable-buffer route and its verified restart.
+
+- [Native BF16 imatrix checkpoints](qwen4-native-imatrix-checkpoints.md) records in-process persistence, matched restart and managed runtime integration.

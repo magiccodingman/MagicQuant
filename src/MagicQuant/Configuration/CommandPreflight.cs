@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MagicQuant.Helpers;
 using MagicQuant.Models;
 using MagicQuant.Services;
 using MQ.DB.Models;
@@ -26,6 +27,7 @@ public static class CommandPreflight
         if (config.Discovery.MaximumPhysicalQuantizations is int buildLimit &&
             (buildLimit < 1 || !command.Equals("pipeline", StringComparison.OrdinalIgnoreCase) || config.QualifiedRehearsal != null))
             throw new InvalidOperationException("discovery.maximum_physical_quantizations requires a positive limit on the ordinary pipeline.");
+        ImatrixService.ValidateExecutionConfiguration(config.Imatrix);
         if (config.Imatrix.RequiredExistingSha256 is string matrixDigest &&
             (matrixDigest.Length != 64 || !matrixDigest.All(Uri.IsHexDigit) || !config.Flags.UseImatrix ||
              config.Flags.ForceImatrixRebuild || config.QualifiedRehearsal != null ||
@@ -46,8 +48,11 @@ public static class CommandPreflight
         PathSafety.ValidateFolderName(config.Paths.ExternalBaselineCacheDirName, "paths.external_baseline_cache_dir_name");
         PathSafety.ValidateFolderName(config.Output.OutputNamePrefix, "output.output_name_prefix");
         var custom = new[] { config.Paths.LlamaRoot, config.Paths.LlamaBin, config.Paths.ConvertScript };
+        _ = LlamaRuntimeManifest.NormalizeMode(config.Paths.LlamaRuntime);
         if (custom.Any(p => !string.IsNullOrWhiteSpace(p)))
         {
+            if (config.Paths.LlamaRuntime is not null)
+                throw new InvalidOperationException("paths.llama_runtime cannot be combined with custom llama.cpp paths.");
             if (custom.Any(string.IsNullOrWhiteSpace))
                 throw new InvalidOperationException("Provide all three custom llama.cpp paths: llama_root, llama_bin, convert_script.");
             if (!Directory.Exists(custom[0]) || !Directory.Exists(custom[1]) || !File.Exists(custom[2]))
@@ -166,7 +171,7 @@ public static class CommandPreflight
         {
             Path.Combine(work, "GGUF"), Path.Combine(work, "Benchmarks"), Path.Combine(work, "Logs"), Path.Combine(work, "Runs"),
             Path.Combine(work, config.Paths.ExternalBaselineCacheDirName), Path.Combine(work, ".MagicQuant_tmp"),
-            Path.Combine(runtime, MagicConstants.LlamaRepoName), Path.Combine(runtime, MagicConstants.EnvName), Path.Combine(runtime, "Runs")
+            Path.Combine(runtime, MagicConstants.LlamaRepoName), Path.Combine(runtime, LlamaBuilder.RuntimeStorageName), Path.Combine(runtime, MagicConstants.EnvName), Path.Combine(runtime, "Runs")
         };
         if (!string.IsNullOrWhiteSpace(config.Paths.LlamaRoot)) managed.Add(config.Paths.LlamaRoot);
         if (!string.IsNullOrWhiteSpace(config.Paths.LlamaBin)) managed.Add(config.Paths.LlamaBin);

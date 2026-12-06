@@ -8,6 +8,7 @@ internal sealed class GgufTensorReadResult
     public int? NextnPredictLayers { get; set; }
     public int? ImatrixChunkCount { get; set; }
     public int? ImatrixChunkSize { get; set; }
+    public string? ImatrixCheckpointIdentity { get; set; }
     public bool HasUnprotectedMultidimensionalTensors { get; set; }
     public System.Text.Json.JsonElement ProtectedOptions { get; set; }
     public Dictionary<string, ProtectedTensor> ProtectedTensors { get; set; } = new(StringComparer.Ordinal);

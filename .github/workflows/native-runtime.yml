@@ -1,0 +1,57 @@
+name: Pinned native runtime
+on:
+  pull_request:
+    paths:
+      - 'src/MagicQuant/NativeRuntime/**'
+      - 'src/MagicQuant/Helpers/LlamaBuilder.cs'
+      - 'scripts/test_native_imatrix_checkpoint.py'
+      - '.github/workflows/native-runtime.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/MagicQuant/NativeRuntime/**'
+      - 'src/MagicQuant/Helpers/LlamaBuilder.cs'
+      - 'scripts/test_native_imatrix_checkpoint.py'
+      - '.github/workflows/native-runtime.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checkpoint-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify exact pin and apply manifest patch
+        run: |
+          set -euo pipefail
+          runtime="$PWD/src/MagicQuant/NativeRuntime"
+          revision=$(jq -er .revision "$runtime/manifest.json")
+          digest=$(jq -er .patchSha256 "$runtime/manifest.json")
+          echo "$digest  $runtime/imatrix-durable.patch" | sha256sum -c -
+          git init llama.cpp
+          git -C llama.cpp remote add origin https://github.com/ggml-org/llama.cpp.git
+          git -C llama.cpp fetch --depth 1 origin "$revision"
+          GIT_LFS_SKIP_SMUDGE=1 git -C llama.cpp checkout --detach FETCH_HEAD
+          test "$(git -C llama.cpp rev-parse HEAD)" = "$revision"
+          git -C llama.cpp apply --check "$runtime/imatrix-durable.patch"
+          git -C llama.cpp apply "$runtime/imatrix-durable.patch"
+      - name: Build CPU collector
+        run: |
+          cmake -S llama.cpp -B llama.cpp/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_NATIVE=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
+            -DLLAMA_BUILD_SERVER=OFF -DLLAMA_CURL=OFF
+          cmake --build llama.cpp/build --target llama-imatrix --parallel 2
+      - name: Check interruption safety and matched restart
+        run: |
+          set -euo pipefail
+          python -m pip install 'numpy<3'
+          curl --fail --silent --show-error --location --retry 2 --max-filesize 5000000 \
+            https://huggingface.co/ggml-org/test-model-stories260K/resolve/main/stories260K-f32.gguf \
+            -o stories260K-f32.gguf
+          echo '270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d  stories260K-f32.gguf' | sha256sum -c -
+          PYTHONPATH="$PWD/llama.cpp/gguf-py" python scripts/test_native_imatrix_checkpoint.py \
+            llama.cpp/build/bin/llama-imatrix stories260K-f32.gguf

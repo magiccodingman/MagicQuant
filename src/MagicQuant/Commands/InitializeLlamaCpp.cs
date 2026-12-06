@@ -16,7 +16,8 @@ public class InitializeLlamaCpp : ICommand
         {
             AnsiConsole.MarkupLine("[bold yellow]Command: initialize-llama-cpp[/]");
             AnsiConsole.WriteLine("Initialize llama.cpp and Python dependencies in the shared user MagicQuant directory.");
-            AnsiConsole.WriteLine("  --update          Update dependencies and rebuild llama.cpp");
+            AnsiConsole.WriteLine("  --update          Update dependencies and install a new runtime alongside existing builds");
+            AnsiConsole.WriteLine("  --llama-runtime   managed (default), pinned-vanilla, or latest-vanilla");
             AnsiConsole.WriteLine("  --llama-root      Existing llama.cpp checkout (requires both paths below)");
             AnsiConsole.WriteLine("  --llama-bin       Existing compiled binaries directory");
             AnsiConsole.WriteLine("  --convert-script  Existing convert_hf_to_gguf.py file");
@@ -38,9 +39,15 @@ public class InitializeLlamaCpp : ICommand
         llamaBin ??= Config.Current.Paths.LlamaBin;
         llamaRoot ??= Config.Current.Paths.LlamaRoot;
 
+        string? selectedRuntime = args.FirstOrDefault(a => a.Name?.ToLower() == "llama-runtime")?.Value
+            ?? Config.Current.Paths.LlamaRuntime;
+        string runtimeMode = LlamaRuntimeManifest.NormalizeMode(selectedRuntime);
+
         // Custom Path Validation
         if (!string.IsNullOrEmpty(llamaRoot))
         {
+            if (selectedRuntime is not null)
+                throw new ArgumentException("Managed runtime selection and custom llama.cpp paths are mutually exclusive.");
             if (string.IsNullOrEmpty(convertScript) || string.IsNullOrEmpty(llamaBin))
             {
                 throw new ArgumentException("Custom paths require --llama-root, --llama-bin, AND --convert-script (or their YAML equivalents).");
@@ -141,7 +148,7 @@ public class InitializeLlamaCpp : ICommand
         // doing so silently redirects SQLite and other campaign state back to the
         // user's shared installation directory.
         var builder = new LlamaBuilder(magicQuantPath, sysInfo);
-        await builder.PrepareAndBuildAsync(update);
+        await builder.PrepareAndBuildAsync(update, runtimeMode);
 
         // ---------------------------------------------------------
         // 7. Install Python Libraries (Runs as Normal User)

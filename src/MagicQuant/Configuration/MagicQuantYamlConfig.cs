@@ -82,6 +82,7 @@ public sealed class RuntimePathConfig
     public string? MagicQuantRoot { get; set; }
     public string? ModelDir { get; set; }
     public string? LlamaRoot { get; set; }
+    public string? LlamaRuntime { get; set; }
     public string? LlamaBin { get; set; }
     public string? ConvertScript { get; set; }
     public List<string> ScratchRoots { get; set; } = new();
@@ -115,6 +116,38 @@ public sealed class RuntimeImatrixConfig
     public string? DatasetSplit { get; set; }
     public string? DatasetConfig { get; set; }
     public string? DatasetLocalFile { get; set; }
+    public RuntimeImatrixExecutionConfig? Execution { get; set; }
+    public RuntimeImatrixCheckpointConfig? Checkpoint { get; set; }
+}
+
+public sealed class RuntimeImatrixExecutionConfig
+{
+    public string? Profile { get; set; }
+    public int? ContextSize { get; set; }
+    public int? Threads { get; set; }
+    public int? BatchSize { get; set; }
+    public int? MicroBatchSize { get; set; }
+    public int? GpuLayers { get; set; }
+    public List<string>? Devices { get; set; }
+    public string? SplitMode { get; set; }
+    public string? TensorSplit { get; set; }
+    public bool? CpuMoe { get; set; }
+    public string? LoadMode { get; set; }
+    public string? LazyMode { get; set; }
+    public bool? NoHost { get; set; }
+    public bool? NoPinnedHostMemory { get; set; }
+    public string? Fit { get; set; }
+    public int? FitTargetMib { get; set; }
+    public int? MoeCacheMib { get; set; }
+    public string? PacedReadLibrary { get; set; }
+    public int? PacedReadMib { get; set; }
+    public int? MaxRuntimeHours { get; set; }
+}
+
+public sealed class RuntimeImatrixCheckpointConfig
+{
+    public int IntervalChunks { get; set; }
+    public bool Resume { get; set; } = true;
 }
 
 public sealed class RuntimeIsolationPruningConfig

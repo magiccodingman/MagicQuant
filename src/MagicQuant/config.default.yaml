@@ -30,6 +30,11 @@ paths:
   model_dir:
 
   # Optional if MagicQuant auto-discovers or bootstraps llama.cpp.
+  # Managed installation defaults to a pinned revision with durable-imatrix support.
+  # Other managed modes: pinned-vanilla, latest-vanilla. Keep blank for managed.
+  # Do not combine with custom llama_root / llama_bin / convert_script paths.
+  llama_runtime:
+
   llama_root:
   llama_bin:
   convert_script:
@@ -185,6 +190,24 @@ imatrix:
   # Example:
   # dataset_local_file: /data/datasets/imatrix-general-v1-1m.jsonl
   dataset_local_file:
+
+  # Optional native arguments/resource controls for dataset-based imatrix builds.
+  # Not applicable when using imatrix_url. This section is independent of
+  # benchmark execution settings. See docs/configuration.md for all fields.
+  # execution:
+  #   profile: memory_constrained
+  #   context_size: 512
+  #   threads: 4
+  #   batch_size: 128
+  #   micro_batch_size: 64
+  #   gpu_layers: 8
+  #   max_runtime_hours: 72
+
+  # Durable resumable chunk snapshots: opt-in, Linux + managed patched runtime only.
+  # Checkpoint identity binds model, dataset, runtime, execution settings and interval.
+  # checkpoint:
+  #   interval_chunks: 32
+  #   resume: true
 
 # Legacy evolution survivor knobs were removed from YAML.
 # Final hybrid selection is now driven by rank-safe isolation prediction plus candidate_selection.

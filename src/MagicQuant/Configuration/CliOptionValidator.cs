@@ -60,6 +60,7 @@ public static class CliOptionValidator
         "imatrix-url",
         "llama-bin",
         "llama-root",
+        "llama-runtime",
         "magic-quant-root",
         "manual-max-predicted-size-bytes",
         "missing-manifest-base-quant",

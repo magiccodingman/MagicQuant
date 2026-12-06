@@ -42,6 +42,17 @@ A split Hugging Face baseline uses the exact first shard as its `file_name` and 
 | `output` | Export destination, naming, reuse, and external-baseline export policy |
 | `readme` | Generated model card title and frontmatter |
 
+## Native llama.cpp runtime
+
+`initialize-llama-cpp` manages immutable runtime generations beneath the selected MagicQuant root. The default is `managed`: a pinned upstream revision built with MagicQuant's durable-imatrix patch. `--update` creates and selects a fresh generation alongside prior builds rather than replacing their files. `pinned-vanilla` selects the same pinned upstream revision without the patch; `latest-vanilla` resolves upstream HEAD when initialized. These modes are selected with `--llama-runtime` or `paths.llama_runtime`. Leave the YAML value blank to use `managed`.
+
+```yaml
+paths:
+  llama_runtime: managed # managed | pinned-vanilla | latest-vanilla
+```
+
+The runtime selection applies to managed installation. A custom installation instead sets all of `paths.llama_root`, `paths.llama_bin`, and `paths.convert_script`; do not set `paths.llama_runtime` with those paths. The matching `initialize-llama-cpp` CLI flags also require all three custom paths. Automatic setup may install system dependencies on Linux and request sudo. Automatic macOS setup is not implemented. Preserve the generated runtime receipt/revision with benchmark provenance because `latest-vanilla` can resolve differently later.
+
 Built-in `standard_baselines_mode` is `all`, `selected`, or `none`. `selected` uses the explicit role lists; an empty list enables none for that role. In `all`, those lists do not restrict built-ins. Custom repositories are configured independently. Native anchors may still be required by the runtime. Historical `standard_only`/`custom_only` comments did not describe implemented filtering modes.
 
 `hardware.benchmark_gpu_index` restricts measured benchmark slots to one backend device ordinal. For a GPU-0-only ROCm campaign, set it to `0` and also launch with `ROCR_VISIBLE_DEVICES=0 HIP_VISIBLE_DEVICES=0` to cover calibration and other native tools. Omit the setting to let MagicQuant discover shared and independent GPU slots.
@@ -49,6 +60,40 @@ Built-in `standard_baselines_mode` is `all`, `selected`, or `none`. `selected` u
 `hardware.benchmark_lazy_mode` optionally passes `--lazy-mode` to llama.cpp benchmark and GPU probe commands. Use quoted `"on"`, `"off"`, or `"auto"` with a runtime that supports the option. Omission leaves the runtime default in place and keeps existing evidence identities. Explicit values scope execution-plan caching and benchmark evidence. The setting requests a placement policy. Confirm actual buffer placement in runtime logs. Calibration placement is configured separately.
 
 Local imatrix datasets are identified by their contents as well as their path and split. Editing a JSON or JSONL dataset in place rebuilds its imatrix. A cached local imatrix created before dataset hashes were recorded also rebuilds once.
+
+## Imatrix build execution and checkpoints
+
+`imatrix.execution` and `imatrix.checkpoint` are optional, separate controls for dataset-based matrix generation. They do not change benchmark execution settings. They are not accepted when `imatrix_url` is the active source. With both sections omitted, the existing dataset-build arguments and runtime behavior are used.
+
+`imatrix.execution.profile: memory_constrained` selects a conservative preset: DIO loading, no host buffer, and no pinned CUDA host memory unless explicitly overridden. Optional fields can tune native imatrix execution:
+
+| Field | Effect |
+| --- | --- |
+| `context_size`, `threads` | Set the chunk context size and CPU thread count. Omission keeps llama.cpp defaults. |
+| `batch_size`, `micro_batch_size`, `gpu_layers` | Set batch, microbatch, and GPU-layer arguments. |
+| `devices` | Ordered list of llama.cpp device names, such as `[ROCm0]`, or `[none]` for CPU execution. Device names are resolved inside the launch environment's physical visibility mask. |
+| `split_mode`, `tensor_split`, `cpu_moe` | Select multi-GPU split behavior or CPU MoE handling. |
+| `load_mode`, `lazy_mode`, `no_host`, `no_pinned_host_memory` | Control model loading and host-memory behavior. |
+| `fit`, `fit_target_mib`, `moe_cache_mib` | Set `fit` to `"on"` or `"off"` and configure the corresponding llama.cpp memory/cache options. |
+| `paced_read_library`, `paced_read_mib` | Optionally pace DIO reads through an interposer. Both are required together; this is Linux-only, requires `load_mode: dio`, and the library path must exist. |
+| `max_runtime_hours` | Set the build watchdog limit; defaults to 168 hours. |
+
+Durable snapshots are an explicit opt-in. They require Linux and a matching **managed** runtime receipt. `interval_chunks` must be positive. `resume` defaults to `true` and requires an explicit `imatrix.execution.gpu_layers` value, including `0` for CPU. Resumable builds default to `fit: "off"` and reject `fit: "on"` because live VRAM can change placement between launches. The checkpoint identity binds the source model, ordered corpus, runtime binary and libraries, arguments, hardware, selected environment, pacing library and interval. A changed identity is rejected instead of mixing incompatible partial calibration. Move an incompatible checkpoint directory before starting a different calibration. MagicQuant keeps the two latest durable snapshots during the build and removes them after the normal imatrix and its success receipt have been published.
+
+```yaml
+imatrix:
+  execution:
+    profile: memory_constrained
+    batch_size: 128
+    micro_batch_size: 64
+    gpu_layers: 8
+    max_runtime_hours: 72
+  checkpoint:
+    interval_chunks: 32
+    resume: true
+```
+
+The example values are illustrative, not a recommended hardware profile. Configure execution for the intended model and machine. Checkpointing affects dataset-based calibration identity, so retain these settings and the managed runtime receipt when reproducing or reusing calibration.
 
 ## Path contracts
 

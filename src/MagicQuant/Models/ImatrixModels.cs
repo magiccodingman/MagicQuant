@@ -59,5 +59,24 @@ public sealed class ImatrixMetadataSidecar
     public string? DatasetSplit { get; init; }
     public string? LocalDatasetFile { get; init; }
     public string? LocalDatasetSha256 { get; init; }
+    public string? ExecutionSettingsIdentity { get; init; }
+    public ImatrixBuildProvenance? BuildProvenance { get; init; }
     public string Notes { get; init; } = "Renamed to canonical imatrix.dat after acquisition/build";
 }
+
+public sealed record ImatrixBuildProvenance(
+    string ModelSha256,
+    string CorpusSha256,
+    string BinarySha256,
+    System.Text.Json.JsonElement? RuntimeReceipt,
+    Dictionary<string, string> RuntimeDependencySha256,
+    string[] Arguments,
+    Dictionary<string, string> ExecutionEnvironmentSha256,
+    string HardwareIdentitySha256,
+    string? PacedReadLibrarySha256,
+    int? CheckpointIntervalChunks,
+    string? CheckpointIdentitySha256,
+    int? ResumedFromChunk,
+    string? ResumedCheckpointSha256,
+    int? LastSavedCheckpointChunk,
+    string? LastSavedCheckpointSha256);

@@ -1,0 +1,34 @@
+# Qwen4 native BF16 imatrix checkpoints
+
+## Question and scope
+
+Can a single accelerator keep native BF16 Qwen4 loaded while publishing recoverable calibration progress? The authoritative BF16 trunk and lazy BF16 Engram were held fixed. The tested component placement and operating limits carry forward from the [paced single-GPU record](qwen4-paced-single-gpu.md). Both the 819-chunk paced and the independent 898-chunk historical checkpoints were preserved. Private trial coverage is separate from production coverage.
+
+## Physical qualification
+
+MQ-002 used an isolated collector built from [llama.cpp 59b7165](https://github.com/ggml-org/llama.cpp/commit/59b716523f1ba73be12a9f0f51eb4c072b7fa523), with its [exact experimental source delta](evidence/qwen4-mq002-collector.patch). Stock periodic writes can run from collection callbacks before every tensor has accumulated observations for the chunk. The isolated experiment wrote after the completed decode and perplexity work, synchronized the backend, then reused the GGUF serializer with a file sync, atomic rename and directory sync.
+
+| Route | Input and output | Median chunk interval | Time to collection | Guarded wall time |
+| --- | --- | ---: | ---: | ---: |
+| One persistent load | 819 → 835 | 10.01 s | 804.79 s | 978.08 s |
+| Fresh load from durable snapshot | 827 → 835 | 10.52 s | 924.60 s | 1051.26 s |
+
+The first process saved at 823, 827, 831 and 835, with write latencies of 1.07–1.32 s. The second saved at 831 and 835. The endpoints had identical types, shapes and values in all 2,532 named arrays, including all 31,233 dense and expert counts and both sets of 48,635,904 activation-statistic values. The restarted metadata contained an additional occurrence of the same corpus path. Both runs used GPU 1, 18 of 42 offloaded layers, 512 context, batch 256, microbatch 128, four threads, flash attention off, no optional pinned host buffers, direct host weight reads with adaptive pacing up to 96 MiB/s and a 39,063.38 MiB lazy Engram buffer. Peak scope memory was 43.37 GiB on the uninterrupted run and 42.44 GiB on restart. The guard paused and recovered from I/O pressure. Neither scope reported a memory-limit or OOM event.
+
+- Authoritative GGUF SHA-256 `c5848226a9b7d30f2c487f1df6164f9fd3adc25299db286d5c25db1db7a9083a`.
+- Ordered corpus SHA-256 `3986e973894fe0a3ee2a4d0d3b511468a965912b067563f866666f41470334c8`.
+- Experimental collector SHA-256 `2eedd65c0bcf9d066e29b802736134c51109e59f6c180b95402ca1aaf631780c`.
+- Beginning 819-chunk matrix SHA-256 `8f3813ba5089e8b08152d263f0d5219325f15858138fad831edf149a7a742de6`.
+- Restarted 827-chunk snapshot SHA-256 `34e5978fd3ea599e2539926281e7b2b65a5ec4c5205be181c35e5efa6abb916b`.
+- Continuous 835 result, byte-identical to its 835 snapshot, SHA-256 `e24825a180ff74d7cf3c6ae6f649a4eefe9afd29406b8c497f3843634a85ad74`.
+- Restarted 835 result SHA-256 `5b2fb6e64d8a7f919f4d0572ceac867cc289f256e42a91ffb66d4db4033f75df`.
+
+## Reusable integration
+
+The [native manifest](../../src/MagicQuant/NativeRuntime/manifest.json) pins upstream and identifies the [managed patch](../../src/MagicQuant/NativeRuntime/imatrix-durable.patch). Managed builds retain the complete-group trigger and add file publication checks, identity metadata, dataset metadata deduplication, a recovery path for the final chunk, and bounded checkpoint retention. If an interval falls inside a multi-sequence batch, the snapshot is taken at the next completed batch. The managed path retains two snapshots while collecting, then removes them after durable final publication. Resume requires a fixed GPU layer count and auto-fit disabled. Numerics and loader settings retain their stock defaults unless separately configured. Physical Qwen4 runs in this record used the isolated trial binary. The managed implementation is qualified separately by CPU fixtures.
+
+The installer builds each revision and mode in a separate generation and records the source, patch digest, CMake arguments, toolchain and binary digests. Vanilla installs use upstream source without any MagicQuant patch. The stable pin advances only after the patch applies to the proposed source, the native tools compile, and the checkpoint CPU qualification passes. Requalify runtime- and architecture-specific numerical compatibility before using a different build with historical statistics.
+
+The [CPU fixture](../../scripts/test_native_imatrix_checkpoint.py) uses the upstream stories260K-f32 model, a generated text corpus, CPU-only execution, 64-token context and a pinned model digest in CI. It checks timeout-free complete-chunk progress, atomic interruption during file sync, exact matched restart, dataset deduplication, one-chunk and completed-corpus recovery, multi-sequence boundaries, retention and the ordinary collector path.
+
+The experiments support avoiding unnecessary model reloads when the resource envelope stays stable. They leave complete production calibration, compatible reference scoring, normalized physical baselines and the ordinary production rehearsal as separate gates.

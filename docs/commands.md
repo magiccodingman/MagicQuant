@@ -6,6 +6,22 @@ Run these examples with the NuGet-installed `magicquant` CLI. Replace paths and 
 
 `magicquant init-config --output config.yaml` copies the bundled tuning profile without runtime setup and refuses to overwrite a file. `magicquant --version` prints the application version and available source revision.
 
+## Initialize the native runtime
+
+```sh
+magicquant initialize-llama-cpp
+```
+
+The managed default builds the repository's pinned llama.cpp revision with MagicQuant's durable-imatrix checkpoint patch. Runtime builds live in immutable generations under the shared user installation, in `~/MagicQuant/llama-runtimes`. Setup requires Git and CMake. `--update` builds and selects a new generation alongside existing ones; it does not overwrite a generation that an active process may be using.
+
+Choose another managed build explicitly with `--llama-runtime pinned-vanilla` or `--llama-runtime latest-vanilla`. The first uses the pinned upstream revision without the patch; the second resolves upstream HEAD on its first install or when explicitly updated. Record the resulting runtime receipt/revision when reproducing measurements. The YAML equivalent is `paths.llama_runtime: managed`, `pinned-vanilla`, or `latest-vanilla`; leave it blank for the managed default. `--update` also refreshes dependencies.
+
+Custom paths are a separate mode: provide all three of `--llama-root`, `--llama-bin`, and `--convert-script` (or their YAML path settings). Do not combine custom paths with `--llama-runtime` / `paths.llama_runtime`. Automatic macOS setup is not supported; use a compatible custom llama.cpp installation there. On Linux, automatic setup may request sudo to install system packages.
+
+## Optional durable imatrix checkpoints
+
+`imatrix.execution` can set dataset-build arguments and resource controls, while `imatrix.checkpoint` opts into durable, resumable chunk snapshots. These options apply to dataset-based calibration builds, not a downloaded `imatrix_url`. Checkpointing requires Linux and the managed patched runtime; it is disabled by default. See [imatrix runtime settings](configuration.md#imatrix-build-execution-and-checkpoints) for fields, constraints, and an example. Keep calibration execution settings consistent when reproducing an imatrix.
+
 ## Full discovery pipeline
 
 ```sh
