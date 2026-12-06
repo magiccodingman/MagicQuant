@@ -1,0 +1,109 @@
+import importlib.util
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+from types import SimpleNamespace
+import unittest
+
+path = Path(__file__).parent / 'operations' / 'guarded_run.py'
+spec = importlib.util.spec_from_file_location('guarded_run', path)
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
+
+
+def sample(memory=0, io=0, ram=65000, vram=16000, events=None, swapout=0, disk=101, local=0):
+    return {'ram_mib': ram, 'vram_mib': vram, 'disk_gib': {'/scratch': disk},
+            'events': events or {}, 'swapout': swapout, 'memory': {'full': {'avg10': memory}},
+            'io': {'full': {'avg10': io}}, 'local_memory': {'full': {'avg10': local}}}
+
+
+class PolicyTests(unittest.TestCase):
+    def setUp(self):
+        self.policy = guard.Policy()
+        self.limits = SimpleNamespace(ram_mib=32768, vram_mib=3072, disk=[('/scratch', 100)])
+
+    def check(self, row, previous=None, elapsed=31):
+        return self.policy.evaluate(row, previous or sample(), elapsed, 1, self.limits)
+
+    def test_startup_has_warning_but_no_moderate_stop(self):
+        for now in range(1, 30):
+            reason, warnings = self.check(sample(memory=5), elapsed=now)
+            self.assertIsNone(reason)
+            self.assertEqual(warnings, ['global memory pressure'] if now == 1 else [])
+
+    def test_sustained_stop_and_warning_recovery(self):
+        for _ in range(9):
+            self.assertIsNone(self.check(sample(memory=3))[0])
+        self.assertEqual(self.check(sample(memory=3))[0], 'sustained global memory pressure')
+        self.assertEqual(self.check(sample()), (None, []))
+        self.assertEqual(self.check(sample(memory=4)), (None, ['global memory pressure']))
+
+    def test_interrupted_pressure_does_not_accumulate(self):
+        for _ in range(30):
+            self.assertIsNone(self.check(sample(io=6))[0])
+            self.assertIsNone(self.check(sample(io=3))[0])
+
+    def test_scope_reclaim_requires_local_pressure_and_growing_events(self):
+        for n in range(1, 16):
+            result = self.check(sample(events={'high': n}, local=4), sample(events={'high': n - 1}))[0]
+            self.assertEqual(result, None if n < 15 else 'sustained scope reclaim pressure')
+
+    def test_emergency_thresholds_apply_during_startup(self):
+        for row, reason in (
+            (sample(ram=32767), 'host RAM reserve'),
+            (sample(vram=3071), 'GPU VRAM reserve'),
+            (sample(disk=99), 'disk reserve'),
+            (sample(events={'max': 1}), 'scope hard limit or OOM'),
+            (sample(events={'oom': 1}), 'scope hard limit or OOM'),
+            (sample(memory=10), 'severe global pressure'),
+            (sample(io=30), 'severe global pressure'),
+            (sample(swapout=100 * 2**20 // os.sysconf('SC_PAGE_SIZE')), 'severe active swap-out'),
+        ):
+            with self.subTest(reason=reason):
+                self.assertEqual(self.check(row, elapsed=1)[0], reason)
+
+    def test_backoff_requires_quiet_window_and_is_bounded(self):
+        recovery = guard.PressureRecovery(2)
+        recovery.pause(40)
+        for n in range(41, 45):
+            self.assertIsNone(recovery.observe(sample(), n, 1))
+        self.assertIsNone(recovery.observe(sample(memory=2), 45, 1))
+        for n in range(46, 50):
+            self.assertIsNone(recovery.observe(sample(), n, 1))
+        self.assertEqual(recovery.observe(sample(), 50, 1), 'resume')
+        self.assertIsNone(recovery.paused_at)
+        recovery.pause(52)
+        self.assertEqual(recovery.observe(sample(memory=2), 97, 1), 'expired')
+        self.assertEqual(recovery.remaining, 0)
+
+    def test_cancellation_signals_owned_process_group(self):
+        self.assert_owned_cancellation(False)
+
+    def test_cancellation_releases_paused_worker_to_handle_interrupt(self):
+        self.assert_owned_cancellation(True)
+
+    def assert_owned_cancellation(self, paused):
+        child = subprocess.Popen(
+            [sys.executable, '-c',
+             'import signal; signal.signal(signal.SIGINT, lambda *_: exit(23)); print("ready", flush=True); signal.pause()'],
+            stdout=subprocess.PIPE,
+            start_new_session=True,
+        )
+        try:
+            self.assertEqual(child.stdout.readline().strip(), b'ready')
+            if paused:
+                os.killpg(child.pid, signal.SIGSTOP)
+                self.assertTrue(os.WIFSTOPPED(os.waitpid(child.pid, os.WUNTRACED)[1]))
+            guard.terminate(child, paused)
+            self.assertEqual(child.returncode, 23)
+        finally:
+            child.stdout.close()
+            if child.poll() is None:
+                os.killpg(child.pid, signal.SIGKILL)
+                child.wait()
+
+
+if __name__ == '__main__':
+    unittest.main()
