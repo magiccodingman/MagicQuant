@@ -12,12 +12,21 @@ namespace MagicQuant.Services;
 
 public sealed class ImatrixService
 {
+    internal static void ValidateRequiredCoverage(GgufTensorReadResult metadata, int chunkCount, int chunkSize)
+    {
+        if (metadata.ImatrixChunkCount != chunkCount || metadata.ImatrixChunkSize != chunkSize)
+            throw new InvalidDataException(
+                $"Calibration requires {chunkCount} chunks of {chunkSize} tokens. " +
+                $"The existing imatrix reports {metadata.ImatrixChunkCount?.ToString() ?? "unknown"} chunks " +
+                $"of {metadata.ImatrixChunkSize?.ToString() ?? "unknown"} tokens.");
+    }
+
     private readonly JsonSerializerOptions _json = new()
     {
         WriteIndented = true
     };
 
-    public async Task<ImatrixEnsureResult> EnsureImatrixAsync(ImatrixRequest request, CancellationToken ct = default)
+    public async Task<ImatrixEnsureResult> EnsureImatrixAsync(ImatrixRequest request, CancellationToken ct = default, bool reuseOnly = false)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -52,6 +61,8 @@ public sealed class ImatrixService
 
         if (request.ForceRebuild)
         {
+            if (reuseOnly)
+                throw new InvalidOperationException("This run requires an existing compatible imatrix.");
             AnsiConsole.MarkupLine("[yellow]Imatrix: force rebuild enabled, cleaning prior canonical artifacts...[/]");
             await CleanupArtifactsAsync(datPath, successPath, metadataPath, buildLogPath);
         }
@@ -60,6 +71,8 @@ public sealed class ImatrixService
 
         if (shouldRebuild)
         {
+            if (reuseOnly)
+                throw new InvalidOperationException("This run requires an existing compatible imatrix.");
             AnsiConsole.MarkupLine("[grey]Imatrix: canonical artifacts missing/stale/mismatched; rebuilding now...[/]");
             await CleanupArtifactsAsync(datPath, successPath, metadataPath, buildLogPath);
             await AcquireImatrixAsync(request, sourceKind, sourceIdentity, localDatasetHash, datPath, metadataPath, successPath, buildLogPath, ct);
@@ -475,7 +488,8 @@ with open(args.out, 'w', encoding='utf-8') as f:
 
         string modelName = new DirectoryInfo(Cache.ModelDirectory!).Name;
         string torchType = (Cache.TorchType ?? Cache.MainTorchType.BF16).ToString();
-        string baseModelPath = Path.Combine(Cache.ModelMagicQuantDirectory!, "GGUF", $"{modelName}-{torchType}.gguf");
+        string baseModelPath = Config.Current.Source.GgufPath ??
+            Path.Combine(Cache.ModelMagicQuantDirectory!, "GGUF", $"{modelName}-{torchType}.gguf");
 
         if (!File.Exists(baseModelPath))
             throw new InvalidOperationException($"Base model GGUF is required before dataset-based imatrix build. Missing: {baseModelPath}");

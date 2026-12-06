@@ -60,7 +60,23 @@ public sealed class ReadmeGenerationService
                     Ppl = artifact.Snapshot.Ppl,
                     PplDeltaPercent =
                         FinalReleaseMetadataService.CalculatePplDeltaPercent(artifact.Snapshot.Ppl, referencePpl),
-                    SizeBytes = artifact.Snapshot.SizeBytes,
+                    SizeBytes = artifact.SourcePreservationFootprint is { } footprint
+                        ? checked((ulong)footprint.SerializedBytes)
+                        : artifact.Snapshot.SizeBytes,
+                    QualifiedComponentBytes = artifact.SourcePreservationFootprint is { } preserved
+                        ? checked((ulong)preserved.ExcludedComponentBytes)
+                        : null,
+                    ResourceFootprint = artifact.SourcePreservationFootprint,
+                    ComponentRepresentation = artifact.SourcePreservationFootprint != null &&
+                        Config.FreezeTensorNames is [var componentName] &&
+                        Config.Current.Source.ExpectedFrozenTensorTypes is { } expectedTypes &&
+                        expectedTypes.TryGetValue(componentName, out var representation)
+                            ? representation : null,
+                    ComponentExcludedSavingsPercent = artifact.SourcePreservationFootprint is { } measured &&
+                        pplReference is { } native && native.SizeBytes > (ulong)measured.ExcludedComponentBytes
+                            ? 100d * (1d - measured.OptimizationBytes /
+                                (double)(native.SizeBytes - (ulong)measured.ExcludedComponentBytes))
+                            : null,
                     DownloadTarget = download
                 };
             })
@@ -93,6 +109,12 @@ public sealed class ReadmeGenerationService
             .Select(record =>
             {
                 var artifact = record.ManifestArtifact;
+                if ((QualifiedCloneRequest.Read(artifact) != null) != record.MeasuredComponentBytes.HasValue)
+                    throw new InvalidDataException("The clone card's measured component footprint does not match its manifest policy.");
+                if (record.ResourceFootprint is { } footprint &&
+                    ((ulong)footprint.SerializedBytes != record.ActualSizeBytes ||
+                     (ulong)footprint.ExcludedComponentBytes != record.MeasuredComponentBytes))
+                    throw new InvalidDataException("The clone card's measured footprint does not match its artifact sizes.");
                 string rawName = string.IsNullOrWhiteSpace(artifact.ShortName)
                     ? Path.GetFileNameWithoutExtension(artifact.FileName)
                     : artifact.ShortName;
@@ -109,6 +131,8 @@ public sealed class ReadmeGenerationService
                     Ppl = record.Ppl,
                     PplDeltaPercent = record.PplDeltaPercent,
                     SizeBytes = record.ActualSizeBytes,
+                    QualifiedComponentBytes = record.MeasuredComponentBytes,
+                    ResourceFootprint = record.ResourceFootprint,
                     DownloadTarget = MagicQuantManifestPathService.HuggingFaceGgufResolvePath(artifact.FileName)
                 };
             })
@@ -182,8 +206,49 @@ public sealed class ReadmeGenerationService
         AppendDownloadTable(sb, rows);
         sb.AppendLine();
 
-        //if (cloneContext == null)
-        //{
+        var qualifiedRows = rows.Where(row => row.QualifiedComponentBytes.HasValue).ToArray();
+        if (qualifiedRows.Length > 0)
+        {
+            sb.AppendLine("### Preserved component footprints");
+            sb.AppendLine();
+            sb.AppendLine("| Artifact | Preserved component bytes | Other tensor payload bytes | GGUF overhead bytes | GGUF bytes excluding component | Total GGUF bytes |");
+            sb.AppendLine("| --- | ---: | ---: | ---: | ---: | ---: |");
+            foreach (var row in qualifiedRows)
+            {
+                ulong component = row.QualifiedComponentBytes!.Value;
+                if (component >= row.SizeBytes)
+                    throw new InvalidDataException("Qualified component byte count exceeds the clone artifact footprint.");
+                string other = row.ResourceFootprint?.NonComponentTensorPayloadBytes is long otherBytes
+                    ? FormattableString.Invariant($"{otherBytes:N0}") : "—";
+                string overhead = row.ResourceFootprint?.SerializedOverheadBytes is long overheadBytes
+                    ? FormattableString.Invariant($"{overheadBytes:N0}") : "—";
+                sb.AppendLine(FormattableString.Invariant(
+                    $"| {row.NameCell} | {component:N0} | {other} | {overhead} | {row.SizeBytes - component:N0} | {row.SizeBytes:N0} |"));
+            }
+            sb.AppendLine();
+            sb.AppendLine("Component-excluded savings compare the serialized footprints after subtracting the preserved component from both the native reference and the candidate. The footprint includes GGUF metadata and padding. Runtime memory depends on placement and context.");
+            sb.AppendLine();
+        }
+
+        sb.AppendLine("## Rebuild these quantization recipes");
+        sb.AppendLine();
+        sb.AppendLine("Point your MagicQuant configuration at the local source model weights and set an output directory. Use this release's Hugging Face model repository ID in the command below.");
+        sb.AppendLine();
+        sb.AppendLine("```sh");
+        sb.AppendLine("magicquant clone-repository-quants --config ./clone.yaml --source-repo OWNER/REPOSITORY --check-config --strict-config");
+        sb.AppendLine("magicquant clone-repository-quants --config ./clone.yaml --source-repo OWNER/REPOSITORY");
+        sb.AppendLine("```");
+        sb.AppendLine();
+        sb.AppendLine("The clone rebuilds the tensor assignments from your local weights and measures the rebuilt artifacts. Fidelity measurements from this release apply to the weights and evaluation route recorded here.");
+        if (qualifiedRows.Length > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine($"Check the [clone configuration manifest]({MagicQuantManifestPathService.ManifestDirectoryName}/{MagicQuantManifestPathService.CloneConfigsFileName}) for each artifact's component and source requirements. Exact-source preservation requires the authoritative weights and the manifest's exact tensor names in `source.freeze_tensor_names`.");
+            string componentManifest = MagicQuantManifestPathService.RelativeManifestPath(MagicQuantManifestPathService.ComponentsFileName);
+            if (File.Exists(Path.Combine(outputDirectory, componentManifest)))
+                sb.AppendLine($"See the [component evidence manifest]({componentManifest}) for the default policy and verified payload identities.");
+        }
+        sb.AppendLine();
         AppendProviderCredits(sb, exportedArtifacts);
         sb.AppendLine();
 
@@ -553,8 +618,11 @@ public sealed class ReadmeGenerationService
 
     private static void AppendDownloadTable(StringBuilder sb, IReadOnlyCollection<ReadmeArtifactRow> rows)
     {
-        sb.AppendLine("| Name | Provider | KLD | Size (GB) | Download |");
-        sb.AppendLine("|---|---|---:|---:|---|");
+        bool hasComponents = rows.Any(row => row.QualifiedComponentBytes.HasValue);
+        sb.AppendLine(hasComponents
+            ? "| Name | Provider | KLD | Main tensor payload (GB) | Preserved component (GB) | Component-excluded savings | Total (GB) | Download |"
+            : "| Name | Provider | KLD | Size (GB) | Download |");
+        sb.AppendLine(hasComponents ? "|---|---|---:|---:|---:|---:|---:|---|" : "|---|---|---:|---:|---|");
 
         foreach (var row in rows.OrderBy(x => x.Kld ?? double.MaxValue).ThenBy(x => x.SizeBytes))
         {
@@ -566,8 +634,18 @@ public sealed class ReadmeGenerationService
             string sizeGb = ToGB(row.SizeBytes);
             string download = string.IsNullOrWhiteSpace(row.DownloadTarget) ? "n/a" : $"[Link]({row.DownloadTarget})";
 
-            sb.AppendLine(
-                $"| {row.NameCell} | {EscapePipe(row.Provider)} | {kld} | {sizeGb} | {download} |");
+            string componentColumns = string.Empty;
+            if (hasComponents)
+            {
+                string payload = row.ResourceFootprint?.NonComponentTensorPayloadBytes is long bytes ? ToGB((ulong)bytes) : "n/a";
+                string component = row.QualifiedComponentBytes is ulong excluded ? ToGB(excluded) : "n/a";
+                if (row.ComponentRepresentation is string representation)
+                    component = $"{EscapePipe(representation)} · {component}";
+                string savings = row.ComponentExcludedSavingsPercent is double percent
+                    ? FormattableString.Invariant($"{percent:0.00}%") : "n/a";
+                componentColumns = $"{payload} | {component} | {savings} | ";
+            }
+            sb.AppendLine($"| {row.NameCell} | {EscapePipe(row.Provider)} | {kld} | {componentColumns}{sizeGb} | {download} |");
         }
     }
 
@@ -716,6 +794,10 @@ public sealed class ReadmeGenerationService
         public double? Ppl { get; init; }
         public double? PplDeltaPercent { get; init; }
         public ulong SizeBytes { get; init; }
+        public ulong? QualifiedComponentBytes { get; init; }
+        public double? ComponentExcludedSavingsPercent { get; init; }
+        public string? ComponentRepresentation { get; init; }
+        public ModelResourceFootprint? ResourceFootprint { get; init; }
         public string DownloadTarget { get; init; } = string.Empty;
     }
 

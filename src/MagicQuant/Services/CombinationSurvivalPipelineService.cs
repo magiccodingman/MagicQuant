@@ -28,16 +28,16 @@ public sealed class CombinationSurvivalPipelineService
     private readonly IsolationDiagnosticsManifestService _isolationDiagnosticsManifestService;
     private readonly AnomalyWorkflowService _anomalyWorkflowService;
 
-    public CombinationSurvivalPipelineService(QuantizationService quantizationService)
+    public CombinationSurvivalPipelineService(QuantizationService quantizationService, ulong nearBaselineExcludedBytes = 0)
     {
         _quantizationService = quantizationService;
         _combinationStore = new RemainingCombinationStore();
         _benchmarkRepository = new HybridBenchmarkRepository();
         _effectiveResolver = new EffectiveCandidateStateResolverService(_benchmarkRepository);
-        _predictionService = new RankSafeKldPredictionService(_benchmarkRepository, _effectiveResolver);
+        _predictionService = new RankSafeKldPredictionService(_benchmarkRepository, _effectiveResolver, nearBaselineExcludedBytes);
         _finalEliminator = new FinalRealBenchmarkEliminationService();
         _materializationService = new DuckDbPredictionMaterializationService(_combinationStore, _predictionService);
-        _selectionEngine = new PredictionGuidedHybridSelectionService(_quantizationService, _benchmarkRepository, _finalEliminator, _combinationStore);
+        _selectionEngine = new PredictionGuidedHybridSelectionService(_quantizationService, _benchmarkRepository, _finalEliminator, _combinationStore, nearBaselineExcludedBytes);
         _selectionCli = new FinalSurvivorSelectionCliService();
         var pyManager = new PythonManager(Cache.MagicQuantDirectory!);
         var sidecarService = new ModelSidecarArtifactService(pyManager);
@@ -49,7 +49,7 @@ public sealed class CombinationSurvivalPipelineService
         _cloneConfigManifestService = new CloneConfigManifestGenerationService(_quantizationService);
         _namingService = new FinalArtifactNamingService();
         _isolationDiagnosticsManifestService = new IsolationDiagnosticsManifestService();
-        _anomalyWorkflowService = new AnomalyWorkflowService(_combinationStore, _benchmarkRepository, _quantizationService);
+        _anomalyWorkflowService = new AnomalyWorkflowService(_combinationStore, _benchmarkRepository, _quantizationService, nearBaselineExcludedBytes);
     }
 
     public async Task<CombinationSurvivalExecutionResult> RunAsync(

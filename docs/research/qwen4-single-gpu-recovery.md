@@ -1,0 +1,16 @@
+# Qwen4 single-GPU operational recovery
+
+This follow-up to [dedicated GPU 1 qualification](qwen4-dedicated-gpu1.md) used only the dedicated R9700, native authoritative BF16 Engram and 12 requested GPU layers. Stock calibration used the original collector/runtime receipt, verified owner corpus, context 512, batch 256/128, four threads, flash attention off, lazy loading and a verified private copy of the 898-chunk seed. The research no-prefetch runtime did not qualify as a stock continuation. See the [guarded Linux launcher](../operations/guarded-linux-execution.md) for the reusable policy. Implementation revisions are `e7a2f5185ba90106caf33774bf09f75bb209850f` and `12737454ec7ed58681d59dd6ad0cc480b406c714`.
+
+| Trial | Memory high/max GiB | Active supervisor seconds | Result |
+| --- | --- | --- | --- |
+| Corrected watchdog, stock collector | 22/29 | 39.10 | Sustained global memory full PSI; 590 scope high events |
+| Increased allowance, stock collector | 36/44 | 39.11 | Sustained global memory full PSI; zero high, max or OOM events |
+| No eager prefetch, verified research runtime | 36/44 | 10.02 | About 114 MiB/s host swap-out; zero scope swap |
+| Stock with bounded pressure recovery | 36/44 | 108.26 | Two pauses, one resume, then about 122 MiB/s host swap-out while worker was paused |
+
+The first backoff admission expired without model work. The subsequent trial admitted at a maximum background swap-out rate of 0.5 MiB/s while retaining runtime protections. The worker paused only for sustained moderate global pressure. It had zero soft/hard limit events, zero scope swap and zero CPU quota throttles in the final trial. Peak scope charge was 19.65 GiB, including up to 17.81 GiB of file-backed pages, and device free memory remained at least 13.92 GiB. It reported 58,688 additional major faults and 8,030 file refaults. The external one-second observer's maximum interval was below 1.001 s during that trial. Foreground service latency was not directly measured.
+
+The 22 GiB soft threshold caused measurable direct reclaim. Raising it removed those events without clearing global pressure. An alternate prefetch strategy and owned-process backoff likewise did not establish sustained calibration. Large file reads and root/swap device sharing remain testable contributors, but the scope's zero swap and the burst while paused preclude attributing all host swap to this collector. Higher device offload was deferred with no confirmed stable base route. The 300% quota was retained because it did not throttle the stock collector. No second GPU is indicated by this evidence.
+
+Admitted trial windows were under four minutes combined, within the 30-minute cap. No attempt completed a chunk, so no throughput or production ETA was established. The preserved checkpoint is 898/2,936, SHA-256 `12bc76704fb8aaa104a36c5ae48b0b8f283a7371f4b2abb42eeaf35924820bd2`. No output was promoted. The owner report and companion receipt retain per-second scope and device counters, stage launch scripts and exact resume arguments. Next work needs verified read pacing or source placement isolated from swap traffic, alongside host swap attribution. Do not raise CPU or scope memory further based on these results. No full calibration, discovery or publication was run.

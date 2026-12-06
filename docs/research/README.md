@@ -27,3 +27,19 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Contextual discovery and selection qualification](anchors-preservation-phase4.md) records PR #20 Phase 4.
 
 - [PR #20 closure and historical measurement dispositions](anchors-preservation-closure.md) consolidates the exact preservation and reference audits.
+
+- [Qwen4 preliminary investigation](qwen4-preliminary.md) records checkpoint inventory, Engram precision, host residency and the bounded runtime qualification plan.
+
+- [Qwen4 checkpoint and resource reassessment](qwen4-resource-reassessment.md) records the campaign boundary, residency and objective audit, and the proposed fixed-component qualification.
+
+- [Independently qualified components mechanism audit](qualified-components-audit.md) maps discovery, placement, construction, and cloning integration.
+
+- [Independent component qualification research](qualified-components.md) tracks request budgets, fidelity controls, and implementation status.
+
+- [Dedicated GPU 1 Qwen4 operational qualification](qwen4-dedicated-gpu1.md) records calibration continuation attempts, host pressure stops and recovery gates.
+
+- [Single-GPU Qwen4 operational recovery](qwen4-single-gpu-recovery.md) records revised watchdog behavior, memory-limit controls, and the remaining swap and host-pressure gate.
+
+- [Qwen4 overnight calibration recovery](qwen4-overnight-calibration.md) records the temporary dual-GPU trials, verified source relocation and final checkpoint disposition.
+
+- [Qwen4 paced single-GPU calibration](qwen4-paced-single-gpu.md) records the direct I/O and pageable-buffer route and its verified restart.

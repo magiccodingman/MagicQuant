@@ -137,6 +137,10 @@ public sealed class SurvivalStageReport
 
 public sealed class BenchmarkSnapshotRecord
 {
+    internal string? NormalizedRecipeIdentity { get; init; }
+    internal string CandidateIdentity => NormalizedRecipeIdentity is string recipe
+        ? $"{TensorConfigIdentity.ToKey(Config)}:{recipe}"
+        : TensorConfigIdentity.ToKey(Config);
     public string? EvidenceIdentityHash { get; init; }
     public TensorConfig Config { get; init; }
     public HybridQuant Quant { get; init; } = default!;
@@ -198,6 +202,7 @@ public sealed class ExportedArtifactRecord
     public string DownloadTarget { get; init; } = string.Empty;
     public ulong ExpectedSizeBytes { get; init; }
     public ulong? ActualSizeBytes { get; set; }
+    internal Services.ModelResourceFootprint? SourcePreservationFootprint { get; set; }
     public EffectiveStateResolutionResult? EffectiveState { get; init; }
 }
 

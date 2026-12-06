@@ -66,6 +66,46 @@ public static class BenchmarkLogParser
         return metrics;
     }
 
+    internal static LoaderPlacement ParseLoaderPlacement(IEnumerable<string> logLines, IReadOnlyCollection<string> tensors)
+    {
+        var lazy = new HashSet<string>(StringComparer.Ordinal);
+        var buffers = new List<LoaderModelBuffer>();
+        foreach (string line in logLines)
+        {
+            var named = Regex.Match(line, @"add: tensor (?<name>[^ ]+) [(]size = [^)]*[)] lazy read enabled",
+                RegexOptions.CultureInvariant);
+            if (named.Success && tensors.Contains(named.Groups["name"].Value, StringComparer.Ordinal))
+                lazy.Add(named.Groups["name"].Value);
+
+            var buffer = Regex.Match(line, @"load_tensors:\s+(?<name>\S+) model buffer size\s*=\s*(?<number>[0-9]+(?:[.][0-9]+)?) MiB",
+                RegexOptions.CultureInvariant);
+            if (buffer.Success && double.TryParse(buffer.Groups["number"].Value, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out double mib) && double.IsFinite(mib))
+                buffers.Add(new(buffer.Groups["name"].Value, mib));
+        }
+
+        return new(tensors.Order(StringComparer.Ordinal).ToDictionary(
+            name => name, name => lazy.Contains(name) ? "lazy-read-reported" : "unobserved", StringComparer.Ordinal), buffers);
+    }
+
+    internal static int? ReadActualOffloadLayers(IEnumerable<string> logLines)
+    {
+        int? layers = null;
+        foreach (string line in logLines)
+        {
+            var match = Regex.Match(line, @"\boffloaded (?<actual>[0-9]+)/(?<total>[0-9]+) layers to GPU\b",
+                RegexOptions.CultureInvariant);
+            if (!match.Success)
+                continue;
+            if (!int.TryParse(match.Groups["actual"].Value, out int actual) ||
+                !int.TryParse(match.Groups["total"].Value, out int total) || actual > total ||
+                (layers.HasValue && layers != actual))
+                return null;
+            layers = actual;
+        }
+        return layers;
+    }
+
     public static PplMetrics ParsePerplexity(string logPath, bool allowMissingKld)
     {
         var metrics = new PplMetrics { LogPath = Path.GetFileName(logPath) };
@@ -90,6 +130,8 @@ public static class BenchmarkLogParser
         metrics.Ppl = double.Parse(pplMatch.Groups[1].Value, CultureInfo.InvariantCulture);
         metrics.PplError = double.Parse(pplMatch.Groups[2].Value, CultureInfo.InvariantCulture);
 
+        metrics.ReferencePpl = ReadMatchedReferencePerplexity(cleanText);
+
         var kldMatch = Regex.Match(
             cleanText,
             @"(?:Mean\s+KLD|Mean\s+KL|KL[-_\s]*divergence|KLD|kl[-_\s]*div)\s*[:=]\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)",
@@ -108,5 +150,19 @@ public static class BenchmarkLogParser
         return metrics;
     }
 
+    internal static double? ReadMatchedReferencePerplexity(string cleanText)
+    {
+        var references = Regex.Matches(cleanText, @"^\s*Mean PPL\(base\)[ \t]*:[ \t]*(?<value>[0-9]+(?:[.][0-9]+)?(?:[eE][-+]?[0-9]+)?)[ \t]*(?:±|\+/-)",
+            RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant);
+        if (references.Count == 1 && double.TryParse(references[0].Groups["value"].Value, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out double referencePpl) && double.IsFinite(referencePpl) && referencePpl > 0)
+            return referencePpl;
+        return null;
+    }
+
     public static string StripAnsi(string text) => Regex.Replace(text, @"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])", "");
 }
+
+internal sealed record LoaderModelBuffer(string Name, double MiB);
+
+internal sealed record LoaderPlacement(IReadOnlyDictionary<string, string> Components, IReadOnlyList<LoaderModelBuffer> ModelBuffers);

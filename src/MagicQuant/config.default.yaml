@@ -50,12 +50,16 @@ discovery:
   anchor_baseline:
   # Optional ceiling for other candidate recipes. The anchor itself stays eligible.
   candidate_max_bit_range:
+  exclude_exact_source_component: false
+  maximum_physical_quantizations:
 
 source:
   # Optional prepared GGUF used for construction and evaluation.
   gguf_path:
   # Match encoded GGUF types. Matched payloads and companion scales are immutable.
   freeze_formats: []
+  freeze_tensor_names: []
+  expected_frozen_tensor_types: {}
 
 flags:
   # Whether MagicQuant should use an imatrix when supported and configured.
@@ -144,6 +148,11 @@ hardware:
   # device visibility in the launch environment for calibration and tools too.
   benchmark_gpu_index:
 
+  # Optional llama.cpp lazy placement request for benchmarks and GPU probes.
+  # Set to "on", "off", or "auto" only with a compatible runtime.
+  benchmark_lazy_mode:
+  require_lazy_component_placement: false
+
   # Opt-in single-root overlap for ordinary quantized samples.
   experimental_scratch_overlap: false
 
@@ -159,6 +168,7 @@ hardware:
   gpu_memory_limits_gb: {}
 
 imatrix:
+  required_existing_sha256:
   # Optional remote imatrix URL if your flow supports fetching one.
   imatrix_url:
 

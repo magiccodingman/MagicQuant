@@ -20,13 +20,15 @@ public sealed class RankSafeKldPredictionService
 {
     private readonly HybridBenchmarkRepository _repository;
     private readonly EffectiveCandidateStateResolverService _effectiveResolver;
+    private readonly ulong _nearBaselineExcludedBytes;
 
     public RankSafeKldPredictionService(
         HybridBenchmarkRepository repository,
-        EffectiveCandidateStateResolverService effectiveResolver)
+        EffectiveCandidateStateResolverService effectiveResolver, ulong nearBaselineExcludedBytes = 0)
     {
         _repository = repository;
         _effectiveResolver = effectiveResolver;
+        _nearBaselineExcludedBytes = nearBaselineExcludedBytes;
     }
 
     internal async Task<RankSafePredictionModel> BuildModelAsync(
@@ -273,6 +275,16 @@ public sealed class RankSafeKldPredictionService
             }
         }
 
+        if (_nearBaselineExcludedBytes != 0)
+        {
+            var inputs = pureByBaselineId.Values.Concat(baseOnlyByBaselineId.Values)
+                .Concat(isolationByGroupAndBaseline.Values)
+                .DistinctBy(snapshot => snapshot.EvidenceIdentityHash);
+            foreach (var input in inputs)
+                await SourcePreservationResourceReceipt.VerifySnapshotAsync(input, _nearBaselineExcludedBytes, ct);
+            notes.Add($"Verified a common {_nearBaselineExcludedBytes:N0}-byte exact-source component in prediction size inputs. Predictions retain serialized coordinates.");
+        }
+
         var missingQ8IsolationGroups = activeGroups
             .Where(group => !isolationByGroupAndBaseline.ContainsKey((group.UniqueId, BaselineQuants.DiscoveryAnchor.UniqueId)))
             .Select(group => group.Name)
@@ -305,7 +317,10 @@ public sealed class RankSafeKldPredictionService
             baseOnlySnapshotsByBaselineId: baseOnlyByBaselineId,
             isolationByGroupAndBaseline: isolationByGroupAndBaseline,
             isolationDominanceBitTruthByGroupAndBaseline: isolationDominanceBitTruthByGroupAndBaseline,
-            notes: notes);
+            notes: notes)
+        {
+            VerifiedFixedComponentBytes = _nearBaselineExcludedBytes
+        };
     }
 
     private async Task<List<FitObservation>> LoadFitRowsAsync(
@@ -738,9 +753,9 @@ public sealed class RankSafeKldPredictionService
             total += (long)resolved.Snapshot.SizeBytes - q8ExactBlanketSize;
         }
 
-        if (total <= 0)
+        if (total <= 0 || (ulong)total <= context.VerifiedFixedComponentBytes)
         {
-            notes.Add($"Predicted size collapsed to {total:N0} bytes. Size prediction is not safe for selection.");
+            notes.Add($"Predicted size {total:N0} bytes leaves no room beyond the fixed {context.VerifiedFixedComponentBytes:N0}-byte component. Size prediction is not safe for selection.");
             canPredictSize = false;
             return 0;
         }
@@ -1206,6 +1221,7 @@ public sealed class RankSafeKldPredictionService
         public Dictionary<byte, BenchmarkSnapshotRecord> BaseOnlySnapshotsByBaselineId { get; }
         public Dictionary<(byte GroupId, byte BaselineId), BenchmarkSnapshotRecord> IsolationByGroupAndBaseline { get; }
         public Dictionary<(byte GroupId, byte BaselineId), double> IsolationDominanceBitTruthByGroupAndBaseline { get; }
+        public ulong VerifiedFixedComponentBytes { get; init; }
         public IReadOnlyList<string> Notes { get; set; }
         public RankSafePredictionFit Fit { get; set; } = new();
         public IReadOnlyList<string> FitTrainingConfigKeys { get; set; } = Array.Empty<string>();

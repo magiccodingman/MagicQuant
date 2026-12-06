@@ -1,0 +1,18 @@
+{
+  "attempts": [
+    {
+      "attempt": "separated",
+      "exit_code": 75,
+      "writer_launched": false,
+      "output_bytes": 0,
+      "log_sha256": "7650d1f4382fd1b7cace31d8ba8cbd58289ae498855c67fa0c85fa45a9032aa5"
+    },
+    {
+      "attempt": "retry",
+      "exit_code": 75,
+      "writer_launched": false,
+      "output_bytes": 0,
+      "log_sha256": "7650d1f4382fd1b7cace31d8ba8cbd58289ae498855c67fa0c85fa45a9032aa5"
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MagicQuant.Helpers;
+using MQ.DB;
 
 namespace MagicQuant.Services;
 
@@ -18,7 +19,8 @@ internal sealed class GgufMetadataReader
         CancellationToken ct = default,
         IReadOnlyCollection<string>? freezeFormats = null,
         IReadOnlyCollection<string>? protectedNames = null,
-        bool fingerprintProtectedPayloads = true)
+        bool fingerprintProtectedPayloads = true,
+        IReadOnlyCollection<string>? freezeTensorNames = null)
     {
         if (string.IsNullOrWhiteSpace(ggufPath) || !File.Exists(ggufPath))
             throw new FileNotFoundException("GGUF metadata source was not found.", ggufPath);
@@ -34,19 +36,117 @@ internal sealed class GgufMetadataReader
         {
             await File.WriteAllTextAsync(
                 payloadPath,
-                JsonSerializer.Serialize(new { gguf_path = ggufPath, output_path = resultPath, freeze_formats = freezeFormats, protected_names = protectedNames, fingerprint_payloads = fingerprintProtectedPayloads }),
+                JsonSerializer.Serialize(new
+                {
+                    gguf_path = ggufPath,
+                    output_path = resultPath,
+                    freeze_formats = freezeFormats,
+                    freeze_tensor_names = freezeTensorNames,
+                    protected_names = protectedNames,
+                    fingerprint_payloads = fingerprintProtectedPayloads,
+                    maximum_hash_read_mib_per_second = Config.Current.QualifiedRehearsal?.MaximumHashReadMibPerSecond,
+                    direct_payload_reads = Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true,
+                    source_fingerprint_directory = Config.Current.QualifiedRehearsal?.RetainAuthoritativeDigest == true &&
+                        Config.Current.Source.GgufPath is string sourcePath && Cache.OutputDirectory is string outputDirectory &&
+                        Path.GetFullPath(sourcePath) == Path.GetFullPath(ggufPath)
+                            ? Path.Combine(outputDirectory, "authoritative-tensor-digests") : null
+                }),
                 ct);
 
             const string py = """
                               import hashlib
                               import json
+                              import mmap
+                              import os
                               import sys
+                              import tempfile
+                              import time
 
                               payload_path = sys.argv[1]
                               with open(payload_path, "r", encoding="utf-8") as f:
                                   payload = json.load(f)
 
                               output_path = payload["output_path"]
+
+                              def fingerprint_direct(path, offset, size, rate):
+                                  alignment = 4096
+                                  block_size = 1024**2
+                                  start = offset - offset % alignment
+                                  end = offset + size
+                                  digest = hashlib.sha256()
+                                  fd = os.open(path, os.O_RDONLY | os.O_DIRECT)
+                                  try:
+                                      with mmap.mmap(-1, block_size) as buffer:
+                                          with memoryview(buffer) as view:
+                                              for position in range(start, end, block_size):
+                                                  first = max(offset - position, 0)
+                                                  last = min(end - position, block_size)
+                                                  length = (last + alignment - 1) // alignment * alignment
+                                                  started = time.monotonic()
+                                                  count = os.preadv(fd, [view[:length]], position)
+                                                  if count < last:
+                                                      raise IOError("Short direct read while verifying protected tensor")
+                                                  digest.update(view[first:last])
+                                                  time.sleep(max(0.0, count / rate - (time.monotonic() - started)))
+                                  finally:
+                                      os.close(fd)
+                                  return digest.hexdigest()
+
+                              def file_stamp(path):
+                                  stat = os.stat(path)
+                                  return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+
+                              def fingerprint_source(path, tensor, rate, directory, stamp):
+                                  path = os.path.abspath(path)
+                                  offset, size = int(tensor.data_offset), int(tensor.n_bytes)
+                                  if file_stamp(path) != stamp:
+                                      raise IOError("Authoritative GGUF changed after reading tensor metadata")
+                                  identity = [path, stamp, tensor.name, tensor.tensor_type.name,
+                                              [int(dimension) for dimension in tensor.shape], offset, size]
+                                  key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+                                  receipt = os.path.join(directory, key + ".sha256")
+                                  try:
+                                      with open(receipt, "r", encoding="ascii") as f:
+                                          saved = f.read(65)
+                                      if len(saved) == 64 and all(c in "0123456789abcdef" for c in saved):
+                                          if file_stamp(path) == stamp:
+                                              return saved
+                                  except (OSError, UnicodeError):
+                                      pass
+
+                                  digest = fingerprint_direct(path, offset, size, rate)
+                                  if file_stamp(path) != stamp:
+                                      raise IOError("Authoritative GGUF changed while verifying protected tensor")
+                                  os.makedirs(directory, exist_ok=True)
+                                  temporary = tempfile.NamedTemporaryFile(mode="w", encoding="ascii", dir=directory,
+                                                                          delete=False)
+                                  try:
+                                      with temporary:
+                                          temporary.write(digest)
+                                      os.replace(temporary.name, receipt)
+                                  finally:
+                                      if os.path.exists(temporary.name):
+                                          os.unlink(temporary.name)
+                                  return digest
+
+                              def fingerprint(tensor, rate_mib):
+                                  if payload["direct_payload_reads"] and tensor.n_bytes >= 1024**3:
+                                      if directory := payload["source_fingerprint_directory"]:
+                                          return fingerprint_source(payload["gguf_path"], tensor, rate_mib * 1024**2,
+                                                                    directory, source_stamp)
+                                      return fingerprint_direct(payload["gguf_path"], int(tensor.data_offset),
+                                                                int(tensor.n_bytes), rate_mib * 1024**2)
+                                  view = memoryview(tensor.data).cast("B")
+                                  if rate_mib is None or len(view) < 1024**3:
+                                      return hashlib.sha256(view).hexdigest()
+                                  rate = rate_mib * 1024**2
+                                  digest = hashlib.sha256()
+                                  for offset in range(0, len(view), 1024**2):
+                                      block = view[offset:offset + 1024**2]
+                                      started = time.monotonic()
+                                      digest.update(block)
+                                      time.sleep(max(0.0, len(block) / rate - (time.monotonic() - started)))
+                                  return digest.hexdigest()
 
                               def resolve_type_name(t):
                                   for attr in ["type_name", "tensor_type", "type"]:
@@ -60,6 +160,8 @@ internal sealed class GgufMetadataReader
 
                               try:
                                   import gguf
+                                  source_stamp = (file_stamp(payload["gguf_path"])
+                                                  if payload["source_fingerprint_directory"] else None)
                                   reader = gguf.GGUFReader(payload["gguf_path"])
                                   tensor_names = [t.name for t in reader.tensors]
                                   tensor_types = {t.name: resolve_type_name(t) for t in reader.tensors}
@@ -68,9 +170,13 @@ internal sealed class GgufMetadataReader
                                   unknown_formats = formats - set(gguf.GGMLQuantizationType.__members__)
                                   if unknown_formats:
                                       raise ValueError(f"Unknown freeze formats: {sorted(unknown_formats)}")
+                                  frozen_names = set(payload.get("freeze_tensor_names") or [])
+                                  unknown_names = frozen_names - tensor_types.keys()
+                                  if unknown_names:
+                                      raise ValueError(f"Unknown exact freeze tensor names: {sorted(unknown_names, key=str)}")
                                   selected = set(payload.get("protected_names") or [])
                                   for name, scheme in tensor_types.items():
-                                      if scheme not in formats:
+                                      if scheme not in formats and name not in frozen_names:
                                           continue
                                       selected.add(name)
                                       prefix = name.removesuffix(".weight")
@@ -86,7 +192,7 @@ internal sealed class GgufMetadataReader
                                               "Scheme": tensor_types[t.name],
                                               "Shape": ",".join(map(str, t.shape)),
                                               "ByteCount": int(t.n_bytes),
-                                              "Sha256": hashlib.sha256(memoryview(t.data).cast("B")).hexdigest() if fingerprint_payloads else ""
+                                              "Sha256": fingerprint(t, payload.get("maximum_hash_read_mib_per_second")) if fingerprint_payloads else ""
                                           }
 
                                   def read_scalar(key):
@@ -122,12 +228,19 @@ internal sealed class GgufMetadataReader
                                   architecture_key = str(architecture) if architecture is not None else None
                                   block_count = read_scalar(f"{architecture_key}.block_count") if architecture_key else None
                                   nextn_layers = read_scalar(f"{architecture_key}.nextn_predict_layers") if architecture_key else None
+                                  matrix_chunks = read_scalar("imatrix.chunk_count")
+                                  matrix_chunk_size = read_scalar("imatrix.chunk_size")
                                   result = {
                                       "Architecture": architecture_key,
                                       "BlockCount": int(block_count) if block_count is not None else None,
                                       "NextnPredictLayers": int(nextn_layers) if nextn_layers is not None else None,
+                                      "ImatrixChunkCount": int(matrix_chunks) if matrix_chunks is not None else None,
+                                      "ImatrixChunkSize": int(matrix_chunk_size) if matrix_chunk_size is not None else None,
                                       "TensorNames": tensor_names,
                                       "TensorTypes": tensor_types,
+                                      "TensorPayloadBytes": {t.name: int(t.n_bytes) for t in reader.tensors},
+                                      "TensorPayloadOffsets": {t.name: int(t.data_offset) for t in reader.tensors},
+                                      "TensorShapes": {t.name: ",".join(map(str, t.shape)) for t in reader.tensors},
                                       "ProtectedTensors": fingerprints,
                                       "ProtectedOptions": protected_options,
                                       "HasUnprotectedMultidimensionalTensors": any(
@@ -151,6 +264,17 @@ internal sealed class GgufMetadataReader
                 throw new InvalidOperationException("Failed to parse GGUF metadata result.");
             if (!string.IsNullOrWhiteSpace(result.Error))
                 throw new InvalidOperationException($"Failed to read GGUF metadata: {result.Error}");
+
+            if (Config.Current.Source.ExpectedFrozenTensorTypes is { Count: > 0 } expected &&
+                Config.Current.Source.GgufPath is string authoritative &&
+                Path.GetFullPath(authoritative).Equals(Path.GetFullPath(ggufPath),
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            {
+                foreach (var (name, scheme) in expected)
+                    if (!result.TensorTypes.TryGetValue(name, out var actual) ||
+                        !string.Equals(actual, scheme, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException($"Authoritative tensor '{name}' must be {scheme}; found {actual ?? "missing"}.");
+            }
 
             return result;
         }

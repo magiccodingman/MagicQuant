@@ -1,0 +1,34 @@
+{
+  "local-reference.logits": {
+    "reference_sha256": "5967323b33a1e3d831368188827d82b40f31f6ee9c4cae014fc3e1ff7d442db3",
+    "ordered_token_bytes_sha256": "c83bcccedf13f1a5dc8b5f1f9980a322001e9c3ddf864d83a60ed04a448ea045",
+    "context": 256,
+    "vocabulary": 248320,
+    "chunks": 1,
+    "evaluated_positions_per_chunk": 127,
+    "included_decoded_probability_mass": {
+      "min": 0.9940927478735404,
+      "mean": 0.9985555728567691,
+      "max": 0.9998316379444556
+    },
+    "mean_zero_coded_coordinates_per_position": 218990.51968503938,
+    "zero_coded_target_positions": 1,
+    "decoded_target_perplexity": 21.826268439185814
+  },
+  "native-reference.logits": {
+    "reference_sha256": "b57e4328ea2c86a704e9a01dd7398aab606bca50ca17c286ac00fee77734263d",
+    "ordered_token_bytes_sha256": "c83bcccedf13f1a5dc8b5f1f9980a322001e9c3ddf864d83a60ed04a448ea045",
+    "context": 256,
+    "vocabulary": 248320,
+    "chunks": 1,
+    "evaluated_positions_per_chunk": 127,
+    "included_decoded_probability_mass": {
+      "min": 0.9944795783939105,
+      "mean": 0.9985979139204662,
+      "max": 0.999899884648903
+    },
+    "mean_zero_coded_coordinates_per_position": 219230.57480314962,
+    "zero_coded_target_positions": 1,
+    "decoded_target_perplexity": 19.553430888300923
+  }
+}

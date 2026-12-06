@@ -7,6 +7,7 @@ public static class MagicQuantManifestPathService
     public const string ManifestDirectoryName = "magicquant-manifest";
 
     public const string CloneConfigsFileName = "magicquant.clone-configs.json";
+    public const string ComponentsFileName = "magicquant.components.json";
     public const string FinalSurvivorsFileName = "magicquant.final-survivors.json";
     public const string ReplacementsFileName = "magicquant.replacements.json";
     public const string HybridMapFileName = "magicquant.hybrid-map.json";
@@ -17,6 +18,7 @@ public static class MagicQuantManifestPathService
     public static readonly IReadOnlyList<string> KnownManifestFileNames =
     [
         CloneConfigsFileName,
+        ComponentsFileName,
         FinalSurvivorsFileName,
         ReplacementsFileName,
         HybridMapFileName,

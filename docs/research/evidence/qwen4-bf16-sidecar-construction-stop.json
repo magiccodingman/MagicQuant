@@ -1,0 +1,11 @@
+{
+  "scope": "CPU-only exact BF16 Engram control construction",
+  "outcome": "stopped at I/O pressure threshold",
+  "previously_refused_admission_never_launched": true,
+  "global_io_full_psi_at_stop": 5.0,
+  "global_memory_full_psi_at_stop": 0.0,
+  "available_host_mib_at_stop": 69039,
+  "removed_partial_bytes": 595591328,
+  "gpu_work": false,
+  "reference_ready": false
+}

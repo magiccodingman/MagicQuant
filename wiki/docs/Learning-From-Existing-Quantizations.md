@@ -392,3 +392,11 @@ It builds on them.
 
 > **MagicQuant does not decide how to quantize a tensor.  
 > It decides which quantized configurations are worth keeping.**
+
+## Normalizing independently qualified components
+
+Record the donor's original tensor assignments and the original component representation. A stock recipe name may describe its main carrier while its lookup table uses a different type. Keep provider attribution and the original map intact.
+
+When comparing recipes around a qualified component, substitute the same verified encoded payload in each derived reconstruction. A donor may contribute a representation to component trials without qualifying as a main-model carrier. The exact construction, resulting artifact, and measurement identity belong to the normalized variant. Measurements from original external-derived reconstructions remain useful historical controls. They can be reused for the normalized variant only after compatible physical construction, payload, evaluation reference, and numerical execution have been established. [Scientific workflow](../qualified-components.md).
+
+The normalized exact builder can reconstruct a complete learned recipe from the authoritative model while inserting the selected component payload. It returns the normalized recipe identity and the measured footprint. The bounded rehearsal accepts this map as an explicit input and retains the original and normalized recipe records after scratch cleanup. Ordinary external recipe learning and discovery scheduling still use their existing workflow.

@@ -1,0 +1,13 @@
+{
+  "scope": "authoritative BF16 reference attempt, four previously reserved General blocks",
+  "physical_gpu": 0,
+  "requested_offload_layers": 12,
+  "observed_offload_layers": 12,
+  "status": "stopped before scoring by physical VRAM reserve",
+  "sampled_gpu0_free_mib_at_stop": 8346,
+  "configured_gpu0_free_floor_mib": 12288,
+  "loader_reported_gpu_weights_mib": 17194.12,
+  "sampled_host_available_mib_at_stop": 64906,
+  "retained_logits": false,
+  "log_sha256": "f65532e1a7a6975d233a152b7883585475839c4748a20341318a333a4998d768"
+}

@@ -1,0 +1,85 @@
+{
+  "status": "development-only",
+  "scope": "Sensitivity to omitting adjacent General blocks, not document-level uncertainty",
+  "log_sha256": "6c9cf385605b2ec92a788fb0b3e5e13bd625ec8ec3edc16f0e9446054e7beeb4",
+  "carrier": "Q3_K_M",
+  "component": "Q8_0",
+  "gpu": 0,
+  "offload_layers": 6,
+  "proposed_mean_ceiling": 0.02,
+  "proposed_p95_ceiling": 0.08,
+  "full": {
+    "blocks": [
+      0,
+      1,
+      2
+    ],
+    "positions": 381,
+    "mean_kld": 0.06976760603636102,
+    "p95_kld_higher": 0.21691801424693974,
+    "positions_above_proposed_p95_ceiling": 119
+  },
+  "single_block": [
+    {
+      "blocks": [
+        0
+      ],
+      "positions": 127,
+      "mean_kld": 0.05938404840052783,
+      "p95_kld_higher": 0.15368735797235145,
+      "positions_above_proposed_p95_ceiling": 36
+    },
+    {
+      "blocks": [
+        1
+      ],
+      "positions": 127,
+      "mean_kld": 0.08155231253630014,
+      "p95_kld_higher": 0.24283773585763474,
+      "positions_above_proposed_p95_ceiling": 44
+    },
+    {
+      "blocks": [
+        2
+      ],
+      "positions": 127,
+      "mean_kld": 0.06836645717225509,
+      "p95_kld_higher": 0.24009320152386637,
+      "positions_above_proposed_p95_ceiling": 39
+    }
+  ],
+  "leave_one_block_out": [
+    {
+      "blocks": [
+        1,
+        2
+      ],
+      "positions": 254,
+      "mean_kld": 0.07495938485427761,
+      "p95_kld_higher": 0.24065955667130468,
+      "positions_above_proposed_p95_ceiling": 83
+    },
+    {
+      "blocks": [
+        0,
+        2
+      ],
+      "positions": 254,
+      "mean_kld": 0.06387525278639147,
+      "p95_kld_higher": 0.20706332715635722,
+      "positions_above_proposed_p95_ceiling": 75
+    },
+    {
+      "blocks": [
+        0,
+        1
+      ],
+      "positions": 254,
+      "mean_kld": 0.070468180468414,
+      "p95_kld_higher": 0.1961267933729957,
+      "positions_above_proposed_p95_ceiling": 80
+    }
+  ],
+  "independent_confirmation_documents": 0,
+  "new_physical_requests": 0
+}

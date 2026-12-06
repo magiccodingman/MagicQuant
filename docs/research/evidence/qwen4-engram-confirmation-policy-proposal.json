@@ -1,0 +1,27 @@
+{
+  "status": "proposed-before-final-confirmation",
+  "applies_to": "Qwen4 accelerator-oriented qualification, under the tested host-mapped Engram route",
+  "unit_of_independence": "document or independently generated task, not token or adjacent block",
+  "contexts": ["high-fidelity", "balanced", "aggressive"],
+  "domains": ["general", "code", "math"],
+  "proposed_upper_bounds": {
+    "local_mean_kld_nats": 0.02,
+    "local_p95_kld_nats": 0.08,
+    "signed_absolute_mean_kld_increase_nats": 0.005,
+    "relative_perplexity_increase": 0.01
+  },
+  "confidence": {
+    "family_one_sided": 0.95,
+    "multiplicity": "Freeze the tested alternatives and adjust across required cells, metrics and alternatives",
+    "resampling_unit": "paired independent document",
+    "tail_statistic": "token-level p95, resampled by whole paired document",
+    "underpowered_or_missing": "inconclusive"
+  },
+  "practical": "Freeze task identities and scoring before inference; require the control to pass critical tasks and reject a reproduced critical regression attributable to the candidate.",
+  "development_inputs_excluded_from_confirmation": [
+    "existing General pilot and suffix blocks",
+    "reserved Graphlib code diagnostic"
+  ],
+  "selection": "Consider the smallest encoded candidate that passes every required cell and provides a verified deployment benefit. When evidence is insufficient, retain the authoritative BF16 control as the conservative working default.",
+  "status_of_final_selection": "unselected"
+}

@@ -1,0 +1,48 @@
+--- a/src/llama-quant.cpp
++++ b/src/llama-quant.cpp
+@@ -9,6 +9,8 @@
+ #include <atomic>
+ #include <cerrno>
+ #include <cinttypes>
++#include <chrono>
++#include <cstdlib>
+ #include <cstdio>
+ #include <cstring>
+ #include <exception>
+@@ -3569,6 +3571,28 @@
+ 
+     int cur_split = -1;
+     std::ofstream fout;
++    // Optional read/write pacing for shared-workstation runs. This does not change the output bytes.
++    double payload_bytes_per_second = 0.0;
++    if (const char * value = std::getenv("LLAMA_QUANTIZE_PACE_MIB")) {
++        char * end = nullptr;
++        const long mib = std::strtol(value, &end, 10);
++        if (end == value || *end != '\0' || mib < 1 || mib > 4096) {
++            throw std::runtime_error("LLAMA_QUANTIZE_PACE_MIB must be an integer from 1 to 4096");
++        }
++        payload_bytes_per_second = (double) mib * 1024.0 * 1024.0;
++        LLAMA_LOG_INFO("quantize: pacing tensor input at %ld MiB/s\n", mib);
++    }
++    using pace_clock = std::chrono::steady_clock;
++    auto next_slab = pace_clock::now();
++    auto pace_input = [&](size_t bytes) {
++        if (payload_bytes_per_second == 0.0) { return; }
++        std::this_thread::sleep_until(next_slab);
++        if (params->abort_callback && params->abort_callback(params->abort_callback_data)) {
++            throw std::runtime_error("interrupted");
++        }
++        next_slab = pace_clock::now() + std::chrono::duration_cast<pace_clock::duration>(
++            std::chrono::duration<double>(bytes / payload_bytes_per_second));
++    };
+     auto close_ofstream = [&]() {
+         // Write metadata and close file handler
+         if (fout.is_open()) {
+@@ -3615,6 +3639,7 @@
+ 
+         // read a byte range of the current tensor
+         auto load_range = [&](size_t offs, size_t size) -> const void * {
++            pace_input(size);
+             if (!ml.use_mmap && read_data.size() < size) {
+                 read_data.resize(size);
+             }

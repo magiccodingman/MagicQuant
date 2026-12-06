@@ -1,0 +1,15 @@
+{
+  "patch_sha256": "5a8e45cb13fd0611c1b3ac42b40f679ca5dde661f5739e47c4b5126bed9cdfff",
+  "positions": 127,
+  "first_position": 129,
+  "last_position": 255,
+  "paired_logging_default": "off",
+  "summary_logging_parity": [
+    "Mean PPL(Q)                   : 534.165128 \u00b1  78.915543",
+    "Mean PPL(base)                : 256.000004 \u00b1   0.000000",
+    "Mean    KLD:   1.251677 \u00b1   0.004483"
+  ],
+  "cpu_threads": 2,
+  "gpu_offload_layers": 0,
+  "fixture_artifact_sha256": "e5bfb46e353a7ed07c4398744c64d2d2cd3303db0afe8856b5a851ac65df99d1"
+}

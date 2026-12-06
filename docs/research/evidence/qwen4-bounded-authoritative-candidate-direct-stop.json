@@ -1,0 +1,25 @@
+{
+  "source_revision": "8832e4c",
+  "budget": "One retry at 8832e4c. CPU-only Q4_0 exact-source BF16 Engram, 128 MiB native buffer, 2 quantizer threads. 65 GB artifact / 24 GB component-excluded caps. No imatrix. Fixed matched six-layer GPU 0 route. 1200s wall budget. Stop on guard; no automatic retry.",
+  "first_resource_sample_utc": "2026-12-05T06:41:45.207372+00:00",
+  "stopped_utc": "2026-12-05T06:44:55.328686+00:00",
+  "exit_code": 75,
+  "last_stage": "Direct protected authoritative BF16 Engram fingerprint",
+  "watchdog_reason": "retry pressure stop",
+  "system_full_io_pressure_avg10_percent": 6.47,
+  "system_full_memory_pressure_avg10_percent": 0.83,
+  "scope_full_io_pressure_avg10_percent": 0.0,
+  "scope_full_memory_pressure_avg10_percent": 0.0,
+  "scope_memory_bytes": 1204178944,
+  "scope_swap_bytes": 0,
+  "scope_oom_events": 0,
+  "fingerprint_process_storage_reads_bytes": 29780606976,
+  "pipeline_process_storage_reads_bytes": 227299328,
+  "disk_free_gib": {
+    "/": 129.37,
+    "/mnt/world7": 648.11
+  },
+  "quantizer_started": false,
+  "candidate_benchmark_started": false,
+  "publication_started": false
+}
