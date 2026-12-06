@@ -48,7 +48,7 @@ class Policy:
 
         if row['ram_mib'] < limits.ram_mib:
             return 'host RAM reserve', []
-        if row['vram_mib'] < limits.vram_mib:
+        if row['vram_mib'] < limits.vram_mib or any(g['free_mib'] < g['reserve_mib'] for g in row.get('extra_gpu', [])):
             return 'GPU VRAM reserve', []
         if any(row['disk_gib'][p] < floor for p, floor in limits.disk):
             return 'disk reserve', []
@@ -83,6 +83,17 @@ class Policy:
         return None, notes
 
 
+def extra_gpu_snapshot(devices):
+    rows = []
+    for pci, _, admission, reserve in devices:
+        gpu = Path('/sys/bus/pci/devices') / pci
+        total, used = (scalar(gpu / f'mem_info_vram_{key}') for key in ('total', 'used'))
+        rows.append({'pci': pci, 'free_mib': (total - used) // 2**20 if total is not None and used is not None else -1,
+                     'admit_mib': admission, 'reserve_mib': reserve,
+                     'used_bytes': used, 'busy_percent': scalar(gpu / 'gpu_busy_percent')})
+    return rows
+
+
 def snapshot(args, scope):
     mem = dict((k, int(v.strip().split()[0])) for k, v in
                (line.split(':', 1) for line in Path('/proc/meminfo').read_text().splitlines()))
@@ -93,7 +104,7 @@ def snapshot(args, scope):
                (line.split() for line in Path('/proc/diskstats').read_text().splitlines())
                if name in args.device}
     return {
-        'unix': time.time(), 'ram_mib': mem['MemAvailable'] // 1024,
+        'unix': time.time(), 'extra_gpu': extra_gpu_snapshot(args.extra_gpu), 'ram_mib': mem['MemAvailable'] // 1024,
         'free_ram_mib': mem['MemFree'] // 1024, 'cached_mib': mem['Cached'] // 1024,
         'available_swap_mib': mem['SwapFree'] // 1024, 'swapout': vm['pswpout'], 'swapin': vm['pswpin'],
         'vram_mib': (total - used) // 2**20 if total is not None and used is not None else -1,
@@ -154,6 +165,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--gpu', required=True, help='PCI address of the dedicated accelerator')
     parser.add_argument('--gpu-uuid', required=True)
+    parser.add_argument('--extra-gpu', nargs=4, action='append', default=[],
+                        metavar=('PCI', 'UUID', 'ADMIT_MIB', 'RESERVE_MIB'))
     parser.add_argument('--device', action='append', default=[])
     parser.add_argument('--disk', action='append', nargs=2, required=True, metavar=('PATH', 'GIB'))
     for key in ('ram-mib', 'admit-ram-mib', 'vram-mib', 'admit-vram-mib', 'seconds',
@@ -173,13 +186,18 @@ def main():
                         ('memory.max', args.expected_max_gib * 2**30), ('memory.swap.max', 0)):
         if scalar(scope / name) != value:
             parser.error(f'kernel did not enforce the requested {name}')
-    gid = (Path('/sys/bus/pci/devices') / args.gpu / 'unique_id').read_text().strip()
-    if args.gpu_uuid != f'GPU-{gid}':
-        parser.error('GPU identity mismatch')
+    args.extra_gpu = [(pci, uuid, int(admit), int(reserve)) for pci, uuid, admit, reserve in args.extra_gpu]
+    devices = [(args.gpu, args.gpu_uuid, args.admit_vram_mib, args.vram_mib), *args.extra_gpu]
+    if len({pci for pci, _, _, _ in devices}) != len(devices):
+        parser.error('duplicate GPU address')
+    for pci, uuid, admit, reserve in devices:
+        gid = (Path('/sys/bus/pci/devices') / pci / 'unique_id').read_text().strip()
+        if uuid != f'GPU-{gid}' or not 0 < reserve <= admit:
+            parser.error(f'GPU identity or reserve mismatch for {pci}')
     env = os.environ.copy()
     for key in ('HIP_VISIBLE_DEVICES', 'CUDA_VISIBLE_DEVICES', 'GPU_DEVICE_ORDINAL'):
         env.pop(key, None)
-    env['ROCR_VISIBLE_DEVICES'] = args.gpu_uuid
+    env['ROCR_VISIBLE_DEVICES'] = ','.join(uuid for _, uuid, _, _ in devices)
 
     def record(event, **row):
         with args.events.open('a') as f:
@@ -198,6 +216,7 @@ def main():
         record('admission', **row)
         ready = (row['ram_mib'] >= args.admit_ram_mib and row['vram_mib'] >= args.admit_vram_mib
                  and all(row['disk_gib'][p] >= floor for p, floor in args.disk)
+                 and all(g['free_mib'] >= g['admit_mib'] for g in row['extra_gpu'])
                  and row['memory']['full']['avg10'] < 1 and row['io']['full']['avg10'] < 2
                  and previous is not None
                  and 0 <= swapout_mib_s(row, previous, admission_time - last_admission) <= args.admit_swap_mib_s)

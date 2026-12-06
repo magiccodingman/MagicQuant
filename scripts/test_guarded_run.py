@@ -56,6 +56,20 @@ class PolicyTests(unittest.TestCase):
             result = self.check(sample(events={'high': n}, local=4), sample(events={'high': n - 1}))[0]
             self.assertEqual(result, None if n < 15 else 'sustained scope reclaim pressure')
 
+    def test_secondary_gpu_snapshot_carries_independent_headroom(self):
+        from unittest.mock import patch
+        with patch.object(guard, 'scalar', side_effect=[8*2**30, 3*2**30, 75]):
+            row, = guard.extra_gpu_snapshot([('0000:18:00.0', 'GPU-example', 6000, 1024)])
+        self.assertEqual(row['free_mib'], 5120)
+        self.assertEqual(row['admit_mib'], 6000)
+        self.assertEqual(row['reserve_mib'], 1024)
+        self.assertEqual(row['busy_percent'], 75)
+
+    def test_secondary_gpu_reserve_applies_during_startup(self):
+        row = sample()
+        row['extra_gpu'] = [{'free_mib': 3071, 'reserve_mib': 3072}]
+        self.assertEqual(self.check(row, elapsed=1)[0], 'GPU VRAM reserve')
+
     def test_emergency_thresholds_apply_during_startup(self):
         for row, reason in (
             (sample(ram=32767), 'host RAM reserve'),
