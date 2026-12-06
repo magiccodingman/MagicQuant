@@ -48,7 +48,7 @@ jobs:
       - name: Check interruption safety and matched restart
         run: |
           set -euo pipefail
-          python -m pip install 'numpy<3'
+          python -m pip install ./llama.cpp/gguf-py
           curl --fail --silent --show-error --location --retry 2 --max-filesize 5000000 \
             https://huggingface.co/ggml-org/test-model-stories260K/resolve/main/stories260K-f32.gguf \
             -o stories260K-f32.gguf
