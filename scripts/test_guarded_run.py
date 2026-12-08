@@ -21,6 +21,7 @@ def sample(memory=0, io=0, ram=65000, vram=16000, events=None, swapout=0, disk=1
             'io': {'full': {'avg10': io}}, 'local_memory': {'full': {'avg10': local}}}
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "Linux pressure and swap-counter semantics")
 class AdmissionTests(unittest.TestCase):
     def replay(self, scenario, seconds=905):
         policy = guard.Admission(SimpleNamespace(admit_ram_mib=61440, admit_vram_mib=15000,
