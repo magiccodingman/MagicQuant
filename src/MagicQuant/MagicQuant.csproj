@@ -24,13 +24,13 @@
     <ItemGroup>
       <PackageReference Include="Blake3" Version="2.2.0" />
       <PackageReference Include="DuckDB.NET.Data.Full" Version="1.4.3" />
-      <PackageReference Include="LibGit2Sharp" Version="0.31.0" />
       <PackageReference Include="Spectre.Console" Version="0.54.0" />
       <PackageReference Include="System.Management" Version="10.0.11" />
       <PackageReference Include="YamlDotNet" Version="17.0.1" />
     </ItemGroup>
 
     <ItemGroup>
+      <EmbeddedResource Include="NativeRuntime/manifest.json;NativeRuntime/imatrix-durable.patch" />
       <None Update="Helpers\pip_runner.py">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>

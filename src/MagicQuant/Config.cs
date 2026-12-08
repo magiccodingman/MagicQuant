@@ -36,6 +36,13 @@ public static class Config
         .OrderBy(format => format, StringComparer.Ordinal)
         .ToArray();
 
+    public static string[] FreezeTensorNames => (Current.Source.FreezeTensorNames ?? [])
+        .Distinct(StringComparer.Ordinal)
+        .OrderBy(name => name, StringComparer.Ordinal)
+        .ToArray();
+
+    public static bool HasSourcePreservation => FreezeFormats.Length > 0 || FreezeTensorNames.Length > 0;
+
     public static ulong ManualMaxPredictedSizeBytes => Current.Prediction.ManualMaxPredictedSizeBytes;
 
     public static IReadOnlyList<double> PredictionBitStressThresholdCandidates =>

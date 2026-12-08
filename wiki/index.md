@@ -22,6 +22,7 @@ If you are new to quantization or just want to run MagicQuant, start with the [p
 
 - [GPU benchmark scheduling and measured topology planning](docs/GPU-Benchmark-Scheduling.md).
 - [Pareto archives, release curation and reproducibility](docs/Pareto-Archives-And-Reproducibility.md).
+- [Independently qualified components and resource-aware discovery](qualified-components.md) explains component fidelity, external recipe normalization, calibration, and deployment footprints.
 - [Imatrix dataset](docs/Imatrix-Dataset.md).
 - [Measurement evidence](../docs/measurement-evidence.md) — artifact identity, numerical routes and compatible reuse.
 - [Discovery lab](../docs/discovery-lab.md) — controlled exact-map experiments and prediction replay.

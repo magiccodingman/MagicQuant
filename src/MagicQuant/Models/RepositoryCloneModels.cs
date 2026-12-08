@@ -27,6 +27,15 @@ public sealed class MagicQuantCloneArtifact
     public bool IsHybrid { get; set; }
     public bool UsedImatrix { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public System.Text.Json.JsonElement? ComponentQualification { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SourceTensorPreservation? SourcePreservation { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public System.Text.Json.JsonElement? SourcePreservationFootprint { get; set; }
+
     public double? SourceKld { get; set; }
     public double? SourcePpl { get; set; }
     public double? SourcePplDeltaPercent { get; set; }
@@ -41,11 +50,17 @@ public sealed class MagicQuantCloneArtifact
     public Dictionary<string, string> TensorTypes { get; set; } = new(StringComparer.Ordinal);
 }
 
+public sealed record SourceTensorPreservation(
+    string AuthoritativeSourceSha256, IReadOnlyList<string> ExactNames);
+
 public sealed class CloneArtifactBuildRecord
 {
     public MagicQuantCloneArtifact ManifestArtifact { get; init; } = default!;
     public string OutputPath { get; init; } = string.Empty;
     public ulong ActualSizeBytes { get; set; }
+    public ulong? MeasuredComponentBytes { get; init; }
+    public string? ResourceObjectiveIdentity { get; init; }
+    internal Services.ModelResourceFootprint? ResourceFootprint { get; init; }
     public double? Kld { get; set; }
     public double? Ppl { get; set; }
     public double? PplDeltaPercent { get; set; }

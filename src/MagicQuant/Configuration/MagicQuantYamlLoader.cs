@@ -307,6 +307,7 @@ public static class MagicQuantYamlLoader
         config.Paths.MagicQuantRoot = Prefer(Get("magic-quant-root"), config.Paths.MagicQuantRoot);
         config.Paths.ModelDir = Prefer(Get("model-dir"), config.Paths.ModelDir);
         config.Paths.LlamaRoot = Prefer(Get("llama-root"), config.Paths.LlamaRoot);
+        config.Paths.LlamaRuntime = Prefer(Get("llama-runtime"), config.Paths.LlamaRuntime);
         config.Paths.LlamaBin = Prefer(Get("llama-bin"), config.Paths.LlamaBin);
         config.Paths.ConvertScript = Prefer(Get("convert-script"), config.Paths.ConvertScript);
 

@@ -1,0 +1,24 @@
+{
+  "authoritative_hash_from_receipt": "c5848226a9b7d30f2c487f1df6164f9fd3adc25299db286d5c25db1db7a9083a",
+  "upstream_revision": "85a51187d937d87d799be9a10fa30732ee31432c",
+  "recipes": {
+    "UD-IQ2_M": {
+      "artifactIdentity": "c3f7f52ce9c2afd2fe90f95c8de6d185a496737e639921b812632ff62804e1f0",
+      "tensorCount": 912,
+      "shapeDifferenceCount": 41,
+      "engramType": "IQ4_NL",
+      "serializedBytes": 26612994336,
+      "engramBytes": 11520258048,
+      "eligibility": "ComponentOnly"
+    },
+    "UD-Q8_K_XL": {
+      "artifactIdentity": "8c7246bc99aeb5221bb2848e21a8208d1bf9635205e338ff380046ec1265aed2",
+      "tensorCount": 912,
+      "shapeDifferenceCount": 40,
+      "engramType": "Q8_0",
+      "serializedBytes": 62290657568,
+      "engramBytes": 21760487424,
+      "eligibility": "ComponentOnly"
+    }
+  }
+}

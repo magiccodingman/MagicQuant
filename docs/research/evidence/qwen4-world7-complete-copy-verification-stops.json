@@ -1,0 +1,111 @@
+{
+  "implementation": "aaa6229",
+  "retained_bytes": 112810987968,
+  "destination_verified": false,
+  "published_model": false,
+  "physical_gpu_requests": 0,
+  "verification_stops": [
+    {
+      "ledger_sha256": "ae477a37f6513f9cc05a6417f9d96dbb8fbe7791959d13df9ea79575bee8e30c",
+      "stop": {
+        "time": "2026-12-05T05:12:42.855703+00:00",
+        "event": "stopping",
+        "reason": "source staging pressure stop",
+        "disk_free_gib": {
+          "/mnt/world7": 543.23,
+          "/": 129.62
+        },
+        "available_ram_mib": 68064,
+        "free_swap_mib": 41604,
+        "swapout_pages": 123650388,
+        "memory_full_avg10": 0.0,
+        "io_full_avg10": 8.05,
+        "free_vram_mib": {
+          "0000:03:00.0": 26488,
+          "0000:18:00.0": 11722
+        },
+        "scope_memory": {
+          "io_full_avg10": 1.28,
+          "io_by_live_process": {
+            "3228987:69335592": {
+              "read_bytes": 24576,
+              "write_bytes": 266240
+            },
+            "3228990:69335597": {
+              "read_bytes": 40960,
+              "write_bytes": 0
+            },
+            "3228992:69335597": {
+              "read_bytes": 69632,
+              "write_bytes": 73728
+            },
+            "3228993:69335600": {
+              "read_bytes": 74909245440,
+              "write_bytes": 0
+            }
+          },
+          "memory_current_bytes": 20492288,
+          "swap_current_bytes": 0,
+          "memory_full_avg10": 0.0,
+          "memory_events": {
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0
+          }
+        }
+      }
+    },
+    {
+      "ledger_sha256": "8d570f96b7ab8f1b6aa315529b78bec42c61a5ec20cb52b0c38b58e8a53d2909",
+      "stop": {
+        "time": "2026-12-05T04:56:41.674006+00:00",
+        "event": "stopping",
+        "reason": "source staging pressure stop",
+        "disk_free_gib": {
+          "/mnt/world7": 543.23,
+          "/": 129.46
+        },
+        "available_ram_mib": 70239,
+        "free_swap_mib": 41396,
+        "swapout_pages": 123632028,
+        "memory_full_avg10": 0.0,
+        "io_full_avg10": 5.75,
+        "free_vram_mib": {
+          "0000:03:00.0": 26489,
+          "0000:18:00.0": 31739
+        },
+        "scope_memory": {
+          "io_full_avg10": 0.06,
+          "io_by_live_process": {
+            "3155403:69235272": {
+              "read_bytes": 20480,
+              "write_bytes": 282624
+            },
+            "3155404:69235277": {
+              "read_bytes": 40960,
+              "write_bytes": 0
+            },
+            "3155405:69235278": {
+              "read_bytes": 24721657856,
+              "write_bytes": 24720191488
+            },
+            "3204741:69301905": {
+              "read_bytes": 538972160,
+              "write_bytes": 0
+            }
+          },
+          "memory_current_bytes": 24129536,
+          "swap_current_bytes": 0,
+          "memory_full_avg10": 0.0,
+          "memory_events": {
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0
+          }
+        }
+      }
+    }
+  ]
+}

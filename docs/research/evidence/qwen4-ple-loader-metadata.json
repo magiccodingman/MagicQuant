@@ -1,0 +1,20 @@
+{
+  "scope": "CPU metadata-only loader; no allocated weight payload or scoring",
+  "libllama_sha256": "d1456533d45c17a9863559595c73d8e6b07561be898d29db2d570649ffe34ce7",
+  "baseline": {
+    "bytes": 112799981056,
+    "parameters": 56376690560
+  },
+  "replacement": {
+    "bytes": 93599550976,
+    "parameters": 56376690560
+  },
+  "table": "per_layer_token_embd.weight",
+  "shape": [
+    128,
+    160003584
+  ],
+  "replacement_type": "Q8_0",
+  "table_payload_delta_bytes": 19200430080,
+  "temporary_sparse_fixture_allocated_bytes": 4096
+}

@@ -7,17 +7,28 @@ namespace MagicQuant.Services;
 public sealed class FinalRealBenchmarkEliminationService
 {
     public FinalRealEliminationResult Eliminate(IReadOnlyCollection<BenchmarkSnapshotRecord> snapshots)
+        => Eliminate(snapshots, static snapshot => snapshot.SizeBytes);
+
+    internal FinalRealEliminationResult Eliminate(
+        IReadOnlyCollection<BenchmarkSnapshotRecord> snapshots, MeasuredDiscoveryFootprints footprints)
+    {
+        var sizes = snapshots.Distinct().ToDictionary(x => x, footprints.GetOptimizationBytes);
+        return Eliminate(snapshots, snapshot => sizes[snapshot]);
+    }
+
+    private static FinalRealEliminationResult Eliminate(
+        IReadOnlyCollection<BenchmarkSnapshotRecord> snapshots, Func<BenchmarkSnapshotRecord, ulong> size)
     {
         var uniqueByConfig = snapshots
-            .DistinctBy(x => TensorConfigIdentity.ToKey(x.Config))
+            .DistinctBy(x => x.CandidateIdentity)
             .OrderBy(x => x.Kld)
-            .ThenBy(x => x.SizeBytes)
+            .ThenBy(size)
             .ThenBy(x => x.Ppl)
             .ThenBy(x => x.DisplayName, StringComparer.Ordinal)
             .ToList();
 
         var eliminated = new List<BenchmarkSnapshotRecord>();
-        var collapsed = CollapseEquivalentTruths(uniqueByConfig, eliminated);
+        var collapsed = CollapseEquivalentTruths(uniqueByConfig, eliminated, size);
 
         var survivors = new List<BenchmarkSnapshotRecord>();
 
@@ -26,7 +37,7 @@ public sealed class FinalRealBenchmarkEliminationService
             var current = collapsed[i];
             bool dominated = collapsed
                 .Where((_, index) => index != i)
-                .Any(other => Dominates(other, current));
+                .Any(other => Dominates(other, current, size));
 
             if (dominated)
                 eliminated.Add(current);
@@ -37,9 +48,9 @@ public sealed class FinalRealBenchmarkEliminationService
         return new FinalRealEliminationResult
         {
             Survivors = survivors
-                .DistinctBy(x => TensorConfigIdentity.ToKey(x.Config))
+                .DistinctBy(x => x.CandidateIdentity)
                 .OrderBy(x => x.Kld)
-                .ThenBy(x => x.SizeBytes)
+                .ThenBy(size)
                 .ThenBy(x => x.Ppl)
                 .ThenByDescending(x => x.Quant.BaseQuant.BitRange)
                 .ThenByDescending(x => x.Quant.BaseQuant.ExplicitCandidateSortOrder)
@@ -48,14 +59,15 @@ public sealed class FinalRealBenchmarkEliminationService
                 .ThenBy(x => x.DisplayName, StringComparer.Ordinal)
                 .ToList(),
             Eliminated = eliminated
-                .DistinctBy(x => TensorConfigIdentity.ToKey(x.Config))
+                .DistinctBy(x => x.CandidateIdentity)
                 .ToList()
         };
     }
 
     private static List<BenchmarkSnapshotRecord> CollapseEquivalentTruths(
         IReadOnlyList<BenchmarkSnapshotRecord> ordered,
-        List<BenchmarkSnapshotRecord> eliminated)
+        List<BenchmarkSnapshotRecord> eliminated,
+        Func<BenchmarkSnapshotRecord, ulong> size)
     {
         var kept = new List<BenchmarkSnapshotRecord>();
         var used = new bool[ordered.Count];
@@ -75,10 +87,10 @@ public sealed class FinalRealBenchmarkEliminationService
                     continue;
 
                 if (!EquivalentTruthSelectionHelper.AreEquivalentTruths(
-                        seed.SizeBytes,
+                        size(seed),
                         seed.Kld,
                         seed.Ppl,
-                        ordered[j].SizeBytes,
+                        size(ordered[j]),
                         ordered[j].Kld,
                         ordered[j].Ppl))
                     continue;
@@ -116,9 +128,10 @@ public sealed class FinalRealBenchmarkEliminationService
         return kept;
     }
 
-    private static bool Dominates(BenchmarkSnapshotRecord better, BenchmarkSnapshotRecord worse)
+    private static bool Dominates(BenchmarkSnapshotRecord better, BenchmarkSnapshotRecord worse,
+        Func<BenchmarkSnapshotRecord, ulong> size)
     {
-        bool sameOrSmaller = better.SizeBytes <= worse.SizeBytes;
+        bool sameOrSmaller = size(better) <= size(worse);
         bool strictlyBetterKld = better.Kld + IsolationPruningConfig.FloatingPointEpsilon < worse.Kld;
 
         // Final dominance intentionally follows the new survival rule:

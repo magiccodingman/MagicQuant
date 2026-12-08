@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MagicQuant.Models;
 using Spectre.Console;
 
@@ -12,6 +13,43 @@ public sealed class RepositoryCloneManifestService
         ReadCommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true
     };
+
+    internal static void WriteMeasuredResourceFootprint(JsonObject artifact, CloneArtifactBuildRecord? record)
+    {
+        const string propertyName = "resourceFootprint";
+        foreach (string previousKey in artifact.Select(property => property.Key).Where(key =>
+                     string.Equals(key, propertyName, StringComparison.OrdinalIgnoreCase)).ToArray())
+            artifact.Remove(previousKey);
+
+        if (record?.ResourceFootprint is not { } footprint)
+            return;
+
+        artifact[propertyName] = JsonSerializer.SerializeToNode(new
+        {
+            SchemaVersion = 1,
+            record.ResourceObjectiveIdentity,
+            record.ArtifactSha256,
+            record.EvidenceIdentityHash,
+            footprint.SerializedBytes,
+            footprint.ExcludedComponentBytes,
+            footprint.OptimizationBytes,
+            footprint.NonComponentTensorPayloadBytes,
+            footprint.SerializedOverheadBytes
+        });
+    }
+
+    internal static void VerifySourcePreservation(
+        SourceTensorPreservation policy, string sourceSha256, IReadOnlyCollection<string> configuredNames)
+    {
+        if (policy.AuthoritativeSourceSha256 is not { Length: 64 } digest || !digest.All(Uri.IsHexDigit) ||
+            policy.ExactNames is not { Count: > 0 } || policy.ExactNames.Any(string.IsNullOrWhiteSpace) ||
+            policy.ExactNames.Distinct(StringComparer.Ordinal).Count() != policy.ExactNames.Count)
+            throw new InvalidDataException("Clone manifest contains an invalid source preservation policy.");
+        if (!string.Equals(digest, sourceSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The clone source differs from the authoritative source preservation checkpoint.");
+        if (!configuredNames.ToHashSet(StringComparer.Ordinal).SetEquals(policy.ExactNames))
+            throw new InvalidDataException("Clone requires the manifest's exact source.freeze_tensor_names policy.");
+    }
 
     private readonly HuggingFaceBaselineService _huggingFace;
 
@@ -145,8 +183,12 @@ public sealed class RepositoryCloneManifestService
             if (string.IsNullOrWhiteSpace(artifact.FileName))
                 throw new InvalidOperationException("Clone manifest artifact is missing fileName.");
 
+            PathSafety.ValidateFolderName(artifact.FileName, "Clone artifact fileName");
+
             if (!artifact.FileName.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"Clone manifest artifact fileName must end with .gguf: {artifact.FileName}");
+
+            _ = QualifiedCloneRequest.Read(artifact);
 
             if (artifact.TensorTypes.Count == 0)
                 throw new InvalidOperationException($"Clone manifest artifact '{artifact.FileName}' has no tensorTypes map.");

@@ -1,0 +1,17 @@
+{
+  "budget": "One native BF16 GPU 0-only first-chunk calibration request. Owner corpus, 512 context, 256/128 batch, six offloaded layers, explicit lazy mmap and no flash attention, 300-second deadline, existing watchdog, approximately 390 MB output. Isolated output. No checkpoint append, discovery, or automatic retry.",
+  "log_sha256": "6a6e735d00e01f5da4fa187167fafe236d2702e4a9d1c6ae62e568524ac4849f",
+  "physical_gpu_index": 0,
+  "offload_layers": 6,
+  "lazy_engram_observed": true,
+  "context": 512,
+  "batch": 256,
+  "microbatch": 128,
+  "chunks_entered": 1,
+  "completed_chunks": 0,
+  "exit_code": 75,
+  "global_full_memory_pressure_percent": 2.07,
+  "scope_full_memory_pressure_percent": 1.0,
+  "scope_swap_bytes": 0,
+  "checkpoint_appended": false
+}

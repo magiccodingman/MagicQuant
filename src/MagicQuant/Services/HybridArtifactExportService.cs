@@ -48,7 +48,7 @@ public sealed class HybridArtifactExportService
             throw new InvalidOperationException("Cache.OutputDirectory is not set.");
 
         Directory.CreateDirectory(Cache.OutputDirectory);
-        bool hasSourcePolicy = Config.FreezeFormats.Length > 0 || Config.Current.Source.GgufPath != null;
+        bool hasSourcePolicy = Config.HasSourcePreservation || Config.Current.Source.GgufPath != null;
         bool reuseSizeMatched = Config.ReuseExistingFinalArtifacts && !hasSourcePolicy;
         await CleanOutputDirectoryAsync(Cache.OutputDirectory!, Config.ReuseExistingFinalArtifacts, ct);
 
@@ -68,7 +68,8 @@ public sealed class HybridArtifactExportService
         {
             var snap = row.Snapshot;
             bool isHybrid = snap.IsHybrid;
-            bool exportLocally = isHybrid || !snap.IsExternalPureBaseline || Config.ExportExternalLearnedBaselines;
+            bool exportLocally = isHybrid || !snap.IsExternalPureBaseline || Config.ExportExternalLearnedBaselines ||
+                Config.Current.Discovery.ExcludeExactSourceComponent;
             var name = ResolvePlannedOrBuildName(row, snap, namingContext, reservedFileNames);
             string provider = ResolveReadmeProviderName(snap, name);
 
@@ -142,10 +143,31 @@ public sealed class HybridArtifactExportService
             string fileName = Path.GetFileName(item.FullPath);
             try
             {
-                await _quantizationService.BuildExportArtifactAsync(item.Quant, item.FullPath, forceRebuild: true, ct: ct);
+                item.Record.SourcePreservationFootprint = await _quantizationService.BuildExportArtifactWithFootprintAsync(
+                    item.Quant, item.FullPath, forceRebuild: true, ct: ct);
 
                 ulong actualBytes = File.Exists(item.FullPath) ? (ulong)new FileInfo(item.FullPath).Length : 0UL;
                 item.Record.ActualSizeBytes = actualBytes;
+
+                if (Config.Current.Discovery.ExcludeExactSourceComponent)
+                {
+                    try
+                    {
+                        var measured = item.Record.SourcePreservationFootprint
+                            ?? throw new InvalidDataException("The component-preserved export has no verified footprint.");
+                        var receipt = await SourcePreservationResourceReceipt.VerifySnapshotAsync(item.Record.Snapshot,
+                            checked((ulong)measured.ExcludedComponentBytes), ct);
+                        string outputHash = await BenchmarkEvidenceService.HashBenchmarkArtifactAsync(item.FullPath, ct);
+                        if (actualBytes != item.ExpectedBytes || outputHash != receipt.ArtifactSha256)
+                            throw new InvalidDataException($"Export '{fileName}' differs from its measured artifact.");
+                    }
+                    catch
+                    {
+                        await HardDeleteHelper.DeleteFileIfExistsAsync(item.FullPath);
+                        await HardDeleteHelper.DeleteFileIfExistsAsync(item.FullPath + ".success.json");
+                        throw;
+                    }
+                }
 
                 if (actualBytes != item.ExpectedBytes)
                 {

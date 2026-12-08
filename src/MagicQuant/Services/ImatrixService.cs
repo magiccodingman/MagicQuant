@@ -2,6 +2,10 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using MagicQuant.Configuration;
 using MagicQuant.Helpers;
 using MagicQuant.Models;
 using MQ.DB;
@@ -12,12 +16,21 @@ namespace MagicQuant.Services;
 
 public sealed class ImatrixService
 {
+    internal static void ValidateRequiredCoverage(GgufTensorReadResult metadata, int chunkCount, int chunkSize)
+    {
+        if (metadata.ImatrixChunkCount != chunkCount || metadata.ImatrixChunkSize != chunkSize)
+            throw new InvalidDataException(
+                $"Calibration requires {chunkCount} chunks of {chunkSize} tokens. " +
+                $"The existing imatrix reports {metadata.ImatrixChunkCount?.ToString() ?? "unknown"} chunks " +
+                $"of {metadata.ImatrixChunkSize?.ToString() ?? "unknown"} tokens.");
+    }
+
     private readonly JsonSerializerOptions _json = new()
     {
         WriteIndented = true
     };
 
-    public async Task<ImatrixEnsureResult> EnsureImatrixAsync(ImatrixRequest request, CancellationToken ct = default)
+    public async Task<ImatrixEnsureResult> EnsureImatrixAsync(ImatrixRequest request, CancellationToken ct = default, bool reuseOnly = false)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -35,6 +48,12 @@ public sealed class ImatrixService
         }
 
         ValidateRequest(request, out var sourceKind, out var sourceIdentity);
+        var execution = Config.Current.Imatrix.Execution;
+        var checkpoint = Config.Current.Imatrix.Checkpoint;
+        var executionOptions = GetExecutionOptions(execution, checkpoint, sourceKind);
+        string? executionIdentity = execution == null && checkpoint == null
+            ? null
+            : HashText(JsonSerializer.Serialize(new { execution, checkpoint }));
         string? localDatasetHash = sourceKind == ImatrixSourceKind.LocalDatasetFile
             ? await ComputeSha256Async(request.LocalDatasetFile!, ct)
             : null;
@@ -50,19 +69,28 @@ public sealed class ImatrixService
         string metadataPath = Path.Combine(imatrixDir, "imatrix.metadata.json");
         string buildLogPath = Path.Combine(imatrixDir, "imatrix.build.log");
 
+        // Protect dataset export, checkpoint recovery and canonical publication as one writer.
+        using var writerLock = new FileStream(Path.Combine(imatrixDir, "calibration-writer.lock"), FileMode.OpenOrCreate,
+            FileAccess.ReadWrite, FileShare.None);
+
         if (request.ForceRebuild)
         {
+            if (reuseOnly)
+                throw new InvalidOperationException("This run requires an existing compatible imatrix.");
             AnsiConsole.MarkupLine("[yellow]Imatrix: force rebuild enabled, cleaning prior canonical artifacts...[/]");
             await CleanupArtifactsAsync(datPath, successPath, metadataPath, buildLogPath);
         }
 
-        bool shouldRebuild = await ShouldRebuildAsync(request, sourceKind, localDatasetHash, datPath, successPath, metadataPath);
+        bool shouldRebuild = await ShouldRebuildAsync(request, sourceKind, localDatasetHash, executionIdentity, datPath, successPath, metadataPath);
 
         if (shouldRebuild)
         {
+            if (reuseOnly)
+                throw new InvalidOperationException("This run requires an existing compatible imatrix.");
             AnsiConsole.MarkupLine("[grey]Imatrix: canonical artifacts missing/stale/mismatched; rebuilding now...[/]");
             await CleanupArtifactsAsync(datPath, successPath, metadataPath, buildLogPath);
-            await AcquireImatrixAsync(request, sourceKind, sourceIdentity, localDatasetHash, datPath, metadataPath, successPath, buildLogPath, ct);
+            await AcquireImatrixAsync(request, sourceKind, sourceIdentity, localDatasetHash, executionIdentity,
+                executionOptions, checkpoint, datPath, metadataPath, successPath, buildLogPath, ct);
 
             Cache.IsImatrixAvailable = true;
             Cache.ActiveImatrixPath = datPath;
@@ -178,6 +206,7 @@ public sealed class ImatrixService
         ImatrixRequest request,
         ImatrixSourceKind sourceKind,
         string? localDatasetHash,
+        string? executionIdentity,
         string datPath,
         string successPath,
         string metadataPath)
@@ -198,7 +227,8 @@ public sealed class ImatrixService
         if (metadata == null)
             return true;
 
-        return !MetadataMatchesRequest(metadata, request, sourceKind, localDatasetHash);
+        return metadata.ExecutionSettingsIdentity != executionIdentity ||
+               !MetadataMatchesRequest(metadata, request, sourceKind, localDatasetHash);
     }
 
     internal static bool MetadataMatchesRequest(ImatrixMetadataSidecar metadata, ImatrixRequest request,
@@ -230,6 +260,9 @@ public sealed class ImatrixService
         ImatrixSourceKind sourceKind,
         string sourceIdentity,
         string? localDatasetHash,
+        string? executionIdentity,
+        ImatrixExecutionOptions executionOptions,
+        RuntimeImatrixCheckpointConfig? checkpoint,
         string datPath,
         string metadataPath,
         string successPath,
@@ -239,6 +272,7 @@ public sealed class ImatrixService
         AnsiConsole.MarkupLine(
             $"[grey]Imatrix: acquiring from source:[/] [cyan]{Markup.Escape(ToSidecarSourceKind(sourceKind))}[/]");
         string effectiveSplit = GetEffectiveSplitForMetadata(request, sourceKind);
+        ImatrixBuildProvenance? buildProvenance = null;
 
         switch (sourceKind)
         {
@@ -246,12 +280,12 @@ public sealed class ImatrixService
                 await AcquireFromHttpsAsync(request, datPath, buildLogPath, ct);
                 break;
             case ImatrixSourceKind.LocalDatasetFile:
-                await BuildFromLocalDatasetAsync(request, datPath, buildLogPath, ct);
+                buildProvenance = await BuildFromLocalDatasetAsync(request, datPath, buildLogPath, executionOptions, checkpoint, ct);
                 if (await ComputeSha256Async(request.LocalDatasetFile!, ct) != localDatasetHash)
                     throw new IOException("The local calibration dataset changed during imatrix generation. Retry with a stable input file.");
                 break;
             case ImatrixSourceKind.HfDataset:
-                await BuildFromHfDatasetAsync(request, datPath, buildLogPath, ct);
+                buildProvenance = await BuildFromHfDatasetAsync(request, datPath, buildLogPath, executionOptions, checkpoint, ct);
                 break;
             default:
                 throw new InvalidOperationException($"Unknown imatrix source kind '{sourceKind}'.");
@@ -266,10 +300,10 @@ public sealed class ImatrixService
             DatasetConfig = request.DatasetConfig,
             DatasetSplit = effectiveSplit,
             LocalDatasetFile = string.IsNullOrWhiteSpace(request.LocalDatasetFile) ? null : Path.GetFullPath(request.LocalDatasetFile),
-            LocalDatasetSha256 = localDatasetHash
+            LocalDatasetSha256 = localDatasetHash,
+            ExecutionSettingsIdentity = executionIdentity,
+            BuildProvenance = buildProvenance
         };
-
-        await File.WriteAllTextAsync(metadataPath, JsonSerializer.Serialize(metadata, _json), ct);
 
         var fileInfo = new FileInfo(datPath);
         if (!fileInfo.Exists || fileInfo.Length == 0)
@@ -287,7 +321,14 @@ public sealed class ImatrixService
             FileSizeBytes = fileInfo.Length
         };
 
-        await File.WriteAllTextAsync(successPath, JsonSerializer.Serialize(success, _json), ct);
+        await WriteAtomicTextAsync(metadataPath, JsonSerializer.Serialize(metadata, _json), ct);
+        await WriteAtomicTextAsync(successPath, JsonSerializer.Serialize(success, _json), ct);
+        if (checkpoint != null)
+        {
+            string directory = Path.GetDirectoryName(datPath)!;
+            SyncPublishedCheckpointDirectory(directory);
+            CleanupPublishedCheckpoint(directory);
+        }
     }
 
     private static async Task CleanupArtifactsAsync(params string[] paths)
@@ -347,7 +388,8 @@ public sealed class ImatrixService
         AnsiConsole.MarkupLine($"[green]Imatrix downloaded and normalized:[/] {Markup.Escape(datPath)}");
     }
 
-    private async Task BuildFromLocalDatasetAsync(ImatrixRequest request, string datPath, string buildLogPath, CancellationToken ct)
+    private async Task<ImatrixBuildProvenance?> BuildFromLocalDatasetAsync(ImatrixRequest request, string datPath,
+        string buildLogPath, ImatrixExecutionOptions options, RuntimeImatrixCheckpointConfig? checkpoint, CancellationToken ct)
     {
         string datasetPath = Path.GetFullPath(request.LocalDatasetFile!);
         if (!File.Exists(datasetPath))
@@ -391,10 +433,11 @@ public sealed class ImatrixService
             $"extracted_text_blocks=[cyan]{exportSummary.ExtractedTextBlocks}[/], " +
             $"corpus=[cyan]{Markup.Escape(exportedCorpusPath)}[/]");
 
-        await BuildImatrixFromDatasetTextAsync(exportedCorpusPath, datPath, buildLogPath, ct);
+        return await BuildImatrixFromDatasetTextAsync(exportedCorpusPath, datPath, buildLogPath, options, checkpoint, ct);
     }
 
-    private async Task BuildFromHfDatasetAsync(ImatrixRequest request, string datPath, string buildLogPath, CancellationToken ct)
+    private async Task<ImatrixBuildProvenance?> BuildFromHfDatasetAsync(ImatrixRequest request, string datPath,
+        string buildLogPath, ImatrixExecutionOptions options, RuntimeImatrixCheckpointConfig? checkpoint, CancellationToken ct)
     {
         string tempJsonl = Path.Combine(Path.GetDirectoryName(datPath)!, "hf-dataset.export.jsonl");
         string python = ResolvePythonExecutableOrThrow();
@@ -451,10 +494,258 @@ with open(args.out, 'w', encoding='utf-8') as f:
         if (p.ExitCode != 0)
             throw new InvalidOperationException("Failed to export HF dataset for imatrix generation. See imatrix.build.log.");
 
-        await BuildImatrixFromDatasetTextAsync(tempJsonl, datPath, buildLogPath, ct);
+        return await BuildImatrixFromDatasetTextAsync(tempJsonl, datPath, buildLogPath, options, checkpoint, ct);
     }
 
-    private static async Task BuildImatrixFromDatasetTextAsync(string datasetPath, string datPath, string buildLogPath, CancellationToken ct)
+    private const string CheckpointIntervalVariable = "MQ_IMATRIX_CHECKPOINT_INTERVAL";
+    private const string CheckpointIdentityVariable = "MQ_IMATRIX_CHECKPOINT_IDENTITY";
+    private const string CheckpointKeepVariable = "MQ_IMATRIX_CHECKPOINT_KEEP";
+    private const int RetainedCheckpoints = 2;
+
+    internal sealed record ImatrixExecutionOptions(
+        string[] Arguments,
+        Dictionary<string, string> Environment,
+        string? PacedReadLibrary,
+        int? PacedReadMib,
+        TimeSpan MaximumRuntime,
+        bool RecordProvenance);
+
+    private sealed record ImatrixCheckpointIdentity(
+        string ModelSha256, string CorpusSha256, string BinarySha256, string RuntimeReceiptSha256,
+        Dictionary<string, string> RuntimeDependencySha256,
+        string[] Arguments, Dictionary<string, string> EnvironmentSha256,
+        string HardwareIdentitySha256, string? PacedReadLibrarySha256, int IntervalChunks);
+
+    private sealed record ImatrixCheckpointSnapshot(string Path, int CompletedChunks, int ChunkSize, string Sha256);
+
+    private static string HashText(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+    private static async Task<string> ComputeModelSha256Async(string modelPath, CancellationToken ct)
+    {
+        var split = Regex.Match(modelPath, @"^(.*)-(\d{5})-of-(\d{5})(\.gguf)$", RegexOptions.CultureInvariant);
+        if (!split.Success) return await ComputeSha256Async(modelPath, ct);
+        int number = int.Parse(split.Groups[2].Value, CultureInfo.InvariantCulture);
+        int total = int.Parse(split.Groups[3].Value, CultureInfo.InvariantCulture);
+        if (number != 1 || total < 2)
+            throw new InvalidDataException("Calibration requires the first shard of a split GGUF.");
+        var hashes = new string[total];
+        for (int i = 0; i < total; i++)
+        {
+            string suffix = (i + 1).ToString("D5", CultureInfo.InvariantCulture);
+            string part = $"{split.Groups[1].Value}-{suffix}-of-{split.Groups[3].Value}{split.Groups[4].Value}";
+            hashes[i] = await ComputeSha256Async(part, ct);
+        }
+        return HashText(string.Join('\n', hashes));
+    }
+
+    private static async Task<Dictionary<string, string>> ReadRuntimeDependencyHashesAsync(string llamaBin, CancellationToken ct)
+    {
+        var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+        var targets = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string path in Directory.EnumerateFiles(llamaBin).Order(StringComparer.Ordinal))
+        {
+            string name = Path.GetFileName(path);
+            if (!Regex.IsMatch(name, @"^(?:lib)?(?:llama|ggml)[\w.-]*\.(?:so(?:\.[0-9.]+)?|dll|dylib)$",
+                    RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)) continue;
+            string target = File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
+            if (!targets.TryGetValue(target, out var hash))
+                targets[target] = hash = await ComputeSha256Async(target, ct);
+            hashes[name] = hash;
+        }
+        return hashes;
+    }
+
+    internal static void ValidateExecutionConfiguration(RuntimeImatrixConfig imatrix)
+    {
+        var sourceKind = string.IsNullOrWhiteSpace(imatrix.ImatrixUrl)
+            ? ImatrixSourceKind.LocalDatasetFile : ImatrixSourceKind.Https;
+        _ = GetExecutionOptions(imatrix.Execution, imatrix.Checkpoint, sourceKind);
+    }
+
+    internal static ImatrixExecutionOptions GetExecutionOptions(
+        RuntimeImatrixExecutionConfig? execution, RuntimeImatrixCheckpointConfig? checkpoint, ImatrixSourceKind sourceKind)
+    {
+        if ((execution != null || checkpoint != null) && sourceKind == ImatrixSourceKind.Https)
+            throw new InvalidOperationException("Imatrix execution and checkpoint settings require a dataset-based build.");
+        if (checkpoint is { IntervalChunks: <= 0 })
+            throw new InvalidOperationException("imatrix.checkpoint.interval_chunks must be positive.");
+        if (checkpoint != null && !OperatingSystem.IsLinux())
+            throw new PlatformNotSupportedException("Durable imatrix checkpointing requires Linux.");
+        if (checkpoint?.Resume == true && execution?.Fit == "on")
+            throw new InvalidOperationException("Resumable imatrix checkpointing requires fit: off to keep placement stable across restarts.");
+        if (checkpoint?.Resume == true && execution?.GpuLayers is not >= 0)
+            throw new InvalidOperationException("Resumable imatrix checkpointing requires an explicit imatrix.execution.gpu_layers, including 0 for CPU.");
+        if (execution == null)
+            return new([], new(StringComparer.Ordinal), null, null, TimeSpan.FromHours(168), checkpoint != null);
+
+        bool constrained = execution.Profile == "memory_constrained";
+        if (execution.Profile is not null && !constrained)
+            throw new InvalidOperationException("imatrix.execution.profile must be memory_constrained when specified.");
+
+        var args = new List<string>();
+        var environment = new Dictionary<string, string>(StringComparer.Ordinal);
+        void AddNumber(string flag, int? value, int minimum)
+        {
+            if (value == null) return;
+            if (value < minimum) throw new InvalidOperationException($"Imatrix {flag} must be at least {minimum}.");
+            args.AddRange([flag, value.Value.ToString(CultureInfo.InvariantCulture)]);
+        }
+
+        void AddChoice(string flag, string? value, params string[] choices)
+        {
+            if (value == null) return;
+            if (!choices.Contains(value, StringComparer.Ordinal))
+                throw new InvalidOperationException($"Invalid imatrix {flag}: '{value}'.");
+            args.AddRange([flag, value]);
+        }
+
+        AddNumber("--ctx-size", execution.ContextSize, 1);
+        AddNumber("--threads", execution.Threads, 1);
+        AddNumber("--batch-size", execution.BatchSize, 1);
+        AddNumber("--ubatch-size", execution.MicroBatchSize, 1);
+        if (execution.BatchSize is int batch && execution.MicroBatchSize is int microBatch && microBatch > batch)
+            throw new InvalidOperationException("Imatrix micro_batch_size cannot exceed batch_size.");
+        if (execution.ContextSize is int context && execution.BatchSize is int contextBatch && contextBatch % context != 0 && contextBatch > context)
+            throw new InvalidOperationException("An imatrix batch_size larger than context_size must be a multiple of context_size.");
+        AddNumber("--n-gpu-layers", execution.GpuLayers, 0);
+        if (execution.Devices is { Count: > 0 } devices)
+        {
+            if (devices.Any(device => string.IsNullOrWhiteSpace(device) || device.Any(c => char.IsWhiteSpace(c) || c == ',')) ||
+                devices.Count != devices.Distinct(StringComparer.Ordinal).Count() ||
+                (devices.Count != 1 && devices.Contains("none", StringComparer.Ordinal)))
+                throw new InvalidOperationException("imatrix.execution.devices requires distinct llama.cpp device names or a single none entry.");
+            args.AddRange(["--device", string.Join(',', devices)]);
+        }
+        AddChoice("--split-mode", execution.SplitMode, "none", "layer", "row", "tensor");
+        if (execution.TensorSplit is string tensorSplit)
+        {
+            var components = tensorSplit.Split(',');
+            var weights = components.Select(value => double.TryParse(value, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out double n) ? n : double.NaN).ToArray();
+            if (weights.Any(n => !double.IsFinite(n) || n < 0) || weights.All(n => n == 0))
+                throw new InvalidOperationException("imatrix.execution.tensor_split requires comma-separated nonnegative weights with a positive total.");
+            args.AddRange(["--tensor-split", tensorSplit]);
+        }
+        if (execution.CpuMoe == true) args.Add("--cpu-moe");
+        else if (execution.CpuMoe == false) environment["LLAMA_ARG_CPU_MOE"] = "0";
+        string? loadMode = execution.LoadMode ?? (constrained ? "dio" : null);
+        AddChoice("--load-mode", loadMode, "auto", "none", "mmap", "mlock", "mmap+mlock", "dio");
+        AddChoice("--lazy-mode", execution.LazyMode, "auto", "on", "off");
+        if (execution.NoHost ?? constrained) args.Add("--no-host");
+        else if (execution.NoHost == false) environment["LLAMA_ARG_NO_HOST"] = "0";
+        if (execution.NoPinnedHostMemory ?? constrained) environment["GGML_CUDA_NO_PINNED"] = "1";
+        else if (execution.NoPinnedHostMemory == false) environment["GGML_CUDA_NO_PINNED"] = "0";
+        AddChoice("--fit", execution.Fit ?? (checkpoint?.Resume == true ? "off" : null), "on", "off");
+        AddNumber("--fit-target", execution.FitTargetMib, 0);
+        AddNumber("--moe-cache-mib", execution.MoeCacheMib, 0);
+
+        if ((execution.PacedReadLibrary == null) != (execution.PacedReadMib == null) || execution.PacedReadMib is <= 0)
+            throw new InvalidOperationException("Imatrix pacing requires paced_read_library and a positive paced_read_mib.");
+        string? pacingPath = execution.PacedReadLibrary == null ? null : Path.GetFullPath(execution.PacedReadLibrary);
+        if (pacingPath != null && (!OperatingSystem.IsLinux() || loadMode != "dio" || !File.Exists(pacingPath)))
+            throw new InvalidOperationException("Imatrix pacing requires Linux, --load-mode dio, and an existing interposer library.");
+        if (pacingPath != null && pacingPath.Any(c => char.IsWhiteSpace(c) || c == ':'))
+            throw new InvalidOperationException("The imatrix pacing library path cannot contain separators recognized by LD_PRELOAD.");
+
+        int hours = execution.MaxRuntimeHours ?? 168;
+        if (hours <= 0) throw new InvalidOperationException("imatrix.execution.max_runtime_hours must be positive.");
+        return new(args.ToArray(), environment, pacingPath, execution.PacedReadMib, TimeSpan.FromHours(hours), true);
+    }
+
+    internal static (string? Path, int Chunks) FindLatestCheckpoint(string outputPath)
+    {
+        string pattern = Path.GetFileName(outputPath) + ".at_";
+        return Directory.EnumerateFiles(Path.GetDirectoryName(outputPath)!, pattern + "*")
+            .Select(path => (Path: path, Chunks: int.TryParse(Path.GetFileName(path).AsSpan(pattern.Length),
+                NumberStyles.None, CultureInfo.InvariantCulture, out int chunks) ? chunks : 0))
+            .Where(entry => entry.Chunks > 0)
+            .OrderByDescending(entry => entry.Chunks)
+            .FirstOrDefault();
+    }
+
+    internal static void ValidateCheckpointCoverage(GgufTensorReadResult metadata, string identityHash, int? expectedChunks = null)
+    {
+        if (metadata.ImatrixCheckpointIdentity != identityHash || metadata.ImatrixChunkCount is not > 0 ||
+            (expectedChunks != null && metadata.ImatrixChunkCount != expectedChunks) || metadata.ImatrixChunkSize is not > 0)
+            throw new InvalidDataException("Imatrix checkpoint identity or complete chunk coverage is invalid.");
+    }
+
+    private static async Task<ImatrixCheckpointSnapshot?> ReadLatestSnapshotAsync(string outputPath, string identityHash, CancellationToken ct)
+    {
+        var latest = FindLatestCheckpoint(outputPath);
+        if (latest.Path == null) return null;
+
+        var reader = new GgufMetadataReader(new PythonManager(Cache.MagicQuantDirectory!));
+        var metadata = await reader.ReadAsync(latest.Path, Path.GetDirectoryName(outputPath)!, ct);
+        ValidateCheckpointCoverage(metadata, identityHash, latest.Chunks);
+        return new(latest.Path, latest.Chunks, metadata.ImatrixChunkSize!.Value, await ComputeSha256Async(latest.Path, ct));
+    }
+
+    private static async Task WriteAtomicTextAsync(string destination, string contents, CancellationToken ct)
+    {
+        string staging = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await using (var stream = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                await stream.WriteAsync(Encoding.UTF8.GetBytes(contents), ct);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(staging, destination);
+        }
+        finally
+        {
+            File.Delete(staging);
+        }
+    }
+
+    private static void SyncPublishedCheckpointDirectory(string directory)
+    {
+        // Checkpoint mode is Linux-only. Sync the final artifact and receipt
+        // directory entries before reclaiming their recovery snapshots.
+        int fd = OpenDirectoryForSync(directory, 0);
+        if (fd < 0)
+            throw new IOException($"Could not open the imatrix publication directory for sync (errno {Marshal.GetLastPInvokeError()}).");
+        try
+        {
+            if (SyncDirectoryHandle(fd) != 0)
+                throw new IOException($"Could not sync the imatrix publication directory (errno {Marshal.GetLastPInvokeError()}).");
+        }
+        finally { CloseDirectoryHandle(fd); }
+    }
+
+    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern int OpenDirectoryForSync([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
+
+    [DllImport("libc", EntryPoint = "fsync", SetLastError = true)]
+    private static extern int SyncDirectoryHandle(int fd);
+
+    [DllImport("libc", EntryPoint = "close")]
+    private static extern int CloseDirectoryHandle(int fd);
+
+    private static void CleanupPublishedCheckpoint(string imatrixDirectory)
+    {
+        string checkpointDirectory = Path.Combine(imatrixDirectory, "calibration-checkpoint");
+        try
+        {
+            foreach (string snapshot in Directory.EnumerateFiles(checkpointDirectory, "worker.gguf.at_*"))
+                File.Delete(snapshot);
+            foreach (string partial in Directory.EnumerateFiles(checkpointDirectory, "worker.gguf.partial.*"))
+                File.Delete(partial);
+            File.Delete(Path.Combine(checkpointDirectory, "identity.json"));
+        }
+        catch (IOException ex)
+        {
+            AnsiConsole.MarkupLine($"[yellow]Imatrix: could not remove completed checkpoint files:[/] {Markup.Escape(ex.Message)}");
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            AnsiConsole.MarkupLine($"[yellow]Imatrix: could not remove completed checkpoint files:[/] {Markup.Escape(ex.Message)}");
+        }
+    }
+
+    private static async Task<ImatrixBuildProvenance?> BuildImatrixFromDatasetTextAsync(string datasetPath, string datPath,
+        string buildLogPath, ImatrixExecutionOptions options, RuntimeImatrixCheckpointConfig? checkpoint, CancellationToken ct)
     {
         AnsiConsole.MarkupLine(
             $"[grey]Imatrix: invoking llama-imatrix build from dataset:[/] [cyan]{Markup.Escape(datasetPath)}[/]");
@@ -475,111 +766,236 @@ with open(args.out, 'w', encoding='utf-8') as f:
 
         string modelName = new DirectoryInfo(Cache.ModelDirectory!).Name;
         string torchType = (Cache.TorchType ?? Cache.MainTorchType.BF16).ToString();
-        string baseModelPath = Path.Combine(Cache.ModelMagicQuantDirectory!, "GGUF", $"{modelName}-{torchType}.gguf");
+        string baseModelPath = Config.Current.Source.GgufPath ??
+            Path.Combine(Cache.ModelMagicQuantDirectory!, "GGUF", $"{modelName}-{torchType}.gguf");
 
         if (!File.Exists(baseModelPath))
             throw new InvalidOperationException($"Base model GGUF is required before dataset-based imatrix build. Missing: {baseModelPath}");
 
-        var psi = new System.Diagnostics.ProcessStartInfo
+        var psi = new ProcessStartInfo
         {
             FileName = imatrixBin,
-            Arguments =
-                $"-m \"{baseModelPath}\" " +
-                $"-f \"{datasetPath}\" " +
-                $"-o \"{datPath}\" " +
-                $"-fa off",
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false
         };
-
         psi.Environment["GGML_CUDA_DISABLE_GRAPHS"] = "1";
+        psi.Environment.Remove(CheckpointIntervalVariable);
+        psi.Environment.Remove(CheckpointIdentityVariable);
+        psi.Environment.Remove(CheckpointKeepVariable);
+        foreach (var (name, value) in options.Environment) psi.Environment[name] = value;
+        string? pacingHash = null;
+        if (options.PacedReadLibrary != null)
+        {
+            psi.Environment.TryGetValue("LD_PRELOAD", out string? previousPreload);
+            psi.Environment["LD_PRELOAD"] = string.IsNullOrWhiteSpace(previousPreload)
+                ? options.PacedReadLibrary : options.PacedReadLibrary + ":" + previousPreload;
+            psi.Environment["MQ_PACED_READ_FILE"] = Path.GetFullPath(baseModelPath);
+            psi.Environment["MQ_PACED_READ_MIB"] = options.PacedReadMib!.Value.ToString(CultureInfo.InvariantCulture);
+            pacingHash = await ComputeSha256Async(options.PacedReadLibrary, ct);
+        }
 
-        string launchedCommand = $"\"{imatrixBin}\" {psi.Arguments}";
+        string[] commonArguments = ["-m", baseModelPath, "-f", datasetPath, "-fa", "off", .. options.Arguments];
+        string? receiptJson = null;
+        JsonElement? runtimeReceipt = null;
+        string? modelHash = null;
+        string? corpusHash = null;
+        string? binaryHash = null;
+        string? hardwareHash = null;
+        Dictionary<string, string> dependencyHashes = new(StringComparer.Ordinal);
+        var environmentHashes = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (options.RecordProvenance)
+        {
+            string? receiptPath = Cache.LlamaRoot is string llamaRoot ? Path.Combine(llamaRoot, LlamaRuntimeManifest.ReceiptName) : null;
+            if (receiptPath != null && File.Exists(receiptPath))
+            {
+                receiptJson = await File.ReadAllTextAsync(receiptPath, ct);
+                runtimeReceipt = JsonSerializer.Deserialize<JsonElement>(receiptJson);
+            }
+            binaryHash = await ComputeSha256Async(imatrixBin, ct);
+            if (checkpoint != null)
+            {
+                var managed = LlamaRuntimeManifest.Read();
+                var receipt = receiptJson == null ? null :
+                    JsonSerializer.Deserialize<LlamaRuntimeReceipt>(receiptJson, LlamaRuntimeManifest.JsonOptions);
+                if (receipt == null || receipt.Mode != LlamaRuntimeManifest.Managed || receipt.Revision != managed.Revision ||
+                    receipt.PatchSha256 != managed.PatchSha256 || receipt.BinarySha256 == null ||
+                    !receipt.BinarySha256.TryGetValue(binaryName, out var binary) || binary != binaryHash)
+                    throw new InvalidOperationException("Imatrix checkpointing requires a matching managed llama.cpp runtime receipt.");
+            }
+            dependencyHashes = await ReadRuntimeDependencyHashesAsync(llamaBin, ct);
+            modelHash = await ComputeModelSha256Async(baseModelPath, ct);
+            corpusHash = await ComputeSha256Async(datasetPath, ct);
+            hardwareHash = HashText(JsonSerializer.Serialize(new
+            {
+                RuntimeInformation.OSDescription,
+                Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
+                Hardware = Cache.SysInfo
+            }));
+            foreach (var (name, value) in psi.Environment.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            {
+                if (value != null && (name.StartsWith("LLAMA_ARG_", StringComparison.Ordinal) ||
+                    name.StartsWith("GGML_", StringComparison.Ordinal) || name.StartsWith("MQ_PACED_", StringComparison.Ordinal) ||
+                    name.StartsWith("HSA_", StringComparison.Ordinal) || name.StartsWith("OMP_", StringComparison.Ordinal) ||
+                    name is "LD_PRELOAD" or "LD_LIBRARY_PATH" or "HIP_VISIBLE_DEVICES" or "ROCR_VISIBLE_DEVICES" or
+                        "CUDA_VISIBLE_DEVICES" or "GPU_DEVICE_ORDINAL" or "ZE_AFFINITY_MASK" or "ONEAPI_DEVICE_SELECTOR"))
+                    environmentHashes[name] = HashText(value);
+            }
+        }
+
+        string workerOutput = datPath;
+        ImatrixCheckpointSnapshot? resumed = null;
+        string? checkpointDirectory = null;
+        string? checkpointIdentityHash = null;
+        if (checkpoint != null)
+        {
+            checkpointDirectory = Path.Combine(Path.GetDirectoryName(datPath)!, "calibration-checkpoint");
+            Directory.CreateDirectory(checkpointDirectory);
+        }
+        if (checkpointDirectory != null)
+        {
+            var identity = new ImatrixCheckpointIdentity(modelHash!, corpusHash!, binaryHash!, HashText(receiptJson!), dependencyHashes, commonArguments,
+                environmentHashes, hardwareHash!, pacingHash, checkpoint!.IntervalChunks);
+            string expected = JsonSerializer.Serialize(identity);
+            checkpointIdentityHash = HashText(expected);
+            string identityPath = Path.Combine(checkpointDirectory, "identity.json");
+            workerOutput = Path.GetFullPath(Path.Combine(checkpointDirectory, "worker.gguf"));
+            bool hasSnapshot = FindLatestCheckpoint(workerOutput).Path != null;
+            string? previousIdentity = File.Exists(identityPath) ? await File.ReadAllTextAsync(identityPath, ct) : null;
+            if (hasSnapshot && previousIdentity != expected)
+                throw new InvalidDataException("Imatrix checkpoint is incompatible with this model, corpus, runtime or execution profile. Keep it separately before starting a new calibration.");
+            if (hasSnapshot && !checkpoint.Resume)
+                throw new InvalidOperationException("An imatrix checkpoint exists and resume is disabled. Move the checkpoint directory before starting a new calibration.");
+            resumed = await ReadLatestSnapshotAsync(workerOutput, checkpointIdentityHash, ct);
+            if (resumed == null && previousIdentity != null && previousIdentity != expected)
+                File.Delete(identityPath);
+            if (!File.Exists(identityPath)) await WriteAtomicTextAsync(identityPath, expected, ct);
+
+            File.Delete(workerOutput);
+            psi.Environment[CheckpointIntervalVariable] = checkpoint.IntervalChunks.ToString(CultureInfo.InvariantCulture);
+            psi.Environment[CheckpointIdentityVariable] = checkpointIdentityHash;
+            psi.Environment[CheckpointKeepVariable] = RetainedCheckpoints.ToString(CultureInfo.InvariantCulture);
+        }
+        foreach (var arg in commonArguments) psi.ArgumentList.Add(arg);
+        psi.ArgumentList.Add("-o");
+        psi.ArgumentList.Add(workerOutput);
+        if (resumed != null)
+        {
+            psi.ArgumentList.Add("--in-file");
+            psi.ArgumentList.Add(resumed.Path);
+            psi.ArgumentList.Add("--chunk");
+            psi.ArgumentList.Add(resumed.CompletedChunks.ToString(CultureInfo.InvariantCulture));
+        }
+
+        string launchedCommand = string.Join(' ', new[] { imatrixBin }.Concat(psi.ArgumentList).Select(arg => JsonSerializer.Serialize(arg)));
 
         AnsiConsole.MarkupLine($"[grey]Imatrix: launching command:[/] [cyan]{Markup.Escape(launchedCommand)}[/]");
-
-        using var p = System.Diagnostics.Process.Start(psi)
-                      ?? throw new InvalidOperationException("Failed to start llama-imatrix process.");
 
         await using var buildLog = new StreamWriter(buildLogPath, append: true, Encoding.UTF8);
         await buildLog.WriteLineAsync($"[{DateTime.UtcNow:O}] Launch: {launchedCommand}");
         await buildLog.FlushAsync();
 
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start llama-imatrix process.");
+
         using var writeLock = new SemaphoreSlim(1, 1);
         var startedUtc = DateTime.UtcNow;
-        var maxRuntime = TimeSpan.FromHours(168);
+        var maxRuntime = options.MaximumRuntime;
         int outputLineCount = 0;
         bool datDetected = false;
         long lastDatSize = -1;
 
         Task stdoutTask = PumpProcessStreamAsync(p.StandardOutput, "stdout", buildLog, writeLock, line =>
         {
-            outputLineCount++;
+            Interlocked.Increment(ref outputLineCount);
             if (Cache.VerboseProcessOutput)
                 AnsiConsole.MarkupLine($"[grey]llama-imatrix stdout:[/] {Markup.Escape(line)}");
         }, ct);
 
         Task stderrTask = PumpProcessStreamAsync(p.StandardError, "stderr", buildLog, writeLock, line =>
         {
-            outputLineCount++;
+            Interlocked.Increment(ref outputLineCount);
             if (Cache.VerboseProcessOutput)
                 AnsiConsole.MarkupLine($"[grey]llama-imatrix stderr:[/] {Markup.Escape(line)}");
         }, ct);
 
-        while (!p.HasExited)
+        try
         {
-            await Task.Delay(TimeSpan.FromSeconds(30), ct);
-            var elapsed = DateTime.UtcNow - startedUtc;
-            bool datExists = File.Exists(datPath);
-            string datSizeText = "n/a";
-            if (datExists)
+            Task exitWait = p.WaitForExitAsync(ct);
+            while (await Task.WhenAny(exitWait, Task.Delay(TimeSpan.FromSeconds(30), ct)) != exitWait)
             {
-                long datSize = new FileInfo(datPath).Length;
-                datSizeText = FormatBytes(datSize);
-
-                if (!datDetected)
+                ct.ThrowIfCancellationRequested();
+                var elapsed = DateTime.UtcNow - startedUtc;
+                bool datExists = File.Exists(workerOutput);
+                string datSizeText = "n/a";
+                if (datExists)
                 {
-                    datDetected = true;
-                    lastDatSize = datSize;
-                    AnsiConsole.MarkupLine($"[green]Imatrix: output file detected:[/] [cyan]{Markup.Escape(datPath)}[/]");
-                    AnsiConsole.MarkupLine($"[green]Imatrix: output file size now[/] [cyan]{Markup.Escape(datSizeText)}[/]");
+                    long datSize = new FileInfo(workerOutput).Length;
+                    datSizeText = FormatBytes(datSize);
+                    if (!datDetected)
+                    {
+                        datDetected = true;
+                        AnsiConsole.MarkupLine($"[green]Imatrix: output file detected:[/] [cyan]{Markup.Escape(workerOutput)}[/]");
+                    }
+                    if (datSize != lastDatSize)
+                    {
+                        lastDatSize = datSize;
+                        AnsiConsole.MarkupLine($"[green]Imatrix: output file size now[/] [cyan]{Markup.Escape(datSizeText)}[/]");
+                    }
                 }
-                else if (datSize != lastDatSize)
+                string corpusSizeText = File.Exists(datasetPath) ? FormatBytes(new FileInfo(datasetPath).Length) : "n/a";
+                if (elapsed > maxRuntime)
                 {
-                    lastDatSize = datSize;
-                    AnsiConsole.MarkupLine($"[grey]Imatrix: output file size now[/] [cyan]{Markup.Escape(datSizeText)}[/]");
+                    await buildLog.WriteLineAsync($"[{DateTime.UtcNow:O}] Timeout after {elapsed}. Killing llama-imatrix.");
+                    throw new TimeoutException(
+                        $"llama-imatrix exceeded safeguard runtime of {maxRuntime}. Process was terminated. See imatrix.build.log.");
                 }
+                AnsiConsole.MarkupLine(
+                    $"[grey]Imatrix: llama-imatrix still running... elapsed[/] [cyan]{elapsed:hh\\:mm\\:ss}[/]" +
+                    $"[grey], output lines[/] [cyan]{Volatile.Read(ref outputLineCount)}[/]" +
+                    $"[grey], dat_exists[/] [cyan]{datExists}[/]" +
+                    $"[grey], dat_size[/] [cyan]{Markup.Escape(datSizeText)}[/]" +
+                    $"[grey], corpus_size[/] [cyan]{Markup.Escape(corpusSizeText)}[/]" +
+                    $"[grey], log[/] [cyan]{Markup.Escape(buildLogPath)}[/]");
             }
-
-            string corpusSizeText = File.Exists(datasetPath) ? FormatBytes(new FileInfo(datasetPath).Length) : "n/a";
-
-            if (elapsed > maxRuntime)
-            {
-                await buildLog.WriteLineAsync($"[{DateTime.UtcNow:O}] Timeout after {elapsed}. Killing llama-imatrix.");
-                await buildLog.FlushAsync();
-                p.Kill(entireProcessTree: true);
-                throw new TimeoutException(
-                    $"llama-imatrix exceeded safeguard runtime of {maxRuntime}. Process was terminated. See imatrix.build.log.");
-            }
-
-            AnsiConsole.MarkupLine(
-                $"[grey]Imatrix: llama-imatrix still running... elapsed[/] [cyan]{elapsed:hh\\:mm\\:ss}[/]" +
-                $"[grey], output lines[/] [cyan]{outputLineCount}[/]" +
-                $"[grey], dat_exists[/] [cyan]{datExists}[/]" +
-                $"[grey], dat_size[/] [cyan]{Markup.Escape(datSizeText)}[/]" +
-                $"[grey], corpus_size[/] [cyan]{Markup.Escape(corpusSizeText)}[/]" +
-                $"[grey], log[/] [cyan]{Markup.Escape(buildLogPath)}[/]");
+            await exitWait;
         }
-
-        await Task.WhenAll(stdoutTask, stderrTask);
-        await p.WaitForExitAsync(ct);
-        await buildLog.FlushAsync();
+        finally
+        {
+            try
+            {
+                if (!p.HasExited) p.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException) when (p.HasExited) { }
+            await p.WaitForExitAsync();
+            try { await Task.WhenAll(stdoutTask, stderrTask); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+            await buildLog.FlushAsync();
+        }
 
         if (p.ExitCode != 0)
             throw new InvalidOperationException("llama-imatrix failed. See imatrix.build.log.");
 
+        ImatrixCheckpointSnapshot? lastSaved = null;
+        if (checkpointDirectory != null)
+        {
+            var reader = new GgufMetadataReader(new PythonManager(Cache.MagicQuantDirectory!));
+            var metadata = await reader.ReadAsync(workerOutput, checkpointDirectory, ct);
+            ValidateCheckpointCoverage(metadata, checkpointIdentityHash!);
+            if (resumed != null && (metadata.ImatrixChunkCount < resumed.CompletedChunks || metadata.ImatrixChunkSize != resumed.ChunkSize))
+                throw new InvalidDataException("The completed imatrix lacks valid cumulative chunk coverage.");
+            lastSaved = await ReadLatestSnapshotAsync(workerOutput, checkpointIdentityHash!, ct);
+            if (lastSaved != null && (metadata.ImatrixChunkCount < lastSaved.CompletedChunks || metadata.ImatrixChunkSize != lastSaved.ChunkSize))
+                throw new InvalidDataException("The completed imatrix has less coverage than its latest checkpoint.");
+            ct.ThrowIfCancellationRequested();
+            File.Move(workerOutput, datPath, overwrite: true);
+        }
+
         AnsiConsole.MarkupLine($"[green]Imatrix: llama-imatrix completed successfully.[/] [grey]exit={p.ExitCode}[/]");
+        return options.RecordProvenance
+            ? new(modelHash!, corpusHash!, binaryHash!, runtimeReceipt, dependencyHashes, psi.ArgumentList.ToArray(), environmentHashes,
+                hardwareHash!, pacingHash, checkpoint?.IntervalChunks, checkpointIdentityHash,
+                resumed?.CompletedChunks, resumed?.Sha256, lastSaved?.CompletedChunks, lastSaved?.Sha256)
+            : null;
     }
 
     private static async Task<LocalDatasetExportSummary> ExportLocalDatasetToCorpusAsync(

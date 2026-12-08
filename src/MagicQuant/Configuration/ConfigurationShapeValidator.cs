@@ -13,6 +13,10 @@ public static class ConfigurationShapeValidator
         ValidateObject(config, "");
         if (config.CandidateSelection.InteriorNearMissTolerance < 0d)
             throw new InvalidOperationException("Configuration 'candidate_selection.interior_near_miss_tolerance' must be nonnegative.");
+        if (config.Hardware.BenchmarkLazyMode is not (null or "on" or "off" or "auto"))
+            throw new InvalidOperationException("Configuration 'hardware.benchmark_lazy_mode' must be on, off, or auto.");
+        if (config.Hardware.BenchmarkMaxOffloadLayers is <= 0)
+            throw new InvalidOperationException("Configuration 'hardware.benchmark_max_offload_layers' must be positive.");
         if (config.Hardware.BenchmarkGpuIndex < 0)
             throw new InvalidOperationException("Configuration 'hardware.benchmark_gpu_index' must be nonnegative.");
     }

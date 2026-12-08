@@ -6,6 +6,90 @@ namespace MagicQuant.Tests;
 public sealed class BenchmarkContractTests
 {
     [Fact]
+    public async Task Direct_digest_checks_full_length_and_handles_unaligned_eof()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            string path = Path.Combine(directory.FullName, "model.gguf");
+            byte[] bytes = new byte[2 * 1024 * 1024 + 13];
+            new Random(24).NextBytes(bytes);
+            await File.WriteAllBytesAsync(path, bytes);
+            Assert.Equal(System.Security.Cryptography.SHA256.HashData(bytes),
+                await BenchmarkEvidenceService.HashDirectAsync(path, bytes.Length, 1024, default));
+            await Assert.ThrowsAsync<IOException>(() =>
+                BenchmarkEvidenceService.HashDirectAsync(path, bytes.Length + 1, 1024, default));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task Retained_authoritative_digest_rejects_same_size_change_with_restored_mtime()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            string source = Path.Combine(directory.FullName, "model.gguf");
+            string receipt = Path.Combine(directory.FullName, "source-digest.json");
+            await File.WriteAllTextAsync(source, "model-first");
+            DateTime originalWriteTime = File.GetLastWriteTimeUtc(source);
+            string first = await BenchmarkEvidenceService.HashAuthoritativeWithReceiptAsync(source, receipt, default);
+            Assert.True(File.Exists(receipt));
+            Assert.Equal(first, await BenchmarkEvidenceService.HashAuthoritativeWithReceiptAsync(source, receipt, default));
+
+            await File.WriteAllTextAsync(source, "model-other");
+            File.SetLastWriteTimeUtc(source, originalWriteTime);
+            string changed = await BenchmarkEvidenceService.HashAuthoritativeWithReceiptAsync(source, receipt, default);
+            Assert.NotEqual(first, changed);
+            Assert.Equal(await BenchmarkEvidenceService.HashFileAsync(source), changed);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Paced_digest_preserves_sha256_across_read_chunks()
+    {
+        byte[] bytes = new byte[2 * 1024 * 1024 + 13];
+        new Random(19).NextBytes(bytes);
+        using var source = new MemoryStream(bytes);
+        byte[] actual = await BenchmarkEvidenceService.HashWithReadLimitAsync(source, 1024, CancellationToken.None);
+        Assert.Equal(System.Security.Cryptography.SHA256.HashData(bytes), actual);
+    }
+
+    [Fact]
+    public void Bounded_perplexity_passes_the_physical_chunk_limit()
+    {
+        var command = BenchmarkCommands.Perplexity("ppl", "model", "corpus", true, 6, "",
+            maximumChunks: 1, contextLength: 256, fixedRoute: true);
+        Assert.Equal(new[] { "-c", "256", "--file", "corpus", "-b", "128", "-ub", "64", "--parallel", "1",
+            "--no-warmup", "-fa", "off", "--verbose", "--chunks", "1" }, command.Arguments.TakeLast(16));
+    }
+
+    [Fact]
+    public void Offload_ceiling_only_reduces_proposals_and_changes_cache_identity()
+    {
+        Assert.Equal(42, BenchmarkService.ApplyOffloadCap(42, null));
+        Assert.Equal(6, BenchmarkService.ApplyOffloadCap(42, 6));
+        Assert.Equal(4, BenchmarkService.ApplyOffloadCap(4, 6));
+        Assert.Equal(0, BenchmarkService.ApplyOffloadCap(0, 6));
+        BenchmarkService.EnsureOffloadRequestWithinCap(6, 6);
+        BenchmarkService.EnsureOffloadRequestWithinCap(7, null);
+        Assert.Throws<InvalidOperationException>(() => BenchmarkService.EnsureOffloadRequestWithinCap(7, 6));
+        Assert.Equal("policy", BenchmarkService.WithOffloadCapIdentity("policy", null));
+        Assert.NotEqual(BenchmarkService.WithOffloadCapIdentity("policy", 6),
+            BenchmarkService.WithOffloadCapIdentity("policy", 12));
+    }
+
+    [Fact]
     public void Cpu_and_gpu_benchmark_arguments_preserve_runtime_policy()
     {
         var cpu = BenchmarkCommands.Bench("bench", "/models/a b.gguf", false, 99, "");
@@ -13,6 +97,18 @@ public sealed class BenchmarkContractTests
         var gpu = BenchmarkCommands.Perplexity("ppl", "model", "corpus", true, 32, " --tensor-split 19,23", "logits", true);
         Assert.Equal(["-m", "model", "-ngl", "32", "--tensor-split", "19,23", "-t", "4", "-c", "2048", "--file", "corpus", "--kl-divergence-base", "logits", "--kl-divergence"], gpu.Arguments);
         Assert.DoesNotContain("--kl-divergence", BenchmarkCommands.Perplexity("ppl", "model", "corpus", false, 32, "", "logits", false).Arguments);
+    }
+
+    [Fact]
+    public void Explicit_lazy_mode_reaches_both_tools_and_has_a_separate_identity()
+    {
+        Assert.Equal(new[] { "--lazy-mode", "on" },
+            BenchmarkCommands.Bench("bench", "model", true, 12, "", lazyMode: "on").Arguments.TakeLast(2));
+        Assert.Equal(new[] { "--lazy-mode", "off" }, BenchmarkCommands.Perplexity(
+            "ppl", "model", "corpus", true, 12, "", lazyMode: "off").Arguments.TakeLast(2));
+        Assert.Equal("hardware", BenchmarkCommands.WithPlacementIdentity("hardware", null));
+        Assert.NotEqual(BenchmarkCommands.WithPlacementIdentity("hardware", "on"),
+            BenchmarkCommands.WithPlacementIdentity("hardware", "off"));
     }
 
     [Theory]
@@ -26,6 +122,13 @@ public sealed class BenchmarkContractTests
             Assert.Equal(ppl, metrics.Ppl);
             Assert.Equal(kld, metrics.Kld);
         });
+    }
+
+    [Fact]
+    public void Parses_matched_reference_perplexity_from_comparison_summary()
+    {
+        WithLog("Mean PPL(Q) : 21.399351 ± 6.056812\nMean PPL(base) : 21.826269 ± 6.195995\nMean KLD: 0.002",
+            path => Assert.Equal(21.826269, BenchmarkLogParser.ParsePerplexity(path, false).ReferencePpl));
     }
 
     [Fact]

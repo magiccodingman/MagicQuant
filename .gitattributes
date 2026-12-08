@@ -1,0 +1,2 @@
+# These exact bytes are verified by the native runtime manifest on every host.
+src/MagicQuant/NativeRuntime/*.patch text eol=lf

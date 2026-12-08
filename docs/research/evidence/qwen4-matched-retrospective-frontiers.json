@@ -1,0 +1,172 @@
+{
+  "scope": "Development replay, same 381 General positions and six GPU 0 layers; total refers to tensor payload, not actual serialized download",
+  "source_receipts": [
+    "qwen4-ple-loader-metadata.json",
+    "qwen4-component-development.json",
+    "qwen4-native-self-six-layers.json",
+    "qwen4-high-fidelity-local-six-layers.json",
+    "qwen4-balanced-absolute-six-layers.json",
+    "qwen4-aggressive-matched-six-layers.json",
+    "qwen4-aggressive-separated-carrier.json"
+  ],
+  "rows": [
+    {
+      "candidate": "BF16/BF16",
+      "trunk": "BF16",
+      "engram": "BF16",
+      "total_tensor_payload_bytes": 112799981056,
+      "engram_payload_bytes": 40960917504,
+      "non_engram_payload_bytes": 71839063552,
+      "offloaded_weight_mib": 7466.44,
+      "mean_absolute_kld": 0,
+      "p95_absolute_kld": 2.4e-05
+    },
+    {
+      "candidate": "BF16/Q8_0",
+      "trunk": "BF16",
+      "engram": "Q8_0",
+      "total_tensor_payload_bytes": 93599550976,
+      "engram_payload_bytes": 21760487424,
+      "non_engram_payload_bytes": 71839063552,
+      "offloaded_weight_mib": 7466.44,
+      "mean_absolute_kld": 0.012039,
+      "p95_absolute_kld": 0.040341
+    },
+    {
+      "candidate": "Q4_K_M/BF16",
+      "trunk": "Q4_K_M",
+      "engram": "BF16",
+      "total_tensor_payload_bytes": 62947787520,
+      "engram_payload_bytes": 40960917504,
+      "non_engram_payload_bytes": 21986870016,
+      "offloaded_weight_mib": 2518.97,
+      "mean_absolute_kld": 0.110492,
+      "p95_absolute_kld": 0.342498
+    },
+    {
+      "candidate": "Q3_K_M/BF16",
+      "trunk": "Q3_K_M",
+      "engram": "BF16",
+      "total_tensor_payload_bytes": 58356890880,
+      "engram_payload_bytes": 40960917504,
+      "non_engram_payload_bytes": 17395973376,
+      "offloaded_weight_mib": 1950.73,
+      "mean_absolute_kld": 2.035417,
+      "p95_absolute_kld": 5.042846
+    },
+    {
+      "candidate": "Q4_K_M/Q8_0",
+      "trunk": "Q4_K_M",
+      "engram": "Q8_0",
+      "total_tensor_payload_bytes": 43747357440,
+      "engram_payload_bytes": 21760487424,
+      "non_engram_payload_bytes": 21986870016,
+      "offloaded_weight_mib": 2518.97,
+      "mean_absolute_kld": 0.10144,
+      "p95_absolute_kld": 0.330245
+    },
+    {
+      "candidate": "Q3_K_M/Q8_0",
+      "trunk": "Q3_K_M",
+      "engram": "Q8_0",
+      "total_tensor_payload_bytes": 39156460800,
+      "engram_payload_bytes": 21760487424,
+      "non_engram_payload_bytes": 17395973376,
+      "offloaded_weight_mib": 1950.73,
+      "mean_absolute_kld": 2.033921,
+      "p95_absolute_kld": 5.336718
+    }
+  ],
+  "fixed_component_frontiers": {
+    "BF16": {
+      "total_tensor_payload_bytes": [
+        "BF16/BF16",
+        "Q4_K_M/BF16",
+        "Q3_K_M/BF16"
+      ],
+      "non_engram_payload_bytes": [
+        "BF16/BF16",
+        "Q4_K_M/BF16",
+        "Q3_K_M/BF16"
+      ],
+      "offloaded_weight_mib": [
+        "BF16/BF16",
+        "Q4_K_M/BF16",
+        "Q3_K_M/BF16"
+      ],
+      "engram_payload_bytes": [
+        "BF16/BF16"
+      ],
+      "non_engram_with_mean_and_tail": [
+        "BF16/BF16",
+        "Q4_K_M/BF16",
+        "Q3_K_M/BF16"
+      ]
+    },
+    "Q8_0": {
+      "total_tensor_payload_bytes": [
+        "BF16/Q8_0",
+        "Q4_K_M/Q8_0",
+        "Q3_K_M/Q8_0"
+      ],
+      "non_engram_payload_bytes": [
+        "BF16/Q8_0",
+        "Q4_K_M/Q8_0",
+        "Q3_K_M/Q8_0"
+      ],
+      "offloaded_weight_mib": [
+        "BF16/Q8_0",
+        "Q4_K_M/Q8_0",
+        "Q3_K_M/Q8_0"
+      ],
+      "engram_payload_bytes": [
+        "BF16/Q8_0"
+      ],
+      "non_engram_with_mean_and_tail": [
+        "BF16/Q8_0",
+        "Q4_K_M/Q8_0",
+        "Q3_K_M/Q8_0"
+      ]
+    }
+  },
+  "exploratory_uncontrolled_union": {
+    "total_tensor_payload_bytes": [
+      "BF16/BF16",
+      "BF16/Q8_0",
+      "Q4_K_M/Q8_0",
+      "Q3_K_M/Q8_0"
+    ],
+    "non_engram_payload_bytes": [
+      "BF16/BF16",
+      "Q4_K_M/Q8_0",
+      "Q3_K_M/Q8_0"
+    ],
+    "offloaded_weight_mib": [
+      "BF16/BF16",
+      "Q4_K_M/Q8_0",
+      "Q3_K_M/Q8_0"
+    ],
+    "engram_payload_bytes": [
+      "BF16/BF16",
+      "BF16/Q8_0"
+    ],
+    "non_engram_with_mean_and_tail": [
+      "BF16/BF16",
+      "Q3_K_M/BF16",
+      "Q4_K_M/Q8_0",
+      "Q3_K_M/Q8_0"
+    ]
+  },
+  "q4_to_q3_relative_savings": {
+    "BF16": {
+      "total_tensor_payload_bytes": 0.07293181890692128,
+      "non_engram_payload_bytes": 0.20880173652089506,
+      "offloaded_weight_mib": 0.2255842665851518
+    },
+    "Q8_0": {
+      "total_tensor_payload_bytes": 0.10494111893035979,
+      "non_engram_payload_bytes": 0.20880173652089506,
+      "offloaded_weight_mib": 0.2255842665851518
+    }
+  }
+}

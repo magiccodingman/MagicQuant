@@ -1,0 +1,96 @@
+{
+  "implementation": "aaa6229",
+  "completed_copy": false,
+  "physical_gpu_requests": 0,
+  "retained_checkpoint_bytes": 0,
+  "copy_exit_code": 75,
+  "ledger_sha256": "58bcfe89c5ccd96e2a15ae5dd9973b2c76cb1c17342c609936f6c64a9a43fd79",
+  "start": {
+    "time": "2026-12-05T03:43:30.567444+00:00",
+    "event": "started",
+    "pid": 2890882,
+    "disk_free_gib": {
+      "/mnt/world7": 648.3,
+      "/": 129.5
+    },
+    "available_ram_mib": 65418,
+    "free_swap_mib": 43662,
+    "swapout_pages": 123589472,
+    "memory_full_avg10": 0.01,
+    "io_full_avg10": 2.76,
+    "free_vram_mib": {
+      "0000:03:00.0": 26457,
+      "0000:18:00.0": 11600
+    },
+    "scope_memory": {
+      "io_full_avg10": 0.0,
+      "io_by_live_process": {
+        "2890881:68867589": {
+          "read_bytes": 36864,
+          "write_bytes": 0
+        },
+        "2890882:68867595": {
+          "read_bytes": 4096,
+          "write_bytes": 0
+        }
+      },
+      "memory_current_bytes": 9506816,
+      "swap_current_bytes": 0,
+      "memory_full_avg10": 0.0,
+      "memory_events": {
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0
+      }
+    }
+  },
+  "stop": {
+    "time": "2026-12-05T03:43:57.578912+00:00",
+    "event": "stopping",
+    "reason": "source staging pressure stop",
+    "disk_free_gib": {
+      "/mnt/world7": 648.3,
+      "/": 129.49
+    },
+    "available_ram_mib": 65421,
+    "free_swap_mib": 43683,
+    "swapout_pages": 123589472,
+    "memory_full_avg10": 0.0,
+    "io_full_avg10": 5.28,
+    "free_vram_mib": {
+      "0000:03:00.0": 26416,
+      "0000:18:00.0": 11598
+    },
+    "scope_memory": {
+      "io_full_avg10": 0.0,
+      "io_by_live_process": {
+        "2890881:68867589": {
+          "read_bytes": 36864,
+          "write_bytes": 12288
+        },
+        "2890882:68867595": {
+          "read_bytes": 4096,
+          "write_bytes": 0
+        },
+        "2890883:68867595": {
+          "read_bytes": 147456,
+          "write_bytes": 4096
+        },
+        "2890896:68867600": {
+          "read_bytes": 1048576,
+          "write_bytes": 0
+        }
+      },
+      "memory_current_bytes": 18386944,
+      "swap_current_bytes": 0,
+      "memory_full_avg10": 0.0,
+      "memory_events": {
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0
+      }
+    }
+  }
+}

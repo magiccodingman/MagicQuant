@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "scope": "Existing six-layer GPU 0 General comparisons. Log digests checked against retained evidence. No newly measured inference.",
+  "records": [
+    {
+      "log": "heldout-contexts/native-six-self.log",
+      "log_sha256": "74767696b7f0a29473f57f683b7dc437bbdcc3d76e8e0c4455a235e3c7d03bcd",
+      "prior_receipts": [
+        "qwen4-matched-runtime-observations.json",
+        "qwen4-native-self-six-layers.json"
+      ],
+      "reference_kind": "native BF16",
+      "candidate_ppl": 15.214091,
+      "reference_ppl": 15.214066,
+      "reference_relative_ppl_delta_percent": 0.00016432162184029935,
+      "mean_kld": -0.0
+    },
+    {
+      "log": "heldout-contexts/high-six-q8.log",
+      "log_sha256": "f4acb7d8301520e855929c4607294090fcb1553d0a6ee8417ee589f3b7d6699e",
+      "prior_receipts": [
+        "qwen4-high-fidelity-local-six-layers.json",
+        "qwen4-matched-runtime-observations.json"
+      ],
+      "reference_kind": "native BF16",
+      "candidate_ppl": 15.227148,
+      "reference_ppl": 15.214066,
+      "reference_relative_ppl_delta_percent": 0.08598621827984003,
+      "mean_kld": 0.012039
+    },
+    {
+      "log": "heldout-contexts/absolute-six-bf16.log",
+      "log_sha256": "01bb7e7277e392642ed9670ad1e2ce73c17492bb44ea4c10b65f78f08485895b",
+      "prior_receipts": [
+        "qwen4-balanced-absolute-six-layers.json",
+        "qwen4-matched-runtime-observations.json"
+      ],
+      "reference_kind": "native BF16",
+      "candidate_ppl": 14.85402,
+      "reference_ppl": 15.214066,
+      "reference_relative_ppl_delta_percent": -2.3665337063740917,
+      "mean_kld": 0.110492
+    },
+    {
+      "log": "heldout-contexts/absolute-six-q8.log",
+      "log_sha256": "4ac1154ffcada8799c729b93c0389505d2fbbe1369bc5efd9282e980b89aaeea",
+      "prior_receipts": [
+        "qwen4-balanced-absolute-six-layers.json",
+        "qwen4-matched-runtime-observations.json"
+      ],
+      "reference_kind": "native BF16",
+      "candidate_ppl": 14.828499,
+      "reference_ppl": 15.214066,
+      "reference_relative_ppl_delta_percent": -2.5342797908198897,
+      "mean_kld": 0.10144
+    },
+    {
+      "log": "aggressive-q3/absolute-bf16.log",
+      "log_sha256": "7fe2a68688001d165bfc4bfa90711e9dfac55149642dd82945c1d7467483659b",
+      "prior_receipts": [
+        "qwen4-aggressive-matched-six-layers.json",
+        "qwen4-matched-runtime-observations.json"
+      ],
+      "reference_kind": "native BF16",
+      "candidate_ppl": 82.504249,
+      "reference_ppl": 15.214066,
+      "reference_relative_ppl_delta_percent": 442.2892801963656,
+      "mean_kld": 2.035417
+    },
+    {
+      "log": "aggressive-q3/absolute-q8.log",
+      "log_sha256": "d784d17c59f60a98f94bd862b867b5d5fb8cf638d649bd4d268f8461e02d7317",
+      "prior_receipts": [
+        "qwen4-aggressive-matched-six-layers.json",
+        "qwen4-matched-runtime-observations.json"
+      ],
+      "reference_kind": "native BF16",
+      "candidate_ppl": 81.603045,
+      "reference_ppl": 15.214066,
+      "reference_relative_ppl_delta_percent": 436.3657880805827,
+      "mean_kld": 2.033921
+    },
+    {
+      "log": "heldout-contexts/local-six-q8.log",
+      "log_sha256": "e4084aea379e841c74e3a536e5ae421d2b37ffd8d1f80faa80119ec83a0d22e3",
+      "prior_receipts": [
+        "qwen4-balanced-local-six-layers.json"
+      ],
+      "reference_kind": "matched trunk, BF16 Engram",
+      "candidate_ppl": 14.828499,
+      "reference_ppl": 14.85398,
+      "reference_relative_ppl_delta_percent": -0.17154324968795703,
+      "mean_kld": 0.018709
+    },
+    {
+      "log": "aggressive-q3/local-q8.log",
+      "log_sha256": "9c86227f2fb2e126ec8ed91a077b6e3429522a8eadf419aeac23102a17921472",
+      "prior_receipts": [
+        "qwen4-aggressive-matched-six-layers.json"
+      ],
+      "reference_kind": "matched trunk, BF16 Engram",
+      "candidate_ppl": 81.603045,
+      "reference_ppl": 80.775528,
+      "reference_relative_ppl_delta_percent": 1.0244649839986195,
+      "mean_kld": 0.069768
+    }
+  ]
+}

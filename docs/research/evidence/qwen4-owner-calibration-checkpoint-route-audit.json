@@ -1,0 +1,16 @@
+{
+  "owner_dataset": "imatrix-general-v1-1_5m.jsonl",
+  "dataset_sha256": "c25eebcd8ad064d8f89b4cb180f01e532d4151864851479549bda19dfed2ec53",
+  "structured_input_rows": 1344,
+  "exported_text_blocks": 1344,
+  "independent_export_matches_checkpoint_corpus": true,
+  "corpus_sha256": "3986e973894fe0a3ee2a4d0d3b511468a965912b067563f866666f41470334c8",
+  "checkpoint_sha256": "12bc76704fb8aaa104a36c5ae48b0b8f283a7371f4b2abb42eeaf35924820bd2",
+  "completed_chunks": 898,
+  "total_chunks": 2936,
+  "legacy_launcher_physical_gpu_index": 1,
+  "legacy_launcher_offload_layers": 12,
+  "authorized_physical_gpu_index": 0,
+  "gpu0_calibration_continuation_qualified": false,
+  "new_calibration_requests": 0
+}

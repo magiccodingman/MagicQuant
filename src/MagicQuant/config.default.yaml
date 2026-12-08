@@ -30,6 +30,11 @@ paths:
   model_dir:
 
   # Optional if MagicQuant auto-discovers or bootstraps llama.cpp.
+  # Managed installation defaults to a pinned revision with durable-imatrix support.
+  # Other managed modes: pinned-vanilla, latest-vanilla. Keep blank for managed.
+  # Do not combine with custom llama_root / llama_bin / convert_script paths.
+  llama_runtime:
+
   llama_root:
   llama_bin:
   convert_script:
@@ -50,12 +55,16 @@ discovery:
   anchor_baseline:
   # Optional ceiling for other candidate recipes. The anchor itself stays eligible.
   candidate_max_bit_range:
+  exclude_exact_source_component: false
+  maximum_physical_quantizations:
 
 source:
   # Optional prepared GGUF used for construction and evaluation.
   gguf_path:
   # Match encoded GGUF types. Matched payloads and companion scales are immutable.
   freeze_formats: []
+  freeze_tensor_names: []
+  expected_frozen_tensor_types: {}
 
 flags:
   # Whether MagicQuant should use an imatrix when supported and configured.
@@ -144,6 +153,11 @@ hardware:
   # device visibility in the launch environment for calibration and tools too.
   benchmark_gpu_index:
 
+  # Optional llama.cpp lazy placement request for benchmarks and GPU probes.
+  # Set to "on", "off", or "auto" only with a compatible runtime.
+  benchmark_lazy_mode:
+  require_lazy_component_placement: false
+
   # Opt-in single-root overlap for ordinary quantized samples.
   experimental_scratch_overlap: false
 
@@ -159,6 +173,7 @@ hardware:
   gpu_memory_limits_gb: {}
 
 imatrix:
+  required_existing_sha256:
   # Optional remote imatrix URL if your flow supports fetching one.
   imatrix_url:
 
@@ -175,6 +190,24 @@ imatrix:
   # Example:
   # dataset_local_file: /data/datasets/imatrix-general-v1-1m.jsonl
   dataset_local_file:
+
+  # Optional native arguments/resource controls for dataset-based imatrix builds.
+  # Not applicable when using imatrix_url. This section is independent of
+  # benchmark execution settings. See docs/configuration.md for all fields.
+  # execution:
+  #   profile: memory_constrained
+  #   context_size: 512
+  #   threads: 4
+  #   batch_size: 128
+  #   micro_batch_size: 64
+  #   gpu_layers: 8
+  #   max_runtime_hours: 72
+
+  # Durable resumable chunk snapshots: opt-in, Linux + managed patched runtime only.
+  # Checkpoint identity binds model, dataset, runtime, execution settings and interval.
+  # checkpoint:
+  #   interval_chunks: 32
+  #   resume: true
 
 # Legacy evolution survivor knobs were removed from YAML.
 # Final hybrid selection is now driven by rank-safe isolation prediction plus candidate_selection.

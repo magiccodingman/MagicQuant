@@ -1,0 +1,20 @@
+{
+  "implementation": "34c7a55",
+  "physical_gpu_requests": 1,
+  "completed_references": 1,
+  "gpu_index": 0,
+  "offload_layers": 6,
+  "flash_attention": "off",
+  "reference_definition_sha256": "f8942209d651537a9b6e5c0c1eba473bb43480fde0029e2739251ee8f30e0098",
+  "reference_sha256": "d483baa8db2f04178d8f76ad6befd0c0e604c464e58ff39e92a030bb717bb577",
+  "context_tokens": 256,
+  "scored_positions": 127,
+  "ordered_coordinates_match_retained_first_general_block": true,
+  "decoded_reference_ppl": 14.266740502527686,
+  "evaluator_log_sha256": "f4bc545cd80e8b580421037f06032a66c5ea959247564bcdf87a2265a3dd95f6",
+  "resource_ledger_sha256": "148dd683de2967923c1dd8923ace8a5218f6aed7f8ea013149b6ffef47986ad6",
+  "peak_sampled_global_full_memory_pressure": 1.41,
+  "peak_sampled_global_full_io_pressure": 2.85,
+  "peak_sampled_scope_memory_bytes": 17180307456,
+  "peak_sampled_scope_swap_bytes": 0
+}

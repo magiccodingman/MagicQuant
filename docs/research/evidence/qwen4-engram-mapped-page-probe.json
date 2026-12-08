@@ -1,0 +1,45 @@
+{
+  "scope": "One CPU-only mapped page probe per format; no cache flush, inference or runtime throughput claim",
+  "coordinates_digest": "e16444f09852895885b3fd4e064e7d96ac73d4860d55b046dcf030f53c60a475",
+  "BF16": {
+    "page_size_bytes": 4096,
+    "selected_rows": 64,
+    "pages": 70,
+    "initially_resident_pages": 70,
+    "first_access": {
+      "elapsed_ns": 115262,
+      "minor_faults": 70,
+      "major_faults": 0,
+      "storage_read_bytes": 0
+    },
+    "resident_pages_after_first_access": 70,
+    "immediate_repeat": {
+      "elapsed_ns": 3800,
+      "minor_faults": 0,
+      "major_faults": 0,
+      "storage_read_bytes": 0
+    }
+  },
+  "Q8_0": {
+    "page_size_bytes": 4096,
+    "selected_rows": 64,
+    "pages": 69,
+    "initially_resident_pages": 0,
+    "first_access": {
+      "elapsed_ns": 15707907,
+      "minor_faults": 0,
+      "major_faults": 69,
+      "storage_read_bytes": 290816
+    },
+    "resident_pages_after_first_access": 69,
+    "immediate_repeat": {
+      "elapsed_ns": 3470,
+      "minor_faults": 0,
+      "major_faults": 0,
+      "storage_read_bytes": 0
+    }
+  },
+  "native_reference_sha256": "bdc276473727279601f04d29dc0c660c2a0878549d70dc7d2f9dc12fcdc3c2b5",
+  "probe_budget": "One sequential pair of CPU-only mappings, at most 128 isolated pages per format, one first touch and one immediate repeat; 35 seconds total timeout; no cache eviction or model weight writes.",
+  "first_pass_format_cache_state_matched": false
+}

@@ -1,0 +1,22 @@
+{
+  "scope": "Paired completed balanced Code runs, six offloaded layers on GPU 0. Loader model buffers, not peak memory or physical residency.",
+  "arm": {
+    "BF16": {
+      "other_cpu_mapped_weight_mib": 17918.07,
+      "engram_cpu_mapped_weight_mib": 39063.38,
+      "accelerator_weight_mib": 2518.97,
+      "log_sha256": "21ee604140c6b5c150d3f1ef90ae144a5cb27e8451a205fc2c7c1b1be915e037"
+    },
+    "Q8_0": {
+      "other_cpu_mapped_weight_mib": 17918.07,
+      "engram_cpu_mapped_weight_mib": 20752.42,
+      "accelerator_weight_mib": 2518.97,
+      "log_sha256": "77392e7a0c61f10742260292c650a623579e43d1be3c361b265828e2b605756e"
+    }
+  },
+  "component_payload_reduction_bytes": 19200430080,
+  "component_payload_reduction_fraction": 0.46875,
+  "reported_accelerator_weight_delta_mib": 0,
+  "cache_and_runtime_benefit_qualified": false,
+  "new_physical_requests": 0
+}

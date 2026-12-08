@@ -36,17 +36,19 @@ public sealed class PredictionGuidedHybridSelectionService
     private readonly FinalRealBenchmarkEliminationService _finalEliminator;
     private readonly RemainingCombinationStore _predictedStore;
     private readonly SmartBaselineTuningFallbackService _smartFallbackService;
+    private readonly ulong _nearBaselineExcludedBytes;
 
     public PredictionGuidedHybridSelectionService(
         QuantizationService quantizationService,
         HybridBenchmarkRepository repository,
         FinalRealBenchmarkEliminationService finalEliminator,
-        RemainingCombinationStore predictedStore)
+        RemainingCombinationStore predictedStore, ulong nearBaselineExcludedBytes = 0)
     {
         _quantizationService = quantizationService;
         _repository = repository;
         _finalEliminator = finalEliminator;
         _predictedStore = predictedStore;
+        _nearBaselineExcludedBytes = nearBaselineExcludedBytes;
         _smartFallbackService = new SmartBaselineTuningFallbackService(repository);
     }
 
@@ -112,7 +114,8 @@ public sealed class PredictionGuidedHybridSelectionService
         var unspacedFrontier = MeasuredFrontierArchive.Frontier(measuredSnapshots);
 
         var preSpacing = current.ToArray();
-        current = ApplyMeaningfulSpacing(current, eliminationRecords);
+        current = MeasuredSurvivorSpacing.Apply(current, eliminationRecords, _finalEliminator,
+            Config.SelectionMinimumNeighborGapFractionOfGlobalSpan);
 
         var finalDominance = _finalEliminator.Eliminate(current);
         foreach (var eliminated in finalDominance.Eliminated)
@@ -1005,11 +1008,14 @@ public sealed class PredictionGuidedHybridSelectionService
                 continue;
             }
 
+            if (_nearBaselineExcludedBytes != 0)
+            {
+                await SourcePreservationResourceReceipt.VerifySnapshotAsync(lowerSizeHigherDamage, _nearBaselineExcludedBytes, ct);
+                await SourcePreservationResourceReceipt.VerifySnapshotAsync(upperSizeLowerDamage, _nearBaselineExcludedBytes, ct);
+            }
             ulong realMin = lowerSizeHigherDamage.SizeBytes;
-            ulong realMax = AddPercent(realMin, Config.SelectionNearBaselineMaxSizeGrowthPercent);
-
-            if (realMax > upperSizeLowerDamage.SizeBytes)
-                realMax = upperSizeLowerDamage.SizeBytes;
+            ulong realMax = DiscoveryResourceObjective.ResolveSourcePreservedNearBaselineUpperBound(
+                realMin, upperSizeLowerDamage.SizeBytes, Config.SelectionNearBaselineMaxSizeGrowthPercent, _nearBaselineExcludedBytes);
 
             if (realMax <= realMin)
             {
@@ -1043,10 +1049,9 @@ public sealed class PredictionGuidedHybridSelectionService
             }
 
             ulong predictionMin = predictedLowerSizeHigherDamage.PredictedSizeBytes;
-            ulong predictionMax = AddPercent(predictionMin, Config.SelectionNearBaselineMaxSizeGrowthPercent);
-
-            if (predictionMax > predictedUpperSizeLowerDamage.PredictedSizeBytes)
-                predictionMax = predictedUpperSizeLowerDamage.PredictedSizeBytes;
+            ulong predictionMax = DiscoveryResourceObjective.ResolveSourcePreservedNearBaselineUpperBound(
+                predictionMin, predictedUpperSizeLowerDamage.PredictedSizeBytes,
+                Config.SelectionNearBaselineMaxSizeGrowthPercent, _nearBaselineExcludedBytes);
 
             if (predictionMax <= predictionMin || realMax <= realMin)
             {
@@ -2507,80 +2512,6 @@ public sealed class PredictionGuidedHybridSelectionService
     private static bool PassesNearLowerAnchorBrutality(HybridSelectionCandidate candidate) =>
         AnalyzeNearLowerAnchorBrutality(candidate).Passed;
 
-    private List<BenchmarkSnapshotRecord> ApplyMeaningfulSpacing(
-        IReadOnlyList<BenchmarkSnapshotRecord> snapshots,
-        List<BaselineEliminationRecord> eliminations)
-    {
-        if (snapshots.Count <= 2)
-            return snapshots.ToList();
-
-        var ordered = snapshots
-            .OrderBy(x => x.SizeBytes)
-            .ThenBy(x => x.Kld)
-            .ToList();
-
-        ulong minSize = ordered.Min(x => x.SizeBytes);
-        ulong maxSize = ordered.Max(x => x.SizeBytes);
-        ulong globalSpan = maxSize > minSize ? maxSize - minSize : 0;
-
-        if (globalSpan == 0)
-            return _finalEliminator.Eliminate(ordered).Survivors.ToList();
-
-        ulong minGap = (ulong)Math.Round(globalSpan * Config.SelectionMinimumNeighborGapFractionOfGlobalSpan, MidpointRounding.AwayFromZero);
-        if (minGap == 0)
-            return _finalEliminator.Eliminate(ordered).Survivors.ToList();
-
-        var kept = new List<BenchmarkSnapshotRecord>();
-
-        foreach (var snap in ordered)
-        {
-            var tooClose = kept
-                .Where(x => Distance(x.SizeBytes, snap.SizeBytes) < minGap)
-                .OrderBy(x => Distance(x.SizeBytes, snap.SizeBytes))
-                .FirstOrDefault();
-
-            if (tooClose == null)
-            {
-                kept.Add(snap);
-                continue;
-            }
-
-            var winner = ChooseSpacingWinner(tooClose, snap);
-            var loser = ReferenceEquals(winner, tooClose) ? snap : tooClose;
-
-            if (!ReferenceEquals(winner, tooClose))
-            {
-                kept.Remove(tooClose);
-                kept.Add(winner);
-            }
-
-            eliminations.Add(new BaselineEliminationRecord
-            {
-                Eliminated = loser,
-                Eliminator = winner,
-                Reason = $"meaningful spacing collapse; size gap below {minGap:N0} bytes"
-            });
-        }
-
-        return _finalEliminator.Eliminate(kept).Survivors.ToList();
-    }
-
-    private static BenchmarkSnapshotRecord ChooseSpacingWinner(BenchmarkSnapshotRecord left, BenchmarkSnapshotRecord right)
-    {
-        if (Dominates(left, right))
-            return left;
-
-        if (Dominates(right, left))
-            return right;
-
-        return left.Kld.CompareTo(right.Kld) switch
-        {
-            < 0 => left,
-            > 0 => right,
-            _ => left.SizeBytes <= right.SizeBytes ? left : right
-        };
-    }
-
     private List<BenchmarkSnapshotRecord> MergeAndDominanceFilter(
         IReadOnlyList<BenchmarkSnapshotRecord> current,
         IReadOnlyList<BenchmarkSnapshotRecord> additions,
@@ -3011,7 +2942,7 @@ public sealed class PredictionGuidedHybridSelectionService
         };
     }
 
-    private static async Task WriteSelectionPhaseDiagnosticsAsync(
+    private async Task WriteSelectionPhaseDiagnosticsAsync(
         IReadOnlyList<SelectionPhaseDiagnostic> phaseDiagnostics,
         IReadOnlyList<CandidateValidationResult> validationFailures,
         IReadOnlyList<CandidateValidationResult> validationAttempts,
@@ -3029,6 +2960,7 @@ public sealed class PredictionGuidedHybridSelectionService
             config = new
             {
                 nearBaselineMaxSizeGrowthPercent = Config.SelectionNearBaselineMaxSizeGrowthPercent,
+                nearBaselineExcludedSourceComponentBytes = _nearBaselineExcludedBytes,
                 interiorWindowFractions = Config.SelectionInteriorWindowFractions,
                 completeInteriorCoverage = Config.SelectionCompleteInteriorCoverage,
                 maxCandidatesPerInteriorWindow = Config.SelectionMaxCandidatesPerInteriorWindow,
@@ -3237,21 +3169,6 @@ public sealed class PredictionGuidedHybridSelectionService
         ulong max = Math.Min(firstMax, secondMax);
         return max < min ? null : (min, max);
     }
-
-    private static ulong AddPercent(ulong bytes, double percent)
-    {
-        if (percent <= 0d)
-            return bytes;
-
-        double multiplier = 1d + (percent / 100d);
-        double result = bytes * multiplier;
-        if (result >= ulong.MaxValue)
-            return ulong.MaxValue;
-
-        return (ulong)Math.Round(result, MidpointRounding.AwayFromZero);
-    }
-
-    private static ulong Distance(ulong left, ulong right) => left >= right ? left - right : right - left;
 
     private static string NormalizeAnchorKey(string? value) => (value ?? string.Empty).Trim().ToLowerInvariant();
 

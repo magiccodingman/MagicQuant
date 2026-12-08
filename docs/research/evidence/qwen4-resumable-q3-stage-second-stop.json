@@ -1,0 +1,11 @@
+{
+  "synced_before_bytes": 1101234304,
+  "synced_after_bytes": 1370914944,
+  "range_count": 185,
+  "stop_reason": "retry pressure stop",
+  "system_full_memory_pressure_percent": 2.38,
+  "scope_full_memory_pressure_percent": 0.22,
+  "scope_swap_bytes": 0,
+  "exit_code": 75,
+  "complete": false
+}

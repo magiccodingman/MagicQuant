@@ -1,0 +1,18 @@
+{
+  "revision": "c612c78",
+  "exit_code": 75,
+  "budget": "One receipt-backed Q4_0 engineering candidate from authoritative BF16, no imatrix. Exact BF16 Engram with independent output verification. CPU-only construction, two threads, 128 MiB quantizer buffer. 65 GB serialized and 24 GB component-excluded caps. 96 MiB/s direct hashes. GPU 0 only for matched six-layer benchmark, existing watchdog, 2400s deadline, no retry and no campaign.\nOne passive startup window of at most 600 seconds, no relaxation of pressure thresholds. The prior admission ended before a physical request.",
+  "quantizer_started": true,
+  "last_logged_tensor": "per_layer_token_embd.weight",
+  "planned_type": "BF16",
+  "stop_reason": "retry pressure stop",
+  "system_full_memory_pressure_percent": 3.51,
+  "scope_full_memory_pressure_percent": 2.07,
+  "scope_ram_bytes": 5879160832,
+  "scope_swap_bytes": 0,
+  "quantizer_read_bytes": 3912949760,
+  "quantizer_write_bytes": 3179360256,
+  "candidate_completed": false,
+  "benchmark_started": false,
+  "partial_artifact_remaining": false
+}

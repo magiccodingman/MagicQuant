@@ -12,6 +12,7 @@ public static class CommandCatalog
             ["init-config"] = ("Create an editable config from the packaged profile", () => new InitConfig()),
             ["pipeline"] = ("Learn baselines, discover hybrids, validate and export survivors", () => new QuantizationPipeline()),
             ["evolution"] = ("Compatibility alias for pipeline", () => new QuantizationPipeline()),
+            ["replay-qualified-rehearsal"] = ("Rebuild a qualified frontier from retained evidence", () => new ReplayQualifiedRehearsal()),
             ["validate-predictions"] = ("Compare KLD predictions with existing SQLite benchmarks", () => new ValidatePredictions()),
             ["build-hybrids"] = ("Compatibility entry point for the full pipeline and export", () => new BuildHybrids()),
             ["clone-repository-quants"] = ("Rebuild final tensor configurations from a compatible repository/manifest", () => new CloneRepositoryQuants()),

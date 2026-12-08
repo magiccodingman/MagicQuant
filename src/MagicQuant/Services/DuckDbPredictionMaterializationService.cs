@@ -174,6 +174,7 @@ ORDER BY {CombinationDuckDbSchema.SlotColumnList};";
                 tensor_group_profile_id = Cache.CurrentTensorGroupProfileId,
                 tensor_group_profile_fingerprint = Cache.CurrentTensorGroupProfileFingerprintHash,
                 imatrix_identity = Cache.IsImatrixAvailable ? Cache.ActiveImatrixIdentityHash : "off",
+                verified_fixed_component_bytes = model.VerifiedFixedComponentBytes,
                 fit = model.Fit,
                 fit_training_config_key_scope = "canonical_prediction_coordinates",
                 fit_training_config_keys = model.FitTrainingConfigKeys,
@@ -406,6 +407,10 @@ INSERT INTO temp_group_size_delta VALUES (
             ? "b.IsSizePredictable"
             : "b.IsSizePredictable AND " + string.Join(" AND ", active.Select((_, i) => $"COALESCE(d{i}.IsSizePredictable, FALSE)"));
 
+        string predictedSize = $"GREATEST(CAST(b.BaseSizeBytes AS BIGINT) + {sizeSum}, 0)::UBIGINT";
+        if (model.VerifiedFixedComponentBytes != 0)
+            sizePredictable += $" AND ({predictedSize}) > {SqlULong(model.VerifiedFixedComponentBytes)}";
+
         string joins = string.Join(Environment.NewLine, active.Select((slot, i) => JoinEffective(slot, $"e{i}"))) +
                        Environment.NewLine +
                        string.Join(Environment.NewLine, active.Select((slot, i) => JoinDelta(slot, $"d{i}")));
@@ -417,7 +422,7 @@ SELECT
     CAST(ROW_NUMBER() OVER () AS UBIGINT) AS PredictionWorkId,
     t.{CombinationDuckDbSchema.SlotColumnList.Replace(", ", ", t.")},
     ({kldSum})::DOUBLE AS AdditiveKld,
-    GREATEST(CAST(b.BaseSizeBytes AS BIGINT) + {sizeSum}, 0)::UBIGINT AS PredictedSizeBytesRaw,
+    {predictedSize} AS PredictedSizeBytesRaw,
     ({kldPredictable})::BOOLEAN AS IsKldPredictable,
     ({sizePredictable})::BOOLEAN AS IsSizePredictable
 FROM {CombinationDuckDbSchema.TableName} t

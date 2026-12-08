@@ -157,6 +157,10 @@ discovery:
 
 These are independent opt-ins; the normal model directory and architecture configuration are still required. Q8 remains the default discovery anchor. A family ceiling limits nominal recipes, not every tensor's actual type. The prepared source remains the production evaluation reference. Arbitrary native-map anchors, independent primary optimization references and mixed-source weight transplantation are not supported production workflows in this version. [Prepared-source and anchor configuration](https://github.com/magiccodingman/MagicQuant/blob/main/docs/configuration.md#discovery-anchor-and-prepared-gguf-source).
 
+### Qualify a component independently
+
+Some architectures store a large component separately from the GPU weights. Qwen4 Engram is the first research case. The bounded workflow measures whether a component can be compressed within a strict fidelity envelope, then reuses the exact qualified bytes when comparing the surrounding weights. It reports component bytes, remaining model bytes, total download size, and runtime memory separately. The draft implementation supports bounded rehearsals and source-bound cloning. A recipe learned from another publisher keeps its original record, then uses the same qualified component as other baselines in the comparison. To retain authoritative weights, specify exact source tensor names, even when other tensors share their precision. [Independent components and resource-aware discovery](wiki/qualified-components.md).
+
 ## Documentation: start simple, go as deep as you like
 
 | I want to… | Start here |

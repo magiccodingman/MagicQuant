@@ -6,10 +6,16 @@ internal sealed class GgufTensorReadResult
     public string? Architecture { get; set; }
     public int? BlockCount { get; set; }
     public int? NextnPredictLayers { get; set; }
+    public int? ImatrixChunkCount { get; set; }
+    public int? ImatrixChunkSize { get; set; }
+    public string? ImatrixCheckpointIdentity { get; set; }
     public bool HasUnprotectedMultidimensionalTensors { get; set; }
     public System.Text.Json.JsonElement ProtectedOptions { get; set; }
     public Dictionary<string, ProtectedTensor> ProtectedTensors { get; set; } = new(StringComparer.Ordinal);
     public List<string> TensorNames { get; set; } = new();
+    public Dictionary<string, string> TensorShapes { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, long> TensorPayloadOffsets { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, long> TensorPayloadBytes { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, string> TensorTypes { get; set; } = new(StringComparer.Ordinal);
 }
 

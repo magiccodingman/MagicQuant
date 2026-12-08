@@ -6,6 +6,22 @@ Run these examples with the NuGet-installed `magicquant` CLI. Replace paths and 
 
 `magicquant init-config --output config.yaml` copies the bundled tuning profile without runtime setup and refuses to overwrite a file. `magicquant --version` prints the application version and available source revision.
 
+## Initialize the native runtime
+
+```sh
+magicquant initialize-llama-cpp
+```
+
+The managed default builds the repository's pinned llama.cpp revision with MagicQuant's durable-imatrix checkpoint patch. Runtime builds live in immutable generations under the shared user installation, in `~/MagicQuant/llama-runtimes`. Setup requires Git and CMake. `--update` builds and selects a new generation alongside existing ones; it does not overwrite a generation that an active process may be using.
+
+Choose another managed build explicitly with `--llama-runtime pinned-vanilla` or `--llama-runtime latest-vanilla`. The first uses the pinned upstream revision without the patch; the second resolves upstream HEAD on its first install or when explicitly updated. Record the resulting runtime receipt/revision when reproducing measurements. The YAML equivalent is `paths.llama_runtime: managed`, `pinned-vanilla`, or `latest-vanilla`; leave it blank for the managed default. `--update` also refreshes dependencies.
+
+Custom paths are a separate mode: provide all three of `--llama-root`, `--llama-bin`, and `--convert-script` (or their YAML path settings). Do not combine custom paths with `--llama-runtime` / `paths.llama_runtime`. Automatic macOS setup is not supported; use a compatible custom llama.cpp installation there. On Linux, automatic setup may request sudo to install system packages.
+
+## Optional durable imatrix checkpoints
+
+`imatrix.execution` can set dataset-build arguments and resource controls, while `imatrix.checkpoint` opts into durable, resumable chunk snapshots. These options apply to dataset-based calibration builds, not a downloaded `imatrix_url`. Checkpointing requires Linux and the managed patched runtime; it is disabled by default. See [imatrix runtime settings](configuration.md#imatrix-build-execution-and-checkpoints) for fields, constraints, and an example. Keep calibration execution settings consistent when reproducing an imatrix.
+
 ## Full discovery pipeline
 
 ```sh
@@ -72,3 +88,18 @@ The host returns `0` on normal completion/help, `2` for an unknown command, `130
 Use `--check-config` on a normal command to validate local inputs without running it.
 Use `--strict-config` to reject unknown/inactive YAML settings rather than warning.
 See [testing](testing.md) for the opt-in real-model workflow.
+
+## Qualified-candidate rehearsal
+
+Set `qualified_rehearsal` in a pipeline profile to measure one candidate and produce retained benchmark, footprint, and frontier records. Use strict `--check-config` to validate the profile and required paths before runtime setup. Execution needs an existing compatible device plan, reference evidence and confirmed component manifest. When using imatrix it also needs compatible existing calibration. The command releases the scratch model after the measurement. Set `external_recipe_path` and `external_recipe_carrier` to rehearse a previously learned and eligible donor map with the same qualified component. [Configuration](configuration.md#bounded-qualified-candidate-rehearsal).
+
+For an external baseline, keep the original map and receipt, then rehearse the normalized candidate and record its distinct benchmark identity. An earlier original-recipe score belongs to its actual component and reference.
+
+
+Replay a completed rehearsal from its existing evidence directory even after scratch cleanup.
+
+```bash
+magicquant replay-qualified-rehearsal --measurement-dir /data/evidence/measurement --qualification /data/evidence/qualification.json
+```
+
+This rewrites `qualified-frontier.json` from compatible retained evidence. The command leaves benchmark receipts intact and requires no model weights, runtime initialization, or GPU access. Use `--max-small-gain-percent` to replay a custom threshold. The default is 4%. The derived context identity changes with the objective, selected measurements, and threshold.

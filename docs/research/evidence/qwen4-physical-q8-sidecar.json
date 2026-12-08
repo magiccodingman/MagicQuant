@@ -1,0 +1,19 @@
+{
+  "scope": "CPU-only physical Q8_0 table construction and metadata-only loading with authoritative backbone",
+  "serialized_bytes": 21760487584,
+  "payload_bytes": 21760487424,
+  "emitted_payload_digest": "3d2a20b504be4f7fe9369e7b22da6a1634496acac504553609aeea327a0d9fa7",
+  "payload_digest_matched_prior_full_build": true,
+  "sampled_disk_rows_sha256": {
+    "0": "a17bc2545e02731e4c79ab0d9e799a88e8a5f269e52b2b1bb3175413513e79be",
+    "80001792": "77ab6aa3acb1617d592a270c4a4f1c8284071ebd624be9401aa1f755510508ee",
+    "160003583": "38c51441458a46163d0a7aca8471328af79b87fdb9bca3a93c2cea58d4ccf062"
+  },
+  "metadata_override_verified": true,
+  "inference_run": false,
+  "construction_wall_seconds": 658.970484,
+  "min_host_available_mib": 65042,
+  "min_world7_free_gib": 667.91,
+  "max_global_memory_full_psi": 1.31,
+  "max_global_io_full_psi": 0.61
+}
