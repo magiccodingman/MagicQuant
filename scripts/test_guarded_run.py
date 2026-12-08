@@ -4,8 +4,10 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 path = Path(__file__).parent / 'operations' / 'guarded_run.py'
 spec = importlib.util.spec_from_file_location('guarded_run', path)
@@ -156,6 +158,50 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(recovery.observe(sample(io=6), 130, 1), 'expired')
         recovery.pause(150, 'sustained global memory pressure')
         self.assertEqual(recovery.observe(sample(memory=4), 195, 1), 'expired')
+
+    def test_live_runner_stops_on_missing_forward_progress(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            log, events = root / 'progress.log', root / 'events.jsonl'
+            log.touch()
+            args = [str(path), '--gpu', '0000:00:00.0', '--gpu-uuid', 'GPU-fixture',
+                    '--disk', '/scratch', '100', '--ram-mib', '12288', '--admit-ram-mib', '61440',
+                    '--vram-mib', '3072', '--admit-vram-mib', '15000', '--seconds', '0',
+                    '--expected-high-gib', '88', '--expected-max-gib', '96', '--events', str(events),
+                    '--monitor-moderate-io', '--progress-log', str(log), '--', 'fixture']
+            clock = 0.0
+
+            def sleep(seconds):
+                nonlocal clock
+                clock += seconds
+
+            def wait(timeout):
+                sleep(timeout)
+                raise subprocess.TimeoutExpired('fixture', timeout)
+
+            def read_text(file):
+                if file == Path('/proc/self/cgroup'):
+                    return '0::/fixture'
+                return 'fixture'
+
+            row = dict(sample(), extra_gpu=[], scope_swap=0, swapin=0)
+            child = Mock(pid=12345)
+            child.wait.side_effect = wait
+            child.poll.return_value = None
+            with (patch.object(sys, 'argv', args),
+                  patch.object(guard.Path, 'read_text', read_text),
+                  patch.object(guard.Path, 'iterdir', return_value=[]),
+                  patch.object(guard, 'scalar', side_effect=[88*2**30, 96*2**30, 0]),
+                  patch.object(guard.signal, 'signal'),
+                  patch.object(guard, 'snapshot', side_effect=lambda *_: row.copy()),
+                  patch.object(guard.time, 'monotonic', side_effect=lambda: clock),
+                  patch.object(guard.time, 'sleep', side_effect=sleep),
+                  patch.object(guard.subprocess, 'Popen', return_value=child) as launch,
+                  patch.object(guard, 'terminate') as terminate):
+                self.assertEqual(guard.main(), 75)
+            launch.assert_called_once()
+            terminate.assert_called_once_with(child, False)
+            self.assertIn('"reason": "loss of verified forward progress"', events.read_text())
 
     def test_cancellation_signals_owned_process_group(self):
         self.assert_owned_cancellation(False)
