@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Supervise one Linux execution scope with explicit owner resource limits."""
 import argparse
+from collections import deque
+import re
 import json
 import os
 from pathlib import Path
@@ -34,6 +36,57 @@ def pressure(path):
 
 def swapout_mib_s(row, previous, seconds):
     return (row['swapout'] - previous['swapout']) * os.sysconf('SC_PAGE_SIZE') / (2**20 * seconds)
+
+
+class Admission:
+    minimum_seconds = 300
+    maximum_seconds = 900
+    required_quiet = 60
+    max_sample_swap_mib_s = 0.5
+    max_window_swap_mib = 8
+
+    def __init__(self, limits):
+        self.limits = limits
+        self.quiet = 0.0
+        self.swap = deque()
+        self.last_near = None
+
+    def observe(self, row, previous, elapsed, dt):
+        limits = self.limits
+        ram, vram = row['ram_mib'], row['vram_mib']
+        mem, io = (row[name]['full']['avg10'] for name in ('memory', 'io'))
+        reasons = []
+        if ram < limits.admit_ram_mib:
+            reasons.append('available RAM')
+        if vram < limits.admit_vram_mib or any(g['free_mib'] < g['admit_mib'] for g in row['extra_gpu']):
+            reasons.append('free VRAM')
+        if any(row['disk_gib'][p] < floor for p, floor in limits.disk):
+            reasons.append('free disk')
+        if row['scope_swap'] != 0 or any(row['events'].get(k, 0) for k in ('max', 'oom', 'oom_kill')):
+            return 'refused', ['scope swap or hard memory event'], 0.0
+        rate = swapout_mib_s(row, previous, dt) if previous is not None and dt > 0 else None
+        if rate is not None:
+            self.swap.append((elapsed, max(0, rate) * dt))
+        while self.swap and self.swap[0][0] <= elapsed - self.required_quiet:
+            self.swap.popleft()
+        volume = sum(value for _, value in self.swap)
+        if not reasons and mem < 2 and io < 5 and rate is not None and 0 <= rate < 5:
+            self.last_near = elapsed
+        if mem >= 1:
+            reasons.append('global full memory PSI')
+        if io >= 2:
+            reasons.append('global full I/O PSI')
+        if rate is None or not 0 <= rate <= self.max_sample_swap_mib_s or volume > self.max_window_swap_mib:
+            reasons.append('global swap-out rate or rolling volume')
+        if dt > 3:
+            reasons.append('sampling gap')
+        self.quiet = self.quiet + dt if not reasons else 0.0
+        if elapsed >= self.minimum_seconds:
+            if self.quiet >= self.required_quiet and elapsed <= self.maximum_seconds + 1:
+                return 'ready', reasons, volume
+            if elapsed >= self.maximum_seconds or self.last_near is None or elapsed - self.last_near > 60:
+                return 'refused', reasons or ['quiet window incomplete'], volume
+        return 'extended' if elapsed >= self.minimum_seconds else 'observing', reasons, volume
 
 
 class Policy:
@@ -94,6 +147,13 @@ def extra_gpu_snapshot(devices):
     return rows
 
 
+def read_scope_io_stat(scope):
+    try:
+        return (scope / 'io.stat').read_text().splitlines()
+    except (FileNotFoundError, PermissionError):
+        return None
+
+
 def snapshot(args, scope):
     mem = dict((k, int(v.strip().split()[0])) for k, v in
                (line.split(':', 1) for line in Path('/proc/meminfo').read_text().splitlines()))
@@ -119,6 +179,7 @@ def snapshot(args, scope):
         'vm': {key: vm[key] for key in ('pgmajfault', 'workingset_refault_file', 'pgscan_direct', 'pgsteal_direct')
                if key in vm},
         'diskstats': devices,
+        'scope_io_stat': read_scope_io_stat(scope),
     }
 
 
@@ -129,22 +190,84 @@ class PressureRecovery:
         self.remaining = retries
         self.paused_at = None
         self.quiet = 0
+        self.pauses = 0
+        self.paused_seconds = 0
+        self.previous_progress = None
+        self.last_resume = None
+        self.initial_pressure = None
+        self.extended = False
 
-    def pause(self, elapsed, reason=None):
+    def available(self, elapsed, progress):
+        if self.pauses >= 6 or self.paused_seconds >= 600:
+            return False
+        if self.remaining:
+            return True
+        return (self.last_resume is not None and elapsed - self.last_resume >= 60
+                and self.previous_progress is not None and progress > self.previous_progress)
+
+    def pause(self, elapsed, reason=None, row=None, progress=None):
         self.pause_limit = self.io_backoff_seconds if reason == 'sustained global I/O pressure' else 45
-        self.remaining -= 1
+        self.remaining = max(0, self.remaining - 1)
+        self.pauses += 1
+        self.previous_progress = progress
+        self.initial_pressure = self.pressure_ratio(row) if row is not None else None
+        self.extended = False
         self.paused_at = elapsed
         self.quiet = 0
 
-    def observe(self, row, elapsed, dt):
-        if elapsed - self.paused_at >= self.pause_limit:
+    @staticmethod
+    def pressure_ratio(row):
+        return max(row['memory']['full']['avg10'], row['io']['full']['avg10'] / 2)
+
+    def observe(self, row, elapsed, dt, swap_rate=0):
+        age = elapsed - self.paused_at
+        if age + self.paused_seconds >= 600:
             return 'expired'
-        ready = row['memory']['full']['avg10'] < 1 and row['io']['full']['avg10'] < 2
+        if age >= self.pause_limit:
+            improved = self.initial_pressure is not None and self.pressure_ratio(row) <= self.initial_pressure / 2
+            if self.extended or not improved or not 0 <= swap_rate < 5:
+                return 'expired'
+            self.pause_limit += 60
+            self.extended = True
+        ready = self.pressure_ratio(row) < 1 and 0 <= swap_rate < 5
         self.quiet = self.quiet + dt if ready else 0
         if self.quiet >= 5:
+            self.paused_seconds += age
+            self.last_resume = elapsed
             self.paused_at = None
             return 'resume'
         return None
+
+
+class SwapRecovery:
+    """Permit one bounded recovery, with emergency checks taking priority."""
+    def __init__(self):
+        self.used = False
+        self.paused_at = None
+        self.quiet = 0.0
+
+    def evaluate(self, reason, elapsed, dt, row, swap_out, swap_in):
+        if row['scope_swap'] != 0:
+            return 'stop', 'unexpected scope swap'
+        if self.paused_at is None:
+            if reason == 'severe active swap-out' and not self.used:
+                self.used = True
+                self.paused_at = elapsed
+                return 'pause', reason
+            return 'pass', reason
+        moderate = ('sustained global memory pressure', 'sustained global I/O pressure',
+                    'sustained scope reclaim pressure')
+        if reason is not None and reason not in moderate:
+            return 'stop', reason
+        if elapsed - self.paused_at >= 150:
+            return 'stop', 'swap recovery deadline expired'
+        ready = (row['ram_mib'] >= 32768 and row['memory']['full']['avg10'] < 1
+                 and row['io']['full']['avg10'] < 2 and 0 <= swap_out < 5 and 0 <= swap_in < 5)
+        self.quiet = self.quiet + dt if ready else 0.0
+        if self.quiet >= 10:
+            self.paused_at = None
+            return 'resume', None
+        return 'wait', None
 
 
 def terminate(child, paused=False):
@@ -175,16 +298,20 @@ def main():
     for key in ('ram-mib', 'admit-ram-mib', 'vram-mib', 'admit-vram-mib', 'seconds',
                 'expected-high-gib', 'expected-max-gib'):
         parser.add_argument(f'--{key}', type=int, required=True)
-    parser.add_argument('--admit-swap-mib-s', type=float, default=0)
     parser.add_argument('--pressure-retries', type=int, default=0, choices=range(4))
     parser.add_argument('--io-backoff-seconds', type=int, default=45, choices=range(45, 181), metavar='45–180')
+    parser.add_argument('--swap-recovery', action='store_true')
+    parser.add_argument('--monitor-moderate-io', action='store_true')
+    parser.add_argument('--progress-log', type=Path)
     parser.add_argument('--events', required=True, type=Path)
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    if args.monitor_moderate_io and not args.progress_log:
+        parser.error('--monitor-moderate-io requires --progress-log')
     args.disk = [(path, float(floor)) for path, floor in args.disk]
     command = args.command[1:] if args.command[:1] == ['--'] else args.command
-    if not command or args.seconds <= 0 or not 0 <= args.admit_swap_mib_s <= 5:
-        parser.error('provide a workload, positive time ceiling, and admission swap rate between 0 and 5 MiB/s')
+    if not command or args.seconds < 0:
+        parser.error('provide a workload and nonnegative ceiling (0 disables elapsed deadline)')
     scope = Path('/sys/fs/cgroup') / Path('/proc/self/cgroup').read_text().strip().split('::', 1)[1].lstrip('/')
     for name, value in (('memory.high', args.expected_high_gib * 2**30),
                         ('memory.max', args.expected_max_gib * 2**30), ('memory.swap.max', 0)):
@@ -211,32 +338,72 @@ def main():
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, interrupt)
-    quiet = 0
+    quiet = 0.0
+    proc_previous = {}
     previous = None
-    last_admission = time.monotonic()
-    for _ in range(36):
-        admission_time = time.monotonic()
-        row = snapshot(args, scope)
-        record('admission', **row)
-        ready = (row['ram_mib'] >= args.admit_ram_mib and row['vram_mib'] >= args.admit_vram_mib
-                 and all(row['disk_gib'][p] >= floor for p, floor in args.disk)
-                 and all(g['free_mib'] >= g['admit_mib'] for g in row['extra_gpu'])
-                 and row['memory']['full']['avg10'] < 1 and row['io']['full']['avg10'] < 2
-                 and previous is not None
-                 and 0 <= swapout_mib_s(row, previous, admission_time - last_admission) <= args.admit_swap_mib_s)
-        quiet = quiet + 1 if ready else 0
-        previous, last_admission = row, admission_time
-        if quiet >= 8:
-            break
-        time.sleep(5)
-    else:
-        record('refused', reason='startup envelope did not stabilize')
-        return 75
+    baseline_start = last_admission = time.monotonic()
+
+    def add_process_io(row):
+        nonlocal proc_previous
+        current, changes = {}, []
+        denied = 0
+        for proc in Path('/proc').iterdir():
+            if not proc.name.isdigit():
+                continue
+            try:
+                counters = {k: int(v) for k, v in
+                    (line.split(':', 1) for line in (proc / 'io').read_text().splitlines())}
+                stat = (proc / 'stat').read_text().rsplit(')', 1)[1].split()
+                identity = (proc.name, stat[19])
+                values = (counters['read_bytes'], counters['write_bytes'])
+                current[identity] = values
+                if identity in proc_previous:
+                    delta = tuple(a - b for a, b in zip(values, proc_previous[identity]))
+                    if min(delta) >= 0 and any(delta):
+                        changes.append([proc.name, (proc / 'comm').read_text().strip(), *delta])
+            except (OSError, ValueError, IndexError, KeyError):
+                denied += 1
+        proc_previous = current
+        row['process_io'] = sorted(changes, key=lambda x: x[2] + x[3], reverse=True)[:12]
+        row['process_io_readable'] = len(current)
+        row['process_io_inaccessible_or_gone'] = denied
+    admission = Admission(args)
+    try:
+        while True:
+            admission_time = time.monotonic()
+            elapsed = admission_time - baseline_start
+            row = snapshot(args, scope)
+            add_process_io(row)
+            state, reasons, volume = admission.observe(row, previous, elapsed, admission_time - last_admission)
+            details = dict(admission_state=state, blockers=reasons, quiet_seconds=admission.quiet,
+                           quiet_required_seconds=admission.required_quiet,
+                           extension_remaining_seconds=max(0, admission.maximum_seconds - max(elapsed, admission.minimum_seconds)),
+                           swapout_window_mib=volume,
+                           admission_limits={'ram_mib': args.admit_ram_mib, 'vram_mib': args.admit_vram_mib,
+                                             'disk_gib': dict(args.disk), 'memory_full': 1, 'io_full': 2,
+                                             'sample_swap_mib_s': admission.max_sample_swap_mib_s,
+                                             'window_swap_mib': admission.max_window_swap_mib})
+            record('admission', baseline_elapsed=elapsed, **details, **row)
+            previous, last_admission = row, admission_time
+            if state == 'ready':
+                break
+            if state == 'refused':
+                record('refused', reason='passive admission exhausted: ' + ', '.join(reasons), **details)
+                return 75
+            time.sleep(max(0.0, admission_time + 1 - time.monotonic()))
+    except KeyboardInterrupt:
+        record('stopping', reason='operator cancellation during passive admission')
+        return 130
 
     policy = Policy()
     recovery = PressureRecovery(args.pressure_retries, args.io_backoff_seconds)
     child = subprocess.Popen(command, env=env, start_new_session=True)
     started = last = time.monotonic()
+    swap_recovery = SwapRecovery() if args.swap_recovery else None
+    last_progress = started
+    progress_bytes = progress_chunk = 0
+    log_offset = 0
+    moderate_monitoring = False
     try:
         record('started', pid=child.pid, **row)
         while True:
@@ -248,17 +415,85 @@ def main():
                 pass
             now = time.monotonic()
             row = snapshot(args, scope)
+            add_process_io(row)
             elapsed = now - started
             dt = now - last
             reason, warnings = policy.evaluate(row, previous, elapsed, dt, args)
+            if args.monitor_moderate_io:
+                with args.progress_log.open('rb') as progress:
+                    progress.seek(log_offset)
+                    while line := progress.readline():
+                        if not line.endswith(b'\n'):
+                            break
+                        log_offset = progress.tell()
+                        match = re.search(rb'MQ002 completed chunk (\d+)', line)
+                        direct = re.search(rb'paced-read: bytes=(\d+)', line)
+                        if match is None:
+                            match = re.search(rb'(?:^|\s)\[(\d+)\][0-9]+\.[0-9]+,', line)
+                        if match and int(match[1]) > progress_chunk:
+                            progress_chunk = int(match[1])
+                            last_progress = now
+                        if direct and not progress_chunk and int(direct[1]) > progress_bytes:
+                            progress_bytes = int(direct[1])
+                            last_progress = now
+                        if b'unexpected non-direct' in line or b'fell back to buffered' in line or b'falling back to buffered' in line:
+                            reason = reason or 'direct I/O identity mismatch'
+                age = now - last_progress
+                row['progress_age_s'] = age
+                row['completed_chunk'] = progress_chunk
+                row['paced_read_bytes'] = progress_bytes
+                if not reason and recovery.paused_at is None and (swap_recovery is None or swap_recovery.paused_at is None) and age >= 150:
+                    reason = 'loss of verified forward progress'
+                if reason == 'sustained global I/O pressure' and recovery.paused_at is None:
+                    locally_healthy = (row['local_io']['full']['avg10'] < 3
+                        and row['memory']['full']['avg10'] < 1 and row['ram_mib'] >= 24576
+                        and swapout_mib_s(row, previous, dt) < 5 and age < 60
+                        and bool(progress_bytes or progress_chunk))
+                    if locally_healthy:
+                        reason = None
+                        if not moderate_monitoring:
+                            record('moderate-io-monitor', elapsed=elapsed, **row)
+                            moderate_monitoring = True
+                if moderate_monitoring and row['io']['full']['avg10'] < 2:
+                    moderate_monitoring = False
+                    record('moderate-io-recovered', elapsed=elapsed, **row)
+            if row['ram_mib'] < 24576:
+                warnings.append('host RAM below 24 GiB')
+            row['recovery'] = dict(pauses=recovery.pauses, initial_pauses_remaining=recovery.remaining,
+                                   hard_pause_limit=6, total_pause_seconds_limit=600,
+                                   seconds_paused=recovery.paused_seconds,
+                                   currently_paused=recovery.paused_at is not None,
+                                   current_pause_limit_seconds=recovery.pause_limit)
             record('sample', elapsed=elapsed, poll_delay=dt, warnings=warnings, **row)
+            swap_out = swapout_mib_s(row, previous, dt)
+            swap_in = (row['swapin'] - previous['swapin']) * os.sysconf('SC_PAGE_SIZE') / (2**20 * dt)
             previous, last = row, now
+            if swap_recovery is not None:
+                if args.seconds > 0 and elapsed >= args.seconds:
+                    reason = 'bounded runtime expired'
+                decision, reason = swap_recovery.evaluate(reason, elapsed, dt, row, swap_out, swap_in)
+                if decision == 'pause':
+                    os.killpg(child.pid, signal.SIGSTOP)
+                    record('swap-paused', elapsed=elapsed, swap_out_mib_s=swap_out, swap_in_mib_s=swap_in, reason=reason, **row)
+                    continue
+                if decision == 'wait':
+                    continue
+                if decision == 'resume':
+                    os.killpg(child.pid, signal.SIGCONT)
+                    recovery.paused_at = None
+                    policy.strikes.clear()
+                    last_progress = now
+                    record('swap-resumed', elapsed=elapsed, swap_out_mib_s=swap_out, swap_in_mib_s=swap_in, **row)
+                    continue
+                if decision == 'stop':
+                    record('stopping', elapsed=elapsed, swap_out_mib_s=swap_out, swap_in_mib_s=swap_in, reason=reason, **row)
+                    return 75
             moderate = reason in ('sustained global memory pressure', 'sustained global I/O pressure',
                                   'sustained scope reclaim pressure')
-            if elapsed >= args.seconds:
+            if args.seconds > 0 and elapsed >= args.seconds:
                 reason = 'bounded runtime expired'
             elif recovery.paused_at is not None and (reason is None or moderate):
-                response = recovery.observe(row, elapsed, dt)
+                response = recovery.observe(row, elapsed, dt, swap_out)
                 if response == 'resume':
                     os.killpg(child.pid, signal.SIGCONT)
                     policy.strikes.clear()
@@ -268,9 +503,10 @@ def main():
                     reason = 'workstation did not recover during pressure backoff'
                 else:
                     continue
-            elif reason in ('sustained global memory pressure', 'sustained global I/O pressure') and recovery.remaining:
+            elif reason in ('sustained global memory pressure', 'sustained global I/O pressure') and args.pressure_retries and recovery.available(
+                    elapsed, (progress_chunk, progress_bytes // 2**24)):
                 os.killpg(child.pid, signal.SIGSTOP)
-                recovery.pause(elapsed, reason)
+                recovery.pause(elapsed, reason, row, (progress_chunk, progress_bytes // 2**24))
                 record('paused', elapsed=elapsed, reason=reason, **row)
                 continue
             if reason:
@@ -281,7 +517,8 @@ def main():
         return 130
     finally:
         if child.poll() is None:
-            terminate(child, recovery.paused_at is not None)
+            terminate(child, recovery.paused_at is not None or
+                      (swap_recovery is not None and swap_recovery.paused_at is not None))
 
 
 if __name__ == '__main__':

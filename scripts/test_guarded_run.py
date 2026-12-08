@@ -19,6 +19,57 @@ def sample(memory=0, io=0, ram=65000, vram=16000, events=None, swapout=0, disk=1
             'io': {'full': {'avg10': io}}, 'local_memory': {'full': {'avg10': local}}}
 
 
+class AdmissionTests(unittest.TestCase):
+    def replay(self, scenario, seconds=905):
+        policy = guard.Admission(SimpleNamespace(admit_ram_mib=61440, admit_vram_mib=15000,
+                                                 disk=[('/scratch', 100)]))
+        previous = None
+        for elapsed in range(seconds):
+            row = dict(scenario(elapsed), extra_gpu=[], scope_swap=0)
+            state, blockers, volume = policy.observe(row, previous, elapsed, 1)
+            previous = row
+            if state in ('ready', 'refused'):
+                return state, elapsed, blockers
+        self.fail('Admission did not terminate')
+
+    def test_incidental_swap_at_original_cutoff(self):
+        self.assertEqual(self.replay(lambda t: sample(swapout=41 if t >= 296 else 0))[:2],
+                         ('ready', 300))
+
+    def test_extra_four_seconds_after_56_of_60(self):
+        self.assertEqual(self.replay(lambda t: sample(io=3 if t < 245 else 0))[:2],
+                         ('ready', 304))
+
+    def test_persistent_severe_and_low_ram_refuse(self):
+        for row in (sample(io=31), sample(memory=10), sample(ram=11000)):
+            self.assertEqual(self.replay(lambda _: row)[:2], ('refused', 300))
+
+    def test_rolling_swap_volume_blocks_sustained_low_rate(self):
+        self.assertEqual(self.replay(lambda t: sample(swapout=t*64))[:2], ('refused', 900))
+
+    def test_healthy_window_after_improvement(self):
+        self.assertEqual(self.replay(lambda t: sample(io=3 if t < 500 else 0))[:2],
+                         ('ready', 559))
+
+    def test_recovery_progress_and_exhaustion(self):
+        recovery = guard.PressureRecovery(1)
+        recovery.pause(120, 'sustained global I/O pressure', sample(io=10), (0, 200))
+        for second in range(1, 6):
+            outcome = recovery.observe(sample(), 120 + second, 1)
+        self.assertEqual(outcome, 'resume')
+        self.assertFalse(recovery.available(190, (0, 200)))
+        self.assertTrue(recovery.available(190, (1, 200)))
+        recovery.pauses = 6
+        self.assertFalse(recovery.available(1000, (6, 200)))
+
+    def test_improving_pause_extends_once(self):
+        recovery = guard.PressureRecovery(1)
+        recovery.pause(0, 'sustained global I/O pressure', sample(io=8), (0, 1))
+        self.assertIsNone(recovery.observe(sample(io=3), 45, 1))
+        self.assertTrue(recovery.extended)
+        self.assertEqual(recovery.observe(sample(io=3), 105, 1), 'expired')
+
+
 @unittest.skipUnless(sys.platform.startswith("linux"), "Linux cgroup and signal semantics")
 class PolicyTests(unittest.TestCase):
     def setUp(self):
