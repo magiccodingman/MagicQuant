@@ -30,12 +30,18 @@ def summarize(directory):
 
     benchmark_root = directory / "model/MagicQuant/Benchmarks"
     measured = []
+    standalone = []
     for path in sorted(benchmark_root.rglob("bench_metrics.json")):
         metrics = json.loads(path.read_text())
         general = metrics.get("Perplexity", {}).get("general", {})
         if general.get("Kld") is not None:
-            measured.append({"artifact": path.parent.name, "kld": general["Kld"],
-                             "ppl": general.get("Ppl"), "serialized_bytes": metrics.get("ModelSizeBytes")})
+            relative = path.relative_to(benchmark_root)
+            observation = {"artifact": relative.parts[0], "kld": general["Kld"],
+                           "ppl": general.get("Ppl"), "serialized_bytes": metrics.get("ModelSizeBytes")}
+            if len(relative.parts) == 2:
+                measured.append(observation)
+            elif "standalone-verification" in relative.parts:
+                standalone.append({**observation, "metrics": str(relative)})
 
     stages = defaultdict(list)
     stage_files = sorted((directory / "model/MagicQuant/Logs/Quantization").glob("*.stages.json"))
@@ -68,6 +74,7 @@ def summarize(directory):
         "general_comparisons_per_hour": len(measured) * 3600 / run_time["wall_seconds"]
         if status == 0 and run_time.get("wall_seconds", 0) > 0 else None,
         "general_comparisons": measured,
+        "standalone_general_comparisons": standalone,
         "stage_seconds": {name: {"observations": len(values), "median": median(values)}
                           for name, values in sorted(stages.items())},
         "sample_count": len(rows),
@@ -89,6 +96,21 @@ def main():
         "scope": "Sequential runs. Device I/O includes unrelated activity. GPU, scratch, and device values are sampled.",
         "runs": {mode: summarize(args.run_root / mode) for mode in ("conventional", "graph-overlap")},
     }
+    if all(run["status"] == "success" for run in report["runs"].values()):
+        conventional, graph = report["runs"].values()
+        before = {row["artifact"]: row for row in conventional["general_comparisons"]}
+        after = {row["artifact"]: row for row in graph["general_comparisons"]}
+        common = before.keys() & after.keys()
+        def finalists(run):
+            return {(row["key"], row["sizeBytes"], row["kld"], row["ppl"]) for row in run["final_survivors"] or []}
+        report["matched"] = {
+            "common_discovery_comparisons": len(common),
+            "identical_common_measurements": sum(before[name] == after[name] for name in common),
+            "conventional_only": sorted(before.keys() - after.keys()),
+            "graph_only": sorted(after.keys() - before.keys()),
+            "identical_survivor_keys_sizes_and_metrics": bool(finalists(conventional)) and finalists(conventional) == finalists(graph),
+            "wall_seconds_delta": graph["wall_seconds"] - conventional["wall_seconds"],
+        }
     print(json.dumps(report, indent=2))
 
 

@@ -260,3 +260,32 @@ binds protected tensor fingerprints from the verified inventory. The
 protected tensor type, shape, length and offset must agree with the parsed
 directory. This removes the repeated source-side payload read for BF16
 Engram. Standalone output verification still checks the actual output payload.
+
+### Matched LFM3 pipeline result
+
+Both sequential arms ran the ordinary CLI on physical GPU 1, using the same
+source, imatrix, reference token budgets, and discovery limits. The second
+arm enabled pinned directories, the tensor inventory, and scratch overlap.
+It did not use the selected evaluator. All 18 common discovery measurements
+agreed in encoded size, General KLD, and perplexity. Final survivor keys,
+metrics, and encoded sizes also agreed for all three finalists.
+
+| Observed metric | Conventional | Graph-enabled |
+| --- | ---: | ---: |
+| Full pipeline wall time, seconds | 577.93 | 489.30 |
+| Discovery comparisons per hour | 112.12 | 132.43 |
+| Physical quantization requests logged | 21 | 22 |
+| Additional standalone verification scores | 0 | 2 |
+| Median per-candidate scratch queue wait, seconds | 14.023 | 1.909 |
+| Median construction and preparation, seconds | 8.267 | 8.216 |
+| Median benchmarking and persistence, seconds | 6.049 | 6.017 |
+| Sampled peak scratch bytes | 3,261,816,927 | 3,261,827,798 |
+| Sampled peak GPU bytes | 4,286,001,152 | 4,286,017,536 |
+| Peak single-process RSS, KiB | 4,381,892 | 4,381,668 |
+
+The second arm finished 88.63 seconds sooner, about 15.3% of the conventional
+wall time. Shorter scratch waits were the largest observed stage difference.
+The conventional arm ran first, so file cache and provider acquisition may
+also account for part of the difference. This is one sequential comparison
+with shared device I/O. It gives no isolated selected-scoring speed estimate
+and shows no reduction in physical request count for these settings.
