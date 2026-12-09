@@ -213,7 +213,7 @@ public static class CommandPreflight
                 throw new InvalidOperationException("The durable tensor inventory cannot live inside disposable scratch.");
             managed.Add(inventory);
         }
-        if (config.Source.GgufPath is { Length: > 0 } source && PathSafety.Contains(output, PathSafety.ResolveFilePath(source)))
+        if (config.Source.GgufPath is { Length: > 0 } authoritative && PathSafety.Contains(output, PathSafety.ResolveFilePath(authoritative)))
             throw new InvalidOperationException("The export directory cannot contain the authoritative GGUF.");
         PathSafety.ValidateExportDirectory(output, model, runtime, managed.ToArray());
         if (clone)
