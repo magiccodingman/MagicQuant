@@ -358,17 +358,24 @@ public class QuantizationPipeline : ICommand
         var baseModelQuant = HybridQuant.CreatePureBaseline(BaselineQuants.GetBF16Quant());
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        using (PipelineTrace.Begin("reference.prepare"))
+        var providerPreparation = quantizationService.PrefetchPinnedProviderDirectoriesAsync(
+            resolvedCustomBaselines, MagicQuant.Runtime.RunCancellation.Token);
+        await Task.WhenAll(PrepareNativeReferenceAsync(), providerPreparation);
+
+        async Task PrepareNativeReferenceAsync()
+        {
+            using var referenceTrace = PipelineTrace.Begin("reference.prepare");
             await EnsureNativeBenchmarkEnvironmentReadyAsync(
-            benchmarkService: benchmarkService,
-            quantizationService: quantizationService,
-            baseModelQuant: baseModelQuant,
-            bf16ModelGgufPath: bf16ModelGgufPath,
-            baseBenchDir: baseBenchDir,
-            baseLogitsDir: baseLogitsDir,
-            pplCorporaDir: pplCorporaDir,
-            nativeTruthAlreadyLearned: nativeTruthAlreadyLearned,
-            nativeSourceFootprint: nativeSourceFootprint);
+                benchmarkService: benchmarkService,
+                quantizationService: quantizationService,
+                baseModelQuant: baseModelQuant,
+                bf16ModelGgufPath: bf16ModelGgufPath,
+                baseBenchDir: baseBenchDir,
+                baseLogitsDir: baseLogitsDir,
+                pplCorporaDir: pplCorporaDir,
+                nativeTruthAlreadyLearned: nativeTruthAlreadyLearned,
+                nativeSourceFootprint: nativeSourceFootprint);
+        }
 
         var compatibilityService = new ModelCompatibilityService(pyManager);
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();

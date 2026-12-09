@@ -71,6 +71,8 @@ public class QuantizationService
     private int _physicalQuantizations;
     private readonly ImatrixService _imatrixService;
     private readonly HuggingFaceBaselineService _huggingFaceBaselineService;
+    private readonly ConcurrentDictionary<string, PinnedGgufDonor> _prefetchedDirectories = new(StringComparer.Ordinal);
+
     private readonly TensorGroupingAuditService _tensorGroupingAuditService;
     private readonly TensorLearningDiagnosticWriter _tensorLearningDiagnosticWriter;
 
@@ -338,6 +340,34 @@ public class QuantizationService
     }
 
 
+    internal async Task PrefetchPinnedProviderDirectoriesAsync(
+        IReadOnlyList<MagicQuant.Configuration.ResolvedCustomBaselineSpec> enabled, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux() || !Config.Current.Baselines.PreferPinnedDirectory)
+            return;
+
+        var candidates = enabled.Where(spec => spec.AllowAsLearningBaseline &&
+                (Cache.IsImatrixAvailable || !spec.RequiresImatrix) &&
+                spec.Revision is { Length: 40 } revision && revision.All(Uri.IsHexDigit))
+            .Select(spec => BaselineQuants.GetAllRecognizedBaselines()
+                .FirstOrDefault(baseline => baseline.CanonicalKey == spec.CanonicalKey))
+            .OfType<BaselineQuants>()
+            .ToArray();
+
+        await Parallel.ForEachAsync(candidates,
+            new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = ct },
+            async (baseline, token) =>
+            {
+                if (!ShouldForceBaselineRelearn(baseline) && await HasLearnedTruthForBaselineAsync(baseline, token))
+                    return;
+                using var trace = PipelineTrace.Begin("baseline.provider-prefetch");
+                var directory = await _huggingFaceBaselineService.TryReadPinnedDirectoryAsync(baseline, _paths.GgufDir, token);
+                if (directory != null)
+                    _prefetchedDirectories.TryAdd(baseline.CanonicalKey, directory);
+                trace?.SetOutcome(new { available = directory != null, fetchedBytes = directory?.BytesFetched });
+            });
+    }
+
     private static long GetScratchCapacityBudget(long authoritativeBytes) =>
         OperatingSystem.IsLinux() && authoritativeBytes > 0
             ? checked((long)decimal.Ceiling(authoritativeBytes * Config.Current.Hardware.ScratchCapacityMultiplier))
@@ -548,10 +578,12 @@ public class QuantizationService
             Config.Current.Baselines.PreferPinnedDirectory)
         {
             using var providerTrace = PipelineTrace.Begin("baseline.provider-directory");
-            pinnedDirectory = await _huggingFaceBaselineService.TryReadPinnedDirectoryAsync(
-                quant.BaseQuant, _paths.GgufDir, ct);
+            bool prefetched = _prefetchedDirectories.TryRemove(quant.BaseQuant.CanonicalKey, out pinnedDirectory);
+            if (!prefetched)
+                pinnedDirectory = await _huggingFaceBaselineService.TryReadPinnedDirectoryAsync(
+                    quant.BaseQuant, _paths.GgufDir, ct);
             providerTrace?.SetOutcome(new { route = pinnedDirectory == null ? "ordinary" : "pinned-type-map",
-                fetchedBytes = pinnedDirectory?.BytesFetched, shardCount = pinnedDirectory?.Shards.Count });
+                prefetched, fetchedBytes = prefetched ? 0 : pinnedDirectory?.BytesFetched, shardCount = pinnedDirectory?.Shards.Count });
             if (pinnedDirectory != null)
             {
                 nativeInput = await EnsureBaseModelFileAsync();
