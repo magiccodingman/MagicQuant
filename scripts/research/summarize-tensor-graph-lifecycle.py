@@ -29,6 +29,10 @@ def summarize(directory):
             rows.append((float(timestamp), int(busy), int(vram), int(scratch), int(stats[2]), int(stats[6])))
 
     benchmark_root = directory / "model/MagicQuant/Benchmarks"
+    references = {}
+    for path in sorted((benchmark_root / "BF16" / "logits").glob("kld_logits_*.evidence.json")):
+        domain = path.name.removeprefix("kld_logits_").removesuffix(".evidence.json")
+        references[domain] = json.loads(path.read_text())
     measured = []
     standalone = []
     for path in sorted(benchmark_root.rglob("bench_metrics.json")):
@@ -73,6 +77,7 @@ def summarize(directory):
         "general_comparison_count": len(measured),
         "general_comparisons_per_hour": len(measured) * 3600 / run_time["wall_seconds"]
         if status == 0 and run_time.get("wall_seconds", 0) > 0 else None,
+        "reference_receipts": references,
         "general_comparisons": measured,
         "standalone_general_comparisons": standalone,
         "stage_seconds": {name: {"observations": len(values), "median": median(values)}
@@ -131,6 +136,10 @@ def main():
         def finalists(run):
             return {(row["key"], row["sizeBytes"], row["kld"], row["ppl"]) for row in run["final_survivors"] or []}
         report["matched"] = {
+            "matching_reference_receipts": {
+                domain: conventional["reference_receipts"].get(domain) == graph["reference_receipts"].get(domain)
+                for domain in sorted(conventional["reference_receipts"].keys() | graph["reference_receipts"].keys())
+            },
             "common_discovery_comparisons": len(common),
             "identical_common_measurements": sum(before[name] == after[name] for name in common),
             "conventional_only": sorted(before.keys() - after.keys()),
