@@ -52,3 +52,21 @@ and `blk.1.ple_conv1d.weight`. Use
 for the exclusion and lazy-placement check. The PLE convolution remains exact
 and its encoded bytes count toward the main-model objective. Receipt reuse
 requires a compatible component accounting policy.
+
+## Read-only schema check
+
+The SQLite database referenced by the paused pipeline configuration had one
+model identity and zero rows in `AiBenchmarks`, `BenchmarkRuns`,
+`AiBenchmarkLearnedSources`, and `ImatrixDefinitions` at the MQ-020 audit.
+This is the scoped database check. Earlier qualification receipts and the
+completed calibration remain separate evidence. There are no benchmark rows
+in this database to migrate to the revised source. The separate graph inventory
+already holds source and tensor identities. It needs its own SQLite snapshot
+and a review of referenced files before any production switch.
+
+The audit generated a consistent read-only SQLite snapshot and a machine-readable
+ledger of table columns, counts, retained source identities, each revised MTP
+digest, and the required numerical compatibility checks. The migration
+disposition is zero automatic measurement transfers. A later approved bridge
+can attach separately reviewed evidence to the new cohort without rewriting
+the historical envelopes.
