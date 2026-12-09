@@ -55,6 +55,8 @@ public class BenchmarkService
     private static int? _currentPlanOffloadCap;
     private static string _currentPlanQuantizationKey = "Q8_0";
     private static GpuResourceScheduler _resourceScheduler = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Class, bool WitnessRecipe), byte> _verifiedClassSamples = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _suspendedCompositionClasses = new();
 
     internal static string CurrentExecutionPlanFingerprint()
     {
@@ -1711,7 +1713,8 @@ public class BenchmarkService
     internal async Task<BenchmarkResult?> TryRunSelectedGraphAsync(HybridQuant quant, TensorInventoryStore store,
         SelectedTensorGraphLoad load, TensorRecipeLayout layout, string benchDir, string logitsDir,
         bool allowIndependentGpuTopology, CancellationToken ct, ModelResourceFootprint? footprint = null,
-        SelectedGraphClassCandidate? composition = null)
+        SelectedGraphClassCandidate? composition = null,
+        Func<BenchmarkEvidenceManifest, CancellationToken, Task<BenchmarkResult>>? measureOrdinaryControl = null)
     {
         string? qualificationPath = Config.Current.Source.SelectedGraphQualificationPath;
         string? classPath = Config.Current.Source.SelectedGraphClassQualificationPath;
@@ -1722,6 +1725,13 @@ public class BenchmarkService
 
         using var trace = PipelineTrace.Begin("benchmark.selected");
         string attempts = Path.Combine(inventoryDirectory, "selected-evaluations");
+        using var classClaim = composition == null ? null : await ScratchDeviceWriterLease.AcquireScopedKeyAsync(
+            $"selected-class-control:{Path.GetFullPath(attempts)}:{composition.ClassSha256}", ct);
+        if (composition != null && _suspendedCompositionClasses.ContainsKey(composition.ClassSha256))
+        {
+            trace?.SetOutcome(new { reason = "class-suspended-by-ordinary-control" });
+            return null;
+        }
         using var claim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync(
             $"selected-scoring:{Path.GetFullPath(attempts)}:{load.RecipeSha256}", ct);
         var clock = Stopwatch.StartNew();
@@ -1730,6 +1740,7 @@ public class BenchmarkService
         BenchmarkEvidenceManifest evidence;
         PplMetrics metrics;
         bool reused;
+        (string Class, bool WitnessRecipe)? controlKey = null;
         try
         {
             IReadOnlyList<SelectedGraphQualification> qualifications = [];
@@ -1803,6 +1814,8 @@ public class BenchmarkService
                     return null;
                 }
                 contract = admitted;
+                controlKey = (composition.ClassSha256,
+                    manifest.Witnesses.Any(item => item.Pair.Selected.RecipeSha256 == load.RecipeSha256));
             }
             else if (qualification == null)
             {
@@ -1862,6 +1875,42 @@ public class BenchmarkService
             receipt = new GraphBenchmarkReceipt(contract, observation.ObservationId, layout, qualification?.Construction, composition);
             evidence.SelectedGraph = receipt.Bind(evidence, domain);
             evidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(evidence);
+            if (!reused && controlKey is { } key && !_verifiedClassSamples.ContainsKey(key))
+            {
+                using var controlTrace = PipelineTrace.Begin("benchmark.selected-paired-control");
+                BenchmarkResult? control = null;
+                string? failure = null;
+                try
+                {
+                    control = measureOrdinaryControl == null ? null : await measureOrdinaryControl(evidence, ct);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or
+                    System.ComponentModel.Win32Exception or UnauthorizedAccessException or System.Text.Json.JsonException)
+                {
+                    failure = ex.GetType().Name;
+                }
+                PplMetrics? ordinary = control?.Perplexity.GetValueOrDefault(domain);
+                bool passed = ordinary != null && control!.ModelSizeBytes == modelBytes && PairedMetricsAgree(metrics, ordinary);
+                await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(attemptDirectory,
+                    observation.ObservationId.ToString("N") + ".paired-control.json"), new
+                {
+                    Passed = passed,
+                    Failure = failure,
+                    WitnessRecipe = key.WitnessRecipe,
+                    Evidence = evidence.IdentityHash,
+                    Selected = metrics,
+                    Ordinary = ordinary,
+                    OrdinaryEvidence = control?.Evidence?.IdentityHash,
+                }, ct);
+                controlTrace?.SetOutcome(new { passed, key.WitnessRecipe });
+                if (!passed)
+                {
+                    _suspendedCompositionClasses.TryAdd(key.Class, 0);
+                    trace?.SetOutcome(new { reason = "ordinary-control-drift" });
+                    return null;
+                }
+                _verifiedClassSamples.TryAdd(key, 0);
+            }
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or
             System.ComponentModel.Win32Exception or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -1903,13 +1952,21 @@ public class BenchmarkService
         return result;
     }
 
+    internal static bool PairedMetricsAgree(PplMetrics selected, PplMetrics ordinary) =>
+        selected.Kld is double selectedKld && double.IsFinite(selectedKld) && selectedKld >= 0 &&
+        ordinary.Kld is double ordinaryKld && double.IsFinite(ordinaryKld) && ordinaryKld >= 0 &&
+        Math.Abs(selectedKld - ordinaryKld) <= 0.000001 &&
+        double.IsFinite(selected.Ppl) && selected.Ppl > 0 && double.IsFinite(ordinary.Ppl) && ordinary.Ppl > 0 &&
+        Math.Abs(selected.Ppl - ordinary.Ppl) <= 0.00001;
+
     internal async Task<BenchmarkResult> VerifyStandaloneFinalistAsync(HybridQuant quant,
         string modelPath, string originalBenchDir, string logitsDir, BenchmarkEvidenceManifest original,
         CancellationToken ct, (StandaloneTensorIdentity Original, StandaloneTensorIdentity Rebuilt)? equivalentArtifacts = null,
-        string? verifiedGraphRecipe = null)
+        string? verifiedGraphRecipe = null, bool discoveryControl = false)
     {
         ct.ThrowIfCancellationRequested();
-        string directory = Path.Combine(originalBenchDir, "standalone-verification", Guid.NewGuid().ToString("N"));
+        string directory = Path.Combine(originalBenchDir,
+            discoveryControl ? "discovery-paired-control" : "standalone-verification", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         var domains = original.Domains.Keys.ToArray();
         var corpora = domains.ToDictionary(domain => domain,

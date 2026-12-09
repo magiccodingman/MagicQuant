@@ -693,7 +693,9 @@ public class QuantizationService
                     }
                     var selected = await _benchmarker.TryRunSelectedGraphAsync(quant, _tensorInventory!,
                         graph.Load, graph.Layout, modelBenchDir, baseLogitsDir, allowIndependentGpuTopology, ct,
-                        quantizationReport.SourcePreservationFootprint, quantizationReport.SelectedClassCandidate);
+                        quantizationReport.SourcePreservationFootprint, quantizationReport.SelectedClassCandidate,
+                        (evidence, token) => MeasurePairedCompositionControlAsync(quant, quantizationReport,
+                            modelBenchDir, baseLogitsDir, evidence, token));
                     if (selected != null)
                     {
                         if (IsLearnableBaselineRun(quant) && !baselineLearnedTruthExists && !providerTruthPersisted)
@@ -4148,6 +4150,29 @@ public class QuantizationService
         {
             AnsiConsole.WriteLine($"Selected composition unavailable ({ex.GetType().Name}). Scoring the prepared recipe as a standalone.");
         }
+    }
+
+    private async Task<BenchmarkResult> MeasurePairedCompositionControlAsync(HybridQuant quant,
+        QuantizationExecutionReport prepared, string benchmarkDirectory, string logitsDirectory,
+        BenchmarkEvidenceManifest selectedEvidence, CancellationToken ct)
+    {
+        var recipe = prepared.PreparedCalibratedRecipe
+            ?? throw new InvalidDataException("The discovery control requires the selected composition recipe.");
+        await using var lease = await _scratchStorage.AcquireAsync(ScratchArtifactKind.QuantizedSample,
+            GenerateHybridName(quant) + "-paired-control", ct: ct);
+        await _cpuQuantLock.WaitAsync(ct);
+        try
+        {
+            if (await TryReconstructQualifiedFallbackAsync(prepared, lease, ct) == null)
+                throw new InvalidDataException("The discovery control could not assemble its verified standalone.");
+        }
+        finally
+        {
+            _cpuQuantLock.Release();
+        }
+        await lease.PublishForEvaluationAsync(ct);
+        return await _benchmarker.VerifyStandaloneFinalistAsync(quant, lease.GgufPath, benchmarkDirectory,
+            logitsDirectory, selectedEvidence, ct, verifiedGraphRecipe: recipe.Sha256, discoveryControl: true);
     }
 
     private sealed class QuantizationExecutionReport

@@ -338,6 +338,12 @@ output metadata and its own evaluation observation. If the loader contract
 or manifest cannot be verified, MagicQuant can score the assembled standalone
 recipe. This option requires a managed quantizer with the native dry-run
 metadata capability and an explicit ROCm device UUID for selected scoring.
+The first freshly scored witness and the first freshly scored composition
+outside the witness set each get a paired ordinary check in a campaign.
+MagicQuant retains both measurements and suspends further fresh selected
+scoring for that class if the check fails. It can continue using ordinary
+scoring of the prepared graph recipes. Cached measures keep their exact
+evidence requirements.
 
 Set `discovery.force_fresh_candidate_scores: true` in an isolated
 qualification run to bypass compatible candidate score reuse while

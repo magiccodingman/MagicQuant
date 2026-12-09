@@ -6,6 +6,19 @@ namespace MagicQuant.Tests;
 
 public sealed class GraphBenchmarkReceiptTests
 {
+    [Theory]
+    [InlineData(0.0010005, 16.000005, true)]
+    [InlineData(0.001002, 16.0, false)]
+    [InlineData(0.001, 16.001, false)]
+    [InlineData(double.NaN, 16.0, false)]
+    [InlineData(-0.001, 16.0, false)]
+    public void Discovery_control_detects_numerical_drift(double kld, double ppl, bool expected)
+    {
+        var selected = new PplMetrics { Kld = .001, Ppl = 16 };
+        var ordinary = new PplMetrics { Kld = kld, Ppl = ppl };
+        Assert.Equal(expected, BenchmarkService.PairedMetricsAgree(selected, ordinary));
+    }
+
     [Fact]
     public void Composition_receipt_binds_calibration_source_and_its_own_construction_identity()
     {
