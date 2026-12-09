@@ -645,3 +645,15 @@ A finalist replay inherited the timing runtime and correctly used
 ordinary scoring, even after the live native invocation reproduced the
 exact standalone artifact. Neither an identical reference nor a
 byte-identical candidate substitutes for evaluator identity.
+
+### Distinct selected hybrid release
+
+The ordinary CLI replay with the exact managed runtime admitted the paired
+qualification for `0:4:0:1:1:1:1:1:0:0`. A selected observation supplied its
+provisional printed KLD of 0.003094. Independent standalone evaluation
+confirmed that KLD and 16.075294 perplexity. The hybrid remained in the
+reconciled three-entry release and the clone configuration was exported.
+The final GGUF was 1,782,750,752 bytes and matched the qualified standalone
+digest `ca202fad38731860b97c7ac006bbf1934f1e9e9ec660b389fb97f78f8ba643f5`.
+Production used GPU 1, the existing compatible imatrix and the retained
+reference logits. The prior fallback observations remain separate.
