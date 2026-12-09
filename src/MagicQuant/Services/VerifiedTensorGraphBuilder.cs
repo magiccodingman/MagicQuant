@@ -22,7 +22,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
 
     public async Task<(SelectedTensorGraphLoad Load, TensorRecipeLayout Layout)> PrepareSelectedAsync(
         TensorRecipe recipe, string workingDirectory, CancellationToken ct, QualifiedGraphConstruction? construction = null,
-        IReadOnlyDictionary<string, string>? preferredDonors = null)
+        IReadOnlyDictionary<string, string>? preferredDonors = null, NativeTensorMetadata? nativeMetadata = null)
     {
         using var trace = PipelineTrace.Begin("graph.prepare-selected", recipe.Sha256);
         SelectedTensorGraphLoad load;
@@ -44,7 +44,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
             else
             {
                 layout = await new TensorRecipeExporter(python, store)
-                    .MeasureLayoutAsync(recipe.Sha256, workingDirectory, ct);
+                    .MeasureLayoutAsync(recipe.Sha256, workingDirectory, ct, nativeMetadata);
             }
         }
         trace?.SetOutcome(new { layout.TensorPayloadBytes, layout.SerializedBytes, usesAttestedSize });

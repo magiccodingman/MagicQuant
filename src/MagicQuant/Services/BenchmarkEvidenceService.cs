@@ -448,7 +448,7 @@ public static class BenchmarkEvidenceService
     internal static async Task<BenchmarkResult?> TryReadCompatibleSelectedResultAsync(HybridQuant quant,
         string benchmarkDirectory, IReadOnlyCollection<string> domains, bool allowIndependentGpuTopology, CancellationToken ct)
     {
-        if (Config.Current.Source.SelectedGraphQualificationPath == null ||
+        if ((Config.Current.Source.SelectedGraphQualificationPath == null && Config.Current.Source.SelectedGraphClassQualificationPath == null) ||
             BenchmarkService.CurrentExecutionPlanFingerprint().StartsWith("undiscovered", StringComparison.Ordinal) ||
             domains.Count != 1 || !domains.Contains("general", StringComparer.Ordinal))
             return null;
@@ -506,7 +506,6 @@ public static class BenchmarkEvidenceService
             if (recorded.SelectedGraph != null)
             {
                 if (!Config.Current.Source.PreferVerifiedTensorGraph ||
-                    Config.Current.Source.SelectedGraphQualificationPath is not string qualificationPath ||
                     Config.Current.Source.TensorInventoryDirectory is not string inventoryDirectory ||
                     (requestedDomains.Count != 1 || !requestedDomains.Contains("general", StringComparer.Ordinal)))
                     return null;
@@ -526,11 +525,31 @@ public static class BenchmarkEvidenceService
                         return null;
                 }
                 var store = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
-                var qualifications = await SelectedGraphQualification.ReadSetAsync(qualificationPath, ct);
-                var qualification = qualifications.SingleOrDefault(item => item.Selected == receipt.Contract);
-                if (qualification == null || qualification.Construction != receipt.Construction)
-                    return null;
-                qualification.Verify(store, receipt.Contract);
+                if (receipt.Composition is { } composition)
+                {
+                    if (Config.Current.Source.SelectedGraphClassQualificationPath is not string classPath ||
+                        store.ReadRecipe(receipt.Contract.RecipeSha256) is not { } recipe)
+                        return null;
+                    var manifest = await SelectedGraphClassManifest.ReadAsync(classPath, ct);
+                    if (manifest.Identify() != composition.ClassSha256 || !manifest.MatchesEncoder(composition.Invocation) ||
+                        !manifest.Qualify(store).Admits(recipe, receipt.Contract))
+                        return null;
+                    if (!RecordedDiagnosticRead.Value &&
+                        (Cache.ActiveImatrixPath is not string activeMatrix ||
+                         await HashGraphInputAsync(activeMatrix, ct) != manifest.ImatrixSha256 ||
+                         await ToolchainHashAsync("llama-quantize", ct, exactFileIdentity: true) != manifest.QuantizerToolchainSha256))
+                        return null;
+                }
+                else
+                {
+                    if (Config.Current.Source.SelectedGraphQualificationPath is not string qualificationPath)
+                        return null;
+                    var qualifications = await SelectedGraphQualification.ReadSetAsync(qualificationPath, ct);
+                    var qualification = qualifications.SingleOrDefault(item => item.Selected == receipt.Contract);
+                    if (qualification == null || qualification.Construction != receipt.Construction)
+                        return null;
+                    qualification.Verify(store, receipt.Contract);
+                }
                 var observation = receipt.VerifyObservation(store, expected.NativeSourceSha256);
                 var metrics = stored.Perplexity["general"];
                 if (metrics.Ppl != observation.Perplexity)

@@ -54,8 +54,17 @@ internal sealed class SelectedGraphExecutionClass
     internal bool Admits(TensorRecipe recipe, TensorGraphEvaluationContract evaluation) =>
         recipe.Sha256 == evaluation.RecipeSha256 &&
         evaluation with { RecipeSha256 = _route.RecipeSha256 } == _route &&
+        CoversRecipe(recipe);
+
+    internal bool CoversRecipe(TensorRecipe recipe) =>
         recipe.PrimarySourceSha256 == PrimarySha256 && recipe.DirectorySha256 == DirectorySha256 &&
         recipe.Entries.Count == TensorCount && recipe.Entries.All(entry => _witnessedExtents.Contains(Extent.FromEntry(entry)));
+
+    internal TensorGraphEvaluationContract? BindLiveRoute(TensorRecipe recipe, TensorGraphEvaluationContract proposed)
+    {
+        var evaluation = proposed with { ExecutionPlacement = _route.ExecutionPlacement };
+        return Admits(recipe, evaluation) ? evaluation : null;
+    }
 
     private sealed record Extent(string Name, string Type, string Shape, long Bytes, string PayloadSha256)
     {

@@ -4,7 +4,8 @@ namespace MagicQuant.Services;
 
 /// <summary>Connects a selected observation to the ordinary discovery evidence envelope.</summary>
 internal sealed record GraphBenchmarkReceipt(TensorGraphEvaluationContract Contract, Guid ObservationId,
-    TensorRecipeLayout Layout, QualifiedGraphConstruction? Construction = null)
+    TensorRecipeLayout Layout, QualifiedGraphConstruction? Construction = null,
+    SelectedGraphClassCandidate? Composition = null)
 {
     internal const string FileName = "selected-graph-benchmark.json";
 
@@ -13,6 +14,8 @@ internal sealed record GraphBenchmarkReceipt(TensorGraphEvaluationContract Contr
         if (Contract.Route != TensorGraphEvaluationRoute.FreshSelected ||
             Contract.RuntimeToolchainSha256 != manifest.EvaluatorHash ||
             (Construction != null && (!Construction.HasStandaloneProof || Construction.NativeSourceSha256 != manifest.NativeSourceSha256)) ||
+            (Composition != null && (Construction != null || Composition.NativeSourceSha256 != manifest.NativeSourceSha256 ||
+                !manifest.ImatrixApplied || Composition.NativeMetadataSha256 is not { Length: 64 })) ||
             !manifest.CompareLogits || manifest.SaveLogits || !string.IsNullOrEmpty(manifest.ModelSha256) ||
             manifest.Domains.Count != 1 || !manifest.Domains.TryGetValue(domain, out var input) ||
             input.CorpusSha256 != Contract.CorpusSha256 || input.ReferenceLogitsSha256 != Contract.ReferenceSha256 ||
@@ -20,6 +23,7 @@ internal sealed record GraphBenchmarkReceipt(TensorGraphEvaluationContract Contr
             throw new InvalidDataException("Selected benchmark receipt does not match the scientific benchmark envelope.");
 
         return new(Contract.RecipeSha256, Contract.Identify().Sha256, ObservationId, Layout.SerializedBytes,
+            Composition != null ? BenchmarkEvidenceService.HashJson(Composition) :
             Construction == null ? null : BenchmarkEvidenceService.HashJson(Construction));
     }
 

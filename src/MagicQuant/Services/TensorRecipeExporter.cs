@@ -32,7 +32,8 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
             expectedArtifactSha256, nativeMetadata, fingerprintMetadata);
     }
 
-    public async Task<TensorRecipeLayout> MeasureLayoutAsync(string recipeSha256, string workingDirectory, CancellationToken ct)
+    public async Task<TensorRecipeLayout> MeasureLayoutAsync(string recipeSha256, string workingDirectory,
+        CancellationToken ct, NativeTensorMetadata? nativeMetadata = null)
     {
         using var trace = MagicQuant.Runtime.PipelineTrace.Begin("graph.measure-layout");
         var recipe = ResolveRecipe(recipeSha256);
@@ -46,7 +47,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
             var sources = recipe.Entries.ToDictionary(entry => entry.TensorName, _ => primary, StringComparer.Ordinal);
             var lengths = recipe.Entries.ToDictionary(entry => entry.TensorName, entry => entry.Length, StringComparer.Ordinal);
             await RunWriterAsync(primary, recipe.DirectorySha256, sources, header, workingDirectory,
-                pack: false, measurement, ct, indexedLengths: lengths);
+                pack: false, measurement, ct, indexedLengths: lengths, nativeMetadata: nativeMetadata);
             await using var report = File.OpenRead(measurement);
             var layout = await JsonSerializer.DeserializeAsync<TensorRecipeLayout>(report, cancellationToken: ct);
             if (layout == null || layout.TensorPayloadBytes != recipe.Entries.Sum(entry => entry.Length) ||

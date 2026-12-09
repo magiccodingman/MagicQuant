@@ -24,6 +24,10 @@ public static class CommandPreflight
             (!OperatingSystem.IsLinux() || !config.Flags.UseImatrix ||
              !config.Source.PreferVerifiedTensorGraph))
             throw new InvalidOperationException("source.calibrated_dense_graph requires Linux, an imatrix and tensor graphing.");
+        if (config.Source.SelectedGraphClassQualificationPath is string classQualification &&
+            (!config.Source.CalibratedDenseGraph || !File.Exists(classQualification) ||
+             config.Hardware.BenchmarkRocmDeviceUuid == null))
+            throw new InvalidOperationException("Selected execution class qualification requires a manifest, calibrated graphing and an explicit ROCm device UUID.");
         if (Get("ensure-qualified-tensor-config") is not null &&
             (config.Source.SelectedGraphQualificationPath == null ||
              !new[] { "pipeline", "evolution", "build-hybrids" }.Contains(command, StringComparer.OrdinalIgnoreCase)))

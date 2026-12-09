@@ -38,6 +38,19 @@ public sealed class NativeTensorPolicyPlannerTests
     }
 
     [Fact]
+    public void Execution_class_encoder_requires_one_exact_matrix_and_toolchain()
+    {
+        string matrix = new('a', 64);
+        string toolchain = new('b', 64);
+        var qualification = new SelectedGraphClassManifest(1, "lfm3", matrix, toolchain, []);
+        var invocation = new NativeConstructionInvocation("Q8_0", ["--imatrix", matrix], 8, toolchain);
+        Assert.True(qualification.MatchesEncoder(invocation));
+        Assert.False(qualification.MatchesEncoder(invocation with { Arguments = ["--imatrix", toolchain] }));
+        Assert.False(qualification.MatchesEncoder(invocation with { Arguments = ["--imatrix", matrix, "--imatrix", matrix] }));
+        Assert.False(qualification.MatchesEncoder(invocation with { Toolchain = matrix }));
+    }
+
+    [Fact]
     public void Incomplete_or_incompatible_log_is_not_a_usable_map()
     {
         Assert.Throws<InvalidDataException>(() => NativeTensorPolicyPlanner.Parse(Log.Split('\n')[1], Source));

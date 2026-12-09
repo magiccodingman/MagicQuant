@@ -1710,9 +1710,12 @@ public class BenchmarkService
 
     internal async Task<BenchmarkResult?> TryRunSelectedGraphAsync(HybridQuant quant, TensorInventoryStore store,
         SelectedTensorGraphLoad load, TensorRecipeLayout layout, string benchDir, string logitsDir,
-        bool allowIndependentGpuTopology, CancellationToken ct, ModelResourceFootprint? footprint = null)
+        bool allowIndependentGpuTopology, CancellationToken ct, ModelResourceFootprint? footprint = null,
+        SelectedGraphClassCandidate? composition = null)
     {
-        if (Config.Current.Source.SelectedGraphQualificationPath is not string qualificationPath ||
+        string? qualificationPath = Config.Current.Source.SelectedGraphQualificationPath;
+        string? classPath = Config.Current.Source.SelectedGraphClassQualificationPath;
+        if ((composition == null ? qualificationPath == null : classPath == null) ||
             Config.Current.Source.TensorInventoryDirectory is not string inventoryDirectory ||
             (Config.Current.RequiresVerifiedComponentFootprints && footprint == null) || Cache.SuppressBenchmarkPersistence)
             return null;
@@ -1729,10 +1732,11 @@ public class BenchmarkService
         bool reused;
         try
         {
-            IReadOnlyList<SelectedGraphQualification> qualifications;
+            IReadOnlyList<SelectedGraphQualification> qualifications = [];
             using (PipelineTrace.Begin("benchmark.selected-qualification-read"))
-                qualifications = await SelectedGraphQualification.ReadSetAsync(qualificationPath, ct);
-            if (!qualifications.Any(item => item.Selected.RecipeSha256 == load.RecipeSha256))
+                if (composition == null)
+                    qualifications = await SelectedGraphQualification.ReadSetAsync(qualificationPath!, ct);
+            if (composition == null && !qualifications.Any(item => item.Selected.RecipeSha256 == load.RecipeSha256))
             {
                 trace?.SetOutcome(new { reason = "no-paired-recipe" });
                 return null;
@@ -1783,15 +1787,35 @@ public class BenchmarkService
                 SelectedGraphQualification.WithoutPlacement(item.Selected) == contract)
                 ?? qualifications.SingleOrDefault(item =>
                     SelectedGraphQualification.WithoutPlacement(item.Selected) == portableContract);
-            if (qualification == null)
+            if (composition != null)
+            {
+                using var check = PipelineTrace.Begin("benchmark.selected-verify-class");
+                var manifest = await SelectedGraphClassManifest.ReadAsync(classPath!, ct);
+                if (manifest.Identify() != composition.ClassSha256 || !manifest.MatchesEncoder(composition.Invocation) ||
+                    composition.NativeSourceSha256 != evidence.NativeSourceSha256 || !evidence.ImatrixApplied ||
+                    store.ReadRecipe(load.RecipeSha256) is not { } recipe)
+                    return null;
+                var executionClass = manifest.Qualify(store);
+                var admitted = executionClass.BindLiveRoute(recipe, contract) ?? executionClass.BindLiveRoute(recipe, portableContract);
+                if (admitted == null)
+                {
+                    trace?.SetOutcome(new { reason = "class-live-route-mismatch" });
+                    return null;
+                }
+                contract = admitted;
+            }
+            else if (qualification == null)
             {
                 trace?.SetOutcome(new { reason = "no-paired-live-route" });
                 AnsiConsole.WriteLine("Selected scoring has no qualification for the current evaluation contract. Using ordinary construction.");
                 return null;
             }
-            contract = qualification.Selected;
-            using (PipelineTrace.Begin("benchmark.selected-verify-pair"))
-                qualification.Verify(store, contract);
+            else
+            {
+                contract = qualification.Selected;
+                using (PipelineTrace.Begin("benchmark.selected-verify-pair"))
+                    qualification.Verify(store, contract);
+            }
 
             string attemptDirectory = Path.Combine(attempts, contract.Identify().Sha256);
             bool forceFresh = Config.Current.Discovery.ForceFreshCandidateScores;
@@ -1835,7 +1859,7 @@ public class BenchmarkService
                 tokens, saveLogits: false, allowIndependentGpuTopology, corpusOverrides: null);
             if (evidence.IdentityHash != completed.IdentityHash)
                 throw new InvalidDataException("Selected benchmark inputs changed during the measurement.");
-            receipt = new GraphBenchmarkReceipt(contract, observation.ObservationId, layout, qualification.Construction);
+            receipt = new GraphBenchmarkReceipt(contract, observation.ObservationId, layout, qualification?.Construction, composition);
             evidence.SelectedGraph = receipt.Bind(evidence, domain);
             evidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(evidence);
         }

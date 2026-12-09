@@ -316,6 +316,7 @@ public static class MagicQuantYamlLoader
         config.Source.GgufPath = NormalizeNullOrFullPath(Prefer(Get("source-gguf"), config.Source.GgufPath));
         config.Source.TensorInventoryDirectory = NormalizeNullOrFullPath(config.Source.TensorInventoryDirectory);
         config.Source.SelectedGraphQualificationPath = NormalizeNullOrFullPath(config.Source.SelectedGraphQualificationPath);
+        config.Source.SelectedGraphClassQualificationPath = NormalizeNullOrFullPath(config.Source.SelectedGraphClassQualificationPath);
         if (Get("anchor-bit-range") is string anchorBitRange)
             config.Discovery.AnchorBitRange = int.TryParse(anchorBitRange, out int family)
                 ? family

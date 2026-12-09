@@ -328,6 +328,17 @@ before use. Fresh selected evaluation still requires a matching paired
 receipt, including its independently attested payloads. Unsupported
 construction plans use the native quantizer. The default remains disabled.
 
+The experimental `source.selected_graph_class_qualification_path` accepts a
+versioned LFM3 composition manifest of independent paired witnesses. A
+candidate can use selected scoring when the witnesses cover its exact
+per-tensor payloads and share the same primary, calibrated encoder, imatrix,
+corpus, reference, runtime and physical route. The manifest records each
+witness's native invocation. A candidate still needs its own validated native
+output metadata and its own evaluation observation. If the loader contract
+or manifest cannot be verified, MagicQuant can score the assembled standalone
+recipe. This option requires a managed quantizer with the native dry-run
+metadata capability and an explicit ROCm device UUID for selected scoring.
+
 Set `discovery.force_fresh_candidate_scores: true` in an isolated
 qualification run to bypass compatible candidate score reuse while
 retaining calibration, reference evidence and tensor packs. Use a clean

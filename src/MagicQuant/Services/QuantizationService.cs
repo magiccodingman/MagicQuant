@@ -683,7 +683,8 @@ public class QuantizationService
                 {
                     // A selected load reads retained inventory payloads. It has no
                     // staged GGUF to protect while waiting for the evaluator.
-                    await preparationLease.DisposeAsync();
+                    if (quantizationReport.PreparedNativeMetadata == null)
+                        await preparationLease.DisposeAsync();
                     if (preparedExternalBaseline?.HasPreparedLearningTruth == true)
                     {
                         await _benchmarker.EnsureUnmeasuredBenchmarkIdentityAsync(quant, ct);
@@ -692,7 +693,7 @@ public class QuantizationService
                     }
                     var selected = await _benchmarker.TryRunSelectedGraphAsync(quant, _tensorInventory!,
                         graph.Load, graph.Layout, modelBenchDir, baseLogitsDir, allowIndependentGpuTopology, ct,
-                        quantizationReport.SourcePreservationFootprint);
+                        quantizationReport.SourcePreservationFootprint, quantizationReport.SelectedClassCandidate);
                     if (selected != null)
                     {
                         if (IsLearnableBaselineRun(quant) && !baselineLearnedTruthExists && !providerTruthPersisted)
@@ -1882,11 +1883,14 @@ public class QuantizationService
                 string receiptPath = Path.Combine(current.BenchmarkDirectory, GraphBenchmarkReceipt.FileName);
                 var receipt = JsonSerializer.Deserialize<GraphBenchmarkReceipt>(
                     await File.ReadAllTextAsync(receiptPath, ct));
-                if (receipt == null || receipt.Bind(evidence, "general") != graph ||
-                    receipt.Construction is not { HasStandaloneProof: true } proof ||
-                    proof.StandaloneArtifactSha256 != index.Sha256 ||
-                    proof.CarrierMetadataSha256 != primary.MetadataSha256)
+                if (receipt == null || receipt.Bind(evidence, "general") != graph)
                     throw new InvalidDataException("Standalone finalist metadata differs from the selected graph primary.");
+                bool matchesNative = receipt.Composition is { } composition
+                    ? composition.NativeMetadataSha256 == metadata.MetadataSha256
+                    : receipt.Construction is { HasStandaloneProof: true } proof &&
+                        proof.StandaloneArtifactSha256 == index.Sha256 && proof.CarrierMetadataSha256 == primary.MetadataSha256;
+                if (!matchesNative)
+                    throw new InvalidDataException("Standalone finalist metadata differs from the verified native plan.");
                 VerifiedTensorGraphBuilder.VerifyNativeControlPayloads(recipe, index);
             }
             verifiedRecipe = recipe.Sha256;
@@ -2406,7 +2410,7 @@ public class QuantizationService
                 {
                     var invocation = await QualifiedGraphConstruction.DescribeAsync(policy, nativeOptions,
                         _quantThreadsPerProcess, ct);
-                    return new QuantizationExecutionReport
+                    var report = new QuantizationExecutionReport
                     {
                         LogPath = quantizeLogPath,
                         ResolvedOverrides = concreteOverrides,
@@ -2416,6 +2420,9 @@ public class QuantizationService
                         NativeInvocation = invocation,
                         ConstructionIdentity = invocation.BindSource(recipe.PrimarySourceSha256),
                     };
+                    if (nativeMetadata != null && Config.Current.Source.SelectedGraphClassQualificationPath is string classPath)
+                        await TryPrepareCompositionScoringAsync(report, recipe, nativeMetadata, classPath, metadataDir, ct);
+                    return report;
                 }
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or JsonException)
@@ -4097,6 +4104,37 @@ public class QuantizationService
         };
     }
 
+    private async Task TryPrepareCompositionScoringAsync(QuantizationExecutionReport report, TensorRecipe recipe,
+        NativeTensorMetadata nativeMetadata, string classPath, string workingDirectory, CancellationToken ct)
+    {
+        // Declining selected scoring must leave the already prepared recipe available to the ordinary loader.
+        try
+        {
+            var manifest = await SelectedGraphClassManifest.ReadAsync(classPath, ct);
+            if (!manifest.MatchesEncoder(report.NativeInvocation!) ||
+                !manifest.Qualify(_tensorInventory!).CoversRecipe(recipe))
+                return;
+            var selected = await _tensorGraphBuilder!.PrepareSelectedAsync(recipe, workingDirectory, ct,
+                nativeMetadata: nativeMetadata);
+            var header = await _ggufMetadataReader.ReadAsync(nativeMetadata.Path, workingDirectory, ct,
+                fingerprintProtectedPayloads: false, fingerprintMetadata: true);
+            if (header.MetadataSha256 == null ||
+                await BenchmarkEvidenceService.HashGraphInputAsync(nativeMetadata.Path, ct) != nativeMetadata.Sha256)
+                return;
+            var exactNames = Config.ExactSourceComponentTensorNames;
+            report.SourcePreservationFootprint = exactNames.Length == 0 ? null : ModelResourceFootprint.MeasureRecipe(
+                selected.Layout, recipe, ModelResourceFootprint.ResolveExactSourceComponent(report.PreparedSourceMetadata!, exactNames));
+            report.SelectedGraph = selected;
+            report.SelectedBaselineRecipe = recipe;
+            report.SelectedClassCandidate = new SelectedGraphClassCandidate(manifest.Identify(), recipe.PrimarySourceSha256,
+                header.MetadataSha256, report.NativeInvocation!);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or JsonException)
+        {
+            AnsiConsole.WriteLine($"Selected composition unavailable ({ex.GetType().Name}). Scoring the prepared recipe as a standalone.");
+        }
+    }
+
     private sealed class QuantizationExecutionReport
     {
         public string LogPath { get; set; } = string.Empty;
@@ -4110,6 +4148,7 @@ public class QuantizationService
         public TensorRecipe? PreparedCalibratedRecipe { get; set; }
         public GgufTensorReadResult? PreparedSourceMetadata { get; set; }
         public NativeTensorMetadata? PreparedNativeMetadata { get; set; }
+        public SelectedGraphClassCandidate? SelectedClassCandidate { get; set; }
         public QualifiedGraphConstruction? SelectedConstructionProof { get; set; }
         public string? RetainedProbePath { get; set; }
     }
