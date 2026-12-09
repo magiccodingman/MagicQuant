@@ -756,3 +756,10 @@ placement log before checking the count. The hardware-plan cache key
 also distinguishes older capped plans. The physical rerun admitted GPU 1
 and confirmed 24 of the model's 25 layers for both Q8_0 and the BF16
 anchor. The configured cap remains enforced.
+
+The 24-layer follow-through completed ordinary scoring of the exact
+Q4_K_M reconstruction. The loader explicitly reported 24 of 25 layers
+on GPU 1. This separate measured route reported 0.061826 KLD and
+16.665337 perplexity. It retained the same standalone digest and did
+not reuse the selected score from the 25-layer route. The bounded
+exercise stopped after the result and released GPU and scratch.
