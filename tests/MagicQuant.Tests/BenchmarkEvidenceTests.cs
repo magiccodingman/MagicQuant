@@ -13,6 +13,29 @@ namespace MagicQuant.Tests;
 
 public sealed class BenchmarkEvidenceTests
 {
+    [Fact]
+    public void Retained_log_rejects_a_score_misread_from_verbose_timing()
+    {
+        string root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            const string logName = "perplexity_general.log";
+            File.WriteAllText(Path.Combine(root, logName),
+                "Mean PPL(Q): 12.02 +/- 1.1\n1.58.645.111 I kl_divergence: 74.57 seconds per pass\nMean KLD: 0.020754");
+            var metrics = new BenchmarkResult
+            {
+                Perplexity = new() { ["general"] = new() { LogPath = logName, Ppl = 12.02, Kld = 74.57 } },
+            };
+            Assert.False(BenchmarkEvidenceService.HasConsistentRetainedKld(metrics, root, ["general"]));
+            metrics.Perplexity["general"].Kld = 0.020754;
+            Assert.True(BenchmarkEvidenceService.HasConsistentRetainedKld(metrics, root, ["general"]));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("discovered", false, null)]
     [InlineData("undiscovered", false, "prior")]

@@ -359,6 +359,27 @@ public static class BenchmarkEvidenceService
             double.IsFinite(p.Ppl) && p.Ppl > 0 && double.IsFinite(p.PplError) && p.PplError >= 0 &&
             (!requireKld || p.Kld is { } kld && double.IsFinite(kld) && kld >= 0));
 
+    internal static bool HasConsistentRetainedKld(BenchmarkResult result, string directory, IEnumerable<string> domains)
+    {
+        // Selected graph envelopes verify the full positional observation separately.
+        if (result.Evidence?.SelectedGraph != null)
+            return true;
+        foreach (string domain in domains)
+        {
+            var metric = result.Perplexity[domain];
+            if (metric.Kld is not double kld || string.IsNullOrEmpty(metric.LogPath) ||
+                Path.GetFileName(metric.LogPath) != metric.LogPath)
+                continue;
+            string log = Path.Combine(directory, metric.LogPath);
+            if (!File.Exists(log))
+                continue;
+            var parsed = BenchmarkLogParser.ParsePerplexity(log, allowMissingKld: false);
+            if (parsed.Kld != kld)
+                return false;
+        }
+        return true;
+    }
+
     public static bool RequiresComparison(HybridQuant quant, string? logitsDir, bool saveLogits)
         => !saveLogits && (quant.BaseQuant.UniqueId != BaselineQuants.NativeSourceUniqueId ||
                           quant.Tensors.Count > 0 ||
@@ -376,7 +397,8 @@ public static class BenchmarkEvidenceService
             if (!File.Exists(metricsPath)) return null;
             var result = JsonSerializer.Deserialize<BenchmarkResult>(await File.ReadAllTextAsync(metricsPath, ct));
             if (result?.Evidence == null || !HasValidMetrics(result, domains,
-                    RequiresComparison(quant, klLogitsDir, saveLogits))) return null;
+                    RequiresComparison(quant, klLogitsDir, saveLogits)) ||
+                !HasConsistentRetainedKld(result, benchDir, domains)) return null;
             var expected = await CreateAsync(quant, modelPath, benchDir, klLogitsDir, domains,
                 tokenTarget, saveLogits, allowIndependentGpuTopology, ct, corpusOverrides);
             if (!IsCompatible(result.Evidence, expected)) return null;
@@ -441,7 +463,8 @@ public static class BenchmarkEvidenceService
             if (!File.Exists(metricsPath)) return null;
             var stored = JsonSerializer.Deserialize<BenchmarkResult>(await File.ReadAllTextAsync(metricsPath, ct));
             if (stored?.Evidence is not { } recorded || recorded.IdentityHash != evidenceIdentityHash ||
-                !HasValidMetrics(stored, requestedDomains, requireKld: !native)) return null;
+                !HasValidMetrics(stored, requestedDomains, requireKld: !native) ||
+                !HasConsistentRetainedKld(stored, benchDir, requestedDomains)) return null;
             // Offline queries do not need to discover hardware or recreate the old CPU
             // allocation. Live selection with a known plan requires current routing.
             var expected = await CreateCoreAsync(quant, string.Empty, benchDir, paths.GetBaseLogitsDirectory(),
