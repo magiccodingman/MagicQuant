@@ -4,6 +4,7 @@ import argparse
 from collections import Counter, defaultdict
 import json
 import math
+import os
 from pathlib import Path
 
 
@@ -101,12 +102,50 @@ def summarize(path):
     }
 
 
+def summarize_resources(path, clock_ticks, page_size):
+    with path.open() as stream:
+        samples = [json.loads(line) for line in stream]
+    previous = {}
+    deltas = Counter()
+    peak_rss = 0
+    for sample in samples:
+        peak_rss = max(peak_rss, sum(row["rss_pages"] for row in sample["processes"]) * page_size)
+        for row in sample["processes"]:
+            identity = row["pid"], row["start_ticks"]
+            if identity in previous:
+                for field in ("cpu_ticks", "storage_read_bytes", "storage_write_bytes", "minor_faults", "major_faults"):
+                    if field in row and field in previous[identity]:
+                        deltas[field] += max(0, row[field] - previous[identity][field])
+            previous[identity] = row
+    busy = [s["device_busy_percent"] for s in samples if s["device_busy_percent"] is not None]
+    vram = [s["device_vram_used_bytes"] for s in samples if s["device_vram_used_bytes"] is not None]
+    return {
+        "sample_count": len(samples),
+        "sampled_process_count": len(previous),
+        "sampled_cpu_seconds_lower_bound": deltas.pop("cpu_ticks", 0) / clock_ticks,
+        "sampled_counter_deltas_lower_bound": dict(deltas),
+        "peak_sampled_tree_rss_sum_bytes": peak_rss,
+        "gpu_zero_busy_samples": busy.count(0),
+        "gpu_busy_samples": len(busy),
+        "gpu_busy_percent_sample_mean": sum(busy) / len(busy) if busy else None,
+        "peak_sampled_device_vram_used_bytes": max(vram, default=None),
+        "limitations": "Process deltas omit pre-first/post-last and unsampled lifetimes. RSS can double-count shared pages. GPU counters include all device users and sampling misses transients.",
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
     parser.add_argument("--chrome-trace", type=Path, help="Write a Chrome/Perfetto timeline JSON file.")
+    parser.add_argument("--resources", type=Path, help="Summarize process and device samples collected on this host.")
+    parser.add_argument("--clock-ticks", type=int, default=os.sysconf("SC_CLK_TCK"))
+    parser.add_argument("--page-size", type=int, default=os.sysconf("SC_PAGE_SIZE"))
     args = parser.parse_args()
     summary = summarize(args.trace)
+    if args.resources:
+        if args.clock_ticks <= 0 or args.page_size <= 0:
+            parser.error("--clock-ticks and --page-size must be positive")
+        summary["resources"] = summarize_resources(args.resources, args.clock_ticks, args.page_size)
     if args.chrome_trace:
         lanes = {}
         events = []
