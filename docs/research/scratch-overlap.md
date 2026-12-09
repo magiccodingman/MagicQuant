@@ -77,8 +77,10 @@ allocation is already reflected in the filesystem's free-space reading.
 The process holds the existing device claim while any capacity reservation
 is live. Writers in other processes or non-participating MagicQuant paths
 wait for that claim. External applications can still allocate blocks on
-the filesystem. Unpublished reservations are conservatively treated as
-outstanding in the filesystem check. A single oversized estimate can
+the filesystem. Unpublished reservations are outstanding in the filesystem check after
+crediting blocks that the owned output file has already allocated. If the
+filesystem cannot provide the allocation, the original conservative
+estimate applies. A single oversized estimate can
 run on an otherwise unreserved device if its filesystem can fit it.
 Publication rejects an underestimated artifact and cleanup releases its
 reservation. Legacy leases without an estimate retain the prior writer
