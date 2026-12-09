@@ -10,6 +10,7 @@ public static class CommandCatalog
         new(StringComparer.OrdinalIgnoreCase)
         {
             ["index-tensor-source"] = ("Index an immutable local GGUF in a tensor inventory", () => new IndexTensorSource()),
+            ["backup-tensor-inventory"] = ("Save a consistent tensor inventory backup without upgrading it", () => new BackupTensorInventory()),
             ["init-config"] = ("Create an editable config from the packaged profile", () => new InitConfig()),
             ["pipeline"] = ("Learn baselines, discover hybrids, validate and export survivors", () => new QuantizationPipeline()),
             ["evolution"] = ("Compatibility alias for pipeline", () => new QuantizationPipeline()),

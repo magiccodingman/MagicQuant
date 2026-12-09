@@ -120,3 +120,15 @@ provenance label. The SHA-256 printed by the command identifies the
 actual serialized file. Keep the input available for future indexed
 reads. This command does not start discovery, inference, or dependency
 installation.
+
+## Back up a tensor inventory
+
+```bash
+magicquant backup-tensor-inventory --inventory /data/tensor-inventory.sqlite \
+  --backup /backup/tensor-inventory-before-upgrade.sqlite
+```
+
+The command saves a consistent snapshot of committed SQLite state and checks
+database integrity before making the snapshot available. The destination must
+be new. The source schema stays at its existing version. This backs up the
+index. Keep the GGUFs and tensor packs referenced by that index for recovery.

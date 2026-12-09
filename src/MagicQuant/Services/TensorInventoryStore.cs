@@ -363,7 +363,7 @@ internal sealed partial class TensorInventoryStore
         return command;
     }
 
-    private static object? Scalar(SqliteConnection connection, SqliteTransaction transaction,
+    private static object? Scalar(SqliteConnection connection, SqliteTransaction? transaction,
         string text, params (string Name, object Value)[] parameters)
     {
         using var command = Command(connection, transaction, text, parameters);

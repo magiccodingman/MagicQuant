@@ -8,6 +8,35 @@ namespace MagicQuant.Tests;
 public sealed class TensorInventoryStoreTests
 {
     [Fact]
+    public void Backup_preserves_legacy_schema_and_refuses_overwriting()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Source("original.gguf");
+        new TensorInventoryStore(fixture.Database).RegisterSource(source, "original");
+        using var original = new SqliteConnection($"Data Source={fixture.Database};Pooling=False");
+        original.Open();
+        using (var command = original.CreateCommand())
+        {
+            command.CommandText = "DROP TABLE verified_file; PRAGMA user_version=4;";
+            command.ExecuteNonQuery();
+        }
+
+        string destination = fixture.Database + ".rollback";
+        TensorInventoryStore.Backup(fixture.Database, destination, default);
+        using var copy = new SqliteConnection($"Data Source={destination};Mode=ReadOnly;Pooling=False");
+        copy.Open();
+        foreach (var connection in new[] { original, copy })
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA user_version;";
+            Assert.Equal(4L, command.ExecuteScalar());
+            command.CommandText = "SELECT count(*) FROM payload;";
+            Assert.Equal(1L, command.ExecuteScalar());
+        }
+        Assert.Throws<IOException>(() => TensorInventoryStore.Backup(fixture.Database, destination, default));
+    }
+
+    [Fact]
     public async Task Reopened_inventory_resolves_distinct_revisions_and_deduplicates_payload()
     {
         using var fixture = new Fixture();
