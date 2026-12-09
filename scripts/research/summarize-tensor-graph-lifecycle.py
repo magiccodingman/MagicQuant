@@ -88,14 +88,41 @@ def summarize(directory):
     }
 
 
+
+def summarize_worker_overlap(sample_path):
+    """Count sampled simultaneous owned encoder and evaluator worker processes."""
+    counts = defaultdict(lambda: {"samples": 0, "encoder_samples": 0,
+                                  "evaluator_samples": 0, "overlap_samples": 0})
+    for line in sample_path.read_text().splitlines():
+        try:
+            sample = json.loads(line)
+        except json.JSONDecodeError:
+            continue  # A live sample may be incomplete.
+        if sample["mode"] not in ("conventional", "graph-overlap"):
+            raise ValueError("Unknown lifecycle arm in worker samples.")
+        engines = {worker["engine"] for worker in sample["workers"]}
+        encoding = "llama-quantize" in engines
+        evaluating = bool(engines & {"llama-perplexit", "llama-perplexity"})
+        arm = counts[sample["mode"]]
+        arm["samples"] += 1
+        arm["encoder_samples"] += encoding
+        arm["evaluator_samples"] += evaluating
+        arm["overlap_samples"] += encoding and evaluating
+    return dict(counts)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_root", type=Path)
+    parser.add_argument("--owned-worker-samples", type=Path,
+                        help="Optional JSONL process snapshots for the two run arms.")
     args = parser.parse_args()
     report = {
         "scope": "Sequential runs. Device I/O includes unrelated activity. GPU, scratch, and device values are sampled.",
         "runs": {mode: summarize(args.run_root / mode) for mode in ("conventional", "graph-overlap")},
     }
+    if args.owned_worker_samples is not None:
+        report["owned_worker_overlap"] = summarize_worker_overlap(args.owned_worker_samples)
     if all(run["status"] == "success" for run in report["runs"].values()):
         conventional, graph = report["runs"].values()
         before = {row["artifact"]: row for row in conventional["general_comparisons"]}
