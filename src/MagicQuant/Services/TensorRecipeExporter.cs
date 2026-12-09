@@ -13,15 +13,11 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
     public async Task<IndexedTensorSource> RetainPackAsync(string recipeSha256, IReadOnlySet<string> tensorNames,
         string packDirectory, string workingDirectory, CancellationToken ct)
     {
-        var recipe = ResolveRecipe(recipeSha256);
-        var entries = recipe.Entries.Where(entry => tensorNames.Contains(entry.TensorName)).ToArray();
-        if (entries.Length == 0 || entries.Length != tensorNames.Count || entries.Length >= recipe.Entries.Count)
-            throw new InvalidDataException("A pack requires a nonempty proper subset of recipe tensor names.");
-        var pack = recipe with { Entries = entries };
+        var pack = SelectPack(ResolveRecipe(recipeSha256), tensorNames);
         byte[] identity = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            Version = 1, recipe.DirectorySha256,
-            Entries = entries.Select(entry => new
+            Version = 1, pack.DirectorySha256,
+            Entries = pack.Entries.Select(entry => new
             {
                 entry.TensorName, entry.Type, entry.Shape, entry.Length, entry.PayloadSha256,
             }),
@@ -48,6 +44,18 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
         ct.ThrowIfCancellationRequested();
         store.RegisterSource(written, $"recipe-pack:{key}");
         return written;
+    }
+
+    internal Task<IndexedTensorSource> WriteUnretainedPackAsync(string recipeSha256, IReadOnlySet<string> tensorNames,
+        string output, string workingDirectory, CancellationToken ct) =>
+        WriteAsync(SelectPack(ResolveRecipe(recipeSha256), tensorNames), output, workingDirectory, pack: true, ct);
+
+    private static TensorRecipe SelectPack(TensorRecipe recipe, IReadOnlySet<string> names)
+    {
+        var entries = recipe.Entries.Where(entry => names.Contains(entry.TensorName)).ToArray();
+        if (entries.Length == 0 || entries.Length != names.Count || entries.Length >= recipe.Entries.Count)
+            throw new InvalidDataException("A pack requires a nonempty proper subset of recipe tensor names.");
+        return recipe with { Entries = entries };
     }
 
     private TensorRecipe ResolveRecipe(string sha256) =>
