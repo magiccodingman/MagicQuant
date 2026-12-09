@@ -1,0 +1,79 @@
+"""Write an exact standalone GGUF from a MagicQuant inventory recipe."""
+import hashlib
+import json
+import sys
+
+import gguf
+
+
+def metadata(reader):
+    return {
+        key: (field.types, tuple(field.parts[i].tobytes() for i in field.data))
+        for key, field in reader.fields.items()
+        if not key.startswith("GGUF.")
+    }
+
+
+def verify_directory(path, reader, expected):
+    remaining = min(t.data_offset for t in reader.tensors)
+    digest = hashlib.sha256()
+    with open(path, "rb") as source:
+        while remaining:
+            chunk = source.read(min(remaining, 1024 * 1024))
+            if not chunk:
+                raise ValueError("Truncated primary GGUF directory")
+            digest.update(chunk)
+            remaining -= len(chunk)
+    if digest.hexdigest() != expected:
+        raise ValueError("Primary GGUF directory changed after inventory registration")
+
+
+def export(request):
+    primary = gguf.GGUFReader(request["Primary"])
+    verify_directory(request["Primary"], primary, request["DirectorySha256"])
+    fields = primary.fields
+    if primary.byte_order != "I" or any(key.startswith("split.") for key in fields):
+        raise ValueError("Standalone export requires an unsplit little-endian primary GGUF")
+    readers = {request["Primary"]: primary}
+    maps = {request["Primary"]: {tensor.name: tensor for tensor in primary.tensors}}
+    selected = request["Sources"]
+    if selected.keys() != maps[request["Primary"]].keys():
+        raise ValueError("Recipe and primary tensor inventories differ")
+
+    writer = gguf.GGUFWriter(request["Output"], fields["general.architecture"].contents())
+    tensors = []
+    try:
+        for name, field in fields.items():
+            if name == "general.alignment":
+                writer.add_custom_alignment(field.contents())
+            elif not name.startswith("GGUF.") and name != "general.architecture":
+                writer.add_key_value(name, field.contents(), field.types[0],
+                                     field.types[-1] if len(field.types) > 1 else None)
+        for tensor in primary.tensors:
+            filename = selected[tensor.name]
+            if filename not in maps:
+                readers[filename] = gguf.GGUFReader(filename)
+                if readers[filename].byte_order != "I":
+                    raise ValueError(f"Big-endian tensor donor: {filename}")
+                maps[filename] = {item.name: item for item in readers[filename].tensors}
+            chosen = maps[filename][tensor.name]
+            if chosen.shape.tolist() != tensor.shape.tolist():
+                raise ValueError(f"Donor shape differs for {tensor.name}")
+            writer.add_tensor_info(chosen.name, chosen.data.shape, chosen.data.dtype,
+                                   chosen.n_bytes, chosen.tensor_type)
+            tensors.append(chosen)
+        writer.write_header_to_file()
+        writer.write_kv_data_to_file()
+        writer.write_ti_data_to_file()
+        for chosen in tensors:
+            writer.write_tensor_data(chosen.data)
+    finally:
+        writer.close()
+
+    verify_directory(request["Primary"], primary, request["DirectorySha256"])
+    if metadata(gguf.GGUFReader(request["Output"])) != metadata(primary):
+        raise ValueError("Serialized metadata differs from the primary model")
+
+
+with open(sys.argv[1], encoding="utf-8") as stream:
+    export(json.load(stream))

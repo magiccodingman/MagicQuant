@@ -31,6 +31,7 @@
 
     <ItemGroup>
       <EmbeddedResource Include="NativeRuntime/manifest.json;NativeRuntime/imatrix-durable.patch" />
+      <EmbeddedResource Include="TensorGraph/export_recipe.py" />
       <None Update="Helpers\pip_runner.py">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
