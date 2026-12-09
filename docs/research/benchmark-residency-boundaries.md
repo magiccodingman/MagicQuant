@@ -51,3 +51,21 @@ samples for each host allocation type, direction, and size from
 4 KiB through 64 MiB. Submission and synchronized completion are
 host monotonic-clock measurements. These isolated copies do not
 measure overlap with model kernels or storage-to-device throughput.
+
+On the R9700 GPU 1 witness, nine 64 MiB samples per combination yielded
+the following synchronized completion bandwidths and submission times.
+
+| Direction | Host allocation | Median effective GB/s | Median host submission |
+| --- | --- | ---: | ---: |
+| H2D | Pageable | 14.34 | 4,672 µs |
+| H2D | Pinned | 14.44 | 2.38 µs |
+| D2H | Pageable | 13.93 | 4,811 µs |
+| D2H | Pinned | 14.00 | 3.56 µs |
+
+For this large buffer the pinned path released the host submitter
+quickly, while synchronized completion bandwidth was similar. It is
+therefore a candidate for a staged design with measured overlap. An
+extra 8 GiB H2D pass at the measured pinned completion rate would take
+about 0.595 seconds for transfer service alone if that rate held.
+The actual workload must establish its transfer count, bytes, staging
+and storage contention, and overlap independently.
