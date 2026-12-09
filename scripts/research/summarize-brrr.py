@@ -32,6 +32,8 @@ def summarize(path, width):
     def candidate_parent(row):
         parent = row["parent"]
         while parent in ids:
+            if ids[parent]["stage"] == "benchmark.selected-paired-control":
+                return None
             if parent in candidates:
                 return parent
             parent = ids[parent]["parent"]
@@ -91,6 +93,8 @@ def summarize(path, width):
         "bootstrap": window(0, ready),
         "discovery": window(ready, last_score),
         "finalization": window(finalization, complete),
+        "discovery_finalization_overlap_seconds":
+            max(0, last_score - finalization) if last_score is not None and finalization is not None else None,
         "mature_discovery": {"value": None, "reason":
             "A supplied, stable, high-hit interval requires independently evidenced eligible slot-time."},
         "BDC": {"value": None, "reason": "Pipeline events do not bound native useful inference."},
@@ -99,7 +103,7 @@ def summarize(path, width):
         "BSR": {"value": None, "reason": "Requires an independently matched empirical evaluator ceiling."},
         "rolling": throughput.measured_windows(summary, width),
         "limits": [
-            "Fresh requests need candidate completion and a successful scorer child.",
+            "Fresh requests need candidate completion and a successful scorer child. Ordinary proof controls are excluded.",
             "Distinct reported identities are recipe hashes or candidate keys, not proven distinct scientific identities.",
             "Repeat and failure counts cover observable candidate requests, not all lower-level evaluator retries.",
             "Legacy traces may lack explicit readiness and finalization boundaries.",
