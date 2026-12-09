@@ -7,6 +7,11 @@ namespace MagicQuant.Services;
 /// <summary>Uses independent ordinary measurements to decide between provisional finalists and near ties.</summary>
 internal static class StandaloneFinalistReconciliation
 {
+    internal const string ReportFileName = "magicquant.standalone-frontier.json";
+
+    internal static bool IsEnabled => Config.Current.Discovery.VerifyStandaloneFinalists ||
+        Config.Current.Source.CalibratedDenseGraph || Config.Current.Source.SelectedGraphQualificationPath != null;
+
     public static async Task<IReadOnlyList<BenchmarkSnapshotRecord>> VerifyAsync(
         PredictionGuidedSelectionResult selection,
         Func<BenchmarkSnapshotRecord, CancellationToken, Task<BenchmarkResult>> measure,

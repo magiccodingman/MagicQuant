@@ -184,9 +184,10 @@ encode missing tensor variants directly from the BF16 source and retain
 them for later requests. Pinned external directories can supply provider
 assignments with small range fetches. Fresh scoring without a standalone
 GGUF requires matching construction and numerical qualification. Requests
-outside that coverage fall back to ordinary construction or scoring.
-Release candidates receive independent standalone reconstruction and
-verification. See the [configuration
+outside numerical coverage can score an exact graph-assembled GGUF with
+the ordinary loader. Recipes that the graph cannot construct use native
+quantization. Supported graph exports reuse the verified tensor recipe.
+Release candidates receive independent native construction and scoring. See the [configuration
 guide](docs/configuration.md#tensor-graphing) and [qualification
 record](docs/research/tensor-graphing.md). Use [pipeline performance tracing](docs/commands.md#opt-in-pipeline-performance-tracing) to compare actual preparation, scoring, and resource waits.
 

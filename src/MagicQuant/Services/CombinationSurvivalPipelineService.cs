@@ -101,12 +101,11 @@ public sealed class CombinationSurvivalPipelineService
             ct);
 
         var finalSurvivors = selection.Survivors;
-        if (Config.Current.Discovery.VerifyStandaloneFinalists || Config.Current.Source.CalibratedDenseGraph ||
-            Config.Current.Source.SelectedGraphQualificationPath != null)
+        if (StandaloneFinalistReconciliation.IsEnabled)
         {
             finalSurvivors = await PipelineTrace.MeasureAsync("finalist.verify", () => StandaloneFinalistReconciliation.VerifyAsync(selection,
                 _quantizationService.RebuildAndMeasureFinalistAsync, _finalEliminator,
-                Path.Combine(Cache.OutputDirectory!, "magicquant-manifest", "magicquant.standalone-frontier.json"), ct));
+                Path.Combine(Cache.OutputDirectory!, "magicquant-manifest", StandaloneFinalistReconciliation.ReportFileName), ct));
         }
         var selectedRows = _selectionCli.Prompt(finalSurvivors, pureBaselines, nativeReference);
 
