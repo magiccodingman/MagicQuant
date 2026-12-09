@@ -9,11 +9,17 @@ internal sealed class SelectedTensorGraphLoad
 {
     private readonly IReadOnlyList<SelectedTensorRange> _ranges;
 
-    private SelectedTensorGraphLoad(string recipeSha256, string primary, IReadOnlyList<SelectedTensorRange> ranges)
+    private sealed record BackingDirectory(TensorInventoryLocation Location, long Length, string Sha256);
+
+    private readonly IReadOnlyList<BackingDirectory> _directories;
+
+    private SelectedTensorGraphLoad(string recipeSha256, string primary, IReadOnlyList<SelectedTensorRange> ranges,
+        IReadOnlyList<BackingDirectory> directories)
     {
         RecipeSha256 = recipeSha256;
         Primary = primary;
         _ranges = ranges;
+        _directories = directories;
     }
 
     public string RecipeSha256 { get; }
@@ -26,10 +32,9 @@ internal sealed class SelectedTensorGraphLoad
             ?? throw new InvalidDataException("Selected graph recipe was not found.");
         var primary = store.Locate(recipe.PrimarySourceSha256, recipe.Entries[0].TensorName)
             .FirstOrDefault(IsLive) ?? throw new InvalidDataException("Selected graph primary is missing or changed.");
-        long directoryLength = store.GetDirectoryLength(recipe.PrimarySourceSha256);
-        if (await TensorInventorySourceReader.HashPrefixAsync(primary.Path, directoryLength, ct) != recipe.DirectorySha256 ||
-            !IsLive(primary))
-            throw new InvalidDataException("Selected graph primary directory changed after indexing.");
+        var primaryDirectory = store.GetDirectoryIdentity(primary.SourceSha256);
+        if (primaryDirectory.Sha256 != recipe.DirectorySha256)
+            throw new InvalidDataException("Selected graph primary directory does not match the recipe.");
         var ranges = new List<SelectedTensorRange>();
         foreach (var tensor in recipe.Entries)
         {
@@ -39,12 +44,22 @@ internal sealed class SelectedTensorGraphLoad
                 throw new InvalidDataException("Tensor name cannot be represented in a selected loader receipt.");
             var backing = store.LocatePayload(tensor).FirstOrDefault(IsLive)
                 ?? throw new InvalidDataException($"Missing selected payload for {tensor.TensorName}.");
-            await backing.CopyVerifiedAsync(Stream.Null, ct);
             ranges.Add(new(tensor.TensorName, backing));
         }
         if (ranges.Count == 0)
             throw new InvalidDataException("A selected graph load needs at least one donor tensor.");
-        return new(recipeSha256, primary.Path, ranges);
+        var directories = ranges.Select(range => range.Location).Prepend(primary)
+            .DistinctBy(location => location.Path, StringComparer.Ordinal).Select(location =>
+            {
+                var directory = store.GetDirectoryIdentity(location.SourceSha256);
+                return new BackingDirectory(location, directory.Length, directory.Sha256);
+            }).ToArray();
+        if (ranges.Any(range => !directories.Any(directory => directory.Location.Path == range.Location.Path &&
+                directory.Location.SourceSha256 == range.Location.SourceSha256)))
+            throw new InvalidDataException("Selected graph references conflicting content at one backing path.");
+        var load = new SelectedTensorGraphLoad(recipeSha256, primary.Path, ranges, directories);
+        await load.VerifyBackingAsync(ct);
+        return load;
     }
 
     public async Task<ProcessStartInfo> BindAsync(NativeCommand command, string executableSha256,
@@ -83,6 +98,18 @@ internal sealed class SelectedTensorGraphLoad
         start.Environment["MQ_GRAFT_PREFETCH"] = "selected";
         start.Environment["LLAMA_GRAPH_REUSE_DISABLE"] = "1";
         return start;
+    }
+
+    internal async Task VerifyBackingAsync(CancellationToken ct)
+    {
+        foreach (var (location, extent, sha256) in _directories)
+        {
+            if (!IsLive(location) || await TensorInventorySourceReader.HashPrefixAsync(location.Path, extent, ct) != sha256 ||
+                !IsLive(location))
+                throw new InvalidDataException("Selected graph backing directory changed after indexing.");
+        }
+        foreach (var range in _ranges)
+            await range.Location.CopyVerifiedAsync(Stream.Null, ct);
     }
 
     public void VerifySuccessfulLoaderLog(string log)

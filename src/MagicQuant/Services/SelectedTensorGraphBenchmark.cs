@@ -42,6 +42,7 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
             throw new InvalidDataException($"Selected benchmark exited with code {result.ExitCode}. See {logPath}.");
 
         load.VerifySuccessfulLoaderLog(result.CombinedOutput);
+        await load.VerifyBackingAsync(ct);
         VerifyPlacement(result.CombinedOutput, contract);
         var trace = GraphPositionTrace.Read(await File.ReadAllBytesAsync(tracePath + ".0", ct));
         if (!string.Equals(trace.CoordinatesSha256, contract.CoordinatesSha256, StringComparison.OrdinalIgnoreCase))

@@ -215,14 +215,18 @@ internal sealed partial class TensorInventoryStore
         transaction.Commit();
     }
 
-    internal long GetDirectoryLength(string sourceSha256)
+    internal (long Length, string Sha256) GetDirectoryIdentity(string sourceSha256)
     {
         using var connection = Open();
-        using var command = Command(connection, null, "SELECT MIN(byte_offset) FROM tensor WHERE source_sha = $sha;",
-            ("$sha", sourceSha256));
-        return command.ExecuteScalar() is long length && length > 0
-            ? length
-            : throw new InvalidDataException("The primary GGUF has no indexed directory extent.");
+        using var command = Command(connection, null, """
+            SELECT MIN(t.byte_offset), s.directory_sha
+            FROM source s JOIN tensor t ON t.source_sha = s.sha
+            WHERE s.sha = $sha GROUP BY s.sha;
+            """, ("$sha", sourceSha256));
+        using var row = command.ExecuteReader();
+        if (!row.Read() || row.GetInt64(0) <= 0)
+            throw new InvalidDataException("The GGUF has no indexed directory extent.");
+        return (row.GetInt64(0), row.GetString(1));
     }
 
     public IReadOnlyList<TensorInventoryLocation> Locate(string sourceSha256, string name) =>

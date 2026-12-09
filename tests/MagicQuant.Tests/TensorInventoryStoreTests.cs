@@ -268,6 +268,28 @@ public sealed class TensorInventoryStoreTests
     }
 
     [Fact]
+    public async Task Selected_receipt_rejects_changed_donor_directory_even_with_unchanged_payload_and_stamp()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Source("primary.gguf");
+        var donor = fixture.Source("donor.gguf", [7, 8]);
+        var store = new TensorInventoryStore(fixture.Database);
+        store.RegisterSource(source, "primary");
+        store.RegisterSource(donor, "donor");
+        var recipe = store.ComposeRecipe(source.Sha256,
+            new Dictionary<string, string> { ["tensor"] = donor.Sha256 }, new HashSet<string>());
+        var load = await SelectedTensorGraphLoad.PrepareAsync(store, recipe.Sha256, default);
+
+        await File.WriteAllBytesAsync(donor.Path, [72, 71, 85, 70, 7, 8]);
+        File.SetLastWriteTimeUtc(donor.Path, donor.LastWriteUtc);
+
+        await Assert.Single(store.Locate(donor.Sha256, "tensor")).CopyVerifiedAsync(Stream.Null);
+        await Assert.ThrowsAsync<InvalidDataException>(() => load.VerifyBackingAsync(default));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            SelectedTensorGraphLoad.PrepareAsync(store, recipe.Sha256, default));
+    }
+
+    [Fact]
     public void Evaluation_identity_separates_routes_coordinates_runtime_and_repeats()
     {
         using var fixture = new Fixture();
