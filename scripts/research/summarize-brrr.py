@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report Brrr v1.0 metrics supported by opt-in pipeline traces."""
+"""Report Brrr v1.1 metrics supported by opt-in pipeline traces."""
 import argparse
 from collections import Counter
 from importlib.machinery import SourceFileLoader
@@ -81,12 +81,46 @@ def summarize(path, width):
             "evaluator_process_occupancy_proxy_percent": 100 * profile.union_length(occupancy) / duration,
         }
 
+    snapshots = [row for row in raw if row.get("name") == "brrr.calibrated-readiness"]
+    demand = {row["parent"]: row["outcome"] for row in raw if row.get("name") == "brrr.calibrated-demand"}
+
+    def tensor_window(start, end):
+        found = [row for row in snapshots if start <= seconds(row["tick"]) < end]
+        outcomes = [row["outcome"] for row in found]
+        required = sum(o["requiredLogicalBytes"] for o in outcomes)
+        ready_bytes = sum(o["unchangedSourceBytes"] + o["readyEncodedBytes"] for o in outcomes)
+        resolved_demands = [demand.get(row["parent"], {"logicalEncodingBytes": 0})
+                            for row in found if row["parent"] in demand or
+                            row["outcome"]["unresolvedEncodingBytes"] == 0]
+        missing = sum(o["logicalEncodingBytes"] for o in resolved_demands)
+        return {
+            "first_contract_lookup_snapshots": len(found),
+            "required_logical_bytes": required,
+            "ready_logical_bytes": ready_bytes,
+            "first_lookup_ready_byte_percent": 100*ready_bytes/required if required else None,
+            "new_encoding_logical_bytes": missing,
+            "demand_snapshot_count": len(resolved_demands),
+            "new_encoding_byte_percent":
+                100*missing/required if required and len(resolved_demands) == len(found) else None,
+            "ready_encoding_contracts": sum(o["readyEncodingContracts"] for o in outcomes),
+            "required_encoding_contracts": sum(o["requiredEncodingContracts"] for o in outcomes),
+            "per_snapshot_ready_byte_percent": [
+                100*(o["unchangedSourceBytes"]+o["readyEncodedBytes"])/o["requiredLogicalBytes"]
+                for o in outcomes if o["requiredLogicalBytes"]],
+        }
+
     ready = point("brrr.discovery-ready")
     finalization = point("brrr.finalization-start")
     complete = next((seconds(row["tick"]) for row in reversed(raw) if row["eventType"] == "status"), None)
     last_score = max((row["end_seconds"] for row in candidates.values()), default=None)
+    tensor_rolling = []
+    if complete is not None:
+        for i in range(int(complete // width) + 1):
+            start, end = i*width, min(complete, (i+1)*width)
+            if end > start:
+                tensor_rolling.append({"performance": window(start, end), "readiness": tensor_window(start,end)})
     return {
-        "standard_version": "1.0",
+        "standard_version": "1.1",
         "boundaries": {"discovery_ready": ready, "last_discovery_result": last_score,
                        "finalization_start": finalization, "invocation_end": complete},
         "full_lifecycle": window(0, complete),
@@ -97,6 +131,15 @@ def summarize(path, width):
             max(0, last_score - finalization) if last_score is not None and finalization is not None else None,
         "mature_discovery": {"value": None, "reason":
             "A supplied, stable, high-hit interval requires independently evidenced eligible slot-time."},
+        "tensor_readiness": {
+            "scope": "Calibrated dense encoder's first contract lookup. No request-time identity is inferred.",
+            "full_lifecycle": tensor_window(0, complete) if complete is not None else None,
+            "rolling": tensor_rolling,
+            "TRR_at_candidate_request": {"value": None, "reason": "First lookup occurs after candidate and graph setup."},
+            "HRR": {"value": None, "reason": "No compatible per-payload host page residency snapshot."},
+            "DRR": {"value": None, "reason": "Device-wide memory counters cannot attest per-payload residency."},
+            "work_weighted_readiness": {"value": None, "reason": "No validated per-contract cost model."},
+        },
         "BDC": {"value": None, "reason": "Pipeline events do not bound native useful inference."},
         "BFE": {"value": None, "reason": "Trace does not observe resource-feasible slot capacity and scientific eligibility continuously."},
         "BS": {"value": None, "reason": "Ready events do not distinguish ineligible capacity from upstream starvation."},
