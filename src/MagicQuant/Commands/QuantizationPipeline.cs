@@ -559,6 +559,7 @@ public class QuantizationPipeline : ICommand
             AnsiConsole.MarkupLine("[grey]No archival isolation coverage samples were required.[/]");
         }
 
+        object? requestedQualification = null;
         string? qualificationKey = args.FirstOrDefault(a =>
             string.Equals(a.Name, "ensure-qualified-tensor-config", StringComparison.OrdinalIgnoreCase))?.Value;
         if (qualificationKey != null)
@@ -576,16 +577,14 @@ public class QuantizationPipeline : ICommand
             var snapshot = await new HybridBenchmarkRepository().LoadBenchmarkSnapshotAsync(config, ct)
                 ?? throw new InvalidDataException("The requested qualification candidate has no compatible measurement.");
             var standalone = await quantizationService.RebuildAndMeasureFinalistAsync(snapshot, ct);
-            await BenchmarkEvidenceService.AtomicWriteAsync(
-                Path.Combine(Cache.OutputDirectory!, "magicquant-manifest", "magicquant.requested-qualification.json"),
-                new
-                {
-                    Key = qualificationKey,
-                    Measurement = snapshot.EvidenceIdentityHash,
-                    SelectedKld = snapshot.Kld,
-                    StandaloneEvidence = standalone.Evidence,
-                    StandaloneGeneral = standalone.Perplexity["general"],
-                }, ct);
+            requestedQualification = new
+            {
+                Key = qualificationKey,
+                Measurement = snapshot.EvidenceIdentityHash,
+                CandidateKld = snapshot.Kld,
+                StandaloneEvidence = standalone.Evidence,
+                StandaloneGeneral = standalone.Perplexity["general"],
+            };
             AnsiConsole.WriteLine($"Requested qualification candidate {qualificationKey}: {outcome}, independently measured.");
         }
 
@@ -601,6 +600,11 @@ public class QuantizationPipeline : ICommand
             isolationSamplePlan: finalIsolationManifestPlan,
             isolationOptimizationResult: isolationResult,
             ct: MagicQuant.Runtime.RunCancellation.Token);
+
+        if (requestedQualification != null)
+            await BenchmarkEvidenceService.AtomicWriteAsync(
+                Path.Combine(Cache.OutputDirectory!, "magicquant-manifest", "magicquant.requested-qualification.json"),
+                requestedQualification, MagicQuant.Runtime.RunCancellation.Token);
 
         AnsiConsole.Write(new Rule("[yellow]Export Summary[/]") { Justification = Justify.Left });
         AnsiConsole.MarkupLine($"[green]Export directory:[/] [blue]{Markup.Escape(Cache.OutputDirectory ?? "n/a")}[/]");
