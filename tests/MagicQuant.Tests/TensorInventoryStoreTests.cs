@@ -341,6 +341,35 @@ public sealed class TensorInventoryStoreTests
     }
 
     [Fact]
+    public async Task Selected_observation_reuse_requires_an_exact_log_and_excludes_intentional_repeats()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Source("original.gguf");
+        var store = new TensorInventoryStore(fixture.Database);
+        store.RegisterSource(source, "local");
+        var recipe = store.ComposeRecipe(source.Sha256, new Dictionary<string, string>(), new HashSet<string>());
+        string sha = new('a', 64);
+        var contract = new TensorGraphEvaluationContract(recipe.Sha256, TensorGraphEvaluationRoute.FreshSelected,
+            sha, sha, sha, sha, sha, "GPU:fixture", 18);
+        string directory = Path.GetDirectoryName(fixture.Database)!;
+        Guid id = Guid.NewGuid();
+        string log = Path.Combine(directory, id.ToString("N") + ".log");
+        await File.WriteAllTextAsync(log, "sealed physical run");
+        var observation = new TensorGraphObservation(id, new(sha, sha, 1022, .001), 11, 18,
+            await BenchmarkEvidenceService.HashFileAsync(log), DateTimeOffset.UtcNow, false);
+        var repeat = observation with { ObservationId = Guid.NewGuid(), IntentionalRepeat = true };
+        File.Copy(log, Path.Combine(directory, repeat.ObservationId.ToString("N") + ".log"));
+        store.RecordEvaluation(contract, repeat);
+        Assert.Null(await SelectedTensorGraphBenchmark.FindReusableObservationAsync(store, contract, directory, default));
+        store.RecordEvaluation(contract, observation);
+        Assert.Equal(observation, await SelectedTensorGraphBenchmark.FindReusableObservationAsync(store, contract, directory, default));
+        var timestamp = File.GetLastWriteTimeUtc(log);
+        await File.WriteAllTextAsync(log, "edited physical run");
+        File.SetLastWriteTimeUtc(log, timestamp);
+        Assert.Null(await SelectedTensorGraphBenchmark.FindReusableObservationAsync(store, contract, directory, default));
+    }
+
+    [Fact]
     public void Evaluation_identity_separates_routes_coordinates_runtime_and_repeats()
     {
         using var fixture = new Fixture();

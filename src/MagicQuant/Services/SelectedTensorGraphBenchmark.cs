@@ -77,6 +77,25 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
             await BenchmarkEvidenceService.HashFileAsync(logPath, ct), DateTimeOffset.UtcNow, intentionalRepeat);
     }
 
+    internal static async Task<TensorGraphObservation?> FindReusableObservationAsync(TensorInventoryStore store,
+        TensorGraphEvaluationContract contract, string attemptDirectory, CancellationToken ct)
+    {
+        foreach (var observation in store.FindEvaluations(contract, intentionalRepeat: false)
+            .Where(item => !item.IntentionalRepeat))
+        {
+            string log = Path.Combine(attemptDirectory, observation.ObservationId.ToString("N") + ".log");
+            try
+            {
+                await using var file = File.OpenRead(log);
+                string digest = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, ct));
+                if (DigestMatches(observation.LogSha256, digest))
+                    return observation;
+            }
+            catch (FileNotFoundException) { }
+        }
+        return null;
+    }
+
     public static string IdentifySettings(NativeCommand command, IReadOnlyDictionary<string, string> environment) =>
         Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {

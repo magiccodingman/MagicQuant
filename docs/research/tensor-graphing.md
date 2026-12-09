@@ -247,3 +247,9 @@ incomplete. Throughput uses retained General comparisons and full pipeline wall
 time from successful runs. Scratch size is sampled, device I/O includes other
 workstation activity, and peak RSS is a single-process maximum. Interpret the
 sequential arms in light of cache state and the provider acquisition path.
+
+Concurrent selected requests for the same inventory and recipe share a Linux
+claim. Exact compatible observations can be rebound to another discovery
+request from the inventory's `selected-evaluations` directory. The log must
+still match its recorded digest, and deliberate qualification repeats do not
+satisfy this reuse path. Reuse is reported separately from physical runs.

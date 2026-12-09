@@ -1731,15 +1731,19 @@ public class BenchmarkService
         bool allowIndependentGpuTopology, CancellationToken ct, ModelResourceFootprint? footprint = null)
     {
         if (Config.Current.Source.SelectedGraphQualificationPath is not string qualificationPath ||
+            Config.Current.Source.TensorInventoryDirectory is not string inventoryDirectory ||
             (Config.Current.RequiresVerifiedComponentFootprints && footprint == null) || Cache.SuppressBenchmarkPersistence)
             return null;
 
-        string attemptDirectory = Path.Combine(benchDir, "selected-graph-attempts");
+        string attempts = Path.Combine(inventoryDirectory, "selected-evaluations");
+        using var claim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync(
+            $"selected-scoring:{Path.GetFullPath(attempts)}:{load.RecipeSha256}", ct);
         var clock = Stopwatch.StartNew();
         TensorGraphObservation observation;
         GraphBenchmarkReceipt receipt;
         BenchmarkEvidenceManifest evidence;
         PplMetrics metrics;
+        bool reused;
         try
         {
             var qualifications = await SelectedGraphQualification.ReadSetAsync(qualificationPath, ct);
@@ -1775,14 +1779,18 @@ public class BenchmarkService
                 qualification.Selected.ExecutionPlacement, ngl, evidence.EvaluatorHash);
             qualification.Verify(store, contract);
 
-            observation = await new SelectedTensorGraphBenchmark(new ProcessRunner()).MeasureAsync(
+            string attemptDirectory = Path.Combine(attempts, contract.Identify().Sha256);
+            var cached = await SelectedTensorGraphBenchmark.FindReusableObservationAsync(store, contract, attemptDirectory, ct);
+            reused = cached != null;
+            if (reused)
+                await load.VerifyBackingAsync(ct);
+            observation = cached ?? await new SelectedTensorGraphBenchmark(new ProcessRunner()).MeasureAsync(
                 load, cmd, contract, attemptDirectory, environment, intentionalRepeat: false, ct);
-            metrics = BenchmarkLogParser.ParsePerplexity(Path.Combine(attemptDirectory, observation.ObservationId.ToString("N") + ".log"),
-                allowMissingKld: false);
+            string logPath = Path.Combine(attemptDirectory, observation.ObservationId.ToString("N") + ".log");
+            metrics = BenchmarkLogParser.ParsePerplexity(logPath, allowMissingKld: false);
             metrics.Kld = observation.Trace.MeanKld;
             if (Config.Current.Hardware.RequireLazyComponentPlacement)
             {
-                string logPath = Path.Combine(attemptDirectory, observation.ObservationId.ToString("N") + ".log");
                 var placement = BenchmarkLogParser.ParseLoaderPlacement(File.ReadLines(logPath), Config.ExactSourceComponentTensorNames);
                 if (placement.Components.Count == 0 || placement.Components.Values.Any(value => value != "lazy-read-reported"))
                     throw new InvalidDataException("The selected loader did not confirm lazy placement for the configured component tensors.");
@@ -1808,7 +1816,10 @@ public class BenchmarkService
             ModelSizeBytes = checked((ulong)layout.SerializedBytes),
             Perplexity = new Dictionary<string, PplMetrics>(StringComparer.OrdinalIgnoreCase) { ["general"] = metrics },
             LlamaBench = new LlamaBenchMetrics { Ngl = observation.ActualOffloadLayers, Backend = "selected" },
-            StageMilliseconds = new() { ["selected_graph_benchmark"] = clock.Elapsed.TotalMilliseconds },
+            StageMilliseconds = new()
+            {
+                [reused ? "selected_graph_evidence_reuse" : "selected_graph_benchmark"] = clock.Elapsed.TotalMilliseconds
+            },
         };
         store.RecordEvaluation(receipt.Contract, observation);
         await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(benchDir, ct);
@@ -1820,7 +1831,7 @@ public class BenchmarkService
         await using var db = new MagicQuantContext();
         var identity = await GetOrCreateBenchmarkIdentityAsync(db, quant);
         await SaveBenchmarkToDbAsync(db, identity.AiModelHash, identity.TensorCombo, identity.ImatrixDefinitionId,
-            result, string.Empty, [new PendingBenchmarkRunTiming
+            result, string.Empty, reused ? [] : [new PendingBenchmarkRunTiming
             {
                 Category = DomainToCategory("general"), Domain = "general",
                 StartedUtc = DateTime.UtcNow - clock.Elapsed, CompletedUtc = DateTime.UtcNow, Succeeded = true,
