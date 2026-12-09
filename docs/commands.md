@@ -103,3 +103,20 @@ magicquant replay-qualified-rehearsal --measurement-dir /data/evidence/measureme
 ```
 
 This rewrites `qualified-frontier.json` from compatible retained evidence. The command leaves benchmark receipts intact and requires no model weights, runtime initialization, or GPU access. Use `--max-small-gain-percent` to replay a custom threshold. The default is 4%. The derived context identity changes with the objective, selected measurements, and threshold.
+
+## Index a retained GGUF
+
+```bash
+magicquant index-tensor-source --source /models/model-bf16.gguf \
+  --revision local-model-revision --inventory /data/tensor-inventory.sqlite \
+  --runtime-dir /data/magicquant-runtime
+```
+
+Use a runtime directory containing the initialized MagicQuant Python
+environment. The command reads the existing GGUF in place and stores
+the named revision, exact file digest, tensor metadata and verified
+payload extents in a separate SQLite inventory. The revision is a
+provenance label. The SHA-256 printed by the command identifies the
+actual serialized file. Keep the input available for future indexed
+reads. This command does not start discovery, inference, or dependency
+installation.

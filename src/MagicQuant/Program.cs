@@ -65,7 +65,8 @@ try
         return;
     }
 
-    if (commandInput.Equals("replay-qualified-rehearsal", StringComparison.OrdinalIgnoreCase))
+    if (commandInput.Equals("replay-qualified-rehearsal", StringComparison.OrdinalIgnoreCase) ||
+        commandInput.Equals("index-tensor-source", StringComparison.OrdinalIgnoreCase))
     {
         await commandInfo.Factory().Run(parsedArgs);
         return;
