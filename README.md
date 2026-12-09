@@ -186,7 +186,7 @@ score without a temporary standalone GGUF. Other candidates use ordinary
 construction, and release candidates receive independent standalone
 reconstruction and verification. See the [configuration
 guide](docs/configuration.md#tensor-graphing) and [qualification
-record](docs/research/tensor-graphing.md).
+record](docs/research/tensor-graphing.md). Use [pipeline performance tracing](docs/commands.md#opt-in-pipeline-performance-tracing) to compare actual preparation, scoring, and resource waits.
 
 ## License
 
