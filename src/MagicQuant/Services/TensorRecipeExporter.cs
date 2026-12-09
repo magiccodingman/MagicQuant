@@ -137,10 +137,60 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
         bool pack, string? measurement, CancellationToken ct)
     {
         string primary = LocatePrimary(store, recipe);
-        var sources = recipe.Entries.ToDictionary(entry => entry.TensorName,
-            entry => GetLocation(store.LocatePayload(entry), entry.TensorName).Path, StringComparer.Ordinal);
+        var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        var verifiedDirectories = new HashSet<(string Path, string SourceSha256, DateTime LastWriteUtc)>();
+        foreach (var entry in recipe.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (entry.BackingSourceSha256 == recipe.PrimarySourceSha256)
+            {
+                sources.Add(entry.TensorName, primary);
+                continue;
+            }
+
+            var locations = store.LocatePayload(entry).Where(IsLive)
+                .DistinctBy(item => (item.Path, item.SourceSha256, item.LastWriteUtc)).ToArray();
+            // The output verifier already checks payloads for the common single-copy case.
+            // With alternatives, validate the selected copy before committing to a full write.
+            var location = locations.Length == 1 ? locations[0] :
+                await ResolveAlternateAsync(store, locations, verifiedDirectories, ct);
+            sources.Add(entry.TensorName, (location ?? throw new InvalidDataException(
+                $"No verified tensor backing file exists for {entry.TensorName}.")).Path);
+        }
 
         await RunWriterAsync(primary, recipe.DirectorySha256, sources, stage, workingDirectory, pack, measurement, ct);
+    }
+
+    internal static async Task<TensorInventoryLocation?> ResolveAlternateAsync(TensorInventoryStore store,
+        IEnumerable<TensorInventoryLocation> locations,
+        HashSet<(string Path, string SourceSha256, DateTime LastWriteUtc)> verifiedDirectories,
+        CancellationToken ct)
+    {
+        foreach (var location in locations)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                var key = (location.Path, location.SourceSha256, location.LastWriteUtc);
+                if (!verifiedDirectories.Contains(key))
+                {
+                    var (extent, sha) = store.GetDirectoryIdentity(location.SourceSha256);
+                    if (await TensorInventorySourceReader.HashPrefixAsync(location.Path, extent, ct) != sha)
+                        continue;
+                    verifiedDirectories.Add(key);
+                }
+
+                await location.CopyVerifiedAsync(Stream.Null, ct);
+                return location;
+            }
+            catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or
+                FileNotFoundException or DirectoryNotFoundException)
+            {
+                // Another independently verified location may carry the exact payload.
+            }
+        }
+
+        return null;
     }
 
     internal async Task RunWriterAsync(string primary, string directorySha256, IReadOnlyDictionary<string, string> sources,
@@ -182,9 +232,12 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
     }
 
     private static TensorInventoryLocation GetLocation(IEnumerable<TensorInventoryLocation> locations, string tensorName) =>
-        locations.FirstOrDefault(location =>
-        {
-            var file = new FileInfo(location.Path);
-            return file.Exists && file.Length == location.FileLength && file.LastWriteTimeUtc == location.LastWriteUtc;
-        }) ?? throw new InvalidDataException($"No unmodified tensor backing file exists for {tensorName}.");
+        locations.FirstOrDefault(IsLive)
+        ?? throw new InvalidDataException($"No unmodified tensor backing file exists for {tensorName}.");
+
+    private static bool IsLive(TensorInventoryLocation location)
+    {
+        var file = new FileInfo(location.Path);
+        return file.Exists && file.Length == location.FileLength && file.LastWriteTimeUtc == location.LastWriteUtc;
+    }
 }

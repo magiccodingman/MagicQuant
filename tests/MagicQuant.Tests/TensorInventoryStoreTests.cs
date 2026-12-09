@@ -388,6 +388,9 @@ public sealed class TensorInventoryStoreTests
         var load = await SelectedTensorGraphLoad.PrepareAsync(store, recipe.Sha256, default);
         load.VerifySuccessfulLoaderLog($"I llama_model_loader: tensor 'tensor' overridden by {alternate.Path}");
         await load.VerifyBackingAsync(default);
+        var resolved = await TensorRecipeExporter.ResolveAlternateAsync(store,
+            store.LocatePayload(Assert.Single(recipe.Entries)), [], default);
+        Assert.Equal(alternate.Path, resolved?.Path);
     }
 
     [Fact]

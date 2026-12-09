@@ -437,3 +437,13 @@ CPU-only checks against existing standalones matched 1,782,750,752 bytes
 for LFM3 and 79,801,831,744 bytes for revised Qwen4. The measurements
 took 6.12 and 7.82 seconds respectively, including the Python header
 writer. Evidence is in `indexed-layout-verification.P1e4Qa`.
+
+Standalone reconstruction uses the same exact-alternate rule for
+overridden tensors when multiple indexed copies are available. Unchanged
+tensors come directly from the recipe's primary. Final export still
+verifies the complete effective tensor inventory. A CPU-only LFM3 test
+registered a first-choice donor copy, corrupted its directory while
+restoring the timestamp, and reconstructed the byte-identical standalone
+from an alternate. The test removed its corrupt copy and verified
+duplicate export, reclaiming 2,006,020,960 bytes. Evidence is in
+`alias-export-proof.tMX7la`.
