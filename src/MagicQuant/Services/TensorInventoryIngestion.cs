@@ -5,7 +5,7 @@ internal sealed class TensorInventoryIngestion(GgufMetadataReader reader, Tensor
     public async Task<IndexedTensorSource> RegisterLocalAsync(
         string path, string? revision, string workingDirectory, CancellationToken ct)
     {
-        path = Path.GetFullPath(path);
+        path = TensorInventorySourceReader.ResolveSourcePath(path);
         string? stamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(path, ct);
         var source = new FileInfo(path);
         long length = source.Length;

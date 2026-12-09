@@ -47,6 +47,32 @@ public sealed class TensorInventorySourceReaderTests
         }
     }
 
+    [Fact]
+    public async Task Indexes_the_resolved_payload_file_through_a_symbolic_alias()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        string root = System.IO.Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            byte[] bytes = [71, 71, 85, 70, 5, 6, 0, 8, 9, 0];
+            string path = Path.Combine(root, "native.gguf");
+            string alias = Path.Combine(root, "alias.gguf");
+            await File.WriteAllBytesAsync(path, bytes);
+            File.CreateSymbolicLink(alias, Path.GetFileName(path));
+
+            var source = await TensorInventorySourceReader.ReadAsync(alias, Directory());
+            Assert.Equal(path, source.Path);
+            Assert.Equal(bytes.Length, source.Length);
+            Assert.Equal(Hash(bytes), source.Sha256);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(5, 2)]
     [InlineData(9, 2)]

@@ -12,7 +12,7 @@ internal static class TensorInventorySourceReader
     public static async Task<IndexedTensorSource> ReadAsync(
         string path, GgufTensorReadResult metadata, CancellationToken cancellationToken = default)
     {
-        path = Path.GetFullPath(path);
+        path = ResolveSourcePath(path);
         if (metadata.Error is not null || metadata.TensorNames.Count == 0)
             throw new InvalidDataException("A complete GGUF tensor directory is required.");
 
@@ -78,6 +78,12 @@ internal static class TensorInventorySourceReader
                 remaining -= count;
             }
         }
+    }
+
+    internal static string ResolveSourcePath(string path)
+    {
+        string full = Path.GetFullPath(path);
+        return File.ResolveLinkTarget(full, returnFinalTarget: true)?.FullName ?? full;
     }
 
     internal static async Task<string> HashPrefixAsync(string path, long length, CancellationToken ct)

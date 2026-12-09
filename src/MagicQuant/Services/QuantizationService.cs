@@ -2159,15 +2159,18 @@ public class QuantizationService
         Directory.CreateDirectory(Path.GetDirectoryName(outputFile)!);
 
         string metadataDir = metadataWorkingDirectory ?? Path.GetDirectoryName(outputFile)!;
+        string? inventoryInputPath = _tensorInventory == null
+            ? null : TensorInventorySourceReader.ResolveSourcePath(inputFile);
+        inputFile = inventoryInputPath ?? inputFile;
         string? inventoryStamp = null;
         IndexedTensorSource? indexedInput = null;
         if (Config.HasSourcePreservation && _tensorInventory != null &&
-            string.Equals(Path.GetFullPath(inputFile), _tensorGraphSourcePath, StringComparison.Ordinal))
+            string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal))
         {
             inventoryStamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(inputFile, ct);
             if (inventoryStamp != null)
             {
-                indexedInput = _tensorInventory.ReadVerifiedSource(Path.GetFullPath(inputFile), inventoryStamp);
+                indexedInput = _tensorInventory.ReadVerifiedSource(inventoryInputPath!, inventoryStamp);
                 if (indexedInput == null || indexedInput.Sha256 != _tensorGraphSourceSha256)
                     throw new InvalidDataException("Authoritative source changed after tensor inventory registration.");
             }
@@ -2263,7 +2266,7 @@ public class QuantizationService
             string? retained = null;
             if (_tensorGraphBuilder != null &&
                 Config.Current.Source.SelectedGraphQualificationPath is string probeQualificationPath &&
-                string.Equals(Path.GetFullPath(inputFile), _tensorGraphSourcePath, StringComparison.Ordinal))
+                string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal))
             {
                 try
                 {
@@ -2283,7 +2286,7 @@ public class QuantizationService
             Config.Current.Source.SelectedGraphQualificationPath is string qualificationPath &&
             !quant.BaseQuant.IsExternalRepositoryBaseline &&
             temporaryCarrierOverrides == null && qualifiedTensors == null &&
-            string.Equals(Path.GetFullPath(inputFile), _tensorGraphSourcePath, StringComparison.Ordinal))
+            string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal))
         {
             try
             {
@@ -2314,7 +2317,7 @@ public class QuantizationService
             }
         }
 
-        if (allowVerifiedTensorGraph && _tensorGraphBuilder != null && string.Equals(Path.GetFullPath(inputFile), _tensorGraphSourcePath,
+        if (allowVerifiedTensorGraph && _tensorGraphBuilder != null && string.Equals(inventoryInputPath, _tensorGraphSourcePath,
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
             !IsLearnableBaselineRun(quant) && inputTensorMetadata.Architecture == "lfm3" &&
             !ShouldApplyImatrix(quant) && !quant.BaseQuant.IsExternalRepositoryBaseline &&
@@ -2384,7 +2387,7 @@ public class QuantizationService
         }
 
         QualifiedGraphConstruction? construction = null;
-        if (_tensorGraphBuilder != null && string.Equals(Path.GetFullPath(inputFile), _tensorGraphSourcePath, StringComparison.Ordinal))
+        if (_tensorGraphBuilder != null && string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal))
             construction = await _tensorGraphBuilder.IdentifyConstructionAsync(policy, args.GetRange(0, nativeOptionCount),
                 _quantThreadsPerProcess, ct);
 
