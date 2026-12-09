@@ -77,3 +77,9 @@ Retain the exact command, selected YAML, program commit, llama.cpp revision, mod
 After preflight, each real command creates a unique `Runs/<run-id>/run.json` under the model work directory (or runtime root for setup). It snapshots argv, normalized input configuration, config SHA-256, program/.NET versions, and timestamps. Available llama.cpp revision, Python version/package inventory, final model/profile/imatrix identities, output path, and completion/failure/cancellation status are recorded as execution progresses. An unfinalized `running` record may indicate abrupt termination.
 
 Writes replace the manifest atomically. Records are separate from export cleanup and are **not published automatically**: argv/config may include private paths or URLs. Review before sharing. A missing tool-version field means it could not be obtained, not that the tool had a known default version.
+
+Standalone tensor graph writing checks the actual remaining serialized
+bytes against free space on the output filesystem before writing the
+payload. It uses the same alignment calculation as its layout report.
+If available capacity changes during the write, the temporary output is
+cleaned up and a verified standalone is not published.

@@ -1,7 +1,9 @@
 """Write an exact standalone GGUF from a MagicQuant inventory recipe."""
+import errno
 import hashlib
 import json
 import os
+import shutil
 import sys
 
 import gguf
@@ -76,28 +78,35 @@ def export(request):
         writer.write_header_to_file()
         writer.write_kv_data_to_file()
         writer.write_ti_data_to_file()
-        if not request.get("Measurement"):
+        header_extent = os.path.getsize(request["Output"])
+        alignment = writer.data_alignment
+
+        def padded(size):
+            return (size + alignment - 1) // alignment * alignment
+
+        # Directory fields for offsets and types have fixed width. The primary
+        # gives names, shapes, metadata and alignment, and inventory gives
+        # encoded lengths without opening the physical donor files.
+        lengths = ([indexed_lengths[chosen.name] for chosen in tensors]
+                   if indexed_lengths is not None else [int(chosen.n_bytes) for chosen in tensors])
+        serialized_bytes = padded(header_extent) + sum(map(padded, lengths))
+        measurement = request.get("Measurement")
+        if not measurement:
+            required = serialized_bytes - header_extent
+            parent = os.path.dirname(os.path.abspath(request["Output"]))
+            free = shutil.disk_usage(parent).free
+            if free < required:
+                raise OSError(errno.ENOSPC, f"GGUF requires {required} additional bytes; filesystem has {free}",
+                              request["Output"])
             for chosen in tensors:
                 writer.write_tensor_data(chosen.data)
     finally:
         writer.close()
 
     verify_directory(request["Primary"], primary, request["DirectorySha256"])
-    if request.get("Measurement"):
-        alignment = writer.data_alignment
-
-        def padded(size):
-            return (size + alignment - 1) // alignment * alignment
-
-        header_bytes = padded(os.path.getsize(request["Output"]))
-        # Directory fields for offsets and types have fixed width. The primary
-        # gives names, shapes, metadata and alignment, and inventory gives
-        # encoded lengths without opening the physical donor files.
-        lengths = ([indexed_lengths[chosen.name] for chosen in tensors]
-                   if indexed_lengths is not None else [int(chosen.n_bytes) for chosen in tensors])
-        with open(request["Measurement"], "w", encoding="utf-8") as report:
-            json.dump({"SerializedBytes": header_bytes + sum(map(padded, lengths)),
-                       "TensorPayloadBytes": sum(lengths)}, report)
+    if measurement:
+        with open(measurement, "w", encoding="utf-8") as report:
+            json.dump({"SerializedBytes": serialized_bytes, "TensorPayloadBytes": sum(lengths)}, report)
     elif metadata(gguf.GGUFReader(request["Output"])) != metadata(primary):
         raise ValueError("Serialized metadata differs from the primary model")
 
