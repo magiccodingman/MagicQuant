@@ -48,12 +48,16 @@ python3 scripts/research/summarize-pipeline-trace.py /data/diagnostics/discovery
 ```
 
 Use `python3 scripts/research/summarize-brrr.py discovery.jsonl --window-seconds 30`
-for Brrr v1.0 throughput and rolling preparation reports. New traces mark
+for Brrr v1.1 throughput and rolling preparation reports. New traces mark
 discovery readiness and finalization directly. The report separates fresh
 requests from evidence reuse and reports scorer-process occupancy as a proxy.
 Native useful-inference intervals, eligible slot-time, and a matched evaluator
 ceiling require additional measurements. The report gives an N/A reason when
 the trace alone cannot establish a metric.
+Calibrated dense encoding additionally records verified logical bytes and
+contracts at first lookup, then records encoding demand after contract
+admission. This boundary can occur after candidate request. It is reported
+separately from request-time readiness and from host or device residency.
 
 The analyzer reports inclusive and exclusive work and elapsed interval unions. Concurrent work can exceed elapsed wall time. Stage unions can also overlap one another. Parent-child span relationships describe instrumentation scope, and coverage differs from a dependency-critical-path calculation. Compare the root span to external process elapsed time to account for startup and shutdown outside the trace.
 
