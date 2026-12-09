@@ -574,8 +574,9 @@ public class QuantizationService
                 ? checked(new FileInfo(inputPath).Length * 2)
                 : 0;
             bool graphEligibleLease = leaseKind == ScratchArtifactKind.QuantizedSample ||
-                (leaseKind == ScratchArtifactKind.ExternalBaselineNormalizedSample &&
-                    Config.Current.Source.CalibratedDenseGraph && baselineLearnedTruthExists && !forceBaselineRelearn);
+                (Config.Current.Source.CalibratedDenseGraph && !forceBaselineRelearn &&
+                    ((leaseKind == ScratchArtifactKind.ExternalBaselineNormalizedSample && baselineLearnedTruthExists) ||
+                     (pureExternalBaseline && (baselineLearnedTruthExists || pinnedParity != null))));
             bool planGraphBeforeConstruction = graphEligibleLease &&
                 _tensorGraphBuilder != null && Config.Current.Source.SelectedGraphQualificationPath != null &&
                 (!IsLearnableBaselineRun(quant) || !forceBaselineRelearn);
@@ -602,7 +603,9 @@ public class QuantizationService
                 QuantizationExecutionReport? quantizationReport = null;
                 PreparedExternalBaselineBuild? preparedExternalBaseline = null;
                 HybridQuant quantToExecute = quant;
+                string constructionInput = inputPath;
                 IReadOnlyDictionary<string, string>? temporaryCarrierOverrides = null;
+                bool providerTruthPersisted = false;
 
                 // This branch can only return a graph; it never calls the normal writer.
                 // Calibrated encoding takes the shared CPU permit after its disk claim.
@@ -627,7 +630,10 @@ public class QuantizationService
                             metadataWorkingDirectory: lease.LeaseDirectory,
                             forceBaselineRelearn: forceBaselineRelearn,
                             ct: ct,
-                            pinnedParity: pinnedParity);
+                            pinnedParity: pinnedParity,
+                            graphPreparationOnly: planGraphBeforeConstruction);
+                        constructionInput = preparedExternalBaseline.NativeSourcePath;
+                        temporaryCarrierOverrides = preparedExternalBaseline.NormalizedOverrides;
                         if (pinnedDirectory != null)
                         {
                             await BenchmarkEvidenceService.AtomicWriteAsync(lease.PrimaryLogPath + ".donor-directory.json",
@@ -676,12 +682,18 @@ public class QuantizationService
                     // A selected load reads retained inventory payloads. It has no
                     // staged GGUF to protect while waiting for the evaluator.
                     await preparationLease.DisposeAsync();
+                    if (preparedExternalBaseline?.HasPreparedLearningTruth == true)
+                    {
+                        await _benchmarker.EnsureUnmeasuredBenchmarkIdentityAsync(quant, ct);
+                        await PersistLearnedBaselineTensorMapFromPreparedAsync(quant, preparedExternalBaseline, ct);
+                        providerTruthPersisted = true;
+                    }
                     var selected = await _benchmarker.TryRunSelectedGraphAsync(quant, _tensorInventory!,
                         graph.Load, graph.Layout, modelBenchDir, baseLogitsDir, allowIndependentGpuTopology, ct,
                         quantizationReport.SourcePreservationFootprint);
                     if (selected != null)
                     {
-                        if (IsLearnableBaselineRun(quant) && !baselineLearnedTruthExists)
+                        if (IsLearnableBaselineRun(quant) && !baselineLearnedTruthExists && !providerTruthPersisted)
                         {
                             var verified = quantizationReport.SelectedBaselineRecipe
                                 ?? throw new InvalidDataException("Selected baseline has no verified tensor recipe.");
@@ -718,7 +730,7 @@ public class QuantizationService
                     try
                     {
                         quantizationReport = await TryReconstructQualifiedFallbackAsync(quantizationReport, lease, ct)
-                            ?? await RunLlamaQuantizeAsync(inputPath, lease.GgufPath, quantToExecute,
+                            ?? await RunLlamaQuantizeAsync(constructionInput, lease.GgufPath, quantToExecute,
                                 temporaryCarrierOverrides: temporaryCarrierOverrides, logPath: lease.PrimaryLogPath, metadataWorkingDirectory: lease.LeaseDirectory, ct: ct,
                                 allowVerifiedTensorGraph: quantizationReport?.SelectedGraph == null);
                     }
@@ -734,7 +746,7 @@ public class QuantizationService
 
                 // Freeze the verified external map before taking measurement identity. The
                 // placeholder owns recipe FKs only; it is not usable as measured evidence.
-                if (preparedExternalBaseline?.HasPreparedLearningTruth == true)
+                if (preparedExternalBaseline?.HasPreparedLearningTruth == true && !providerTruthPersisted)
                 {
                     await _benchmarker.EnsureUnmeasuredBenchmarkIdentityAsync(quant, ct);
                     await PersistLearnedBaselineTensorMapFromPreparedAsync(quant, preparedExternalBaseline, ct);
@@ -761,7 +773,8 @@ public class QuantizationService
                     benchmarkResult.Evidence?.ModelSha256 is { Length: 64 } measuredArtifact)
                 {
                     await BenchmarkEvidenceService.AtomicWriteAsync(lease.PrimaryLogPath + ".native-invocation.json",
-                        new { Construction = verifiedConstruction, StandaloneArtifactSha256 = measuredArtifact }, ct);
+                        new { Construction = verifiedConstruction, StandaloneArtifactSha256 = measuredArtifact,
+                            Invocation = quantizationReport.NativeInvocation }, ct);
                 }
 
                 if (quantizationReport?.StandaloneIdentity is { } graphIdentity)
@@ -954,7 +967,8 @@ public class QuantizationService
         string metadataWorkingDirectory,
         bool forceBaselineRelearn,
         CancellationToken ct,
-        ExternalBaselineTensorParityResult? pinnedParity = null)
+        ExternalBaselineTensorParityResult? pinnedParity = null,
+        bool graphPreparationOnly = false)
     {
         if (!quant.BaseQuant.IsExternalRepositoryBaseline)
             throw new InvalidOperationException(
@@ -986,12 +1000,14 @@ public class QuantizationService
                     blanket,
                     logPath: logPath,
                     metadataWorkingDirectory: metadataWorkingDirectory,
-                    ct: ct);
+                    ct: ct, deferQualifiedSelectedBuild: graphPreparationOnly, selectedGraphOnly: graphPreparationOnly);
             }
 
             return new PreparedExternalBaselineBuild
             {
                 BenchmarkModelPath = rebuiltOutputPath,
+                NativeSourcePath = nativeBasePath,
+                NormalizedOverrides = blanket,
                 QuantizationReport = report,
                 HasPreparedLearningTruth = false
             };
@@ -1095,11 +1111,13 @@ public class QuantizationService
             normalizedOverrides,
             logPath: logPath,
             metadataWorkingDirectory: metadataWorkingDirectory,
-            ct: ct);
+            ct: ct, deferQualifiedSelectedBuild: graphPreparationOnly, selectedGraphOnly: graphPreparationOnly);
 
         return new PreparedExternalBaselineBuild
         {
             BenchmarkModelPath = rebuiltOutputPath,
+            NativeSourcePath = nativeBasePath,
+            NormalizedOverrides = normalizedOverrides,
             TruthByTensor = truth,
             GroupedByTensor = audit.GroupedByTensor,
             AllTensorNamesInDownloadedArtifact = truth.Keys.ToList(),
@@ -2320,8 +2338,8 @@ public class QuantizationService
 
         if (deferQualifiedSelectedBuild && _tensorGraphBuilder != null &&
             Config.Current.Source.SelectedGraphQualificationPath is string qualificationPath &&
-            !quant.BaseQuant.IsExternalRepositoryBaseline &&
-            (temporaryCarrierOverrides == null || Config.Current.Source.CalibratedDenseGraph) &&
+            ((!quant.BaseQuant.IsExternalRepositoryBaseline && temporaryCarrierOverrides == null) ||
+                (Config.Current.Source.CalibratedDenseGraph && temporaryCarrierOverrides is { Count: > 0 })) &&
             qualifiedTensors == null &&
             string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal))
         {
@@ -2429,9 +2447,14 @@ public class QuantizationService
         }
 
         QualifiedGraphConstruction? construction = null;
-        if (_tensorGraphBuilder != null && string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal))
-            construction = await _tensorGraphBuilder.IdentifyConstructionAsync(policy, args.GetRange(0, nativeOptionCount),
+        NativeConstructionInvocation? nativeInvocation = null;
+        if (_tensorGraphBuilder != null && _tensorGraphSourceSha256 != null &&
+            string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal))
+        {
+            nativeInvocation = await QualifiedGraphConstruction.DescribeAsync(policy, args.GetRange(0, nativeOptionCount),
                 _quantThreadsPerProcess, ct);
+            construction = nativeInvocation.BindSource(_tensorGraphSourceSha256);
+        }
 
         var psi = new MagicQuant.Runtime.NativeCommand(bin, args).CreateStartInfo();
 
@@ -2480,6 +2503,7 @@ public class QuantizationService
             ResolvedOverrides = concreteOverrides,
             SourcePreservationFootprint = sourcePreservationFootprint,
             ConstructionIdentity = construction,
+            NativeInvocation = nativeInvocation,
         };
     }
 
@@ -3970,6 +3994,8 @@ public class QuantizationService
     private sealed class PreparedExternalBaselineBuild
     {
         public string BenchmarkModelPath { get; set; } = string.Empty;
+        public required string NativeSourcePath { get; init; }
+        public required IReadOnlyDictionary<string, string> NormalizedOverrides { get; init; }
         public QuantizationExecutionReport? QuantizationReport { get; set; }
         public Dictionary<string, LearnedTensorTruth>? TruthByTensor { get; set; }
         public IReadOnlyDictionary<string, TensorGroupingResult>? GroupedByTensor { get; set; }
@@ -4022,6 +4048,7 @@ public class QuantizationService
         public ModelResourceFootprint? SourcePreservationFootprint { get; set; }
         public StandaloneTensorIdentity? StandaloneIdentity { get; set; }
         public QualifiedGraphConstruction? ConstructionIdentity { get; set; }
+        public NativeConstructionInvocation? NativeInvocation { get; set; }
         public (SelectedTensorGraphLoad Load, TensorRecipeLayout Layout)? SelectedGraph { get; set; }
         public TensorRecipe? SelectedBaselineRecipe { get; set; }
         public QualifiedGraphConstruction? SelectedConstructionProof { get; set; }

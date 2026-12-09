@@ -119,6 +119,16 @@ public sealed class VerifiedTensorGraphBuilderTests
             var first = await QualifiedGraphConstruction.IdentifyAsync(source, "Q8_0", ["--imatrix", matrix, "--pure"], 4, default);
             var same = await QualifiedGraphConstruction.IdentifyAsync(source, "Q8_0", ["--imatrix", renamed, "--pure"], 4, default);
             Assert.Equal(first, same);
+            var description = await QualifiedGraphConstruction.DescribeAsync("Q8_0",
+                ["--imatrix", matrix, "--pure"], 4, default);
+            Assert.Equal(first, description.BindSource(source));
+            Assert.Equal(new[] { "--imatrix", await BenchmarkEvidenceService.HashGraphInputAsync(matrix, default), "--pure" },
+                description.Arguments);
+            Assert.Equal(BenchmarkEvidenceService.HashJson(new
+            {
+                Version = 1, Policy = "Q8_0", Arguments = description.Arguments.ToArray(),
+                Threads = 4, Toolchain = description.Toolchain,
+            }), first.NativeInvocationSha256);
             var withoutPure = await QualifiedGraphConstruction.IdentifyAsync(source, "Q8_0", ["--imatrix", matrix], 4, default);
             Assert.NotEqual(first, withoutPure);
             var matrixTimestamp = File.GetLastWriteTimeUtc(renamed);

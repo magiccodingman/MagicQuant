@@ -66,6 +66,10 @@ internal sealed record QualifiedGraphConstruction(string NativeSourceSha256, str
         NativeSourceSha256 == observed.NativeSourceSha256 && NativeInvocationSha256 == observed.NativeInvocationSha256;
 
     public static async Task<QualifiedGraphConstruction> IdentifyAsync(string nativeSourceSha256, string policy,
+        IReadOnlyList<string> arguments, int threads, CancellationToken ct) =>
+        (await DescribeAsync(policy, arguments, threads, ct)).BindSource(nativeSourceSha256);
+
+    internal static async Task<NativeConstructionInvocation> DescribeAsync(string policy,
         IReadOnlyList<string> arguments, int threads, CancellationToken ct)
     {
         var canonical = arguments.ToArray();
@@ -76,9 +80,15 @@ internal sealed record QualifiedGraphConstruction(string NativeSourceSha256, str
                 i++;
             }
         string runtime = await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct, exactFileIdentity: true);
-        return new(nativeSourceSha256, BenchmarkEvidenceService.HashJson(new
-        {
-            Version = 1, Policy = policy, Arguments = canonical, Threads = threads, Toolchain = runtime,
-        }));
+        return new(policy, canonical, threads, runtime);
     }
+}
+
+internal sealed record NativeConstructionInvocation(string Policy, IReadOnlyList<string> Arguments, int Threads, string Toolchain)
+{
+    public QualifiedGraphConstruction BindSource(string nativeSourceSha256) =>
+        new(nativeSourceSha256, BenchmarkEvidenceService.HashJson(new
+        {
+            Version = 1, Policy, Arguments, Threads, Toolchain,
+        }));
 }
