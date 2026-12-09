@@ -68,8 +68,11 @@ public sealed class TensorInventorySourceReaderTests
                 var config = MagicQuant.Configuration.MagicQuantYamlConfig.CreateDefault();
                 config.Source.GgufPath = alias;
                 Config.Load(config);
-                string nativePath = new ModelArtifactPathService().GetNativeBaseGgufPath();
+                var paths = new ModelArtifactPathService();
+                string nativePath = paths.GetNativeBaseGgufPath();
                 Assert.Equal(path, nativePath);
+                var conversion = new NativeModelConversionService(paths, new MagicQuant.Helpers.PythonManager(root));
+                Assert.Equal(path, await conversion.EnsureAsync());
                 Assert.Equal(bytes.Length, new FileInfo(nativePath).Length);
             }
             finally
