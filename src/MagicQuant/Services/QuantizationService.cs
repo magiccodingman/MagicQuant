@@ -2406,9 +2406,9 @@ public class QuantizationService
                 var composed = await _tensorGraphBuilder.TryComposeCalibratedAsync(inputTensorMetadata.Architecture,
                     types, inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal), bin, imatrixPath,
                     _quantThreadsPerProcess, metadataDir, ct, _cpuQuantLock);
-                if (composed is { } result)
+                if (composed is { } preparedRecipe)
                 {
-                    var (recipe, donors) = result;
+                    var (recipe, donors) = preparedRecipe;
                     var invocation = await QualifiedGraphConstruction.DescribeAsync(policy, nativeOptions,
                         _quantThreadsPerProcess, ct);
                     var report = new QuantizationExecutionReport
