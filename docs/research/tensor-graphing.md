@@ -692,3 +692,24 @@ rescue candidate met the ordinary trigger, and no pair was attempted.
 The run used seven total physical requests including finalization,
 finished in 212.54 seconds, and left no GGUF in its scratch leases.
 The run used retained calibration and reference evidence on GPU 1.
+
+### Second built-in baseline control
+
+A calibrated LFM3 Q4_K_M standalone rebuilt with the managed runtime
+matched its recorded 1,099,628,064-byte native artifact digest
+`aac15f62f512232cd22505c881e4bda5fc3f736e9cc0207485a3b0644bdf9c75`.
+The Q8 carrier had different GGUF metadata, so the pairing harness
+rejected it. A carrier laid out with the Q4 metadata used one alternate
+`token_embd.weight` payload. An exact pack restored that tensor to the
+stock Q4 recipe. Two ordinary and two selected fresh GPU 1 evaluations
+at 25 offloaded layers matched all 15,345 evaluated positions. The common
+trace SHA-256 was
+`9ae949288c0e625e0706b5df9de50a39c30e1bcfe799f2f13fee92bfbca535d8`.
+Ordinary printed KLD was 0.061757. This qualifies the exact calibrated
+recipe and runtime, with initial construction used to establish the
+control. It does not generalize partial encoding across Q4 policies.
+
+This work exposed two length checks that read a symbolic link's own length.
+The inventory and the prepared-source entry point now use the physical file
+for extent checks and capacity planning. The configured source alias
+remains in run provenance.
