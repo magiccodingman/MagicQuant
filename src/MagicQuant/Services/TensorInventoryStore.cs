@@ -232,6 +232,30 @@ internal sealed partial class TensorInventoryStore
         transaction.Commit();
     }
 
+    internal bool IsVerifiedLocation(string path, string stamp, string sourceSha256)
+    {
+        using var connection = Open();
+        return Equals(Scalar(connection, null, """
+            SELECT source_sha FROM verified_file WHERE path = $path AND stamp = $stamp;
+            """, ("$path", path), ("$stamp", stamp)), sourceSha256);
+    }
+
+    internal void RecordVerifiedLocation(TensorInventoryLocation location, string stamp)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        int recorded = Execute(connection, transaction, """
+            INSERT INTO verified_file(path, stamp, source_sha)
+            SELECT path, $stamp, source_sha FROM location
+            WHERE path = $path AND source_sha = $source AND revision = $revision AND write_ticks = $ticks
+            ON CONFLICT(path) DO UPDATE SET stamp = excluded.stamp, source_sha = excluded.source_sha;
+            """, ("$path", location.Path), ("$stamp", stamp), ("$source", location.SourceSha256),
+            ("$revision", location.Revision), ("$ticks", location.LastWriteUtc.Ticks));
+        if (recorded != 1)
+            throw new InvalidDataException("Verified primary backing location no longer matches the inventory.");
+        transaction.Commit();
+    }
+
     internal IndexedTensorSource? ReadVerifiedSource(string path, string stamp)
     {
         using var connection = Open();

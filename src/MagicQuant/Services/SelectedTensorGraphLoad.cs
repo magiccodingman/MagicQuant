@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using MagicQuant.Runtime;
 
 namespace MagicQuant.Services;
@@ -8,16 +9,20 @@ internal sealed record SelectedTensorRange(string TensorName, TensorInventoryLoc
 internal sealed class SelectedTensorGraphLoad
 {
     private readonly IReadOnlyList<SelectedTensorRange> _ranges;
+    private readonly TensorInventoryLocation _primaryLocation;
+    private readonly string? _primaryStamp;
 
     private sealed record BackingDirectory(TensorInventoryLocation Location, long Length, string Sha256);
 
     private readonly IReadOnlyList<BackingDirectory> _directories;
 
-    private SelectedTensorGraphLoad(string recipeSha256, string primary, IReadOnlyList<SelectedTensorRange> ranges,
-        IReadOnlyList<BackingDirectory> directories)
+    private SelectedTensorGraphLoad(string recipeSha256, TensorInventoryLocation primary, string? primaryStamp,
+        IReadOnlyList<SelectedTensorRange> ranges, IReadOnlyList<BackingDirectory> directories)
     {
         RecipeSha256 = recipeSha256;
-        Primary = primary;
+        Primary = primary.Path;
+        _primaryLocation = primary;
+        _primaryStamp = primaryStamp;
         _ranges = ranges;
         _directories = directories;
     }
@@ -57,7 +62,18 @@ internal sealed class SelectedTensorGraphLoad
         if (ranges.Any(range => !directories.Any(directory => directory.Location.Path == range.Location.Path &&
                 directory.Location.SourceSha256 == range.Location.SourceSha256)))
             throw new InvalidDataException("Selected graph references conflicting content at one backing path.");
-        var load = new SelectedTensorGraphLoad(recipeSha256, primary.Path, ranges, directories);
+        string? primaryStamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(primary.Path, ct);
+        if (primaryStamp == null || !store.IsVerifiedLocation(primary.Path, primaryStamp, primary.SourceSha256))
+        {
+            await VerifyPrimaryDigestAsync(primary, ct);
+            if (primaryStamp != null)
+            {
+                if (await BenchmarkEvidenceService.ReadLinuxFileStampAsync(primary.Path, ct) != primaryStamp)
+                    throw new InvalidDataException("Selected graph primary changed while verifying its digest.");
+                store.RecordVerifiedLocation(primary, primaryStamp);
+            }
+        }
+        var load = new SelectedTensorGraphLoad(recipeSha256, primary, primaryStamp, ranges, directories);
         await load.VerifyBackingAsync(ct);
         return load;
     }
@@ -86,6 +102,7 @@ internal sealed class SelectedTensorGraphLoad
             foreach (var line in lines)
                 await writer.WriteLineAsync(line.AsMemory(), ct);
 
+        await VerifyPrimaryIdentityAsync(ct);
         var start = new NativeCommand(command.Executable, args).CreateStartInfo(environment);
         ClearSelectedEnvironment(start);
         if (environment.TryGetValue("ROCR_VISIBLE_DEVICES", out var uuid) && uuid.StartsWith("GPU-", StringComparison.Ordinal))
@@ -109,6 +126,7 @@ internal sealed class SelectedTensorGraphLoad
 
     internal async Task VerifyBackingAsync(CancellationToken ct)
     {
+        await VerifyPrimaryIdentityAsync(ct);
         foreach (var (location, extent, sha256) in _directories)
         {
             if (!IsLive(location) || await TensorInventorySourceReader.HashPrefixAsync(location.Path, extent, ct) != sha256 ||
@@ -117,6 +135,24 @@ internal sealed class SelectedTensorGraphLoad
         }
         foreach (var range in _ranges)
             await range.Location.CopyVerifiedAsync(Stream.Null, ct);
+    }
+
+    private async Task VerifyPrimaryIdentityAsync(CancellationToken ct)
+    {
+        if (_primaryStamp == null)
+            await VerifyPrimaryDigestAsync(_primaryLocation, ct);
+        else if (await BenchmarkEvidenceService.ReadLinuxFileStampAsync(Primary, ct) != _primaryStamp)
+            throw new InvalidDataException("Selected graph primary changed after preparation.");
+    }
+
+    private static async Task VerifyPrimaryDigestAsync(TensorInventoryLocation location, CancellationToken ct)
+    {
+        await using var input = new FileStream(location.Path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            bufferSize: 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (input.Length != location.FileLength ||
+            Convert.ToHexStringLower(await SHA256.HashDataAsync(input, ct)) != location.SourceSha256 ||
+            !IsLive(location))
+            throw new InvalidDataException("Selected graph primary failed its indexed file digest.");
     }
 
     public void VerifySuccessfulLoaderLog(string log)
