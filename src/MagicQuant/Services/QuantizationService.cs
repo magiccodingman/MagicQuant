@@ -1942,6 +1942,22 @@ public class QuantizationService
     public Task<ScratchArtifactLease> BuildPureQ8ProbeLeaseAsync(CancellationToken ct = default) =>
         BuildPureProbeLeaseAsync(BaselineQuants.Q8_0, ct);
 
+    internal async Task<string?> TryFindRetainedPureProbeAsync(BaselineQuants baseline, CancellationToken ct)
+    {
+        if (_tensorGraphBuilder == null || Config.Current.Source.SelectedGraphQualificationPath == null ||
+            baseline.IsExternalRepositoryBaseline)
+            return null;
+
+        string sourcePath = await EnsureBaseModelFileAsync();
+        var quant = HybridQuant.CreatePureBaseline(baseline);
+        await using var metadata = await _scratchStorage.AcquireAsync(ScratchArtifactKind.MetadataRead,
+            GenerateHybridName(quant), ct: ct);
+        var report = await RunLlamaQuantizeAsync(sourcePath, metadata.GgufPath, quant,
+            metadataWorkingDirectory: metadata.LeaseDirectory, logPath: metadata.PrimaryLogPath, ct: ct,
+            retainedProbeOnly: true);
+        return report.RetainedProbePath;
+    }
+
     public async Task<ScratchArtifactLease> BuildPureProbeLeaseAsync(BaselineQuants baseline, CancellationToken ct = default)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
@@ -2120,7 +2136,8 @@ public class QuantizationService
         IReadOnlyDictionary<string, ProtectedTensor>? qualifiedTensors = null,
         bool allowVerifiedTensorGraph = false,
         bool deferQualifiedSelectedBuild = false,
-        bool selectedGraphOnly = false)
+        bool selectedGraphOnly = false,
+        bool retainedProbeOnly = false)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -2240,6 +2257,27 @@ public class QuantizationService
 
         string quantizeLogPath = string.IsNullOrWhiteSpace(logPath) ? outputFile + ".quantize.log" : logPath;
         Directory.CreateDirectory(Path.GetDirectoryName(quantizeLogPath)!);
+
+        if (retainedProbeOnly)
+        {
+            string? retained = null;
+            if (_tensorGraphBuilder != null &&
+                Config.Current.Source.SelectedGraphQualificationPath is string probeQualificationPath &&
+                string.Equals(Path.GetFullPath(inputFile), _tensorGraphSourcePath, StringComparison.Ordinal))
+            {
+                try
+                {
+                    var qualifications = await SelectedGraphQualification.ReadSetAsync(probeQualificationPath, ct);
+                    retained = await _tensorGraphBuilder.TryResolveRetainedProbeAsync(qualifications, policy,
+                        args.GetRange(0, nativeOptionCount), _quantThreadsPerProcess, ct);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or JsonException)
+                {
+                    AnsiConsole.WriteLine($"Retained hardware probe unavailable ({ex.GetType().Name}).");
+                }
+            }
+            return new QuantizationExecutionReport { LogPath = quantizeLogPath, RetainedProbePath = retained };
+        }
 
         if (deferQualifiedSelectedBuild && _tensorGraphBuilder != null &&
             Config.Current.Source.SelectedGraphQualificationPath is string qualificationPath &&
@@ -3907,6 +3945,7 @@ public class QuantizationService
         public QualifiedGraphConstruction? ConstructionIdentity { get; set; }
         public (SelectedTensorGraphLoad Load, TensorRecipeLayout Layout)? SelectedGraph { get; set; }
         public TensorRecipe? SelectedBaselineRecipe { get; set; }
+        public string? RetainedProbePath { get; set; }
     }
 
     private sealed class RequestedTensorOverride

@@ -319,9 +319,15 @@ public class QuantizationPipeline : ICommand
         if (!loadedPlanFromCache)
         {
             AnsiConsole.MarkupLine($"[grey]Dynamic execution-plan cache not usable; probing {q8QuantizationKey} and the evaluation reference...[/]");
-            await using var q8Lease = await quantizationService.BuildPureProbeLeaseAsync(BaselineQuants.DiscoveryAnchor);
+            string? retained = await quantizationService.TryFindRetainedPureProbeAsync(BaselineQuants.DiscoveryAnchor,
+                MagicQuant.Runtime.RunCancellation.Token);
+            await using var q8Lease = retained == null
+                ? await quantizationService.BuildPureProbeLeaseAsync(BaselineQuants.DiscoveryAnchor)
+                : null;
+            if (retained != null)
+                AnsiConsole.WriteLine("Hardware probing will reuse the exact retained standalone anchor.");
             await benchmarkService.EnsureDynamicExecutionPlanAsync(
-                q8ModelPath: q8Lease.GgufPath,
+                q8ModelPath: retained ?? q8Lease!.GgufPath,
                 nativeModelPath: bf16ModelGgufPath,
                 q8QuantizationKey: q8QuantizationKey,
                 nativeQuantizationKey: baseTypeName,

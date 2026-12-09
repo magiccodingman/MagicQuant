@@ -586,3 +586,16 @@ the live inputs. When exact-source component exclusion and
 verified lazy placement are enabled, dynamic offload uses the measured
 native and anchor limits. Serialized GGUF size remains separate from
 actual accelerator allocation.
+
+When the hardware-plan cache misses, the ordinary pipeline now checks
+whether a retained standalone anchor can serve as the probe input. It
+requires the same native quantizer invocation, independently paired
+construction proof, and an unchanged inventoried file and directory.
+The matched file is still physically probed on the requested device.
+Otherwise the pipeline constructs the ordinary probe GGUF.
+
+A CPU-only resolver test admitted the retained LFM3 Q8 baseline with
+SHA-256 `3350a7a25220b33966af8df1d6ed0eebf6b0d2dd3866ef19876ae93e878b6e12`
+and declined a mismatched Q4 invocation. Evidence is retained in
+`retained-probe-resolution.SQegd2`. This validates artifact selection,
+not a fresh measurement of hardware probe performance.

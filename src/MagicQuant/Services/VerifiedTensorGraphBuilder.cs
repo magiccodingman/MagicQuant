@@ -51,6 +51,34 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
             sourceTypes, protectedNames, protectedOptions, workingDirectory, ct);
     }
 
+    internal async Task<string?> TryResolveRetainedProbeAsync(
+        IReadOnlyList<SelectedGraphQualification> qualifications, string policy, IReadOnlyList<string> options,
+        int threads, CancellationToken ct)
+    {
+        var invocation = await IdentifyConstructionAsync(policy, options, threads, ct);
+        var qualification = qualifications.FirstOrDefault(item =>
+            item.Construction is { HasStandaloneProof: true } proof && proof.MatchesInvocation(invocation));
+        if (qualification?.Construction is not { } construction ||
+            store.ReadRecipe(qualification.Selected.RecipeSha256) is not { } recipe)
+            return null;
+
+        qualification.Verify(store, qualification.Selected);
+        foreach (var location in store.Locate(construction.StandaloneArtifactSha256!, recipe.Entries[0].TensorName))
+        {
+            if (!File.Exists(location.Path) ||
+                await BenchmarkEvidenceService.ReadLinuxFileStampAsync(location.Path, ct) is not { } stamp ||
+                !store.IsVerifiedLocation(location.Path, stamp, construction.StandaloneArtifactSha256!))
+                continue;
+
+            var directory = store.GetDirectoryIdentity(location.SourceSha256);
+            if (await TensorInventorySourceReader.HashPrefixAsync(location.Path, directory.Length, ct) == directory.Sha256 &&
+                await BenchmarkEvidenceService.ReadLinuxFileStampAsync(location.Path, ct) == stamp)
+                return location.Path;
+        }
+
+        return null;
+    }
+
     private async Task<TensorRecipe?> VerifyQualifiedRecipeAsync(TensorRecipe recipe, GgufMetadataReader reader,
         string primaryPath, QualifiedGraphConstruction proof, string executable, string policy,
         IReadOnlyList<string> options, IReadOnlyDictionary<string, string> sourceTypes,
