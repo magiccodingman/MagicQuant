@@ -1999,18 +1999,9 @@ public class BenchmarkService
     {
         await using var db = new MagicQuantContext();
         var identity = await GetOrCreateBenchmarkIdentityAsync(db, quant, ct);
-        int family = TensorGroupProfileService.RequireCurrentArchitectureFamilyId();
-        int profile = TensorGroupProfileService.RequireCurrentProfileId();
-        if (await db.AiBenchmarks.AnyAsync(x => x.ArchitectureFamilyId == family &&
-                x.TensorGroupProfileId == profile && x.AiModelHashId == identity.AiModelHash.Id &&
-                x.ImatrixDefinitionId == identity.ImatrixDefinitionId && x.TensorComboId == identity.TensorCombo.Id, ct)) return;
-        db.AiBenchmarks.Add(new AiBenchmark
-        {
-            ArchitectureFamilyId = family, TensorGroupProfileId = profile,
-            AiModelHashId = identity.AiModelHash.Id, ImatrixDefinitionId = identity.ImatrixDefinitionId,
-            TensorComboId = identity.TensorCombo.Id
-        });
-        await db.SaveChangesAsync(ct);
+        await EnsureBenchmarkPlaceholderAsync(db,
+            TensorGroupProfileService.RequireCurrentArchitectureFamilyId(), TensorGroupProfileService.RequireCurrentProfileId(),
+            identity.AiModelHash.Id, identity.ImatrixDefinitionId, identity.TensorCombo.Id, ct);
     }
 
 
