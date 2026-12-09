@@ -676,3 +676,19 @@ Both registered paths remained usable, the preexisting reader retained the
 same SHA-256, SQLite integrity passed, and both encoding rows were unchanged.
 The operation released one file's 24,944,640 allocated bytes after the old
 reader closed. It did not run against the production inventory.
+
+### Bounded conditional restoration replay
+
+The isolated LFM3 CLI replay enabled one restoration single and one
+possible contextual rescue. It allowed two conditional requests and at
+most 12 physical quantization requests. Selection dispatched the
+incumbent rebuild and one restored hybrid through the same batch path
+used for regular candidate evaluation. Both lacked paired receipts and
+took ordinary construction and scoring. The rebuilt incumbent measured
+1,099,628,064 bytes and 0.061757 KLD. The restored hybrid measured
+1,064,812,064 bytes and 0.067593 KLD, survived independent ordinary
+finalist verification, and was exported with its clone recipe. No
+rescue candidate met the ordinary trigger, and no pair was attempted.
+The run used seven total physical requests including finalization,
+finished in 212.54 seconds, and left no GGUF in its scratch leases.
+The run used retained calibration and reference evidence on GPU 1.
