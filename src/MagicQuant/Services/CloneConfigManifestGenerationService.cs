@@ -102,13 +102,14 @@ public sealed class CloneConfigManifestGenerationService
                     throw new InvalidDataException("The export preservation proof does not match the exact-name policy.");
                 preservationSourceHash ??= await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(
                     new ModelArtifactPathService().GetNativeBaseGgufPath(), ct);
-                sourcePreservation = new(preservationSourceHash, frozenNames);
+                sourcePreservation = new(preservationSourceHash, frozenNames,
+                    Config.Current.Discovery.ExactSourceComponentTensorNames == null ? null : Config.ExactSourceComponentTensorNames);
                 if (Config.Current.Discovery.ExcludeExactSourceComponent)
                 {
                     var payloads = proof.RootElement.GetProperty("Tensors").Deserialize<Dictionary<string, ProtectedTensor>>()
                         ?? throw new InvalidDataException("The export preservation proof has no tensor payloads.");
                     var component = ModelResourceFootprint.ResolveExactSourceComponent(
-                        new GgufTensorReadResult { ProtectedTensors = payloads }, frozenNames);
+                        new GgufTensorReadResult { ProtectedTensors = payloads }, Config.ExactSourceComponentTensorNames);
                     if (artifact.SourcePreservationFootprint is not { } measured ||
                         measured.ExcludedComponentBytes != component.Values.Sum(x => x.ByteCount) ||
                         (preservedComponent != null && component.Any(pair =>
@@ -152,7 +153,7 @@ public sealed class CloneConfigManifestGenerationService
                 SchemaVersion = 1,
                 DefaultPolicy = "authoritative-exact-source",
                 AuthoritativeSourceSha256 = preservationSourceHash,
-                ExactTensorNames = Config.FreezeTensorNames,
+                ExactTensorNames = Config.ExactSourceComponentTensorNames,
                 Tensors = preservedComponent,
                 EncodedComponentBytes = preservedComponent.Values.Sum(x => x.ByteCount),
                 Artifacts = componentArtifacts,

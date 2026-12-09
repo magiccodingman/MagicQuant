@@ -29,6 +29,19 @@ public sealed class PreflightTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_config.Paths.ModelDir!, "MagicQuant")));
     }
 
+    [Fact]
+    public void Optimization_component_can_be_a_subset_of_exact_frozen_tensors()
+    {
+        _config.Source.FreezeTensorNames = ["per_layer_token_embd.weight", "blk.1.ple_conv1d.weight"];
+        _config.Discovery.ExcludeExactSourceComponent = true;
+        _config.Discovery.ExactSourceComponentTensorNames = ["per_layer_token_embd.weight"];
+        CommandPreflight.Validate("pipeline", _config, []);
+
+        _config.Discovery.ExactSourceComponentTensorNames = ["not.frozen.weight"];
+        var error = Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("pipeline", _config, []));
+        Assert.Contains("discovery.exact_source_component_tensor_names", error.Message);
+    }
+
     [Theory]
     [InlineData(".")]
     [InlineData("..")]

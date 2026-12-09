@@ -41,6 +41,11 @@ public static class Config
         .OrderBy(name => name, StringComparer.Ordinal)
         .ToArray();
 
+    internal static string[] ExactSourceComponentTensorNames =>
+        Current.Discovery.ExactSourceComponentTensorNames is { } names
+            ? names.OrderBy(name => name, StringComparer.Ordinal).ToArray()
+            : FreezeTensorNames;
+
     public static bool HasSourcePreservation => FreezeFormats.Length > 0 || FreezeTensorNames.Length > 0;
 
     public static ulong ManualMaxPredictedSizeBytes => Current.Prediction.ManualMaxPredictedSizeBytes;

@@ -68,7 +68,7 @@ public sealed class ReadmeGenerationService
                         : null,
                     ResourceFootprint = artifact.SourcePreservationFootprint,
                     ComponentRepresentation = artifact.SourcePreservationFootprint != null &&
-                        Config.FreezeTensorNames is [var componentName] &&
+                        Config.ExactSourceComponentTensorNames is [var componentName] &&
                         Config.Current.Source.ExpectedFrozenTensorTypes is { } expectedTypes &&
                         expectedTypes.TryGetValue(componentName, out var representation)
                             ? representation : null,

@@ -21,7 +21,7 @@ internal sealed class MeasuredDiscoveryFootprints
         var actual = await reader.ReadAsync(path, workingDirectory, ct, protectedNames: source.ProtectedTensors.Keys.ToArray());
         QuantizationService.EnsureProtectedOutputMatches(source, actual);
         var footprint = ModelResourceFootprint.Measure(new FileInfo(path).Length, actual,
-            ModelResourceFootprint.ResolveExactSourceComponent(source, policy.ExactNames));
+            ModelResourceFootprint.ResolveExactSourceComponent(source, policy.ExactComponentNames ?? policy.ExactNames));
         string artifactHash = await BenchmarkEvidenceService.HashBenchmarkArtifactAsync(path, ct);
         if (!string.Equals(artifactHash, evidence.ModelSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The source-preserved clone footprint describes a different artifact from the benchmark.");

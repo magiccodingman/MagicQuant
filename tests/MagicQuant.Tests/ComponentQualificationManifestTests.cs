@@ -36,14 +36,14 @@ public sealed class ComponentQualificationManifestTests
                 {
                     await File.WriteAllBytesAsync(staged, new byte[32], ct);
                     return 0;
-                }, deadline.Token));
+                }, CancellationToken.None));
 
             Assert.Equal(7, await QuantizationService.MonitorQualifiedOutputAsync(
                 staged, 16, async ct =>
                 {
                     await File.WriteAllBytesAsync(staged, new byte[16], ct);
                     return 7;
-                }, deadline.Token));
+                }, CancellationToken.None));
         }
         finally
         {
@@ -101,12 +101,15 @@ public sealed class ComponentQualificationManifestTests
     {
         var artifact = new MagicQuantCloneArtifact
         {
-            SourcePreservation = new(NativeHash, ["per_layer_token_embd.weight", "Other.weight"])
+            SourcePreservation = new(NativeHash, ["per_layer_token_embd.weight", "Other.weight"], ["per_layer_token_embd.weight"])
         };
         var restored = JsonSerializer.Deserialize<MagicQuantCloneArtifact>(JsonSerializer.Serialize(artifact))!;
         var policy = Assert.IsType<SourceTensorPreservation>(restored.SourcePreservation);
         RepositoryCloneManifestService.VerifySourcePreservation(policy, NativeHash,
             ["Other.weight", "per_layer_token_embd.weight"]);
+        Assert.Equal(["per_layer_token_embd.weight"], policy.ExactComponentNames);
+        Assert.Throws<InvalidDataException>(() => RepositoryCloneManifestService.VerifySourcePreservation(
+            policy with { ExactComponentNames = ["unprotected.weight"] }, NativeHash, policy.ExactNames));
         Assert.Throws<InvalidDataException>(() => RepositoryCloneManifestService.VerifySourcePreservation(
             policy, new string('b', 64), policy.ExactNames));
         Assert.Throws<InvalidDataException>(() => RepositoryCloneManifestService.VerifySourcePreservation(

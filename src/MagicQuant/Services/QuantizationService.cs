@@ -2190,7 +2190,7 @@ public class QuantizationService
                 if (recipe != null)
                 {
                     var selected = await _tensorGraphBuilder.PrepareSelectedAsync(recipe, metadataDir, ct);
-                    var exactNames = Config.FreezeTensorNames;
+                    var exactNames = Config.ExactSourceComponentTensorNames;
                     var footprint = exactNames.Length == 0 ? null : ModelResourceFootprint.MeasureRecipe(
                         selected.Layout, recipe,
                         ModelResourceFootprint.ResolveExactSourceComponent(inputTensorMetadata, exactNames));
@@ -2391,7 +2391,7 @@ public class QuantizationService
             await File.WriteAllTextAsync(logPath + ".preservation.json",
                 JsonSerializer.Serialize(new { Formats = Config.FreezeFormats, ExactNames = Config.FreezeTensorNames, Tensors = expected, Options = source.ProtectedOptions }), ct);
 
-            var exactNames = Config.FreezeTensorNames;
+            var exactNames = Config.ExactSourceComponentTensorNames;
             if (exactNames.Length == 0)
                 return null;
             var component = ModelResourceFootprint.ResolveExactSourceComponent(source, exactNames);

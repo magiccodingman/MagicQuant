@@ -22,6 +22,11 @@ public static class CommandPreflight
             throw new InvalidOperationException("Selected graph qualification requires an existing receipt, tensor graphing and an explicit ROCm device UUID.");
         if (config.Source.FreezeTensorNames?.Any(string.IsNullOrWhiteSpace) == true)
             throw new InvalidOperationException("source.freeze_tensor_names requires non-empty exact GGUF tensor names.");
+        if (config.Discovery.ExactSourceComponentTensorNames is { } component &&
+            (component.Count == 0 || component.Any(string.IsNullOrWhiteSpace) ||
+             component.Distinct(StringComparer.Ordinal).Count() != component.Count ||
+             !component.All(name => config.Source.FreezeTensorNames?.Contains(name, StringComparer.Ordinal) == true)))
+            throw new InvalidOperationException("discovery.exact_source_component_tensor_names must be a nonempty subset of source.freeze_tensor_names with no duplicates.");
         if (config.Source.ExpectedFrozenTensorTypes is { Count: > 0 } expectedTypes &&
             (string.IsNullOrWhiteSpace(config.Source.GgufPath) ||
              expectedTypes.Any(item => string.IsNullOrWhiteSpace(item.Value) ||

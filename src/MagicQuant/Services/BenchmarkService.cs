@@ -67,7 +67,11 @@ public class BenchmarkService
             if (Config.Current.Hardware.BenchmarkRocmDeviceUuid is string uuid)
                 plan += $"|rocm-device:{uuid}";
             if (Config.Current.Hardware.RequireLazyComponentPlacement)
+            {
                 plan += "|require-lazy-component-v1";
+                if (Config.Current.Discovery.ExactSourceComponentTensorNames != null)
+                    plan += $"|lazy-component-names:{BenchmarkEvidenceService.HashJson(Config.ExactSourceComponentTensorNames)}";
+            }
             if (UsesMeasuredComponentOffloadLimit())
                 plan += "|measured-component-offload-v1";
             return WithOffloadCapIdentity(BenchmarkCommands.WithPlacementIdentity(plan, mode),
@@ -1778,7 +1782,7 @@ public class BenchmarkService
             if (Config.Current.Hardware.RequireLazyComponentPlacement)
             {
                 string logPath = Path.Combine(attemptDirectory, observation.ObservationId.ToString("N") + ".log");
-                var placement = BenchmarkLogParser.ParseLoaderPlacement(File.ReadLines(logPath), Config.FreezeTensorNames);
+                var placement = BenchmarkLogParser.ParseLoaderPlacement(File.ReadLines(logPath), Config.ExactSourceComponentTensorNames);
                 if (placement.Components.Count == 0 || placement.Components.Values.Any(value => value != "lazy-read-reported"))
                     throw new InvalidDataException("The selected loader did not confirm lazy placement for the configured component tensors.");
             }
@@ -2504,7 +2508,7 @@ public class BenchmarkService
 
         if (requireLazyComponent)
         {
-            var placement = BenchmarkLogParser.ParseLoaderPlacement(File.ReadLines(logFile), Config.FreezeTensorNames);
+            var placement = BenchmarkLogParser.ParseLoaderPlacement(File.ReadLines(logFile), Config.ExactSourceComponentTensorNames);
             if (placement.Components.Count == 0 || placement.Components.Values.Any(value => value != "lazy-read-reported"))
                 throw new InvalidDataException("The loader did not confirm lazy reads for all configured component tensors.");
         }

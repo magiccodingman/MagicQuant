@@ -51,7 +51,9 @@ public sealed class MagicQuantCloneArtifact
 }
 
 public sealed record SourceTensorPreservation(
-    string AuthoritativeSourceSha256, IReadOnlyList<string> ExactNames);
+    string AuthoritativeSourceSha256, IReadOnlyList<string> ExactNames,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<string>? ExactComponentNames = null);
 
 public sealed class CloneArtifactBuildRecord
 {

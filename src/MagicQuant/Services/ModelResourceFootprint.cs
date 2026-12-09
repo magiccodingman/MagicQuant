@@ -119,7 +119,9 @@ internal sealed record SourcePreservationResourceReceipt(
     int SchemaVersion, string EvidenceIdentity, string ArtifactSha256, long SerializedBytes,
     long PreservedComponentBytes, long? OtherTensorPayloadBytes, long? GgufOverheadBytes,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? GraphRecipeSha256 = null)
+    string? GraphRecipeSha256 = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string[]? ExactComponentNames = null)
 {
     internal const string FileName = "source-preservation-resource.json";
 
@@ -132,7 +134,8 @@ internal sealed record SourcePreservationResourceReceipt(
         var evidence = benchmark.Evidence ?? throw new InvalidDataException("The preserved artifact lacks benchmark evidence.");
         var receipt = new SourcePreservationResourceReceipt(evidence.SelectedGraph == null ? 1 : 2,
             evidence.IdentityHash, evidence.ModelSha256, footprint.SerializedBytes, footprint.ExcludedComponentBytes,
-            footprint.NonComponentTensorPayloadBytes, footprint.SerializedOverheadBytes, evidence.SelectedGraph?.RecipeSha256);
+            footprint.NonComponentTensorPayloadBytes, footprint.SerializedOverheadBytes, evidence.SelectedGraph?.RecipeSha256,
+            Config.Current.Discovery.ExactSourceComponentTensorNames == null ? null : Config.ExactSourceComponentTensorNames);
         if (!receipt.Matches(benchmark))
             throw new InvalidDataException("The preserved artifact footprint does not match its benchmark.");
         return receipt;
@@ -156,13 +159,17 @@ internal sealed record SourcePreservationResourceReceipt(
                 return null;
             var receipt = System.Text.Json.JsonSerializer.Deserialize<SourcePreservationResourceReceipt>(
                 await File.ReadAllTextAsync(path, ct));
-            return receipt?.Matches(benchmark) == true ? receipt : null;
+            return receipt?.Matches(benchmark) == true && receipt.MatchesConfiguredComponent() ? receipt : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             return null;
         }
     }
+
+    private bool MatchesConfiguredComponent() => ExactComponentNames == null
+        ? Config.Current.Discovery.ExactSourceComponentTensorNames == null
+        : ExactComponentNames.SequenceEqual(Config.ExactSourceComponentTensorNames, StringComparer.Ordinal);
 
     internal static async Task<SourcePreservationResourceReceipt> VerifySnapshotAsync(
         MagicQuant.Models.BenchmarkSnapshotRecord snapshot, ulong excludedBytes, CancellationToken ct)

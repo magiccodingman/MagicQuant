@@ -156,7 +156,7 @@ public class QuantizationPipeline : ICommand
             frozenNames = source.ProtectedTensors.Keys;
             if (Config.FreezeTensorNames.Length > 0 && source.HasUnprotectedMultidimensionalTensors)
                 nativeSourceFootprint = ModelResourceFootprint.MeasureAuthoritativeComponent(
-                    new FileInfo(bf16ModelGgufPath).Length, source, Config.FreezeTensorNames);
+                    new FileInfo(bf16ModelGgufPath).Length, source, Config.ExactSourceComponentTensorNames);
             AnsiConsole.WriteLine($"Source preservation protects {frozenNames.Count:N0} of {source.TensorNames.Count:N0} tensors including scale dependencies.");
             if (frozenNames.Count > 0 && !source.HasUnprotectedMultidimensionalTensors)
             {

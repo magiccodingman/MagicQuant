@@ -45,6 +45,11 @@ public sealed class RepositoryCloneManifestService
             policy.ExactNames is not { Count: > 0 } || policy.ExactNames.Any(string.IsNullOrWhiteSpace) ||
             policy.ExactNames.Distinct(StringComparer.Ordinal).Count() != policy.ExactNames.Count)
             throw new InvalidDataException("Clone manifest contains an invalid source preservation policy.");
+        if (policy.ExactComponentNames is { } component &&
+            (component.Count == 0 || component.Any(string.IsNullOrWhiteSpace) ||
+             component.Distinct(StringComparer.Ordinal).Count() != component.Count ||
+             !component.All(name => policy.ExactNames.Contains(name, StringComparer.Ordinal))))
+            throw new InvalidDataException("Clone manifest component must be a nonempty subset of its protected tensor names.");
         if (!string.Equals(digest, sourceSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The clone source differs from the authoritative source preservation checkpoint.");
         if (!configuredNames.ToHashSet(StringComparer.Ordinal).SetEquals(policy.ExactNames))
