@@ -53,9 +53,16 @@ internal sealed partial class TensorInventoryStore
         var (identity, contract) = request.Identify();
         using var connection = Open();
         using var command = Command(connection, null, """
-            SELECT output_source, output_name FROM encoding WHERE request_sha = $identity AND contract = $contract;
+            SELECT e.output_name, e.output_source, p.ggml_type, p.shape, p.byte_count, p.sha
+            FROM encoding e
+            JOIN tensor t ON t.source_sha = e.output_source AND t.name = e.output_name
+            JOIN payload p ON p.id = t.payload_id
+            WHERE e.request_sha = $identity AND e.contract = $contract;
             """, ("$identity", identity), ("$contract", contract));
         using var row = command.ExecuteReader();
-        return row.Read() ? Locate(row.GetString(0), row.GetString(1)) : [];
+        if (!row.Read())
+            return [];
+        return LocatePayload(new(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3),
+            row.GetInt64(4), row.GetString(5)));
     }
 }

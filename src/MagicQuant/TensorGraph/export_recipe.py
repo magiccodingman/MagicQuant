@@ -37,7 +37,8 @@ def export(request):
     readers = {request["Primary"]: primary}
     maps = {request["Primary"]: {tensor.name: tensor for tensor in primary.tensors}}
     selected = request["Sources"]
-    if selected.keys() != maps[request["Primary"]].keys():
+    names = maps[request["Primary"]].keys()
+    if not selected or not selected.keys() <= names or (not request["Pack"] and selected.keys() != names):
         raise ValueError("Recipe and primary tensor inventories differ")
 
     writer = gguf.GGUFWriter(request["Output"], fields["general.architecture"].contents())
@@ -50,6 +51,8 @@ def export(request):
                 writer.add_key_value(name, field.contents(), field.types[0],
                                      field.types[-1] if len(field.types) > 1 else None)
         for tensor in primary.tensors:
+            if tensor.name not in selected:
+                continue
             filename = selected[tensor.name]
             if filename not in maps:
                 readers[filename] = gguf.GGUFReader(filename)

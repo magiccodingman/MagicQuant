@@ -215,6 +215,32 @@ public sealed class TensorInventoryStoreTests
             new Dictionary<string, string> { ["tensor"] = different.Sha256 }, new HashSet<string>()));
     }
 
+    [Fact]
+    public async Task Exact_alternate_location_supplies_tensor_after_the_original_is_removed()
+    {
+        using var fixture = new Fixture();
+        var original = fixture.Source("original.gguf");
+        var alternate = fixture.Source("alternate.gguf", headerMarker: 72);
+        var different = fixture.Source("different.gguf", [7, 5]);
+        var store = new TensorInventoryStore(fixture.Database);
+        foreach (var source in new[] { original, alternate, different })
+            store.RegisterSource(source, "local");
+        var item = original.Tensors[0];
+        var selection = new TensorRecipeEntry(item.Name, original.Sha256, item.Type, item.Shape, item.Length, item.Sha256);
+        var encoding = Request(original);
+        store.RegisterEncoding(encoding, original.Sha256, item.Name);
+        File.Delete(original.Path);
+        var locations = store.LocatePayload(selection);
+        Assert.Equal(2, locations.Count);
+        Assert.Equal(original.Path, locations[0].Path);
+        var replacement = Assert.Single(locations, location => File.Exists(location.Path));
+        Assert.Equal(alternate.Path, replacement.Path);
+        Assert.Equal(locations, store.FindEncoding(encoding));
+        await using var copied = new MemoryStream();
+        await replacement.CopyVerifiedAsync(copied);
+        Assert.Equal(new byte[] { 5, 6 }, copied.ToArray());
+    }
+
     private static TensorEncodingContract Request(IndexedTensorSource source) =>
         new(source.Sha256, "local", "tensor", source.Tensors[0].Sha256, "BF16",
             new string('1', 64), new string('2', 64), null, []);
@@ -224,10 +250,10 @@ public sealed class TensorInventoryStoreTests
         private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("mq-tensor-db-");
         public string Database => Path.Combine(_directory.FullName, "inventory.db");
 
-        public IndexedTensorSource Source(string filename, byte[]? payload = null)
+        public IndexedTensorSource Source(string filename, byte[]? payload = null, byte headerMarker = 71)
         {
             string path = Path.Combine(_directory.FullName, filename);
-            byte[] data = [71, 71, 85, 70, .. payload ?? [5, 6]];
+            byte[] data = [headerMarker, 71, 85, 70, .. payload ?? [5, 6]];
             File.WriteAllBytes(path, data);
             return new(path, data.Length, File.GetLastWriteTimeUtc(path), Hash(data), Hash(data[..4]),
                 [new("tensor", "BF16", "1", 4, 2, Hash(data[4..]))]);

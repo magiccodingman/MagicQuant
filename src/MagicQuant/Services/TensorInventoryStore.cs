@@ -196,21 +196,37 @@ internal sealed partial class TensorInventoryStore
         transaction.Commit();
     }
 
-    public IReadOnlyList<TensorInventoryLocation> Locate(string sourceSha256, string name)
-    {
-        using var connection = Open();
-        using var command = Command(connection, null, """
+    public IReadOnlyList<TensorInventoryLocation> Locate(string sourceSha256, string name) =>
+        ReadLocations("""
             SELECT l.path, s.byte_count, l.write_ticks, l.revision, p.ggml_type,
-                   p.shape, t.byte_offset, p.byte_count, p.sha
+                   p.shape, t.byte_offset, p.byte_count, p.sha, s.sha, t.name
             FROM tensor t JOIN source s ON s.sha = t.source_sha
             JOIN payload p ON p.id = t.payload_id JOIN location l ON l.source_sha = s.sha
             WHERE t.source_sha = $source AND t.name = $name ORDER BY l.path, l.revision;
             """, ("$source", sourceSha256), ("$name", name));
+
+    public IReadOnlyList<TensorInventoryLocation> LocatePayload(TensorRecipeEntry entry) =>
+        ReadLocations("""
+            SELECT l.path, s.byte_count, l.write_ticks, l.revision, p.ggml_type,
+                   p.shape, t.byte_offset, p.byte_count, p.sha, s.sha, t.name
+            FROM payload p JOIN tensor t ON t.payload_id = p.id
+            JOIN source s ON s.sha = t.source_sha JOIN location l ON l.source_sha = s.sha
+            WHERE p.sha = $sha AND p.ggml_type = $type AND p.shape = $shape
+                AND p.byte_count = $length AND t.name = $name
+            ORDER BY (s.sha = $preferred) DESC, l.path, l.revision;
+            """, ("$sha", entry.PayloadSha256), ("$type", entry.Type), ("$shape", entry.Shape),
+            ("$length", entry.Length), ("$name", entry.TensorName), ("$preferred", entry.BackingSourceSha256));
+
+    private IReadOnlyList<TensorInventoryLocation> ReadLocations(
+        string query, params (string Name, object Value)[] parameters)
+    {
+        using var connection = Open();
+        using var command = Command(connection, null, query, parameters);
         using var rows = command.ExecuteReader();
         var locations = new List<TensorInventoryLocation>();
         while (rows.Read())
             locations.Add(new(rows.GetString(0), rows.GetInt64(1), new(rows.GetInt64(2), DateTimeKind.Utc),
-                sourceSha256, rows.GetString(3), new(name, rows.GetString(4), rows.GetString(5),
+                rows.GetString(9), rows.GetString(3), new(rows.GetString(10), rows.GetString(4), rows.GetString(5),
                     rows.GetInt64(6), rows.GetInt64(7), rows.GetString(8))));
         return locations;
     }
