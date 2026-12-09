@@ -38,3 +38,16 @@ where all prior dependencies match, including embedded inputs, state
 initialization, and numerical execution policy. An experiment must
 account for checkpoint copies, retained state and restore time, and
 verify exact positional output against an independent native run.
+
+## Bounded transfer diagnostic
+
+Compile `scripts/research/probe-hip-copy.cpp` with the qualified
+runtime's `hipcc -O2 -std=c++17`. Run it under the normal exclusive
+device lease with one device exposed and pass the independently
+verified PCI address as the sole argument. The probe checks visibility
+and PCI identity before allocating. It uses at most 64 MiB each of
+device, pinned host, and pageable host buffers. It records nine
+samples for each host allocation type, direction, and size from
+4 KiB through 64 MiB. Submission and synchronized completion are
+host monotonic-clock measurements. These isolated copies do not
+measure overlap with model kernels or storage-to-device throughput.
