@@ -1969,10 +1969,6 @@ public class QuantizationService
         string directory = Path.GetDirectoryName(outputPath)!;
         Directory.CreateDirectory(directory);
         string nativeBasePath = await EnsureBaseModelFileAsync();
-        using var claim = scratchLease == null
-            ? await ScratchDeviceWriterLease.AcquireAsync(directory, ct)
-            : null;
-
         if (!forceRebuild && !Config.HasSourcePreservation && Config.Current.Source.GgufPath == null && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
             return null;
 
@@ -1981,11 +1977,26 @@ public class QuantizationService
             : outputPath;
 
         var (quantToExecute, temporaryCarrierOverrides) = ResolveExportCarrier(quant);
+        await using var preparation = scratchLease == null && Config.Current.Source.CalibratedDenseGraph &&
+            _tensorGraphBuilder != null
+            ? await _scratchStorage.AcquireAsync(ScratchArtifactKind.MetadataRead, GenerateHybridName(quant), ct: ct)
+            : null;
+        var prepared = preparation == null ? null : await RunLlamaQuantizeAsync(
+            nativeBasePath, preparation.GgufPath, quantToExecute, temporaryCarrierOverrides,
+            logPath: preparation.PrimaryLogPath, metadataWorkingDirectory: preparation.LeaseDirectory,
+            ct: ct, selectedGraphOnly: true, allowCompositionScoring: false);
+        using var claim = scratchLease == null
+            ? await ScratchDeviceWriterLease.AcquireAsync(directory, ct)
+            : null;
 
         await _cpuQuantLock.WaitAsync(ct);
         try
         {
-            var report = await RunLlamaQuantizeAsync(
+            using var trace = PipelineTrace.Begin("finalist.export-construction");
+            string buildLog = logPath ?? outputPath + ".quantize.log";
+            var graphReport = await TryReconstructQualifiedFallbackAsync(prepared, staging, directory, buildLog, ct);
+            trace?.SetOutcome(new { route = graphReport != null ? "graph-standalone" : "native-standalone" });
+            var report = graphReport ?? await RunLlamaQuantizeAsync(
                 inputFile: nativeBasePath,
                 outputFile: staging,
                 quant: quantToExecute,
@@ -4079,8 +4090,12 @@ public class QuantizationService
         public bool HasPreparedLearningTruth { get; set; }
     }
 
+    private Task<QuantizationExecutionReport?> TryReconstructQualifiedFallbackAsync(
+        QuantizationExecutionReport? prepared, ScratchArtifactLease lease, CancellationToken ct) =>
+        TryReconstructQualifiedFallbackAsync(prepared, lease.GgufPath, lease.LeaseDirectory, lease.PrimaryLogPath, ct);
+
     private async Task<QuantizationExecutionReport?> TryReconstructQualifiedFallbackAsync(
-        QuantizationExecutionReport? prepared, ScratchArtifactLease lease, CancellationToken ct)
+        QuantizationExecutionReport? prepared, string outputPath, string workingDirectory, string logPath, CancellationToken ct)
     {
         if (_tensorInventory == null || prepared == null)
             return null;
@@ -4095,7 +4110,7 @@ public class QuantizationService
         try
         {
             (artifact, metadata) = await new TensorRecipeExporter(_python, _tensorInventory)
-                .ExportWithMetadataAsync(recipeSha, lease.GgufPath, lease.LeaseDirectory, ct,
+                .ExportWithMetadataAsync(recipeSha, outputPath, workingDirectory, ct,
                     scratchWriterHeld: true, expectedArtifactSha256: expected, nativeMetadata: prepared.PreparedNativeMetadata);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
@@ -4105,15 +4120,15 @@ public class QuantizationService
         }
 
         var footprint = prepared.PreparedSourceMetadata is { } sourceMetadata
-            ? await VerifyProtectedOutputAsync(sourceMetadata, lease.GgufPath, lease.LeaseDirectory, lease.PrimaryLogPath, ct)
+            ? await VerifyProtectedOutputAsync(sourceMetadata, outputPath, workingDirectory, logPath, ct)
             : prepared.SourcePreservationFootprint;
         var identity = StandaloneTensorIdentity.Create(artifact, metadata);
-        await BenchmarkEvidenceService.AtomicWriteAsync(lease.PrimaryLogPath + ".tensor-graph.json",
+        await BenchmarkEvidenceService.AtomicWriteAsync(logPath + ".tensor-graph.json",
             new { Recipe = recipeSha, Artifact = artifact.Sha256, Route = expected != null ? "qualified-ordinary" : "calibrated-ordinary" }, ct);
         AnsiConsole.WriteLine("Assembled an exact tensor recipe as a standalone for ordinary scoring.");
         return new QuantizationExecutionReport
         {
-            LogPath = lease.PrimaryLogPath,
+            LogPath = logPath,
             ResolvedOverrides = prepared.ResolvedOverrides,
             SourcePreservationFootprint = footprint,
             StandaloneIdentity = identity,
