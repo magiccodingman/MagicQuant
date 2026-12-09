@@ -1866,6 +1866,7 @@ public class BenchmarkService
             }
             else
             {
+                load.AdviseDonorPrefetch(Config.Current.Hardware.SelectedDonorPrefetchMib * 1024L * 1024L, ct);
                 GpuResourceScheduler.GpuResourceLease lease;
                 using (PipelineTrace.Begin("queue.selected-gpu"))
                     lease = await _resourceScheduler.AcquireAsync([slot], ct);

@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using MagicQuant.Runtime;
 
 namespace MagicQuant.Services;
@@ -124,6 +126,45 @@ internal sealed class SelectedTensorGraphLoad
 
         throw new InvalidDataException($"No selected payload passed verification for {tensorName}.", rejected);
     }
+
+    internal void AdviseDonorPrefetch(long maximumBytes, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux() || maximumBytes <= 0)
+            return;
+
+        using var trace = PipelineTrace.Begin("graph.prefetch-donors");
+        long requested = 0;
+        int failures = 0;
+        foreach (var donor in _ranges.GroupBy(range => range.Location.Path, StringComparer.Ordinal))
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                using var handle = File.OpenHandle(donor.Key, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                foreach (var range in donor.OrderBy(range => range.Location.Tensor.Offset))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    long count = Math.Min(maximumBytes - requested, range.Location.Tensor.Length);
+                    if (count <= 0)
+                        break;
+                    requested += count;
+                    if (Advise(handle, range.Location.Tensor.Offset, count, 3) != 0) // POSIX_FADV_WILLNEED
+                        failures++;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EntryPointNotFoundException)
+            {
+                failures++;
+            }
+
+            if (requested >= maximumBytes)
+                break;
+        }
+        trace?.SetOutcome(new { requested, failures, policy = "posix-willneed-donor-only" });
+    }
+
+    [DllImport("libc", EntryPoint = "posix_fadvise64")]
+    private static extern int Advise(SafeFileHandle handle, long offset, long length, int advice);
 
     public async Task<ProcessStartInfo> BindAsync(NativeCommand command, string executableSha256,
         string selectionPath, IReadOnlyDictionary<string, string> environment, CancellationToken ct)
