@@ -469,6 +469,36 @@ public sealed class BenchmarkEvidenceTests
     }
 
     [Fact]
+    public async Task Overlapping_benchmark_workers_share_a_placeholder_for_the_same_identity()
+    {
+        using var fixture = await EvidenceFixture.CreateAsync();
+        await using var db = new MagicQuantContext();
+        var family = new ArchitectureFamily { NormalizedName = "benchmark-placeholder", DisplayName = "fixture" };
+        var model = new AiModelHash { UniqueHash = Cache.CurrentModelId };
+        db.AddRange(family, model);
+        await db.SaveChangesAsync();
+        var profile = new TensorGroupProfile { ArchitectureFamilyId = family.Id, FingerprintHash = "profile", SnapshotJson = "{}" };
+        var combo = new TensorCombo((TensorConfig)fixture.Quant);
+        var matrix = new ImatrixDefinition { AiModelHashId = model.Id, IdentityHash = "matrix", SourceKind = "test" };
+        db.AddRange(profile, combo, matrix);
+        await db.SaveChangesAsync();
+
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var workers = Enumerable.Range(0, 4).Select(_ => Task.Run(async () =>
+        {
+            await using var worker = new MagicQuantContext();
+            await start.Task;
+            return await BenchmarkService.EnsureBenchmarkPlaceholderAsync(worker, family.Id, profile.Id,
+                model.Id, matrix.Id, combo.Id, CancellationToken.None);
+        })).ToArray();
+        start.SetResult();
+        var ids = await Task.WhenAll(workers);
+
+        Guid id = Assert.Single(ids.Distinct());
+        Assert.Equal(id, (await db.AiBenchmarks.SingleAsync()).Id);
+    }
+
+    [Fact]
     public async Task Snapshot_queries_require_exact_imatrix_and_current_evidence()
     {
         using var f = await EvidenceFixture.CreateAsync();

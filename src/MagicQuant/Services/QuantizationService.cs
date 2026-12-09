@@ -808,6 +808,8 @@ public class QuantizationService
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                trace?.SetOutcome(new { route = "failed", reason = ex.GetType().Name,
+                    cause = ex.InnerException?.GetType().Name });
                 try
                 {
                     await PersistQuantizationRunAsync(

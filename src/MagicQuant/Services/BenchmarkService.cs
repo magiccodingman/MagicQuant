@@ -1468,27 +1468,9 @@ public class BenchmarkService
                 "You must call EnsureExecutionPlanAsync() with the pure Q8 model first.");
         }
 
-        var trackedBench = await db.AiBenchmarks
-            .Include(x => x.CategorBenchmarks)
-            .FirstOrDefaultAsync(x => x.ArchitectureFamilyId == TensorGroupProfileService.RequireCurrentArchitectureFamilyId() && x.TensorGroupProfileId == TensorGroupProfileService.RequireCurrentProfileId() && x.AiModelHashId == aiModelHash.Id && x.ImatrixDefinitionId == identity.ImatrixDefinitionId && x.TensorComboId == tensorCombo.Id);
-
-        if (trackedBench == null)
-        {
-            trackedBench = new AiBenchmark
-            {
-                ArchitectureFamilyId = TensorGroupProfileService.RequireCurrentArchitectureFamilyId(),
-                TensorGroupProfileId = TensorGroupProfileService.RequireCurrentProfileId(),
-                AiModelHashId = aiModelHash.Id,
-                ImatrixDefinitionId = identity.ImatrixDefinitionId,
-                TensorComboId = tensorCombo.Id,
-                Ngl = 0,
-                SizeBytes = 0,
-                TokensPerSecond = 0
-            };
-
-            db.AiBenchmarks.Add(trackedBench);
-            await db.SaveChangesAsync();
-        }
+        Guid benchmarkId = await EnsureBenchmarkPlaceholderAsync(db,
+            TensorGroupProfileService.RequireCurrentArchitectureFamilyId(), TensorGroupProfileService.RequireCurrentProfileId(),
+            aiModelHash.Id, identity.ImatrixDefinitionId, tensorCombo.Id, RunCancellation.Token);
 
         ulong modelSizeBytes = TryGetModelSize(modelPath);
         var gpuQueueClock = Stopwatch.StartNew();
@@ -1590,7 +1572,7 @@ public class BenchmarkService
                         db: db,
                         aiModelHashId: aiModelHash.Id,
                         tensorComboId: tensorCombo.Id,
-                        aiBenchmarkId: trackedBench.Id,
+                        aiBenchmarkId: benchmarkId,
                         imatrixDefinitionId: identity.ImatrixDefinitionId,
                         category: DomainToCategory(domain),
                         startedUtc: startedUtc,
@@ -2095,6 +2077,43 @@ public class BenchmarkService
         db.TensorCombos.Add(newCombo);
         await db.SaveChangesAsync(ct);
         return newCombo;
+    }
+
+    internal static async Task<Guid> EnsureBenchmarkPlaceholderAsync(MagicQuantContext db,
+        int architectureFamilyId, int tensorGroupProfileId, uint aiModelHashId, int? imatrixDefinitionId,
+        Guid tensorComboId, CancellationToken ct)
+    {
+        using var trace = PipelineTrace.Begin("sqlite.benchmark-placeholder");
+        // SQLite reserves the writer when this transaction begins. The lookup and
+        // insert must be serialized with ordinary result persistence, then release
+        // the writer before waiting for the GPU or running a benchmark.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var existing = await db.AiBenchmarks
+            .Where(x => x.ArchitectureFamilyId == architectureFamilyId && x.TensorGroupProfileId == tensorGroupProfileId &&
+                x.AiModelHashId == aiModelHashId && x.ImatrixDefinitionId == imatrixDefinitionId && x.TensorComboId == tensorComboId)
+            .Select(x => (Guid?)x.Id)
+            .FirstOrDefaultAsync(ct);
+        if (existing.HasValue)
+        {
+            await transaction.CommitAsync(ct);
+            trace?.SetOutcome(new { cacheHit = true });
+            return existing.Value;
+        }
+
+        var placeholder = new AiBenchmark
+        {
+            ArchitectureFamilyId = architectureFamilyId,
+            TensorGroupProfileId = tensorGroupProfileId,
+            AiModelHashId = aiModelHashId,
+            ImatrixDefinitionId = imatrixDefinitionId,
+            TensorComboId = tensorComboId
+        };
+        db.AiBenchmarks.Add(placeholder);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        db.Entry(placeholder).State = EntityState.Detached;
+        trace?.SetOutcome(new { cacheHit = false });
+        return placeholder.Id;
     }
 
     private async Task SaveBenchmarkToDbAsync(
