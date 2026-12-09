@@ -169,7 +169,11 @@ or converted GGUF in place, using its whole-file SHA-256 as local
 provenance. It records exact tensor extents in `tensor-inventory.sqlite`.
 The current opt-in indexes the source on each run to verify the
 whole-file identity. Existing candidate construction and evaluation
-still use the ordinary routes.
+still use the ordinary routes. For a built-in baseline without
+candidate-specific overrides, MagicQuant asks llama.cpp for its
+native type plan before construction and compares it with the
+physical output. An unsupported plan or a type mismatch leaves
+the conventional build as the authority.
 
 ### Experimental interior confirmation
 

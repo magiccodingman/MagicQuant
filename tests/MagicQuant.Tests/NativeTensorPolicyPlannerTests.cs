@@ -26,6 +26,18 @@ public sealed class NativeTensorPolicyPlannerTests
     }
 
     [Fact]
+    public void Materialized_comparison_detects_extra_missing_and_different_tensors()
+    {
+        var actual = new Dictionary<string, string>
+        {
+            ["output_norm.weight"] = "BF16",
+            ["new.weight"] = "F32",
+        };
+        Assert.Equal(["new.weight", "output_norm.weight", "token_embd.weight"],
+            NativeTensorPolicyPlanner.FindDifferences(Source, actual));
+    }
+
+    [Fact]
     public void Incomplete_or_incompatible_log_is_not_a_usable_map()
     {
         Assert.Throws<InvalidDataException>(() => NativeTensorPolicyPlanner.Parse(Log.Split('\n')[1], Source));

@@ -22,6 +22,14 @@ internal static partial class NativeTensorPolicyPlanner
         return Parse(result.StdOut + "\n" + result.StdErr, sourceTypes);
     }
 
+    internal static string[] FindDifferences(IReadOnlyDictionary<string, string> predicted,
+        IReadOnlyDictionary<string, string> actual) =>
+        predicted.Keys.Union(actual.Keys, StringComparer.Ordinal)
+            .Where(name => !predicted.TryGetValue(name, out var expected) || !actual.TryGetValue(name, out var observed) ||
+                !string.Equals(expected, observed, StringComparison.OrdinalIgnoreCase))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
     internal static IReadOnlyDictionary<string, string> Parse(string log,
         IReadOnlyDictionary<string, string> sourceTypes)
     {

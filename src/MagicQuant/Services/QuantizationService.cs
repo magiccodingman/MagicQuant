@@ -2012,9 +2012,11 @@ public class QuantizationService
             args.AddRange(["--imatrix", imatrixPath]);
         }
 
+        string policy = ResolveQuantizeBaseArgument(quant, concreteOverrides);
+        int nativeOptionCount = args.Count;
         args.Add(inputFile);
         args.Add(outputFile);
-        args.Add(ResolveQuantizeBaseArgument(quant, concreteOverrides));
+        args.Add(policy);
         args.Add(_quantThreadsPerProcess.ToString());
 
         string bin = Path.Combine(
@@ -2023,6 +2025,22 @@ public class QuantizationService
 
         string quantizeLogPath = string.IsNullOrWhiteSpace(logPath) ? outputFile + ".quantize.log" : logPath;
         Directory.CreateDirectory(Path.GetDirectoryName(quantizeLogPath)!);
+
+        IReadOnlyDictionary<string, string>? nativeTypePlan = null;
+        if (Config.Current.Source.TensorInventoryDirectory is not null && quant.Tensors.Count == 0 &&
+            !quant.BaseQuant.IsExternalRepositoryBaseline && temporaryCarrierOverrides == null && qualifiedTensors == null)
+        {
+            try
+            {
+                nativeTypePlan = await NativeTensorPolicyPlanner.ResolveAsync(bin, inputFile, policy, args.GetRange(0, nativeOptionCount),
+                    inputTensorMetadata.TensorTypes, ct);
+                AnsiConsole.WriteLine($"Native baseline plan resolved {nativeTypePlan.Count:N0} tensor types before construction.");
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException)
+            {
+                AnsiConsole.WriteLine($"Native type planning is unavailable for this baseline. Using conventional construction. {ex.Message}");
+            }
+        }
 
         var psi = new MagicQuant.Runtime.NativeCommand(bin, args).CreateStartInfo();
 
@@ -2047,6 +2065,15 @@ public class QuantizationService
         }
 
         var sourcePreservationFootprint = await VerifyProtectedOutputAsync(inputTensorMetadata, outputFile, metadataDir, quantizeLogPath, ct);
+        if (nativeTypePlan != null)
+        {
+            var actual = await _ggufMetadataReader.ReadAsync(outputFile, metadataDir, ct, fingerprintProtectedPayloads: false);
+            string[] differences = NativeTensorPolicyPlanner.FindDifferences(nativeTypePlan, actual.TensorTypes);
+            await BenchmarkEvidenceService.AtomicWriteAsync(quantizeLogPath + ".native-policy.json",
+                new { Policy = policy, Types = nativeTypePlan, Differences = differences, Matches = differences.Length == 0 }, ct);
+            if (differences.Length > 0)
+                AnsiConsole.WriteLine($"The native type plan differed for {differences.Length:N0} tensors. The conventional result remains authoritative.");
+        }
 
         AnsiConsole.MarkupLine($"[green]Quantized model ready:[/] {Markup.Escape(outputFile)}");
 
