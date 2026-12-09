@@ -59,7 +59,8 @@ internal sealed class HuggingFaceGgufDirectoryReader(HuggingFacePinnedRangeReade
 
     internal static long ValidateDirectory(GgufTensorReadResult metadata, long objectLength, long bytesFetched)
     {
-        if (metadata.TensorNames.Count == 0 || string.IsNullOrWhiteSpace(metadata.Architecture))
+        if (metadata.TensorNames.Count == 0 ||
+            (string.IsNullOrWhiteSpace(metadata.Architecture) && metadata.SplitIndex is not > 0))
             return 0;
         var names = new HashSet<string>(StringComparer.Ordinal);
         var ranges = new List<(long Offset, long Length)>(metadata.TensorNames.Count);

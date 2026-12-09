@@ -6,6 +6,9 @@ internal sealed class GgufTensorReadResult
     public string? Architecture { get; set; }
     public int? BlockCount { get; set; }
     public int? NextnPredictLayers { get; set; }
+    public int? SplitIndex { get; set; }
+    public int? SplitCount { get; set; }
+    public int? SplitTensorCount { get; set; }
     public int? ImatrixChunkCount { get; set; }
     public int? ImatrixChunkSize { get; set; }
     public string? ImatrixCheckpointIdentity { get; set; }

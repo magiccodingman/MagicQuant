@@ -508,7 +508,7 @@ public class QuantizationService
             return SampleProcessState.Skipped;
         }
 
-        PinnedGgufDirectory? pinnedDirectory = null;
+        PinnedGgufDonor? pinnedDirectory = null;
         ExternalBaselineTensorParityResult? pinnedParity = null;
         string? nativeInput = null;
         if (pureExternalBaseline && (forceBaselineRelearn || !baselineLearnedTruthExists) &&
@@ -582,9 +582,13 @@ public class QuantizationService
                                 new
                                 {
                                     Provenance = "pinned-provider-type-map",
-                                    pinnedDirectory.Source,
                                     pinnedDirectory.BytesFetched,
-                                    pinnedDirectory.DirectorySha256,
+                                    Shards = pinnedDirectory.Shards.Select(shard => new
+                                    {
+                                        shard.Source,
+                                        shard.BytesFetched,
+                                        shard.DirectorySha256,
+                                    }),
                                     pinnedDirectory.Metadata.TensorTypes,
                                 }, ct);
                         }

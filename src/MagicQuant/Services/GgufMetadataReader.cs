@@ -231,8 +231,15 @@ internal sealed class GgufMetadataReader
                                   matrix_chunks = read_scalar("imatrix.chunk_count")
                                   matrix_chunk_size = read_scalar("imatrix.chunk_size")
                                   matrix_checkpoint_identity = read_scalar("magicquant.imatrix.identity")
+                                  def optional_integer(key):
+                                      value = read_scalar(key)
+                                      return int(value) if value is not None else None
+
                                   result = {
                                       "Architecture": architecture_key,
+                                      "SplitIndex": optional_integer("split.no"),
+                                      "SplitCount": optional_integer("split.count"),
+                                      "SplitTensorCount": optional_integer("split.tensors.count"),
                                       "BlockCount": int(block_count) if block_count is not None else None,
                                       "NextnPredictLayers": int(nextn_layers) if nextn_layers is not None else None,
                                       "ImatrixChunkCount": int(matrix_chunks) if matrix_chunks is not None else None,

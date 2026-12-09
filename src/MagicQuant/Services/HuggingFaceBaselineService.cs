@@ -303,23 +303,30 @@ public sealed class HuggingFaceBaselineService
         return allocated;
     }
 
-    internal async Task<PinnedGgufDirectory?> TryReadPinnedDirectoryAsync(
+    internal async Task<PinnedGgufDonor?> TryReadPinnedDirectoryAsync(
         BaselineQuants baseline, string workingDirectory, CancellationToken ct)
     {
         if (!Config.Current.Baselines.PreferPinnedDirectory || !OperatingSystem.IsLinux())
             return null;
         var spec = Config.GetResolvedCustomBaseline(baseline.CanonicalKey);
-        if (spec?.Revision is not { Length: 40 } revision || !revision.All(Uri.IsHexDigit) ||
-            ResolveSplitFileNames(spec.SourceFileName, revision).Count != 0)
+        if (spec?.Revision is not { Length: 40 } revision || !revision.All(Uri.IsHexDigit))
             return null;
         try
         {
             using var metadata = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
             using var ranges = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true });
             var remote = new HuggingFacePinnedRangeReader(metadata, ranges);
-            var pinned = await remote.ResolveProviderObjectAsync(spec.RepoId, revision, spec.SourceFileName, ct);
-            return await new HuggingFaceGgufDirectoryReader(remote, new GgufMetadataReader(_python))
-                .ReadAsync(pinned, workingDirectory, ct);
+            var files = ResolveSplitFileNames(spec.SourceFileName, revision);
+            if (files.Count == 0)
+                files = [spec.SourceFileName];
+            var reader = new HuggingFaceGgufDirectoryReader(remote, new GgufMetadataReader(_python));
+            var directories = new List<PinnedGgufDirectory>(files.Count);
+            foreach (string file in files)
+            {
+                var pinned = await remote.ResolveProviderObjectAsync(spec.RepoId, revision, file, ct);
+                directories.Add(await reader.ReadAsync(pinned, workingDirectory, ct));
+            }
+            return PinnedGgufDonor.Combine(directories);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested &&
             ex is HttpRequestException or IOException or InvalidDataException or InvalidOperationException or ArgumentException or TaskCanceledException)

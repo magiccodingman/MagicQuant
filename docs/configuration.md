@@ -270,12 +270,14 @@ When component exclusion and required lazy placement are both enabled, provide a
 
 ### Selective external baseline type maps
 
-Set `baselines.prefer_pinned_directory: true` to try learning an
-unsplit Hugging Face GGUF type map from a pinned commit on Linux.
+Set `baselines.prefer_pinned_directory: true` to try learning a
+Hugging Face GGUF type map from a pinned commit on Linux.
 The learned types pass through the existing donor parity and
 normalization checks. MagicQuant rebuilds from the authoritative
 local model and records the pinned provider object and directory
 digest beside the quantizer log. It does not import provider
 payloads through this setting. The normal full-download route
 remains available when the directory cannot be acquired, the
-revision is unpinned, or the artifact has multiple shards.
+revision is unpinned, or the shard declarations are inconsistent.
+For split donors, each shard has its own pinned receipt and offsets.
+Only the combined tensor type and shape map participates in learning.
