@@ -142,7 +142,8 @@ def export(request):
 
     verify_directory(request["Primary"], primary, request["DirectorySha256"])
     if measurement:
-        result = {"SerializedBytes": serialized_bytes, "TensorPayloadBytes": sum(lengths)}
+        result = {"SerializedBytes": serialized_bytes, "TensorPayloadBytes": sum(lengths),
+                  "AlignedHeaderBytes": padded(header_extent), "Alignment": alignment}
         if projection:
             result["ProjectedMetadataSha256"] = metadata_fingerprint(header)
         with open(measurement, "w", encoding="utf-8") as report:

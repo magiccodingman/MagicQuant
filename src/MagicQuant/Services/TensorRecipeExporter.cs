@@ -4,7 +4,7 @@ using MagicQuant.Helpers;
 
 namespace MagicQuant.Services;
 
-internal sealed record TensorRecipeLayout(long SerializedBytes, long TensorPayloadBytes, string? ProjectedMetadataSha256 = null);
+internal sealed record TensorRecipeLayout(long SerializedBytes, long TensorPayloadBytes, string? ProjectedMetadataSha256 = null, long AlignedHeaderBytes = 0, int Alignment = 0);
 internal sealed record NativeTensorMetadata(string Path, string Sha256);
 
 internal sealed class TensorRecipeExporter(PythonManager python, TensorInventoryStore store)

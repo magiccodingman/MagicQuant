@@ -7,6 +7,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
     string inventoryDirectory)
 {
     private readonly GgufMetadataReader _primaryMetadata = new(python);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, TensorRecipeLayout> _nativeLayouts = new();
 
     public async Task<(TensorRecipe Recipe, IndexedTensorSource Artifact)?> TryBuildAsync(string architecture,
         IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames, int threads,
@@ -43,12 +44,46 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
             }
             else
             {
-                layout = await new TensorRecipeExporter(python, store)
-                    .MeasureLayoutAsync(recipe.Sha256, workingDirectory, ct, nativeMetadata);
+                layout = await MeasureSelectedLayoutAsync(recipe, workingDirectory, nativeMetadata, ct);
             }
         }
         trace?.SetOutcome(new { layout.TensorPayloadBytes, layout.SerializedBytes, usesAttestedSize });
         return (load, layout);
+    }
+
+    private async Task<TensorRecipeLayout> MeasureSelectedLayoutAsync(TensorRecipe recipe, string workingDirectory,
+        NativeTensorMetadata? nativeMetadata, CancellationToken ct)
+    {
+        using var trace = PipelineTrace.Begin("graph.layout-template");
+        bool matchesPrimary = recipe.PrimarySourceSha256 == source.Sha256 &&
+            recipe.DirectorySha256 == source.DirectorySha256 && recipe.Entries.Count == source.Tensors.Count;
+        if (nativeMetadata != null && matchesPrimary && _nativeLayouts.TryGetValue(nativeMetadata.Sha256, out var template))
+        {
+            var original = source.Tensors.ToDictionary(tensor => tensor.Name, StringComparer.Ordinal);
+            bool sameInventory = recipe.Entries.Select(entry => entry.TensorName).Distinct(StringComparer.Ordinal).Count() == original.Count &&
+                recipe.Entries.All(entry => entry.Length > 0 &&
+                    original.TryGetValue(entry.TensorName, out var tensor) && tensor.Shape == entry.Shape);
+            if (!sameInventory || await BenchmarkEvidenceService.HashGraphInputAsync(nativeMetadata.Path, ct) != nativeMetadata.Sha256 ||
+                await TensorInventorySourceReader.HashPrefixAsync(TensorRecipeExporter.LocatePrimary(store, recipe),
+                    source.Tensors.Min(tensor => tensor.Offset), ct) != recipe.DirectorySha256)
+                throw new InvalidDataException("Graph layout inputs differ from the verified header template.");
+
+            // GGUF tensor names and dimensions determine directory field widths.
+            // Types and offsets are fixed-width fields. Only padded payload lengths vary.
+            long paddedPayload = recipe.Entries.Sum(entry => checked(
+                (entry.Length + template.Alignment - 1) / template.Alignment * template.Alignment));
+            trace?.SetOutcome(new { route = "reused-header", template.Alignment });
+            return template with { SerializedBytes = checked(template.AlignedHeaderBytes + paddedPayload),
+                TensorPayloadBytes = recipe.Entries.Sum(entry => entry.Length) };
+        }
+
+        var layout = await new TensorRecipeExporter(python, store)
+            .MeasureLayoutAsync(recipe.Sha256, workingDirectory, ct, nativeMetadata);
+        if (nativeMetadata != null && matchesPrimary && layout.ProjectedMetadataSha256 != null &&
+            layout.Alignment > 0 && layout.AlignedHeaderBytes > 0 && _nativeLayouts.Count < 64)
+            _nativeLayouts.TryAdd(nativeMetadata.Sha256, layout);
+        trace?.SetOutcome(new { route = "measured-header", layout.Alignment });
+        return layout;
     }
 
     internal Task<QualifiedGraphConstruction> IdentifyConstructionAsync(string policy,
