@@ -538,3 +538,21 @@ iterations the median lookup time was 1.891 ms for the per-tensor loop
 and 0.354 ms for the batched query. This is metadata lookup time only,
 excluding donor reads and end-to-end scoring. Evidence is in
 `batched-donor-physical.2JNGyq`.
+
+### First learning of a qualified stock anchor
+
+The LFM3 Q8-0 first-learning trial removed the 287 Q8 rows and set aside
+the prior Q8 score in a private copy. The ordinary production CLI
+reused compatible calibration, native BF16 reference and hardware plan,
+matched a native-construction proof to the selected Q8 recipe, and
+scored it at 25 offloaded layers without a physical Q8 scratch build.
+All 287 learned tensor names, types and group IDs matched the retained
+ordinary map. The production trace matched both ordinary and both
+selected paired controls at 15,345 positions. Its SHA-256 was
+`ffb4dffd23974f9131ec0401492811b810151adcfab1da25d335eb50ca914de2`.
+
+World 7 evidence is in `lfm3-q8-virtual-pair.whjBAs` and
+`lfm3-q8-first-learning.i84G0u`. This demonstrates first learning in a
+workspace with an existing exact paired qualification. Initial hardware
+probing and models without a qualifying receipt can still require a
+full anchor construction.
