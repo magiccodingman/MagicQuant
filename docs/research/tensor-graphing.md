@@ -450,3 +450,18 @@ restoring the timestamp, and reconstructed the byte-identical standalone
 from an alternate. The test removed its corrupt copy and verified
 duplicate export, reclaiming 2,006,020,960 bytes. Evidence is in
 `alias-export-proof.tMX7la`.
+
+### Revised Qwen4 code-domain comparison
+
+The second-domain panel generated a fresh authoritative BF16 reference
+from the first two code-corpus chunks. The reference and all four
+candidate runs used GPU 1 at 18/42 offloaded layers and reported lazy
+BF16 Engram placement. The two fresh ordinary and two fresh selected
+runs matched at all 1,022 evaluated positions. Mean KLD was
+0.01902299907195283 and trace SHA-256 was
+`1c588432d877b4a49886f48ff645e7190fc59252b184a6e86e25b990e4d92c06`.
+The fresh BF16 reference SHA-256 was
+`e59e7e6040023ade786a095d3be9854d31772b0b44d81f5b44c277d72875c532`.
+The full panel took 6m55s and reused the verified mixed-map standalone.
+This is a scoped code-corpus result for that recipe and pinned runtime.
+Evidence is in `qwen4-code-pair.WpBYD7`.
