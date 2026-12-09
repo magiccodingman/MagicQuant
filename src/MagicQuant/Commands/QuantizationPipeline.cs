@@ -1,6 +1,7 @@
 using MagicQuant.Configuration;
 using MagicQuant.Helpers;
 using MagicQuant.Models;
+using MagicQuant.Runtime;
 using MagicQuant.Services;
 using MagicQuant.Services.Progress;
 using MQ.DB;
@@ -126,7 +127,8 @@ public class QuantizationPipeline : ICommand
         var pyManager = new PythonManager(Cache.MagicQuantDirectory!);
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        await EnsureSqliteReadyAsync();
+        using (PipelineTrace.Begin("sqlite.campaign-initialize"))
+            await EnsureSqliteReadyAsync();
 
         var benchmarkService = new BenchmarkService(pyManager);
         var quantizationService = new QuantizationService(benchmarkService);
@@ -134,9 +136,10 @@ public class QuantizationPipeline : ICommand
 
         string q8QuantizationKey = BaselineQuants.DiscoveryAnchor.Names[0];
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        var bf16ModelGgufPath = await quantizationService.EnsureBaseModelFileAsync(true);
+        var bf16ModelGgufPath = await PipelineTrace.MeasureAsync("source.prepare", () => quantizationService.EnsureBaseModelFileAsync(true));
         if (Config.Current.Source.TensorInventoryDirectory is string inventoryDirectory)
         {
+            using var inventorySpan = PipelineTrace.Begin("inventory.initialize-and-index");
             var inventory = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
             var ingestion = new TensorInventoryIngestion(new GgufMetadataReader(pyManager), inventory);
             var sourceReceipt = await ingestion.RegisterLocalAsync(bf16ModelGgufPath, revision: null,
@@ -262,8 +265,9 @@ public class QuantizationPipeline : ICommand
             await new TargetedRelearnService().PlanConfirmAndExecuteAsync(resolvedCustomBaselines);
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        var imatrixEnsureResult = await imatrixService.EnsureImatrixAsync(imatrixRequest,
-            ct: MagicQuant.Runtime.RunCancellation.Token, reuseOnly: requiredImatrix != null);
+        var imatrixEnsureResult = await PipelineTrace.MeasureAsync("imatrix.ensure", () =>
+            imatrixService.EnsureImatrixAsync(imatrixRequest,
+                ct: MagicQuant.Runtime.RunCancellation.Token, reuseOnly: requiredImatrix != null));
         if (requiredImatrix != null)
         {
             QualifiedCandidateSampleService.VerifyExpectedImatrix(requiredImatrix, Cache.ActiveImatrixIdentityHash);
@@ -310,28 +314,33 @@ public class QuantizationPipeline : ICommand
         }
 
         string baseTypeName = (Cache.TorchType ?? Cache.MainTorchType.BF16).ToString();
-        bool loadedPlanFromCache = !Cache.ForceRefreshHardwareProbe &&
-                                   await benchmarkService.TryInitializeDynamicExecutionPlanFromCacheAsync(
-                                       q8QuantizationKey: q8QuantizationKey,
-                                       nativeModelPath: bf16ModelGgufPath,
-                                       nativeQuantizationKey: baseTypeName);
-
-        if (!loadedPlanFromCache)
+        bool loadedPlanFromCache;
+        using (var planSpan = PipelineTrace.Begin("hardware.plan"))
         {
-            AnsiConsole.MarkupLine($"[grey]Dynamic execution-plan cache not usable; probing {q8QuantizationKey} and the evaluation reference...[/]");
-            string? retained = await quantizationService.TryFindRetainedPureProbeAsync(BaselineQuants.DiscoveryAnchor,
-                MagicQuant.Runtime.RunCancellation.Token);
-            await using var q8Lease = retained == null
-                ? await quantizationService.BuildPureProbeLeaseAsync(BaselineQuants.DiscoveryAnchor)
-                : null;
-            if (retained != null)
-                AnsiConsole.WriteLine("Hardware probing will reuse the exact retained standalone anchor.");
-            await benchmarkService.EnsureDynamicExecutionPlanAsync(
-                q8ModelPath: retained ?? q8Lease!.GgufPath,
-                nativeModelPath: bf16ModelGgufPath,
-                q8QuantizationKey: q8QuantizationKey,
-                nativeQuantizationKey: baseTypeName,
-                forceRediscovery: Cache.ForceRefreshHardwareProbe);
+            loadedPlanFromCache = !Cache.ForceRefreshHardwareProbe &&
+                                       await benchmarkService.TryInitializeDynamicExecutionPlanFromCacheAsync(
+                                           q8QuantizationKey: q8QuantizationKey,
+                                           nativeModelPath: bf16ModelGgufPath,
+                                           nativeQuantizationKey: baseTypeName);
+
+            if (!loadedPlanFromCache)
+            {
+                AnsiConsole.MarkupLine($"[grey]Dynamic execution-plan cache not usable; probing {q8QuantizationKey} and the evaluation reference...[/]");
+                string? retained = await quantizationService.TryFindRetainedPureProbeAsync(BaselineQuants.DiscoveryAnchor,
+                    MagicQuant.Runtime.RunCancellation.Token);
+                await using var q8Lease = retained == null
+                    ? await quantizationService.BuildPureProbeLeaseAsync(BaselineQuants.DiscoveryAnchor)
+                    : null;
+                if (retained != null)
+                    AnsiConsole.WriteLine("Hardware probing will reuse the exact retained standalone anchor.");
+                await benchmarkService.EnsureDynamicExecutionPlanAsync(
+                    q8ModelPath: retained ?? q8Lease!.GgufPath,
+                    nativeModelPath: bf16ModelGgufPath,
+                    q8QuantizationKey: q8QuantizationKey,
+                    nativeQuantizationKey: baseTypeName,
+                    forceRediscovery: Cache.ForceRefreshHardwareProbe);
+            }
+            planSpan?.SetOutcome(new { cacheHit = loadedPlanFromCache });
         }
 
         bool nativeTruthAlreadyLearned =
@@ -349,7 +358,8 @@ public class QuantizationPipeline : ICommand
         var baseModelQuant = HybridQuant.CreatePureBaseline(BaselineQuants.GetBF16Quant());
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        await EnsureNativeBenchmarkEnvironmentReadyAsync(
+        using (PipelineTrace.Begin("reference.prepare"))
+            await EnsureNativeBenchmarkEnvironmentReadyAsync(
             benchmarkService: benchmarkService,
             quantizationService: quantizationService,
             baseModelQuant: baseModelQuant,
@@ -602,10 +612,10 @@ public class QuantizationPipeline : ICommand
             : 0;
         var survivalPipeline = new CombinationSurvivalPipelineService(quantizationService, nearBaselineExcludedBytes);
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        var finalizationResult = await survivalPipeline.RunAsync(
+        var finalizationResult = await PipelineTrace.MeasureAsync("selection.and-export", () => survivalPipeline.RunAsync(
             isolationSamplePlan: finalIsolationManifestPlan,
             isolationOptimizationResult: isolationResult,
-            ct: MagicQuant.Runtime.RunCancellation.Token);
+            ct: MagicQuant.Runtime.RunCancellation.Token));
 
         if (requestedQualification != null)
             await BenchmarkEvidenceService.AtomicWriteAsync(

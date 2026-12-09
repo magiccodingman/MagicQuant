@@ -32,6 +32,15 @@ internal sealed class PipelineTrace : IDisposable
     internal static Span? Begin(string name, string? correlation = null) =>
         Current.Value is { } parent ? new Span(parent._trace, parent, name, correlation) : null;
 
+    internal static Task<T> MeasureAsync<T>(string name, Func<Task<T>> action) =>
+        Enabled ? MeasureCoreAsync(name, action) : action();
+
+    private static async Task<T> MeasureCoreAsync<T>(string name, Func<Task<T>> action)
+    {
+        using var span = Begin(name);
+        return await action();
+    }
+
     internal void Complete(string status) => Write(new { eventType = "status", status, tick = Tick() });
 
     private long Tick() => Stopwatch.GetTimestamp() - _origin;

@@ -1,3 +1,4 @@
+using MagicQuant.Runtime;
 using System.Diagnostics;
 using MagicQuant.Helpers;
 using MagicQuant.Models;
@@ -73,19 +74,19 @@ public sealed class CombinationSurvivalPipelineService
 
         AnsiConsole.MarkupLine($"[green]Pure baseline snapshots loaded:[/] [cyan]{pureBaselines.Count:N0}[/]");
 
-        var materialization = await _materializationService.MaterializeAsync(ct);
+        var materialization = await PipelineTrace.MeasureAsync("prediction.materialize", () => _materializationService.MaterializeAsync(ct));
         AnsiConsole.MarkupLine($"[green]DuckDB predicted rows:[/] [cyan]{materialization.PredictedRows:N0}[/] / [cyan]{materialization.TotalRows:N0}[/] (ranked: {materialization.RankedRows:N0})");
 
-        var anomalyResult = await _anomalyWorkflowService.RunAsync(pureBaselines, ct);
+        var anomalyResult = await PipelineTrace.MeasureAsync("prediction.anomaly", () => _anomalyWorkflowService.RunAsync(pureBaselines, ct));
         if (anomalyResult.AdjustmentSummary.MatchedRowCount > 0)
         {
             AnsiConsole.MarkupLine($"[green]Anomaly-adjusted prediction rows:[/] [cyan]{anomalyResult.AdjustmentSummary.MatchedRowCount:N0}[/] matched by [cyan]{anomalyResult.AdjustmentSummary.AppliedRuleCount:N0}[/] scoped rules. Final selector will use adjusted prediction ranks.");
         }
 
-        var selection = await _selectionEngine.RunAsync(
+        var selection = await PipelineTrace.MeasureAsync("selection.measure", () => _selectionEngine.RunAsync(
             pureBaselines,
             ct,
-            isolationRescueCandidates: isolationOptimizationResult?.KldSizeRescueCandidates);
+            isolationRescueCandidates: isolationOptimizationResult?.KldSizeRescueCandidates));
 
         report.EndingCount = selection.Survivors.Count;
         report.AddRemoval("prediction-guided-non-selected", Math.Max(0L, report.StartingCount - report.EndingCount));
@@ -102,13 +103,13 @@ public sealed class CombinationSurvivalPipelineService
         var finalSurvivors = selection.Survivors;
         if (Config.Current.Source.SelectedGraphQualificationPath != null)
         {
-            finalSurvivors = await StandaloneFinalistReconciliation.VerifyAsync(selection,
+            finalSurvivors = await PipelineTrace.MeasureAsync("finalist.verify", () => StandaloneFinalistReconciliation.VerifyAsync(selection,
                 _quantizationService.RebuildAndMeasureFinalistAsync, _finalEliminator,
-                Path.Combine(Cache.OutputDirectory!, "magicquant-manifest", "magicquant.standalone-frontier.json"), ct);
+                Path.Combine(Cache.OutputDirectory!, "magicquant-manifest", "magicquant.standalone-frontier.json"), ct));
         }
         var selectedRows = _selectionCli.Prompt(finalSurvivors, pureBaselines, nativeReference);
 
-        var exportedArtifacts = await _exportService.ExportAsync(selectedRows, pureBaselines, ct);
+        var exportedArtifacts = await PipelineTrace.MeasureAsync("finalist.export", () => _exportService.ExportAsync(selectedRows, pureBaselines, ct));
 
         string modelName = string.IsNullOrWhiteSpace(Cache.ModelDirectory)
             ? "model"

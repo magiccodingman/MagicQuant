@@ -173,6 +173,7 @@ public sealed class ScratchStorageService
         CancellationToken ct = default,
         long reservationBytes = 0)
     {
+        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("queue.scratch");
         var acquisition = Stopwatch.StartNew();
         bool metadataOnly = kind == ScratchArtifactKind.MetadataRead;
         if (metadataOnly && reservationBytes != 0)
@@ -259,6 +260,7 @@ public sealed class ScratchStorageService
             };
             await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(leaseDir, "lease.json"), marker, ct);
 
+            trace?.SetOutcome(new { kind = kind.ToString(), rootIndex, reservationBytes, leaseId });
             return new ScratchArtifactLease(
                 leaseId,
                 kind,
@@ -268,6 +270,7 @@ public sealed class ScratchStorageService
                 logPath,
                 async lease =>
                 {
+                    using var cleanupTrace = MagicQuant.Runtime.PipelineTrace.Begin("scratch.cleanup");
                     try
                     {
                         if (lease.OwnsGgufLifecycle && Directory.Exists(lease.LeaseDirectory))

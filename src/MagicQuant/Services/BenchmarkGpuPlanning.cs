@@ -350,7 +350,22 @@ internal sealed class GpuResourceScheduler
     private readonly HashSet<int> _busyDevices = new();
     private readonly LinkedList<Waiter> _waiters = new();
 
-    public ValueTask<GpuResourceLease> AcquireAsync(
+    public ValueTask<GpuResourceLease> AcquireAsync(IReadOnlyList<BenchmarkSlot> candidates,
+        CancellationToken ct = default) => MagicQuant.Runtime.PipelineTrace.Enabled
+        ? AcquireTracedAsync(candidates, ct) : AcquireCore(candidates, ct);
+
+    private async ValueTask<GpuResourceLease> AcquireTracedAsync(IReadOnlyList<BenchmarkSlot> candidates,
+        CancellationToken ct)
+    {
+        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("queue.gpu");
+        var pending = AcquireCore(candidates, ct);
+        bool queued = !pending.IsCompleted;
+        var lease = await pending;
+        trace?.SetOutcome(new { queued, devices = lease.Slot.DeviceIndices, lease.Slot.UsesGpu });
+        return lease;
+    }
+
+    private ValueTask<GpuResourceLease> AcquireCore(
         IReadOnlyList<BenchmarkSlot> candidates,
         CancellationToken ct = default)
     {

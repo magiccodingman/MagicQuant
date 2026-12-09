@@ -210,6 +210,7 @@ public class QuantizationService
             };
         }
 
+        using var batchTrace = PipelineTrace.Begin("candidate.batch");
         var records = new ConcurrentBag<SampleProcessingRecord>();
         var stageProgress = progressOptions != null && progressOptions.Total > 0
             ? new StageProgressTracker(progressOptions)
@@ -319,7 +320,7 @@ public class QuantizationService
 
         var finalRecords = records.OrderBy(x => x.Plan.Key, StringComparer.Ordinal).ToList();
 
-        return new SampleProcessingSummary
+        var summary = new SampleProcessingSummary
         {
             Requested = plans.Count,
             Completed = finalRecords.Count(x => x.State == SampleProcessState.Completed),
@@ -327,6 +328,9 @@ public class QuantizationService
             Failed = finalRecords.Count(x => x.State == SampleProcessState.Failed),
             Records = finalRecords
         };
+        batchTrace?.SetOutcome(new { phase = progressOptions?.StageName, summary.Requested,
+            summary.Completed, summary.Skipped, summary.Failed, baselineWorkerCount, workerCount });
+        return summary;
     }
 
 
@@ -391,6 +395,8 @@ public class QuantizationService
         bool allowIndependentGpuTopology,
         CancellationToken ct)
     {
+        using var trace = !PipelineTrace.Enabled ? null : PipelineTrace.Begin("candidate.equivalence",
+            TensorConfigIdentity.ToKey((TensorConfig)duplicatePlan.Quant));
         var record = new SampleProcessingRecord
         {
             Plan = duplicatePlan,
@@ -402,6 +408,7 @@ public class QuantizationService
         {
             bool cloned = await CloneEquivalentIsolationBenchmarkAsync(sourcePlan, duplicatePlan, ct);
 
+            trace?.SetOutcome(new { cloned, dependsOn = TensorConfigIdentity.ToKey((TensorConfig)sourcePlan.Quant) });
             if (cloned)
             {
                 var identity = await ResolveBenchmarkIdentityAsync(duplicatePlan.Quant, ct);
@@ -573,7 +580,10 @@ public class QuantizationService
             if (!forceBaselineRelearn && baselineLearnedTruthExists &&
                 await _benchmarker.TryReuseExistingBenchmarksAsync(quant, string.Empty, modelBenchDir,
                     baseLogitsDir, ["general"], allowIndependentGpuTopology))
+            {
+                trace?.SetOutcome(new { route = "benchmark-reuse-after-scratch" });
                 return SampleProcessState.Skipped;
+            }
 
             string benchmarkModelPath = lease.GgufPath;
             var stageMilliseconds = new Dictionary<string, double>(StringComparer.Ordinal)
@@ -587,7 +597,8 @@ public class QuantizationService
                 PreparedExternalBaselineBuild? preparedExternalBaseline = null;
 
                 var quantizationClock = Stopwatch.StartNew();
-                await _cpuQuantLock.WaitAsync(ct);
+                using (PipelineTrace.Begin("queue.cpu-preparation"))
+                    await _cpuQuantLock.WaitAsync(ct);
                 stageMilliseconds["cpu_queue_wait"] = quantizationClock.Elapsed.TotalMilliseconds;
                 quantizationClock.Restart();
                 try
@@ -694,7 +705,9 @@ public class QuantizationService
                             stageMilliseconds[stage.Key] = stage.Value;
                         await PersistQuantizationRunAsync(quant, imatrixDefinitionId: null, startedUtc,
                             completedUtc: DateTime.UtcNow, succeeded: true, outputModelPath: null, error: null, ct);
-                        trace?.SetOutcome(new { route = "selected" });
+                        trace?.SetOutcome(new { route = selected.StageMilliseconds.ContainsKey("selected_graph_evidence_reuse")
+                            ? "selected-reuse" : "selected-fresh", recipe = graph.Load.RecipeSha256,
+                            bytes = graph.Layout.SerializedBytes, stages = stageMilliseconds });
                         return SampleProcessState.Completed;
                     }
                 }
@@ -707,7 +720,8 @@ public class QuantizationService
                     stageMilliseconds["scratch_fallback_queue_wait"] = lease.WaitMilliseconds;
                     benchmarkModelPath = lease.GgufPath;
                     var fallbackClock = Stopwatch.StartNew();
-                    await _cpuQuantLock.WaitAsync(ct);
+                    using (PipelineTrace.Begin("queue.cpu-fallback"))
+                        await _cpuQuantLock.WaitAsync(ct);
                     stageMilliseconds["cpu_fallback_queue_wait"] = fallbackClock.Elapsed.TotalMilliseconds;
                     fallbackClock.Restart();
                     try
@@ -788,7 +802,8 @@ public class QuantizationService
                     error: null,
                     ct: ct);
 
-                trace?.SetOutcome(new { route = "ordinary", bytes = benchmarkResult.ModelSizeBytes });
+                trace?.SetOutcome(new { route = "ordinary", bytes = benchmarkResult.ModelSizeBytes,
+                    graphFallback = planGraphBeforeConstruction, stages = stageMilliseconds });
                 return SampleProcessState.Completed;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
