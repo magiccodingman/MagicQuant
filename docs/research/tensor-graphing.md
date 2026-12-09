@@ -162,3 +162,33 @@ required, the successful runtime must confirm lazy placement for the configured
 component. The footprint receipt binds the excluded bytes and projected
 standalone size to the graph recipe and measured run. The standalone
 verification still checks effective payloads and metadata before export.
+
+## Lifecycle measurements
+
+| Fixture | Ordinary runtime log span | Selected runtime log span | Construction avoided by selected scoring |
+| --- | ---: | ---: | ---: |
+| LFM3 one-tensor candidate, two repeats per route | 5.416–5.533 s | 5.445–5.726 s | 3,451,880,800-byte standalone write |
+| Qwen3.5 one imported tensor, two repeats per route | 4.405–4.546 s | 4.470–5.292 s | 1,552,385,088-byte standalone write |
+
+These are native process log spans for within-fixture paired comparisons.
+The runs share a reference and compatible settings. They do not isolate
+cold cache effects or include inventory and pack setup. Selected loading
+did not demonstrate faster inference in these cases. Its measurable
+opportunity is avoiding candidate assembly before scoring. Finalists still
+need a standalone file.
+
+Across the restartable LFM3 production rehearsal, 19 candidate stage
+receipts contained completed General inference. Median process time was
+4.45 seconds, preparation and quantization took 8.53 seconds, and scratch
+admission waited 14.20 seconds. Those are separate medians across the
+observed requests. They do not add to the median end-to-end request time.
+The three native reference files occupied 20,690,445,764 bytes and remained
+available for restart. The 11 startup observations were all reused on the
+successful continuation. This operational record includes failed earlier
+rehearsal stages and is separate from a matched full lifecycle comparison.
+
+The clone CLI reproduced all 287 assignments in each of the three LFM3
+manifest entries. Both local clones matched the original exports completely.
+Their two redundant files reclaimed 3,628,989,504 bytes. The original
+outputs and the distinct locally reconstructed provider artifact were
+retained along with the verification and cleanup receipts.
