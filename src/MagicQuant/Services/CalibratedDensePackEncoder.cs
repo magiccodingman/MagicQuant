@@ -34,6 +34,24 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
 
         var resolved = new Dictionary<string, string>(StringComparer.Ordinal);
         await ResolveExistingAsync(contracts.Values.ToArray());
+        int initiallyReady = resolved.Count;
+        if (trace != null)
+        {
+            long unchangedBytes = source.Tensors.Where(t => types[t.Name] == t.Type).Sum(t => t.Length);
+            long changedBytes = changed.Sum(t => CalibratedDenseEncodingScope.PayloadBytes(t, types[t.Name]));
+            long readyEncodedBytes = changed.Where(t => resolved.ContainsKey(t.Name))
+                .Sum(t => CalibratedDenseEncodingScope.PayloadBytes(t, types[t.Name]));
+            PipelineTrace.Event("brrr.calibrated-readiness", new
+            {
+                boundary = "first-verified-encoding-lookup",
+                requiredLogicalBytes = unchangedBytes + changedBytes,
+                unchangedSourceBytes = unchangedBytes,
+                readyEncodedBytes,
+                requiredEncodingContracts = changed.Length,
+                readyEncodingContracts = initiallyReady,
+                unresolvedEncodingBytes = changedBytes - readyEncodedBytes,
+            });
+        }
         if (resolved.Count == changed.Length)
         {
             trace?.SetOutcome(new { hits = resolved.Count, misses = 0, bytes = 0 });
@@ -52,6 +70,16 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
         using var claim = encodingClaim;
         await ResolveExistingAsync(unresolved);
         var missing = changed.Where(t => !resolved.ContainsKey(t.Name)).ToArray();
+        if (trace != null)
+        {
+            PipelineTrace.Event("brrr.calibrated-demand", new
+            {
+                boundary = "after-contract-admission",
+                resolvedAfterInitialLookup = resolved.Count - initiallyReady,
+                encodingContracts = missing.Length,
+                logicalEncodingBytes = missing.Sum(t => CalibratedDenseEncodingScope.PayloadBytes(t, types[t.Name])),
+            });
+        }
         if (missing.Length == 0)
         {
             trace?.SetOutcome(new { hits = resolved.Count, misses = 0, bytes = 0 });
