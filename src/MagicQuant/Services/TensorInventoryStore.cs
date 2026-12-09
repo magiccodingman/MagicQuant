@@ -1,0 +1,237 @@
+using System.Buffers;
+using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
+
+namespace MagicQuant.Services;
+
+internal sealed record TensorInventoryLocation(
+    string Path, long FileLength, DateTime LastWriteUtc, string SourceSha256,
+    string Revision, IndexedTensor Tensor)
+{
+    public async Task CopyVerifiedAsync(Stream destination, CancellationToken ct = default)
+    {
+        // The caller stages to a temporary destination and only publishes it on success.
+        var info = new FileInfo(Path);
+        VerifyStamp(info);
+        await using var stream = new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            bufferSize: 0, FileOptions.Asynchronous | FileOptions.RandomAccess);
+        if (stream.Length != FileLength)
+            throw new InvalidDataException("Tensor backing file changed after indexing.");
+        stream.Position = Tensor.Offset;
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = ArrayPool<byte>.Shared.Rent(1024 * 1024);
+        try
+        {
+            for (long remaining = Tensor.Length; remaining > 0;)
+            {
+                int count = (int)Math.Min(remaining, buffer.Length);
+                var slice = buffer.AsMemory(0, count);
+                await stream.ReadExactlyAsync(slice, ct);
+                hash.AppendData(slice.Span);
+                await destination.WriteAsync(slice, ct);
+                remaining -= count;
+            }
+            VerifyStamp(info);
+            if (!string.Equals(Convert.ToHexStringLower(hash.GetHashAndReset()), Tensor.Sha256, StringComparison.Ordinal))
+                throw new InvalidDataException($"Tensor payload failed verification: {Tensor.Name}");
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private void VerifyStamp(FileInfo info)
+    {
+        info.Refresh();
+        if (!info.Exists || info.Length != FileLength || info.LastWriteTimeUtc != LastWriteUtc)
+            throw new InvalidDataException("Tensor backing file is missing or changed after indexing.");
+    }
+}
+
+internal sealed class TensorInventoryStore
+{
+    private const int ApplicationId = 0x4D515449;
+    private const int SchemaVersion = 1;
+    private readonly string _connectionString;
+
+    public TensorInventoryStore(string databasePath)
+    {
+        databasePath = Path.GetFullPath(databasePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath,
+            ForeignKeys = true,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+        }.ToString();
+
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        int application = Convert.ToInt32(Scalar(connection, transaction, "PRAGMA application_id;"));
+        int version = Convert.ToInt32(Scalar(connection, transaction, "PRAGMA user_version;"));
+        if (application == 0 && version == 0 &&
+            Convert.ToInt64(Scalar(connection, transaction, "SELECT count(*) FROM sqlite_schema;")) == 0)
+        {
+            using var command = Command(connection, transaction, $"""
+                CREATE TABLE source (
+                    sha TEXT NOT NULL PRIMARY KEY,
+                    byte_count INTEGER NOT NULL CHECK (byte_count > 0),
+                    directory_sha TEXT NOT NULL
+                );
+                CREATE TABLE location (
+                    source_sha TEXT NOT NULL REFERENCES source(sha),
+                    path TEXT NOT NULL,
+                    revision TEXT NOT NULL,
+                    write_ticks INTEGER NOT NULL,
+                    PRIMARY KEY (source_sha, path, revision)
+                );
+                CREATE TABLE payload (
+                    id INTEGER PRIMARY KEY,
+                    sha TEXT NOT NULL,
+                    ggml_type TEXT NOT NULL,
+                    shape TEXT NOT NULL,
+                    byte_count INTEGER NOT NULL CHECK (byte_count > 0),
+                    UNIQUE (sha, ggml_type, shape, byte_count)
+                );
+                CREATE TABLE tensor (
+                    source_sha TEXT NOT NULL REFERENCES source(sha),
+                    name TEXT NOT NULL,
+                    byte_offset INTEGER NOT NULL CHECK (byte_offset > 0),
+                    payload_id INTEGER NOT NULL REFERENCES payload(id),
+                    PRIMARY KEY (source_sha, name)
+                );
+                CREATE INDEX tensor_payload ON tensor(payload_id);
+                PRAGMA application_id = {ApplicationId};
+                PRAGMA user_version = {SchemaVersion};
+                """);
+            command.ExecuteNonQuery();
+        }
+        else if (application != ApplicationId || version != SchemaVersion)
+        {
+            throw new InvalidDataException("The file is not a supported MagicQuant tensor inventory.");
+        }
+        transaction.Commit();
+    }
+
+    public void RegisterSource(IndexedTensorSource source, string revision)
+    {
+        if (string.IsNullOrWhiteSpace(revision))
+            throw new ArgumentException("A source revision or local provenance identity is required.", nameof(revision));
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        int inserted = Execute(connection, transaction, """
+            INSERT INTO source(sha, byte_count, directory_sha) VALUES ($sha, $bytes, $directory)
+            ON CONFLICT(sha) DO NOTHING;
+            """, ("$sha", source.Sha256), ("$bytes", source.Length), ("$directory", source.DirectorySha256));
+        if (inserted == 0)
+        {
+            var matches = Convert.ToInt64(Scalar(connection, transaction, """
+                SELECT count(*) FROM source WHERE sha = $sha AND byte_count = $bytes AND directory_sha = $directory;
+                """, ("$sha", source.Sha256), ("$bytes", source.Length), ("$directory", source.DirectorySha256)));
+            if (matches != 1 || !EqualsExistingDirectory(connection, transaction, source))
+                throw new InvalidDataException("Source digest is already registered with a conflicting directory.");
+        }
+        else
+        {
+            foreach (var tensor in source.Tensors)
+            {
+                var payload = new (string, object)[]
+                {
+                    ("$sha", tensor.Sha256), ("$type", tensor.Type), ("$shape", tensor.Shape), ("$bytes", tensor.Length)
+                };
+                Execute(connection, transaction, """
+                    INSERT INTO payload(sha, ggml_type, shape, byte_count) VALUES ($sha, $type, $shape, $bytes)
+                    ON CONFLICT(sha, ggml_type, shape, byte_count) DO NOTHING;
+                    """, payload);
+                Execute(connection, transaction, """
+                    INSERT INTO tensor(source_sha, name, byte_offset, payload_id)
+                    SELECT $source, $name, $offset, id FROM payload
+                    WHERE sha = $sha AND ggml_type = $type AND shape = $shape AND byte_count = $bytes;
+                    """, [..payload, ("$source", source.Sha256), ("$name", tensor.Name), ("$offset", tensor.Offset)]);
+            }
+        }
+        Execute(connection, transaction, """
+            INSERT INTO location(source_sha, path, revision, write_ticks) VALUES ($sha, $path, $revision, $ticks)
+            ON CONFLICT(source_sha, path, revision) DO UPDATE SET write_ticks = excluded.write_ticks;
+            """, ("$sha", source.Sha256), ("$path", source.Path), ("$revision", revision),
+            ("$ticks", source.LastWriteUtc.Ticks));
+        transaction.Commit();
+    }
+
+    public IReadOnlyList<TensorInventoryLocation> Locate(string sourceSha256, string name)
+    {
+        using var connection = Open();
+        using var command = Command(connection, null, """
+            SELECT l.path, s.byte_count, l.write_ticks, l.revision, p.ggml_type,
+                   p.shape, t.byte_offset, p.byte_count, p.sha
+            FROM tensor t JOIN source s ON s.sha = t.source_sha
+            JOIN payload p ON p.id = t.payload_id JOIN location l ON l.source_sha = s.sha
+            WHERE t.source_sha = $source AND t.name = $name ORDER BY l.path, l.revision;
+            """, ("$source", sourceSha256), ("$name", name));
+        using var rows = command.ExecuteReader();
+        var locations = new List<TensorInventoryLocation>();
+        while (rows.Read())
+            locations.Add(new(rows.GetString(0), rows.GetInt64(1), new(rows.GetInt64(2), DateTimeKind.Utc),
+                sourceSha256, rows.GetString(3), new(name, rows.GetString(4), rows.GetString(5),
+                    rows.GetInt64(6), rows.GetInt64(7), rows.GetString(8))));
+        return locations;
+    }
+
+    private static bool EqualsExistingDirectory(SqliteConnection connection, SqliteTransaction transaction,
+        IndexedTensorSource source)
+    {
+        using var command = Command(connection, transaction, """
+            SELECT t.name, p.ggml_type, p.shape, t.byte_offset, p.byte_count, p.sha
+            FROM tensor t JOIN payload p ON p.id = t.payload_id WHERE t.source_sha = $source ORDER BY t.byte_offset;
+            """, ("$source", source.Sha256));
+        using var rows = command.ExecuteReader();
+        foreach (var tensor in source.Tensors.OrderBy(t => t.Offset))
+        {
+            if (!rows.Read() || tensor != new IndexedTensor(rows.GetString(0), rows.GetString(1), rows.GetString(2),
+                rows.GetInt64(3), rows.GetInt64(4), rows.GetString(5)))
+                return false;
+        }
+        return !rows.Read();
+    }
+
+    private SqliteConnection Open()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        try
+        {
+            connection.Open();
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
+    private static SqliteCommand Command(SqliteConnection connection, SqliteTransaction? transaction,
+        string text, params (string Name, object Value)[] parameters)
+    {
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = text;
+        foreach (var (name, value) in parameters)
+            command.Parameters.AddWithValue(name, value);
+        return command;
+    }
+
+    private static object? Scalar(SqliteConnection connection, SqliteTransaction transaction,
+        string text, params (string Name, object Value)[] parameters)
+    {
+        using var command = Command(connection, transaction, text, parameters);
+        return command.ExecuteScalar();
+    }
+
+    private static int Execute(SqliteConnection connection, SqliteTransaction transaction,
+        string text, params (string Name, object Value)[] parameters)
+    {
+        using var command = Command(connection, transaction, text, parameters);
+        return command.ExecuteNonQuery();
+    }
+}
