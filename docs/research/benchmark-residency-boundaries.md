@@ -258,3 +258,34 @@ least four verified same-layout weight slices in the format described
 above. Keep the phase timestamps, slice receipts and profiler CSVs.
 Operate out-of-core policy development behind the exact full-model
 reference gate.
+
+### Exact prefix-state restore and its cost
+
+The pinned llama.cpp LFM3 case used the same retained Q8_0 model
+at 25/25 GPU layers in two independently initialized contexts. It
+decoded a deterministic 128-token prefix and two distinct 16-token
+suffixes. The independent controls recomputed the prefix per suffix.
+The alternate route saved sequence 0 once, then restored it into
+a cleared second context before each suffix. Each suffix's full
+logits, 16 rows of 128,000 FP32 values, matched its independent
+control byte for byte. The runtime logged both KV and recurrent
+buffers for each context. The state snapshot occupied 3,526,284 bytes.
+
+A cold ordered run initially showed a large apparent saving because
+the first control included model-kernel startup. A second probe
+warmed both contexts and the restore route before measuring. Its
+independent controls took 0.0540 s total. Single-prefix computation
+took 0.0148 s, serialization 0.1117 s, two restores 0.0447 s, and
+the two suffixes 0.0211 s. The 0.1923 s combined path was slower.
+Even before serialization amortization, the observed average restore
+cost exceeded this short prefix's compute time. Keep recomputation
+for this tested regime. Longer prefixes and device-local checkpoint
+representations were not measured.
+
+Cross-map use is invalid for the two retained LFM3 maps in the
+preceding allocation control. The only changed tensor is the token
+embedding, and the pinned LFM3 graph consumes it before the first
+layer. Their numerical prefix can diverge immediately. This is a
+benchmark-specific reuse boundary independent of the ability to share
+immutable tensor allocations. The research probe lives in
+`scripts/research/probe-llama-prefix-state.cpp`.
