@@ -817,6 +817,13 @@ snapshot, copy the selected evaluation logs as well as the SQLite inventory
 and the benchmark receipts. The incomplete snapshot remains a negative
 control for that requirement.
 
+The corrected snapshot completed in 174.31 seconds. It reused 17 candidate
+evaluations and independently obtained five ordinary finalist observations.
+The full measured frontier and curated survivor set again matched the
+conventional control. This run measures score reuse plus final verification.
+The comparison with the warm fresh arm separates that from reuse of tensor
+encodings alone.
+
 The revised Qwen4 physical control used the installed `c93e56b` source
 identity, one retained ordinary GGUF and its corresponding selected graph.
 Both processes matched the prior position trace exactly at 1,022 positions,
