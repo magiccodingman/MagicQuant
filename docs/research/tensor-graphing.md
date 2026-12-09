@@ -669,3 +669,10 @@ registered paths available. Open readers can finish using the original
 inode. Unique, imported, unmatched and already shared files remain
 retained. Consolidated packs must continue to follow the normal
 immutable publication contract.
+
+In the World 7 maintenance fixture, the tool used two temporary copies of
+the actual 24,941,696-byte native LFM3 pack and a private schema-5 snapshot.
+Both registered paths remained usable, the preexisting reader retained the
+same SHA-256, SQLite integrity passed, and both encoding rows were unchanged.
+The operation released one file's 24,944,640 allocated bytes after the old
+reader closed. It did not run against the production inventory.
