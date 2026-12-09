@@ -768,8 +768,10 @@ public class BenchmarkService
             probeRoot,
             $"probe_ppl_{phase}_{slot.ProfileName}_gpu{devices}_ngl{fixedNgl}.log");
 
+        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 && Config.Current.Hardware.BenchmarkMaxOffloadLayers != null;
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
-            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), lazyMode: Config.Current.Hardware.BenchmarkLazyMode);
+            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli),
+            lazyMode: Config.Current.Hardware.BenchmarkLazyMode, reportPlacement: confirmOffload);
 
         var stopwatch = Stopwatch.StartNew();
         var result = await RunNativeCommandAsync(cmd, logFile, slot.BuildProcessEnv());
@@ -778,8 +780,7 @@ public class BenchmarkService
         if (!result.Success)
             return new GpuProbeSample(fixedNgl, false, 0, stopwatch.Elapsed.TotalSeconds);
 
-        if (slot.UsesGpu && fixedNgl > 0 && Config.Current.Hardware.BenchmarkMaxOffloadLayers != null &&
-            BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
+        if (confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
             return new GpuProbeSample(fixedNgl, false, 0, stopwatch.Elapsed.TotalSeconds);
 
         try
@@ -1041,6 +1042,8 @@ public class BenchmarkService
         hardwareFingerprint = WithOffloadCapIdentity(
             BenchmarkCommands.WithPlacementIdentity(hardwareFingerprint, Config.Current.Hardware.BenchmarkLazyMode),
             Config.Current.Hardware.BenchmarkMaxOffloadLayers);
+        if (Config.Current.Hardware.BenchmarkMaxOffloadLayers != null)
+            hardwareFingerprint += "|capped-placement-report-v1";
 
         return new ExecutionPlanCacheKey(
             hardwareFingerprint,
@@ -1174,16 +1177,17 @@ public class BenchmarkService
             probeRoot,
             $"probe_ppl_general_slot{slot.SlotId}_g{slot.DeviceCount}_ngl{fixedNgl}.log");
 
+        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 && Config.Current.Hardware.BenchmarkMaxOffloadLayers != null;
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
-            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), lazyMode: Config.Current.Hardware.BenchmarkLazyMode);
+            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli),
+            lazyMode: Config.Current.Hardware.BenchmarkLazyMode, reportPlacement: confirmOffload);
 
         var result = await RunNativeCommandAsync(cmd, logFile, slot.BuildProcessEnv());
 
         if (!result.Success)
             return false;
 
-        if (slot.UsesGpu && fixedNgl > 0 && Config.Current.Hardware.BenchmarkMaxOffloadLayers != null &&
-            BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
+        if (confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
             return false;
 
         try
@@ -2520,10 +2524,11 @@ public class BenchmarkService
         var fixedRehearsal = Config.Current.QualifiedRehearsal is { UseFixedSingleGpuRoute: true } settings ? settings : null;
         int contextLength = fixedRehearsal?.FixedContextLength ?? 2048;
         bool requireLazyComponent = Config.Current.Hardware.RequireLazyComponentPlacement;
+        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 && cap != null;
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
             fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), logitsPath, expectKld, Config.Current.Hardware.BenchmarkLazyMode,
             maximumChunks: fixedRehearsal?.TokenTarget / contextLength,
-            contextLength: contextLength, fixedRoute: fixedRehearsal != null, reportPlacement: requireLazyComponent);
+            contextLength: contextLength, fixedRoute: fixedRehearsal != null, reportPlacement: requireLazyComponent || confirmOffload);
 
         await RunFixedCommandWithRetryAsync(
             label: $"perplexity-{domain}",
@@ -2533,8 +2538,7 @@ public class BenchmarkService
             attempts: fixedRehearsal == null ? 2 : 1,
             requirePplMarker: true);
 
-        if (slot.UsesGpu && fixedNgl > 0 && cap != null &&
-            BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
+        if (confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
             throw new InvalidDataException("The loader did not confirm the requested capped GPU offload route.");
 
         if (requireLazyComponent)
