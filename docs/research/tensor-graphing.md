@@ -725,3 +725,10 @@ so it was canceled before accepting subsequent fallback benchmarks. The
 cancellation preserved the Q4 observation and map and left no scratch
 GGUF. The follow-up resolves the explicit source path before hardware
 planning.
+
+The restarted ordinary CLI with the conversion-entry fix resolved the
+configured alias to the physical BF16 GGUF. A fresh hardware probe read
+the 3.23 GiB native size and found 25 of 25 layers on physical GPU 1.
+The native reference evaluation used that same size and layer count.
+The earlier zero-size plans are historical and are superseded by this
+physical probe.
