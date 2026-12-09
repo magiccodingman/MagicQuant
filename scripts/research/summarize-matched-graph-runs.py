@@ -97,6 +97,9 @@ def evidence(trace):
         "native_pack_work_seconds": {k.removesuffix("Ns"): v / 1e9 for k, v in per_tensor_work_ns.items()},
         "native_candidate_overlap": trace["candidate_native_overlap"],
         "native_subprocesses_by_executable": trace["native_by_executable"],
+        "setup_timings": {key: value for key, value in trace["stages"].items()
+                          if key in {"source.prepare", "inventory.initialize-and-index", "imatrix.ensure",
+                                     "hardware.plan", "reference.prepare", "baseline.provider-directory"}},
         "finalist_timings": {key: value for key, value in trace["stages"].items() if key.startswith("finalist.")},
         "trace_root_seconds": trace["observed_wall_seconds"],
         "trace_root_unattributed_seconds": trace["root_unattributed_seconds"],
