@@ -80,6 +80,23 @@ def evidence(trace):
     }
 
 
+def measured_frontier(directory):
+    path = directory / "output/magicquant-manifest/magicquant.measured-frontier.json"
+    if not path.is_file():
+        return None
+    manifest = json.loads(path.read_text())
+    frontier = {}
+    for row in manifest["measurements"]:
+        if row["onUnspacedFrontier"]:
+            observation = row["observation"]
+            frontier[observation["key"]] = {
+                field: observation[field] for field in ("sizeBytes", "kld", "ppl")
+            }
+    if len(frontier) != manifest["unspacedFrontierCount"]:
+        raise ValueError(f"Measured frontier count disagrees with its rows: {path}")
+    return frontier
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("experiment", type=Path, help="Parent directory containing matched-A through matched-D.")
@@ -98,6 +115,7 @@ def main():
         if not (directory / "exit-code").is_file():
             continue
         arm = lifecycle.summarize(directory)
+        arm["unspaced_measured_frontier"] = measured_frontier(directory)
         if (directory / "trace.jsonl").is_file():
             try:
                 arm.update(evidence(profiling.summarize(directory / "trace.jsonl")))
@@ -116,6 +134,8 @@ def main():
                 "differences": [name for name in sorted(before.keys() & current.keys()) if before[name] != current[name]],
                 "references_equal": arm["reference_receipts"] == runs.get("A", arm)["reference_receipts"],
                 "survivors_equal": arm["final_survivors"] == runs.get("A", arm)["final_survivors"],
+                "measured_frontier_equal": arm["unspaced_measured_frontier"] is not None and
+                    arm["unspaced_measured_frontier"] == runs.get("A", arm)["unspaced_measured_frontier"],
             }
         runs[label] = arm
     print(json.dumps({"arms": runs, "limits": [
