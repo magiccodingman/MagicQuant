@@ -33,6 +33,7 @@ internal sealed class SelectedTensorGraphLoad
     public static async Task<SelectedTensorGraphLoad> PrepareAsync(TensorInventoryStore store,
         string recipeSha256, CancellationToken ct)
     {
+        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("graph.prepare-selected");
         var recipe = store.ReadRecipe(recipeSha256)
             ?? throw new InvalidDataException("Selected graph recipe was not found.");
         var primary = store.Locate(recipe.PrimarySourceSha256, recipe.Entries[0].TensorName)

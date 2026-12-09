@@ -16,6 +16,7 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
         string tensorName, string targetType, string? matrixPath, int threads, string packDirectory,
         string scratchDirectory, CancellationToken ct, string? expectedPayloadSha256 = null)
     {
+        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("encoding.prepare");
         var tensor = source.Tensors.Single(t => t.Name == tensorName);
         string type = targetType.ToUpperInvariant();
         ValidateGeometry(tensor, type, threads);
@@ -30,13 +31,17 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
         // Gate by the encoding contract so workers sharing an inventory can reuse
         // the published result even when they planned different pack directories.
         var gate = InFlight.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
+        using (MagicQuant.Runtime.PipelineTrace.Begin("queue.encoding-contract"))
+            await gate.WaitAsync(ct);
         try
         {
             using var processClaim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync($"encoding-contract:{key}", ct);
             var encodedLocation = await FindVerifiedEncodingAsync(store.FindEncoding(request), ct);
             if (encodedLocation != null)
+            {
+                trace?.SetOutcome(new { cacheHit = true, contract = key, encodedBytes = encodedLocation.Tensor.Length });
                 return encodedLocation;
+            }
 
             Directory.CreateDirectory(packDirectory);
             Directory.CreateDirectory(scratchDirectory);
@@ -69,7 +74,10 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
                     (matrixPath is not null && matrixHash != await BenchmarkEvidenceService.HashGraphInputAsync(matrixPath, ct)))
                     throw new InvalidDataException("Encoder or imatrix changed during the tensor encoding.");
                 ct.ThrowIfCancellationRequested();
-                return await RetainVerifiedOutputAsync(written, destination, request, ct);
+                var retained = await RetainVerifiedOutputAsync(written, destination, request, ct);
+                trace?.SetOutcome(new { cacheHit = false, contract = key, encodedBytes = retained.Tensor.Length,
+                    duplicateFile = retained.Path != destination });
+                return retained;
             }
             finally
             {

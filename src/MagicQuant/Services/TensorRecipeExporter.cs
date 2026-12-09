@@ -11,6 +11,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
     public async Task<IndexedTensorSource> ExportAsync(string recipeSha256, string outputPath, string workingDirectory,
         CancellationToken ct, bool scratchWriterHeld = false, string? expectedArtifactSha256 = null)
     {
+        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("graph.standalone-export");
         using var claim = scratchWriterHeld ? null : await ScratchDeviceWriterLease.AcquireAsync(
             Path.GetDirectoryName(Path.GetFullPath(outputPath))!, ct);
         return await WriteAsync(ResolveRecipe(recipeSha256), outputPath, workingDirectory, pack: false, ct, expectedArtifactSha256);
@@ -18,6 +19,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
 
     public async Task<TensorRecipeLayout> MeasureLayoutAsync(string recipeSha256, string workingDirectory, CancellationToken ct)
     {
+        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("graph.measure-layout");
         var recipe = ResolveRecipe(recipeSha256);
         Directory.CreateDirectory(workingDirectory);
         string prefix = Path.Combine(workingDirectory, $"recipe-layout-{Guid.NewGuid():N}");

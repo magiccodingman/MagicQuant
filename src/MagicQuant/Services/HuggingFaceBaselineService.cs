@@ -339,6 +339,7 @@ public sealed class HuggingFaceBaselineService
 
     public async Task<string> DownloadBaselineAsync(BaselineQuants baseline, string destinationPath, bool forceRedownload = false, CancellationToken ct = default)
     {
+        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("provider.full-download");
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
         ct.ThrowIfCancellationRequested();

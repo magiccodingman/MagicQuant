@@ -4,6 +4,7 @@ internal sealed partial class TensorInventoryStore
 {
     public void RegisterEncoding(TensorEncodingContract request, string outputSourceSha256, string outputTensorName)
     {
+        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("sqlite.inventory.register-encoding");
         var (identity, contract) = request.Identify();
         using var connection = Open();
         using var transaction = connection.BeginTransaction(deferred: false);
@@ -50,6 +51,7 @@ internal sealed partial class TensorInventoryStore
 
     public IReadOnlyList<TensorInventoryLocation> FindEncoding(TensorEncodingContract request)
     {
+        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("encoding.lookup");
         var (identity, contract) = request.Identify();
         using var connection = Open();
         using var command = Command(connection, null, """

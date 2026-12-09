@@ -24,6 +24,7 @@ internal sealed class GgufMetadataReader
         bool fingerprintMetadata = false,
         bool readProtectedOptions = false)
     {
+        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("gguf.read-metadata");
         if (string.IsNullOrWhiteSpace(ggufPath) || !File.Exists(ggufPath))
             throw new FileNotFoundException("GGUF metadata source was not found.", ggufPath);
 

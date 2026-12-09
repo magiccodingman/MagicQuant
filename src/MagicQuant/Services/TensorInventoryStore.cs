@@ -184,6 +184,7 @@ internal sealed partial class TensorInventoryStore
 
     public void RegisterSource(IndexedTensorSource source, string revision, string? verifiedStamp = null)
     {
+        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("sqlite.inventory.register-source");
         if (string.IsNullOrWhiteSpace(revision))
             throw new ArgumentException("A source revision or local provenance identity is required.", nameof(revision));
         using var connection = Open();
@@ -386,6 +387,7 @@ internal sealed partial class TensorInventoryStore
 
     private SqliteConnection Open()
     {
+        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("sqlite.inventory.open");
         var connection = new SqliteConnection(_connectionString);
         try
         {

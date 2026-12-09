@@ -16,6 +16,16 @@ def union_length(intervals):
     return total
 
 
+def subtract_children(span, child_spans):
+    cursor = span["start"]
+    for child in sorted(child_spans, key=lambda item: item["start"]):
+        if child["start"] > cursor:
+            yield cursor, child["start"]
+        cursor = max(cursor, child["end"])
+    if cursor < span["end"]:
+        yield cursor, span["end"]
+
+
 def percentile(values, fraction):
     ordered = sorted(values)
     return ordered[math.ceil(fraction * len(ordered)) - 1]
@@ -64,8 +74,11 @@ def summarize(path):
     for name, rows in grouped.items():
         durations = [row[1] for row in rows]
         wall = union_length((row[0]["start"], row[0]["end"]) for row in rows) / frequency
+        exclusive_wall = union_length(
+            interval for span, _, _ in rows for interval in subtract_children(span, children[span["id"]])
+        ) / frequency
         stages[name] = {
-            "count": len(rows), "inclusive_work_seconds": sum(durations),
+            "count": len(rows), "exclusive_wall_union_seconds": exclusive_wall, "inclusive_work_seconds": sum(durations),
             "exclusive_work_seconds": sum(row[2] for row in rows),
             "wall_union_seconds": wall, "overlapping_work_seconds": sum(durations) - wall,
             "p50_seconds": percentile(durations, .50), "p95_seconds": percentile(durations, .95),
@@ -91,8 +104,26 @@ def summarize(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
+    parser.add_argument("--chrome-trace", type=Path, help="Write a Chrome/Perfetto timeline JSON file.")
     args = parser.parse_args()
-    print(json.dumps(summarize(args.trace), indent=2))
+    summary = summarize(args.trace)
+    if args.chrome_trace:
+        lanes = {}
+        events = []
+        for row in summary["timeline"]:
+            lane = row["correlation"] or "pipeline"
+            if lane not in lanes:
+                lanes[lane] = len(lanes) + 1
+                events.append({"name": "thread_name", "ph": "M", "pid": 1,
+                               "tid": lanes[lane], "args": {"name": lane}})
+            events.append({
+                "name": row["stage"], "ph": "X", "pid": 1, "tid": lanes[lane],
+                "ts": row["start_seconds"] * 1e6,
+                "dur": (row["end_seconds"] - row["start_seconds"]) * 1e6,
+                "args": {"id": row["id"], "parent": row["parent"], "outcome": row["outcome"]},
+            })
+        args.chrome_trace.write_text(json.dumps({"traceEvents": events}) + "\n")
+    print(json.dumps(summary, indent=2))
 
 
 if __name__ == "__main__":

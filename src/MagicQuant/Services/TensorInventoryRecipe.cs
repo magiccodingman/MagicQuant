@@ -16,6 +16,7 @@ internal sealed partial class TensorInventoryStore
     public TensorRecipe ComposeRecipe(string primarySha256, IReadOnlyDictionary<string, string> overrides,
         IReadOnlySet<string> protectedNames)
     {
+        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("recipe.compose");
         using var db = Open();
         using var transaction = db.BeginTransaction(deferred: false);
         var directory = Scalar(db, transaction, "SELECT directory_sha FROM source WHERE sha = $sha;",
