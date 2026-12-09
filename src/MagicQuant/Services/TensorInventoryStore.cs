@@ -330,6 +330,29 @@ internal sealed partial class TensorInventoryStore
             """, ("$sha", entry.PayloadSha256), ("$type", entry.Type), ("$shape", entry.Shape),
             ("$length", entry.Length), ("$name", entry.TensorName), ("$preferred", entry.BackingSourceSha256));
 
+    internal ILookup<string, TensorInventoryLocation> LocateRecipeDonors(TensorRecipe recipe)
+    {
+        var expected = recipe.Entries.Where(entry => entry.BackingSourceSha256 != recipe.PrimarySourceSha256)
+            .ToDictionary(entry => entry.TensorName, StringComparer.Ordinal);
+        if (expected.Count == 0)
+            return Array.Empty<TensorInventoryLocation>().ToLookup(location => location.Tensor.Name);
+
+        var candidates = ReadLocations("""
+            SELECT l.path, s.byte_count, l.write_ticks, l.revision, p.ggml_type,
+                   p.shape, t.byte_offset, p.byte_count, p.sha, s.sha, t.name
+            FROM recipe_tensor rt
+            JOIN tensor t ON t.payload_id = rt.payload_id AND t.name = rt.tensor_name
+            JOIN payload p ON p.id = t.payload_id JOIN source s ON s.sha = t.source_sha
+            JOIN location l ON l.source_sha = s.sha
+            WHERE rt.recipe_sha = $recipe AND rt.backing_source_sha <> $primary
+            ORDER BY t.name, (s.sha = rt.backing_source_sha) DESC, l.path, l.revision;
+            """, ("$recipe", recipe.Sha256), ("$primary", recipe.PrimarySourceSha256));
+        return candidates.Where(location => expected.TryGetValue(location.Tensor.Name, out var entry) &&
+                (entry.Type, entry.Shape, entry.Length, entry.PayloadSha256) ==
+                (location.Tensor.Type, location.Tensor.Shape, location.Tensor.Length, location.Tensor.Sha256))
+            .ToLookup(location => location.Tensor.Name, StringComparer.Ordinal);
+    }
+
     private IReadOnlyList<TensorInventoryLocation> ReadLocations(
         string query, params (string Name, object Value)[] parameters)
     {

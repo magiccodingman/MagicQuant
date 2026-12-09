@@ -138,6 +138,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
     {
         string primary = LocatePrimary(store, recipe);
         var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        var donors = store.LocateRecipeDonors(recipe);
         var verifiedDirectories = new HashSet<(string Path, string SourceSha256, DateTime LastWriteUtc)>();
         foreach (var entry in recipe.Entries)
         {
@@ -148,7 +149,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
                 continue;
             }
 
-            var locations = store.LocatePayload(entry).Where(IsLive)
+            var locations = donors[entry.TensorName].Where(IsLive)
                 .DistinctBy(item => (item.Path, item.SourceSha256, item.LastWriteUtc)).ToArray();
             // The output verifier already checks payloads for the common single-copy case.
             // With alternatives, validate the selected copy before committing to a full write.

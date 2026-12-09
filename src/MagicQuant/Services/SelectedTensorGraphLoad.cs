@@ -46,13 +46,14 @@ internal sealed class SelectedTensorGraphLoad
         };
         await VerifyDirectoryAsync(directories[primary.Path], ct);
         var ranges = new List<SelectedTensorRange>();
+        var donors = store.LocateRecipeDonors(recipe);
         foreach (var tensor in recipe.Entries)
         {
             if (tensor.BackingSourceSha256 == recipe.PrimarySourceSha256)
                 continue;
             if (tensor.TensorName.IndexOfAny(['\t', '\r', '\n', '\'']) >= 0)
                 throw new InvalidDataException("Tensor name cannot be represented in a selected loader receipt.");
-            var backing = await FindVerifiedDonorAsync(store, tensor, directories, ct);
+            var backing = await FindVerifiedDonorAsync(store, tensor.TensorName, donors[tensor.TensorName], directories, ct);
             ranges.Add(new(tensor.TensorName, backing));
         }
         if (ranges.Count == 0)
@@ -72,10 +73,11 @@ internal sealed class SelectedTensorGraphLoad
     }
 
     private static async Task<TensorInventoryLocation> FindVerifiedDonorAsync(TensorInventoryStore store,
-        TensorRecipeEntry entry, Dictionary<string, BackingDirectory> directories, CancellationToken ct)
+        string tensorName, IEnumerable<TensorInventoryLocation> donors,
+        Dictionary<string, BackingDirectory> directories, CancellationToken ct)
     {
         Exception? rejected = null;
-        foreach (var location in store.LocatePayload(entry)
+        foreach (var location in donors
             .DistinctBy(item => (item.Path, item.SourceSha256, item.LastWriteUtc)))
         {
             ct.ThrowIfCancellationRequested();
@@ -105,7 +107,7 @@ internal sealed class SelectedTensorGraphLoad
             }
         }
 
-        throw new InvalidDataException($"No selected payload passed verification for {entry.TensorName}.", rejected);
+        throw new InvalidDataException($"No selected payload passed verification for {tensorName}.", rejected);
     }
 
     public async Task<ProcessStartInfo> BindAsync(NativeCommand command, string executableSha256,

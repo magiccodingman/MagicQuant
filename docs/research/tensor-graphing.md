@@ -524,3 +524,10 @@ standalone construction, readback and scoring. World 7 evidence is in
 the untouched source files, changed payloads, exact standalone digest and
 paired traces. The temporary standalone was removed after verification,
 reclaiming 79,996,866,880 bytes.
+
+Selected preparation and standalone reconstruction retrieve candidate
+donor locations for the whole changed tensor set in one inventory query.
+The lookup preserves preferred-source ordering and checks the candidate
+locations against the effective recipe's exact type, shape, length and
+payload identity. Each chosen donor still goes through its existing
+file and payload verification path.
