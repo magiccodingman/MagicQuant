@@ -6,6 +6,8 @@ namespace MagicQuant.Services;
 
 internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInventoryStore store)
 {
+    private static readonly EncodingDemandReservations Demands = new();
+
     internal async Task<IReadOnlyDictionary<string, string>> ResolveAsync(IndexedTensorSource source,
         string architecture, IReadOnlyDictionary<string, string> types, IReadOnlySet<string> protectedNames,
         string library, string matrix, string encoderIdentity, int threads, string packDirectory,
@@ -38,14 +40,17 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
             return resolved;
         }
 
-        // Only incomplete plans need an exclusive publication claim. Recheck
-        // those contracts under the claim to reuse completed overlapping work.
-        System.Net.Sockets.Socket? encodingClaim;
-        using (PipelineTrace.Begin("queue.encoding-contracts"))
-            encodingClaim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync(
-                $"calibrated-dense-pack:{source.Sha256}", ct);
+        // Claim only missing encodings. A disjoint plan can proceed while a
+        // competing request for the same contract waits for pack publication.
+        var unresolved = contracts.Values.Where(contract => !resolved.ContainsKey(contract.TensorName)).ToArray();
+        IDisposable encodingClaim;
+        using (var queue = PipelineTrace.Begin("queue.encoding-contracts"))
+        {
+            encodingClaim = await Demands.AcquireAsync(unresolved.Select(contract => contract.Identify().Sha256), ct);
+            queue?.SetOutcome(new { requests = unresolved.Length });
+        }
         using var claim = encodingClaim;
-        await ResolveExistingAsync(contracts.Values.Where(contract => !resolved.ContainsKey(contract.TensorName)).ToArray());
+        await ResolveExistingAsync(unresolved);
         var missing = changed.Where(t => !resolved.ContainsKey(t.Name)).ToArray();
         if (missing.Length == 0)
         {
