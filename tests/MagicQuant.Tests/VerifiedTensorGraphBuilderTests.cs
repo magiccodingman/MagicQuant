@@ -6,6 +6,24 @@ namespace MagicQuant.Tests;
 public sealed class VerifiedTensorGraphBuilderTests
 {
     [Fact]
+    public void Portable_route_settings_ignore_only_independently_identified_input_paths()
+    {
+        MagicQuant.Runtime.NativeCommand Command(string directory, string depth) =>
+            new("llama-perplexity", ["-m", directory + "/model.gguf", "-f", directory + "/corpus",
+                "--kl-divergence-base", directory + "/logits", "-ngl", depth, "--kl-divergence"]);
+        var environment = new Dictionary<string, string> { ["ROCR_VISIBLE_DEVICES"] = "GPU-fixture" };
+        var first = Command("first", "16");
+        var moved = Command("moved", "16");
+        string portable = SelectedTensorGraphBenchmark.IdentifyPortableSettings(first, environment);
+        Assert.Equal(portable, SelectedTensorGraphBenchmark.IdentifyPortableSettings(moved, environment));
+        Assert.NotEqual(SelectedTensorGraphBenchmark.IdentifySettings(first, environment),
+            SelectedTensorGraphBenchmark.IdentifySettings(moved, environment));
+        Assert.NotEqual(portable, SelectedTensorGraphBenchmark.IdentifyPortableSettings(Command("moved", "18"), environment));
+        Assert.Throws<InvalidDataException>(() => SelectedTensorGraphBenchmark.IdentifyPortableSettings(
+            first with { Arguments = [.. first.Arguments, "--file", "another-corpus"] }, environment));
+    }
+
+    [Fact]
     public async Task Qualification_file_accepts_multiple_distinct_receipts_and_rejects_ambiguity()
     {
         string path = Path.GetTempFileName();

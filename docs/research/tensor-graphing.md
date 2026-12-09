@@ -382,3 +382,11 @@ The selected settings digest includes command argument paths, so the
 earlier selected qualification is path-bound. This replay demonstrates
 ordinary fallback after metadata planning. It does not add a new
 selected-scoring measurement.
+
+New paired studies may use the versioned content-addressed settings
+digest. It keeps command order, option spellings, runtime parameters and
+environment, and substitutes identity markers for the model, corpus and
+reference paths. Those inputs are independently bound by the recipe,
+corpus digest, reference digest and reference coordinates. Legacy
+qualifications keep their original path-bound settings digest. A legacy
+receipt cannot be reclassified by editing the settings hash.

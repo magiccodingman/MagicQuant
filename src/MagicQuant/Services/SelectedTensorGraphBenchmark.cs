@@ -36,7 +36,8 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
         }
         if (command.Arguments.Count(arg => arg == "--kl-divergence") != 1 ||
             !DigestMatches(contract.CoordinatesSha256, await GraphReferenceCoordinates.ReadAsync(reference, chunkLimit, ct)) ||
-            !DigestMatches(contract.SettingsSha256, IdentifySettings(command, environment)) ||
+            !(DigestMatches(contract.SettingsSha256, IdentifySettings(command, environment)) ||
+              DigestMatches(contract.SettingsSha256, IdentifyPortableSettings(command, environment))) ||
             !DigestMatches(contract.CorpusSha256, await BenchmarkEvidenceService.HashFileAsync(corpus, ct)) ||
             !DigestMatches(contract.ReferenceSha256, await BenchmarkEvidenceService.HashFileAsync(reference, ct)))
             throw new InvalidDataException("Selected benchmark inputs do not match the evaluation contract.");
@@ -102,6 +103,32 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
             command.Arguments,
             Environment = environment.OrderBy(pair => pair.Key, StringComparer.Ordinal),
         })));
+
+    // These three inputs have independent identities in the evaluation contract.
+    // Keep the spelling, ordering and values of every other argument.
+    internal static string IdentifyPortableSettings(NativeCommand command,
+        IReadOnlyDictionary<string, string> environment)
+    {
+        string[] arguments = command.Arguments.ToArray();
+        foreach (var (names, token) in new (string[] Names, string Token)[]
+        {
+            (["-m", "--model"], "<model-identity>"),
+            (["-f", "--file"], "<corpus-identity>"),
+            (["--kl-divergence-base"], "<reference-identity>"),
+        })
+        {
+            _ = ReadUniqueArgument(command, names);
+            int index = Array.FindIndex(arguments, arg => names.Contains(arg, StringComparer.Ordinal));
+            arguments[index + 1] = token;
+        }
+
+        return BenchmarkEvidenceService.HashJson(new
+        {
+            Version = "content-addressed-graph-settings-v1",
+            Arguments = arguments,
+            Environment = environment.OrderBy(pair => pair.Key, StringComparer.Ordinal),
+        });
+    }
 
     private static bool DigestMatches(string expected, string actual) =>
         string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase);

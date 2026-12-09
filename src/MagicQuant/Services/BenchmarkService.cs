@@ -1776,8 +1776,14 @@ public class BenchmarkService
                 await BenchmarkEvidenceService.HashFileAsync(_bins.Ppl, ct),
                 SelectedTensorGraphBenchmark.IdentifySettings(cmd, environment),
                 string.Empty, ngl, evidence.EvaluatorHash);
+            var portableContract = contract with
+            {
+                SettingsSha256 = SelectedTensorGraphBenchmark.IdentifyPortableSettings(cmd, environment)
+            };
             var qualification = qualifications.SingleOrDefault(item =>
-                SelectedGraphQualification.WithoutPlacement(item.Selected) == contract);
+                SelectedGraphQualification.WithoutPlacement(item.Selected) == contract)
+                ?? qualifications.SingleOrDefault(item =>
+                    SelectedGraphQualification.WithoutPlacement(item.Selected) == portableContract);
             if (qualification == null)
             {
                 AnsiConsole.WriteLine("Selected scoring has no qualification for the current evaluation contract. Using ordinary construction.");
