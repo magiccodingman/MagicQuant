@@ -523,6 +523,7 @@ public sealed class ResolvedCustomBaselineSpec
 public sealed class RuntimeHardwareConfig
 {
     public int? BenchmarkGpuIndex { get; set; }
+    public string? BenchmarkRocmDeviceUuid { get; set; }
     public int? BenchmarkMaxOffloadLayers { get; set; }
     public string? BenchmarkLazyMode { get; set; }
     public bool RequireLazyComponentPlacement { get; set; }

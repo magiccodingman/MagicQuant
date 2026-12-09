@@ -156,6 +156,8 @@ hardware:
   # Optional physical GPU index for benchmark slots. Set the backend's
   # device visibility in the launch environment for calibration and tools too.
   benchmark_gpu_index:
+  # Optional stable ROCm GPU-UUID for a single physical benchmark device.
+  benchmark_rocm_device_uuid:
 
   # Optional llama.cpp lazy placement request for benchmarks and GPU probes.
   # Set to "on", "off", or "auto" only with a compatible runtime.

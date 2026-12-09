@@ -38,6 +38,16 @@ internal static class BenchmarkCommands
         return new NativeCommand(executable, args);
     }
 
+    internal static void PinRocmDevice(System.Diagnostics.ProcessStartInfo start, string? uuid)
+    {
+        if (uuid == null)
+            return;
+        start.Environment.Remove("HIP_VISIBLE_DEVICES");
+        start.Environment.Remove("CUDA_VISIBLE_DEVICES");
+        start.Environment.Remove("GPU_DEVICE_ORDINAL");
+        start.Environment["ROCR_VISIBLE_DEVICES"] = uuid;
+    }
+
     internal static string WithPlacementIdentity(string identity, string? lazyMode) =>
         lazyMode == null ? identity : $"{identity}|lazy-mode:{lazyMode}";
 

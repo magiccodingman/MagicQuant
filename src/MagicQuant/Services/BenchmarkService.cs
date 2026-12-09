@@ -64,6 +64,8 @@ public class BenchmarkService
             string plan = _currentPlan == null || _currentPlanLazyMode != mode ||
                           _currentPlanOffloadCap != Config.Current.Hardware.BenchmarkMaxOffloadLayers
                 ? "undiscovered" : _currentPlan.MeasurementFingerprint();
+            if (Config.Current.Hardware.BenchmarkRocmDeviceUuid is string uuid)
+                plan += $"|rocm-device:{uuid}";
             if (Config.Current.Hardware.RequireLazyComponentPlacement)
                 plan += "|require-lazy-component-v1";
             if (UsesMeasuredComponentOffloadLimit())
@@ -1030,6 +1032,8 @@ public class BenchmarkService
 
         if (Config.Current.Hardware.BenchmarkGpuIndex is int selectedIndex)
             hardwareFingerprint += $"|benchmark-gpu:{selectedIndex}";
+        if (Config.Current.Hardware.BenchmarkRocmDeviceUuid is string uuid)
+            hardwareFingerprint += $"|rocm-device:{uuid}";
         hardwareFingerprint = WithOffloadCapIdentity(
             BenchmarkCommands.WithPlacementIdentity(hardwareFingerprint, Config.Current.Hardware.BenchmarkLazyMode),
             Config.Current.Hardware.BenchmarkMaxOffloadLayers);
@@ -2685,6 +2689,7 @@ with open(out_path, 'w', encoding='utf-8') as f:
     {
         var startInfo = cmd.CreateStartInfo(extraEnv);
         SelectedTensorGraphLoad.ClearSelectedEnvironment(startInfo);
+        BenchmarkCommands.PinRocmDevice(startInfo, Config.Current.Hardware.BenchmarkRocmDeviceUuid);
         var result = await new MagicQuant.Runtime.ProcessRunner().RunAsync(startInfo, logPath);
         return new CommandRunResult
         {

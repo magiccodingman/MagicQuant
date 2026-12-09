@@ -6,6 +6,23 @@ namespace MagicQuant.Tests;
 public sealed class BenchmarkContractTests
 {
     [Fact]
+    public void Rocm_uuid_binding_replaces_conflicting_ordinal_filters()
+    {
+        var start = new System.Diagnostics.ProcessStartInfo("llama-perplexity");
+        start.Environment["ROCR_VISIBLE_DEVICES"] = "1";
+        start.Environment["HIP_VISIBLE_DEVICES"] = "1";
+        start.Environment["CUDA_VISIBLE_DEVICES"] = "1";
+        start.Environment["GPU_DEVICE_ORDINAL"] = "1";
+
+        BenchmarkCommands.PinRocmDevice(start, "GPU-1234567890abcdef");
+
+        Assert.Equal("GPU-1234567890abcdef", start.Environment["ROCR_VISIBLE_DEVICES"]);
+        Assert.DoesNotContain("HIP_VISIBLE_DEVICES", start.Environment.Keys);
+        Assert.DoesNotContain("CUDA_VISIBLE_DEVICES", start.Environment.Keys);
+        Assert.DoesNotContain("GPU_DEVICE_ORDINAL", start.Environment.Keys);
+    }
+
+    [Fact]
     public async Task Direct_digest_checks_full_length_and_handles_unaligned_eof()
     {
         if (!OperatingSystem.IsLinux())

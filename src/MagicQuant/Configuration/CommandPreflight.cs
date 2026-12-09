@@ -40,6 +40,10 @@ public static class CommandPreflight
              config.Imatrix.RequiredExistingChunkSize is not > 0 ||
              config.Imatrix.RequiredExistingSha256 == null))
             throw new InvalidOperationException("Imatrix coverage requires a positive required_existing_chunk_count and required_existing_chunk_size with required_existing_sha256.");
+        if (config.Hardware.BenchmarkRocmDeviceUuid is string uuid &&
+            (!OperatingSystem.IsLinux() || config.Hardware.BenchmarkGpuIndex is not >= 0 ||
+             uuid.Length != 20 || !uuid.StartsWith("GPU-", StringComparison.Ordinal) || !uuid[4..].All(Uri.IsHexDigit)))
+            throw new InvalidOperationException("hardware.benchmark_rocm_device_uuid requires a Linux ROCm GPU UUID and an explicit benchmark_gpu_index.");
         if (config.Hardware.RequireLazyComponentPlacement &&
             (!string.Equals(config.Hardware.BenchmarkLazyMode, "on", StringComparison.OrdinalIgnoreCase) ||
              config.Source.FreezeTensorNames is not { Count: > 0 }))
