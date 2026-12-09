@@ -25,22 +25,26 @@ internal static class StandaloneFinalistReconciliation
         while (pending.TryDequeue(out var candidate))
         {
             ct.ThrowIfCancellationRequested();
+            if (!MeasuredFrontierArchive.HasValidMetrics(candidate))
+                throw new InvalidDataException($"Invalid provisional measurement for '{candidate.DisplayName}'.");
             var ordinary = await measure(candidate, ct);
+            ValidateOrdinary(ordinary, candidate.DisplayName);
             var samples = new List<BenchmarkResult> { ordinary };
-            double ordinaryKld = ordinary.Perplexity["general"].Kld
-                ?? throw new InvalidDataException($"Missing standalone KLD for '{candidate.DisplayName}'.");
+            double ordinaryKld = ordinary.Perplexity["general"].Kld!.Value;
             if (Math.Abs(ordinaryKld - candidate.Kld) > IsolationPruningConfig.FloatingPointEpsilon ||
                 initial.Any(other => other.CandidateIdentity != candidate.CandidateIdentity &&
                     Math.Abs(other.Kld - candidate.Kld) <= IsolationPruningConfig.FloatingPointEpsilon))
-                samples.Add(await measure(candidate, ct));
+            {
+                var repeat = await measure(candidate, ct);
+                ValidateOrdinary(repeat, candidate.DisplayName);
+                if (repeat.ModelSizeBytes != ordinary.ModelSizeBytes ||
+                    repeat.Evidence!.ModelSha256 != ordinary.Evidence!.ModelSha256)
+                    throw new InvalidDataException($"Standalone repeats changed artifact identity for '{candidate.DisplayName}'.");
+                samples.Add(repeat);
+            }
 
             var conservative = samples.OrderByDescending(sample => sample.Perplexity["general"].Kld).First();
             var general = conservative.Perplexity["general"];
-            if (!MeasuredFrontierArchive.HasValidMetrics(candidate) || conservative.Evidence == null ||
-                conservative.Evidence.SelectedGraph != null ||
-                !BenchmarkEvidenceService.HasValidMetrics(conservative, ["general"], requireKld: true))
-                throw new InvalidDataException($"Invalid standalone measurement for '{candidate.DisplayName}'.");
-
             measured.Add(new BenchmarkSnapshotRecord
             {
                 Config = candidate.Config, Quant = candidate.Quant, DisplayName = candidate.DisplayName,
@@ -90,4 +94,12 @@ internal static class StandaloneFinalistReconciliation
                 Final = final.Select(s => s.CandidateIdentity) }, ct);
         return final;
     }
+
+    private static void ValidateOrdinary(BenchmarkResult measurement, string candidate)
+    {
+        if (measurement.Evidence == null || measurement.Evidence.SelectedGraph != null ||
+            !BenchmarkEvidenceService.HasValidMetrics(measurement, ["general"], requireKld: true))
+            throw new InvalidDataException($"Invalid standalone measurement for '{candidate}'.");
+    }
+
 }

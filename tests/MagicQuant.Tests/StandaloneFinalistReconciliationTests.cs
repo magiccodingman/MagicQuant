@@ -7,6 +7,38 @@ namespace MagicQuant.Tests;
 
 public sealed class StandaloneFinalistReconciliationTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Invalid_or_mismatched_repeat_cannot_be_hidden_by_a_valid_higher_score(bool invalidMetric)
+    {
+        var quant = HybridQuant.CreatePureBaseline(BaselineQuants.Q8_0);
+        var candidate = new BenchmarkSnapshotRecord { Quant = quant, Config = (TensorConfig)quant, Kld = .01, Ppl = 3, SizeBytes = 20 };
+        string report = Path.Combine(Path.GetTempPath(), $"mq-finalists-{Guid.NewGuid():N}.json");
+        try
+        {
+            int calls = 0;
+            await Assert.ThrowsAsync<InvalidDataException>(() => StandaloneFinalistReconciliation.VerifyAsync(
+                new PredictionGuidedSelectionResult { Survivors = [candidate] }, (_, _) =>
+                {
+                    bool repeat = ++calls == 2;
+                    return Task.FromResult(new BenchmarkResult
+                    {
+                        Evidence = new() { ModelSha256 = repeat && !invalidMetric ? "second" : "first" },
+                        ModelSizeBytes = 20,
+                        Perplexity = new() { ["general"] = new() { Ppl = 3,
+                            Kld = repeat ? invalidMetric ? double.NaN : .009 : .02 } },
+                    });
+                }, new FinalRealBenchmarkEliminationService(), report, default));
+            Assert.Equal(2, calls);
+            Assert.False(File.Exists(report));
+        }
+        finally
+        {
+            File.Delete(report);
+        }
+    }
+
     [Fact]
     public async Task Fresh_measurements_can_replace_provisional_survivor_with_verified_near_tie()
     {

@@ -71,10 +71,12 @@ to a metadata value or tensor payload fail verification. The independent
 measurement keeps its actual rebuilt file digest. Ordinary reuse still uses
 the original artifact identity rules.
 
-The current verification does not yet recompute the final frontier from fresh
-scores or adjudicate decision-sensitive near ties. Selected score dispatch
-uses the ordinary production scheduler when explicitly configured with an exact
-paired qualification receipt. Unqualified candidates still use the ordinary
+Release reconciliation rebuilds the frontier from independently measured
+finalists and rechecks decision-sensitive challengers. Every repetition
+must be valid and identify the same standalone artifact before the more
+conservative ordinary score can govern release selection. Selected score
+dispatch uses the ordinary production scheduler when explicitly configured
+with an exact paired qualification receipt. Unqualified candidates still use the ordinary
 pipeline. A selected candidate that fails admission or measurement is rebuilt
 and benchmarked conventionally.
 
