@@ -68,6 +68,15 @@ missing supported pack and match its payload hash before accepting it.
 See [tensor graph commands](commands.md) for the backup and recovery
 interfaces.
 
+On POSIX, inspect a disposable generated-pack root with
+`python3 scripts/research/audit-tensor-inventory-retention.py INVENTORY --duplicate-root ROOT`.
+With writers to those pack roots stopped for maintenance, add
+`--coalesce-generated-packs` to consolidate matching generated packs into
+one physical copy. Both registered paths remain available. The command
+requires exact bytes and compatible filesystem, ownership, mode and
+modification time. Unique packs and downloaded donors are retained.
+Keep the returned cleanup receipt with the backup and run records.
+
 ## Reproducibility
 
 Retain the exact command, selected YAML, program commit, llama.cpp revision, model source revision/hash, external repository revision pins, imatrix identity/source, hardware plan, and emitted manifests/benchmark reports for a release. Custom repository `revision` can pin a branch, tag, or commit; a commit avoids moving references. Reusing output does not replace recording these inputs.

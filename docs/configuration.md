@@ -310,10 +310,10 @@ trusted payload digest.
 `source.prefer_verified_tensor_graph: true` permits qualified graph
 reconstruction for eligible recipes. Set `source.selected_graph_qualification_path`
 to a JSON file containing a paired ordinary/selected receipt or an array of
-such receipts. Recipes and proven native invocations must be unique within a
-file. The
-candidate recipe, reference, corpus, coordinates, runtime libraries, settings
-and physical route must match. A built-in baseline can learn its tensor
+such receipts. One recipe may have several qualified evaluation routes with
+the same construction proof. Each route and native invocation must resolve
+unambiguously. The candidate recipe, reference, corpus, coordinates, runtime
+libraries, settings and physical route must match. A built-in baseline can learn its tensor
 map from a selected run when an exact native-construction receipt matches
 and selected scoring succeeds. Forced relearning uses the ordinary
 artifact path. A receipt without independently proven standalone
