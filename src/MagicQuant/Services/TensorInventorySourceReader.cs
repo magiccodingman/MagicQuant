@@ -80,6 +80,28 @@ internal static class TensorInventorySourceReader
         }
     }
 
+    internal static async Task<string> HashPrefixAsync(string path, long length, CancellationToken ct)
+    {
+        await using var source = File.OpenRead(path);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(1024 * 1024);
+        try
+        {
+            while (length > 0)
+            {
+                int count = (int)Math.Min(length, buffer.Length);
+                await source.ReadExactlyAsync(buffer.AsMemory(0, count), ct);
+                hash.AppendData(buffer, 0, count);
+                length -= count;
+            }
+            return Convert.ToHexStringLower(hash.GetHashAndReset());
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
     private static string ReadHash(IncrementalHash hash) =>
         Convert.ToHexStringLower(hash.GetHashAndReset());
 }

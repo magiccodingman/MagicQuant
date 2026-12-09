@@ -241,6 +241,32 @@ public sealed class TensorInventoryStoreTests
         Assert.Equal(new byte[] { 5, 6 }, copied.ToArray());
     }
 
+    [Fact]
+    public async Task Selected_descriptor_pins_executable_and_requires_exact_loader_override_receipts()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Source("original.gguf");
+        var donor = fixture.Source("donor.gguf", [7, 8]);
+        var store = new TensorInventoryStore(fixture.Database);
+        store.RegisterSource(source, "local");
+        store.RegisterSource(donor, "local");
+        var recipe = store.ComposeRecipe(source.Sha256,
+            new Dictionary<string, string> { ["tensor"] = donor.Sha256 }, new HashSet<string>());
+        var load = await SelectedTensorGraphLoad.PrepareAsync(store, recipe.Sha256, default);
+        var cmd = new MagicQuant.Runtime.NativeCommand(source.Path, ["-m", source.Path, "--kl-divergence"]);
+        var selection = Path.Combine(Path.GetDirectoryName(source.Path)!, "selected.tsv");
+        Assert.Throws<InvalidDataException>(() => load.VerifySuccessfulLoaderLog("no overrides"));
+        load.VerifySuccessfulLoaderLog($"I llama_model_loader: tensor 'tensor' overridden by {donor.Path}");
+        await Assert.ThrowsAsync<InvalidDataException>(() => load.BindAsync(cmd, new string('0', 64), selection,
+            new Dictionary<string, string>(), default));
+        var bound = await load.BindAsync(cmd, source.Sha256, selection,
+            new Dictionary<string, string> { ["MQ_EVAL_REBUILD_CONTEXT"] = "1" }, default);
+        Assert.DoesNotContain("MQ_EVAL_REBUILD_CONTEXT", bound.Environment.Keys);
+        Assert.Equal("selected", bound.Environment["MQ_GRAFT_PREFETCH"]);
+        Assert.Equal(["-m", source.Path, "--kl-divergence", "--shard", donor.Path], bound.ArgumentList);
+        Assert.Equal($"tensor\t0{Environment.NewLine}", await File.ReadAllTextAsync(selection));
+    }
+
     private static TensorEncodingContract Request(IndexedTensorSource source) =>
         new(source.Sha256, "local", "tensor", source.Tensors[0].Sha256, "BF16",
             new string('1', 64), new string('2', 64), null, []);

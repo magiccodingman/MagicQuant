@@ -1,6 +1,3 @@
-using System.Buffers;
-using System.Security.Cryptography;
-
 namespace MagicQuant.Services;
 
 internal sealed record PinnedGgufDirectory(HuggingFacePinnedObject Source, long BytesFetched,
@@ -44,7 +41,7 @@ internal sealed class HuggingFaceGgufDirectoryReader(HuggingFacePinnedRangeReade
                         fingerprintProtectedPayloads: false);
                     long directoryLength = ValidateDirectory(metadata, source.Length, fetched);
                     if (directoryLength > 0)
-                        return new(source, fetched, await HashPrefixAsync(sparse, directoryLength, ct), metadata);
+                        return new(source, fetched, await TensorInventorySourceReader.HashPrefixAsync(sparse, directoryLength, ct), metadata);
                 }
                 if (prefix == cap)
                     throw new InvalidDataException("No complete GGUF directory was found within the selective import prefix.");
@@ -84,25 +81,4 @@ internal sealed class HuggingFaceGgufDirectoryReader(HuggingFacePinnedRangeReade
         return ranges[0].Offset;
     }
 
-    private static async Task<string> HashPrefixAsync(string path, long length, CancellationToken ct)
-    {
-        await using var source = File.OpenRead(path);
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(1024 * 1024);
-        try
-        {
-            while (length > 0)
-            {
-                int count = (int)Math.Min(length, buffer.Length);
-                await source.ReadExactlyAsync(buffer.AsMemory(0, count), ct);
-                hash.AppendData(buffer, 0, count);
-                length -= count;
-            }
-            return Convert.ToHexStringLower(hash.GetHashAndReset());
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
-        }
-    }
 }
