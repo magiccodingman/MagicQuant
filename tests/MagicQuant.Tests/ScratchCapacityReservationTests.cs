@@ -44,6 +44,34 @@ public sealed class ScratchCapacityReservationTests
     }
 
     [Fact]
+    public async Task BlocksFromAnInProgressWriteAreNotChargedTwice()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        string path = Path.GetTempFileName();
+        try
+        {
+            const int reserve = 64 * 1024;
+            using (var stream = File.OpenWrite(path))
+            {
+                await stream.WriteAsync(new byte[reserve]);
+                stream.Flush(flushToDisk: true);
+            }
+            var ledger = new ScratchCapacityReservations(Guid.NewGuid().ToString("N"));
+            Assert.True(ledger.TryReserve(reserve, 2 * reserve, "volume", () => reserve, out var first));
+            using var firstLease = first!;
+            firstLease.TrackArtifact(path);
+            Assert.True(LinuxEvidenceFileStamp.AllocatedBytes(path) >= reserve);
+            Assert.True(ledger.TryReserve(reserve, 2 * reserve, "volume", () => reserve, out var second));
+            second!.Dispose();
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task ConcurrentAdmissionCannotOvercommitADevice()
     {
         var ledger = new ScratchCapacityReservations(Guid.NewGuid().ToString("N"));

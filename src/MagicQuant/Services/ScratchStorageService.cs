@@ -284,6 +284,7 @@ public sealed class ScratchStorageService
 
             string safeBase = ModelArtifactPathService.MakeSafeFileComponent(artifactBaseName);
             string ggufPath = Path.Combine(leaseDir, safeBase + extension);
+            byteReservation?.TrackArtifact(ggufPath);
             string logPath = _paths?.GetQuantizationLogPath(safeBase, leaseId) ?? Path.Combine(_quantLogDir, $"{safeBase}-{leaseId:N}.quantize.log");
 
             var marker = new

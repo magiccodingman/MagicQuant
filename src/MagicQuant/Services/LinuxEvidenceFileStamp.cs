@@ -31,6 +31,24 @@ internal static class LinuxEvidenceFileStamp
         }
     }
 
+    internal static long? AllocatedBytes(string path)
+    {
+        if (!OperatingSystem.IsLinux())
+            return null;
+        const uint statxBlocks = 0x400;
+        try
+        {
+            if (Statx(-100, path, 0, statxBlocks, out var file) != 0 ||
+                (file.Mask & statxBlocks) == 0 || file.Blocks > long.MaxValue / 512UL)
+                return null;
+            return (long)(file.Blocks * 512);
+        }
+        catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException)
+        {
+            return null;
+        }
+    }
+
     private static string Format(Timestamp stamp)
     {
         var time = DateTimeOffset.FromUnixTimeSeconds(stamp.Seconds).ToLocalTime();
@@ -58,6 +76,7 @@ internal static class LinuxEvidenceFileStamp
         [FieldOffset(0)] public uint Mask;
         [FieldOffset(32)] public ulong Inode;
         [FieldOffset(40)] public ulong Size;
+        [FieldOffset(48)] public ulong Blocks;
         [FieldOffset(96)] public Timestamp Changed;
         [FieldOffset(112)] public Timestamp Modified;
         [FieldOffset(136)] public uint DeviceMajor;

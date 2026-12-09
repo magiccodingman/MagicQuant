@@ -53,18 +53,26 @@ internal sealed class ScratchCapacityReservations(string deviceKey)
     internal sealed class Reservation(ScratchCapacityReservations owner, long bytes, long budget, string volume)
         : IDisposable
     {
-        private long _outstanding = bytes;
-        internal long Outstanding => _outstanding;
+        private string? _artifactPath;
+        private bool _published;
+        internal long Outstanding => _published ? 0 : Bytes -
+            Math.Min(Bytes, _artifactPath == null ? 0 : LinuxEvidenceFileStamp.AllocatedBytes(_artifactPath) ?? 0);
         internal long Bytes { get; } = bytes;
         internal long Budget => budget;
         internal string Volume => volume;
+
+        internal void TrackArtifact(string path)
+        {
+            lock (owner._gate)
+                _artifactPath = path;
+        }
 
         // Once published, filesystem free space already includes the file.
         // The reserved cap remains charged until all readers finish and cleanup runs.
         internal void Published()
         {
             lock (owner._gate)
-                _outstanding = 0;
+                _published = true;
         }
 
         public void Dispose()
