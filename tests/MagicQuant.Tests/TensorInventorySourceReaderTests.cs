@@ -1,0 +1,61 @@
+using MagicQuant.Services;
+using System.Security.Cryptography;
+using Xunit;
+
+namespace MagicQuant.Tests;
+
+public sealed class TensorInventorySourceReaderTests
+{
+    [Fact]
+    public async Task Indexes_payloads_in_file_order_without_copying_padding_into_payload_hashes()
+    {
+        byte[] bytes = [71, 71, 85, 70, 5, 6, 0, 8, 9, 0];
+        string path = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllBytesAsync(path, bytes);
+            IndexedTensorSource index = await TensorInventorySourceReader.ReadAsync(path, Directory());
+            Assert.Equal(Hash(bytes), index.Sha256);
+            Assert.Equal(Hash(bytes[..4]), index.DirectorySha256);
+            Assert.Collection(index.Tensors,
+                tensor => Assert.Equal(new IndexedTensor("first", "BF16", "1", 4, 2, Hash(bytes[4..6])), tensor),
+                tensor => Assert.Equal(new IndexedTensor("second", "BF16", "1", 7, 2, Hash(bytes[7..9])), tensor));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData(5, 2)]
+    [InlineData(9, 2)]
+    [InlineData(7, 0)]
+    public async Task Refuses_invalid_or_overlapping_extents(long offset, long length)
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllBytesAsync(path, new byte[10]);
+            var directory = Directory();
+            directory.TensorPayloadOffsets["second"] = offset;
+            directory.TensorPayloadBytes["second"] = length;
+            await Assert.ThrowsAsync<InvalidDataException>(() => TensorInventorySourceReader.ReadAsync(path, directory));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static GgufTensorReadResult Directory() => new()
+    {
+        TensorNames = ["second", "first"],
+        TensorTypes = new() { ["first"] = "BF16", ["second"] = "BF16" },
+        TensorShapes = new() { ["first"] = "1", ["second"] = "1" },
+        TensorPayloadOffsets = new() { ["first"] = 4, ["second"] = 7 },
+        TensorPayloadBytes = new() { ["first"] = 2, ["second"] = 2 },
+    };
+
+    private static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+}
