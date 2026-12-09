@@ -4,7 +4,7 @@ namespace MagicQuant.Services;
 
 /// <summary>An exact paired route allowed to score an effective recipe without a standalone candidate file.</summary>
 internal sealed record SelectedGraphQualification(int SchemaVersion, TensorGraphEvaluationContract Selected,
-    TensorGraphEvaluationContract Ordinary)
+    TensorGraphEvaluationContract Ordinary, QualifiedGraphConstruction? Construction = null)
 {
     public static async Task<SelectedGraphQualification> ReadAsync(string path, CancellationToken ct)
     {
@@ -30,5 +30,26 @@ internal sealed record SelectedGraphQualification(int SchemaVersion, TensorGraph
         if (ordinary.Count < 2 || selected.Count < 2 ||
             ordinary.Concat(selected).Select(observation => observation.Trace.TraceSha256).Distinct().Count() != 1)
             throw new InvalidDataException("Selected graph qualification needs repeatable, matching ordinary and selected traces.");
+    }
+}
+
+
+internal sealed record QualifiedGraphConstruction(string NativeSourceSha256, string NativeInvocationSha256)
+{
+    public static async Task<QualifiedGraphConstruction> IdentifyAsync(string nativeSourceSha256, string policy,
+        IReadOnlyList<string> arguments, int threads, CancellationToken ct)
+    {
+        var canonical = arguments.ToArray();
+        for (int i = 0; i + 1 < canonical.Length; i++)
+            if (canonical[i] == "--imatrix")
+            {
+                canonical[i + 1] = await BenchmarkEvidenceService.HashFileAsync(canonical[i + 1], ct);
+                i++;
+            }
+        string runtime = await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct);
+        return new(nativeSourceSha256, BenchmarkEvidenceService.HashJson(new
+        {
+            Version = 1, Policy = policy, Arguments = canonical, Threads = threads, Toolchain = runtime,
+        }));
     }
 }

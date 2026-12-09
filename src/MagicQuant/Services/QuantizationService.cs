@@ -707,6 +707,13 @@ public class QuantizationService
                         Path.Combine(modelBenchDir, SourcePreservationResourceReceipt.FileName), resourceReceipt, ct);
                 }
 
+                if (quantizationReport?.ConstructionIdentity is { } verifiedConstruction &&
+                    benchmarkResult.Evidence?.ModelSha256 is { Length: 64 } measuredArtifact)
+                {
+                    await BenchmarkEvidenceService.AtomicWriteAsync(lease.PrimaryLogPath + ".native-invocation.json",
+                        new { Construction = verifiedConstruction, StandaloneArtifactSha256 = measuredArtifact }, ct);
+                }
+
                 if (quantizationReport?.StandaloneIdentity is { } graphIdentity)
                 {
                     if (benchmarkResult.Evidence?.ModelSha256 != graphIdentity.ArtifactSha256)
@@ -2165,6 +2172,31 @@ public class QuantizationService
         string quantizeLogPath = string.IsNullOrWhiteSpace(logPath) ? outputFile + ".quantize.log" : logPath;
         Directory.CreateDirectory(Path.GetDirectoryName(quantizeLogPath)!);
 
+        if (deferQualifiedSelectedBuild && _tensorGraphBuilder != null && !Config.HasSourcePreservation &&
+            Config.Current.Source.SelectedGraphQualificationPath is string qualificationPath &&
+            !IsLearnableBaselineRun(quant) && !quant.BaseQuant.IsExternalRepositoryBaseline &&
+            temporaryCarrierOverrides == null && qualifiedTensors == null &&
+            string.Equals(Path.GetFullPath(inputFile), _tensorGraphSourcePath, StringComparison.Ordinal))
+        {
+            try
+            {
+                var qualification = await SelectedGraphQualification.ReadAsync(qualificationPath, ct);
+                var recipe = await _tensorGraphBuilder.TryResolveQualifiedAsync(qualification, bin, policy,
+                    args.GetRange(0, nativeOptionCount), inputTensorMetadata.TensorTypes,
+                    inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal),
+                    _quantThreadsPerProcess, ct);
+                if (recipe != null)
+                {
+                    var selected = await _tensorGraphBuilder.PrepareSelectedAsync(recipe, metadataDir, ct);
+                    return new QuantizationExecutionReport { SelectedGraph = selected, LogPath = quantizeLogPath };
+                }
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or JsonException)
+            {
+                AnsiConsole.WriteLine($"Qualified graph construction was unavailable ({ex.GetType().Name}). Using ordinary construction.");
+            }
+        }
+
         if (allowVerifiedTensorGraph && _tensorGraphBuilder != null && string.Equals(Path.GetFullPath(inputFile), _tensorGraphSourcePath,
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
             !IsLearnableBaselineRun(quant) && inputTensorMetadata.Architecture == "lfm3" &&
@@ -2228,6 +2260,11 @@ public class QuantizationService
             }
         }
 
+        QualifiedGraphConstruction? construction = null;
+        if (_tensorGraphBuilder != null && string.Equals(Path.GetFullPath(inputFile), _tensorGraphSourcePath, StringComparison.Ordinal))
+            construction = await _tensorGraphBuilder.IdentifyConstructionAsync(policy, args.GetRange(0, nativeOptionCount),
+                _quantThreadsPerProcess, ct);
+
         var psi = new MagicQuant.Runtime.NativeCommand(bin, args).CreateStartInfo();
 
         AnsiConsole.MarkupLine(
@@ -2261,13 +2298,18 @@ public class QuantizationService
                 AnsiConsole.WriteLine($"The native type plan differed for {differences.Length:N0} tensors. The conventional result remains authoritative.");
         }
 
+        if (construction != null && construction != await _tensorGraphBuilder!.IdentifyConstructionAsync(
+                policy, args.GetRange(0, nativeOptionCount), _quantThreadsPerProcess, ct))
+            throw new InvalidDataException("Native quantizer or calibration changed during candidate construction.");
+
         AnsiConsole.MarkupLine($"[green]Quantized model ready:[/] {Markup.Escape(outputFile)}");
 
         return new QuantizationExecutionReport
         {
             LogPath = quantizeLogPath,
             ResolvedOverrides = concreteOverrides,
-            SourcePreservationFootprint = sourcePreservationFootprint
+            SourcePreservationFootprint = sourcePreservationFootprint,
+            ConstructionIdentity = construction,
         };
     }
 
@@ -3767,6 +3809,7 @@ public class QuantizationService
         public List<ConcreteTensorOverride> ResolvedOverrides { get; set; } = new();
         public ModelResourceFootprint? SourcePreservationFootprint { get; set; }
         public StandaloneTensorIdentity? StandaloneIdentity { get; set; }
+        public QualifiedGraphConstruction? ConstructionIdentity { get; set; }
         public (SelectedTensorGraphLoad Load, TensorRecipeLayout Layout)? SelectedGraph { get; set; }
     }
 

@@ -24,6 +24,39 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         return (load, layout);
     }
 
+    internal Task<QualifiedGraphConstruction> IdentifyConstructionAsync(string policy,
+        IReadOnlyList<string> options, int threads, CancellationToken ct) =>
+        QualifiedGraphConstruction.IdentifyAsync(source.Sha256, policy, options, threads, ct);
+
+    public async Task<TensorRecipe?> TryResolveQualifiedAsync(SelectedGraphQualification qualification,
+        string executable, string policy, IReadOnlyList<string> options, IReadOnlyDictionary<string, string> sourceTypes,
+        IReadOnlySet<string> protectedNames, int threads, CancellationToken ct)
+    {
+        if (qualification.Construction == null)
+            return null;
+        var construction = await IdentifyConstructionAsync(policy, options, threads, ct);
+        if (construction != qualification.Construction)
+            return null;
+
+        var recipe = store.ReadRecipe(qualification.Selected.RecipeSha256);
+        if (recipe == null || recipe.PrimarySourceSha256 != source.Sha256)
+            return null;
+        var effective = recipe.Entries.ToDictionary(entry => entry.TensorName, StringComparer.Ordinal);
+        var authoritative = source.Tensors.ToDictionary(tensor => tensor.Name, StringComparer.Ordinal);
+        if (protectedNames.Any(name => !effective.TryGetValue(name, out var entry) ||
+            !authoritative.TryGetValue(name, out var original) ||
+            entry.Type != original.Type || entry.Shape != original.Shape ||
+            entry.Length != original.Length || entry.PayloadSha256 != original.Sha256))
+            throw new InvalidDataException("The qualified graph changes an immutable source payload.");
+
+        var planned = await NativeTensorPolicyPlanner.ResolveAsync(executable, source.Path, policy, options, sourceTypes, ct);
+        if (NativeTensorPolicyPlanner.FindDifferences(planned,
+                effective.ToDictionary(pair => pair.Key, pair => pair.Value.Type, StringComparer.Ordinal)).Length != 0 ||
+            effective.Any(pair => !authoritative.TryGetValue(pair.Key, out var tensor) || tensor.Shape != pair.Value.Shape))
+            return null;
+        return recipe;
+    }
+
     public async Task<TensorRecipe?> TryResolveAsync(string architecture,
         IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames, int threads,
         CancellationToken ct)

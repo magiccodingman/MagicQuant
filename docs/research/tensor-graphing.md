@@ -147,3 +147,11 @@ The temporary 1,552,385,088-byte standalone control was removed after
 verification. The pack, reference, both route identities, all four scores
 and the paired qualification receipt were kept. The comparison qualifies
 this recipe in the recorded settings.
+
+A multi-tensor selected admission can additionally bind the complete native
+quantizer invocation to a verified recipe. That construction receipt includes
+the authoritative source, quantizer and libraries, native policy, exact
+override options, thread count, and applied imatrix digest. A fresh native
+type plan must still agree with every tensor in the proposed recipe. Ordinary
+graph-enabled candidates write the invocation and measured standalone digest
+for later qualification.

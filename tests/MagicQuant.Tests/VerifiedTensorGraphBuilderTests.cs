@@ -6,6 +6,36 @@ namespace MagicQuant.Tests;
 public sealed class VerifiedTensorGraphBuilderTests
 {
     [Fact]
+    public async Task Construction_identity_pins_matrix_bytes_and_quantizer_options()
+    {
+        string root = Directory.CreateTempSubdirectory("mq-graph-invocation-").FullName;
+        string? oldBin = MQ.DB.Cache.LlamaBin;
+        try
+        {
+            MQ.DB.Cache.LlamaBin = root;
+            await File.WriteAllTextAsync(Path.Combine(root, OperatingSystem.IsWindows() ? "llama-quantize.exe" : "llama-quantize"), "encoder");
+            string matrix = Path.Combine(root, "matrix.dat");
+            string renamed = Path.Combine(root, "copy.dat");
+            await File.WriteAllTextAsync(matrix, "calibration");
+            File.Copy(matrix, renamed);
+            string source = new('a', 64);
+            var first = await QualifiedGraphConstruction.IdentifyAsync(source, "Q8_0", ["--imatrix", matrix, "--pure"], 4, default);
+            var same = await QualifiedGraphConstruction.IdentifyAsync(source, "Q8_0", ["--imatrix", renamed, "--pure"], 4, default);
+            Assert.Equal(first, same);
+            var withoutPure = await QualifiedGraphConstruction.IdentifyAsync(source, "Q8_0", ["--imatrix", matrix], 4, default);
+            Assert.NotEqual(first, withoutPure);
+            await File.WriteAllTextAsync(renamed, "different calibration");
+            var otherMatrix = await QualifiedGraphConstruction.IdentifyAsync(source, "Q8_0", ["--imatrix", renamed, "--pure"], 4, default);
+            Assert.NotEqual(first, otherMatrix);
+        }
+        finally
+        {
+            MQ.DB.Cache.LlamaBin = oldBin;
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Graph_route_is_limited_to_the_known_exact_scope()
     {
         const string name = "blk.0.ffn_down.weight";
