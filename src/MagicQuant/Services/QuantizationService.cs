@@ -578,7 +578,8 @@ public class QuantizationService
                     ((leaseKind == ScratchArtifactKind.ExternalBaselineNormalizedSample && baselineLearnedTruthExists) ||
                      (pureExternalBaseline && (baselineLearnedTruthExists || pinnedParity != null))));
             bool planGraphBeforeConstruction = graphEligibleLease &&
-                _tensorGraphBuilder != null && Config.Current.Source.SelectedGraphQualificationPath != null &&
+                _tensorGraphBuilder != null && (Config.Current.Source.SelectedGraphQualificationPath != null ||
+                    Config.Current.Source.CalibratedDenseGraph) &&
                 (!IsLearnableBaselineRun(quant) || !forceBaselineRelearn);
             await using var preparationLease = await _scratchStorage.AcquireAsync(
                 planGraphBeforeConstruction ? ScratchArtifactKind.MetadataRead : leaseKind, modelName, ct: ct,
@@ -718,9 +719,8 @@ public class QuantizationService
 
                 if (planGraphBeforeConstruction)
                 {
-                    graphFallbackReason = quantizationReport?.SelectedGraph == null
-                        ? "no-attested-construction"
-                        : "selected-evaluation-declined";
+                    graphFallbackReason = quantizationReport?.SelectedGraph != null ? "selected-evaluation-declined" :
+                        quantizationReport?.PreparedCalibratedRecipe != null ? "ordinary-graph-scoring" : "graph-construction-unavailable";
                     await preparationLease.DisposeAsync();
                     lease = await _scratchStorage.AcquireAsync(leaseKind, modelName, ct: ct,
                         reservationBytes: reservationBytes);
@@ -2389,6 +2389,39 @@ public class QuantizationService
             }
         }
 
+        if (selectedGraphOnly && Config.Current.Source.CalibratedDenseGraph && imatrixPath != null &&
+            _tensorGraphBuilder != null && qualifiedTensors == null && inputTensorMetadata.Architecture == "lfm3" &&
+            string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal))
+        {
+            try
+            {
+                var nativeOptions = args.GetRange(0, nativeOptionCount);
+                var types = await NativeTensorPolicyPlanner.ResolveAsync(bin, inputFile, policy, nativeOptions,
+                    inputTensorMetadata.TensorTypes, ct);
+                var recipe = await _tensorGraphBuilder.TryComposeCalibratedAsync(inputTensorMetadata.Architecture,
+                    types, inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal), bin, imatrixPath,
+                    _quantThreadsPerProcess, metadataDir, ct, _cpuQuantLock);
+                if (recipe != null)
+                {
+                    var invocation = await QualifiedGraphConstruction.DescribeAsync(policy, nativeOptions,
+                        _quantThreadsPerProcess, ct);
+                    return new QuantizationExecutionReport
+                    {
+                        LogPath = quantizeLogPath,
+                        ResolvedOverrides = concreteOverrides,
+                        PreparedCalibratedRecipe = recipe,
+                        PreparedSourceMetadata = inputTensorMetadata,
+                        NativeInvocation = invocation,
+                        ConstructionIdentity = invocation.BindSource(recipe.PrimarySourceSha256),
+                    };
+                }
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or JsonException)
+            {
+                AnsiConsole.WriteLine($"Calibrated graph construction unavailable ({ex.GetType().Name}). Using native quantization.");
+            }
+        }
+
         if (allowVerifiedTensorGraph && _tensorGraphBuilder != null && string.Equals(inventoryInputPath, _tensorGraphSourcePath,
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
             !IsLearnableBaselineRun(quant) && inputTensorMetadata.Architecture == "lfm3" &&
@@ -4022,15 +4055,19 @@ public class QuantizationService
     private async Task<QuantizationExecutionReport?> TryReconstructQualifiedFallbackAsync(
         QuantizationExecutionReport? prepared, ScratchArtifactLease lease, CancellationToken ct)
     {
-        if (_tensorInventory == null || prepared?.SelectedGraph is not { } graph ||
-            prepared.SelectedConstructionProof?.StandaloneArtifactSha256 is not { } expected)
+        if (_tensorInventory == null || prepared == null)
+            return null;
+        string? expected = prepared.SelectedConstructionProof?.StandaloneArtifactSha256;
+        string? recipeSha = prepared.PreparedCalibratedRecipe?.Sha256 ??
+            (expected != null ? prepared.SelectedGraph?.Load.RecipeSha256 : null);
+        if (recipeSha == null)
             return null;
 
         IndexedTensorSource artifact;
         try
         {
             artifact = await new TensorRecipeExporter(_python, _tensorInventory)
-                .ExportAsync(graph.Load.RecipeSha256, lease.GgufPath, lease.LeaseDirectory, ct,
+                .ExportAsync(recipeSha, lease.GgufPath, lease.LeaseDirectory, ct,
                     scratchWriterHeld: true, expectedArtifactSha256: expected);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
@@ -4041,15 +4078,21 @@ public class QuantizationService
 
         var metadata = await _ggufMetadataReader.ReadAsync(lease.GgufPath, lease.LeaseDirectory, ct,
             fingerprintProtectedPayloads: false, fingerprintMetadata: true);
+        var footprint = prepared.PreparedSourceMetadata is { } sourceMetadata
+            ? await VerifyProtectedOutputAsync(sourceMetadata, lease.GgufPath, lease.LeaseDirectory, lease.PrimaryLogPath, ct)
+            : prepared.SourcePreservationFootprint;
         var identity = StandaloneTensorIdentity.Create(artifact, metadata);
         await BenchmarkEvidenceService.AtomicWriteAsync(lease.PrimaryLogPath + ".tensor-graph.json",
-            new { Recipe = graph.Load.RecipeSha256, Artifact = artifact.Sha256, Route = "qualified-ordinary" }, ct);
-        AnsiConsole.WriteLine("Reconstructed the exact qualified standalone for ordinary scoring.");
+            new { Recipe = recipeSha, Artifact = artifact.Sha256, Route = expected != null ? "qualified-ordinary" : "calibrated-ordinary" }, ct);
+        AnsiConsole.WriteLine("Assembled an exact tensor recipe as a standalone for ordinary scoring.");
         return new QuantizationExecutionReport
         {
             LogPath = lease.PrimaryLogPath,
-            SourcePreservationFootprint = prepared.SourcePreservationFootprint,
+            ResolvedOverrides = prepared.ResolvedOverrides,
+            SourcePreservationFootprint = footprint,
             StandaloneIdentity = identity,
+            ConstructionIdentity = prepared.ConstructionIdentity,
+            NativeInvocation = prepared.NativeInvocation,
         };
     }
 
@@ -4063,6 +4106,8 @@ public class QuantizationService
         public NativeConstructionInvocation? NativeInvocation { get; set; }
         public (SelectedTensorGraphLoad Load, TensorRecipeLayout Layout)? SelectedGraph { get; set; }
         public TensorRecipe? SelectedBaselineRecipe { get; set; }
+        public TensorRecipe? PreparedCalibratedRecipe { get; set; }
+        public GgufTensorReadResult? PreparedSourceMetadata { get; set; }
         public QualifiedGraphConstruction? SelectedConstructionProof { get; set; }
         public string? RetainedProbePath { get; set; }
     }
