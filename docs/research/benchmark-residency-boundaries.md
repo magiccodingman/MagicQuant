@@ -123,3 +123,33 @@ admission. The existing unbudgeted route retains its earlier advice
 point. This policy concerns advisory file readahead; it does not
 establish resident or pinned bytes and does not evict process-external
 cache. Its physical throughput impact remains to be measured.
+
+### Same-device evaluator concurrency control
+
+The bounded LFM3 Q8_0 panel ran two independent native processes for
+the same candidate and reference. Each request scored 2,046 positions.
+The panel alternated serial-first and concurrent-first, two pairs
+per placement. It used the retained imatrix-derived artifact, corpus
+and reference, GPU 1, a 2,048-token context, batch 512, ubatch 256,
+four CPU threads per evaluator and disabled graph reuse. It wrote no
+new GGUF. All observed records matched the independently retained
+untraced positional record within each placement.
+
+| GPU placement | Evaluators at once | Mean wall time for two requests, s | Peak sampled device bytes |
+| --- | ---: | ---: | ---: |
+| 8/25 | 1 | 15.43 | 1,482,629,120 |
+| 8/25 | 2 | 8.52 | 2,905,268,224 |
+| 25/25 | 1 | 16.53 | 2,533,294,080 |
+| 25/25 | 2 | 8.62 | 5,006,622,720 |
+
+The observed aggregate throughput multipliers were 1.81 and 1.92
+at partial and full offload respectively. Peak device allocations
+almost doubled. This establishes a benefit for a warm, same-map,
+short LFM3 workload with ample resource headroom. It does not
+establish fit or benefit for distinct maps, near-capacity Qwen4,
+or production queue behavior. The run guard bounded per-process
+wall time, sampled device use and system available RAM, and kept
+the existing exclusive workstation leases. An initial harness
+attempt failed when the native log included non-UTF-8 bytes. Its
+positional output still matched the control. The completed panel
+checks the binary log for its ASCII placement markers.
