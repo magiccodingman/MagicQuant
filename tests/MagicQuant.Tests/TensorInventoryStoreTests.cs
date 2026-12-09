@@ -568,6 +568,48 @@ public sealed class TensorInventoryStoreTests
     }
 
     [Fact]
+    public void Selected_execution_class_admits_a_new_composition_and_rejects_unwitnessed_extents()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Source("source.gguf", [1, 2], secondPayload: [3, 4]);
+        var donor = fixture.Source("donor.gguf", [5, 6], secondPayload: [7, 8]);
+        var untested = fixture.Source("untested.gguf", [9, 10], secondPayload: [11, 12]);
+        var store = new TensorInventoryStore(fixture.Database);
+        foreach (var item in new[] { source, donor, untested })
+            store.RegisterSource(item, "local");
+        TensorRecipe Compose(params (string Name, IndexedTensorSource Source)[] replacements) =>
+            store.ComposeRecipe(source.Sha256, replacements.ToDictionary(x => x.Name, x => x.Source.Sha256), new HashSet<string>());
+
+        var first = Compose(("tensor", donor));
+        var second = Compose(("second", donor));
+        var combined = Compose(("tensor", donor), ("second", donor));
+        var unknown = Compose(("tensor", untested), ("second", donor));
+        string sha = new('a', 64);
+        var route = new TensorGraphEvaluationContract(combined.Sha256, TensorGraphEvaluationRoute.FreshSelected,
+            sha, sha, sha, sha, sha, "GPU:fixture", 18, sha);
+        SelectedGraphQualification RecordPair(TensorRecipe recipe)
+        {
+            var selected = route with { RecipeSha256 = recipe.Sha256 };
+            var ordinary = selected with { Route = TensorGraphEvaluationRoute.FreshOrdinary };
+            var construction = new QualifiedGraphConstruction(source.Sha256, recipe.Sha256, donor.Sha256, sha);
+            foreach (var contract in new[] { selected, ordinary })
+                for (int i = 0; i < 2; i++)
+                    store.RecordEvaluation(contract, new TensorGraphObservation(Guid.NewGuid(), new(sha, sha, 1022, .001),
+                        11, 18, sha, DateTimeOffset.UtcNow, false,
+                        contract.Route == TensorGraphEvaluationRoute.FreshOrdinary ? donor.Sha256 : null));
+            return new SelectedGraphQualification(1, selected, ordinary, construction);
+        }
+
+        var firstPair = RecordPair(first);
+        var qualification = SelectedGraphExecutionClass.Qualify(store, [firstPair, RecordPair(second)]);
+        Assert.True(qualification.Admits(combined, route));
+        Assert.False(qualification.Admits(unknown, route with { RecipeSha256 = unknown.Sha256 }));
+        Assert.False(qualification.Admits(combined, route with { ActualOffloadLayers = 17 }));
+        Assert.False(qualification.Admits(combined, route with { ReferenceSha256 = new string('b', 64) }));
+        Assert.Throws<InvalidDataException>(() => SelectedGraphExecutionClass.Qualify(store, [firstPair, firstPair]));
+    }
+
+    [Fact]
     public void Evaluation_identity_separates_routes_coordinates_runtime_and_repeats()
     {
         using var fixture = new Fixture();
@@ -605,13 +647,17 @@ public sealed class TensorInventoryStoreTests
         private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("mq-tensor-db-");
         public string Database => Path.Combine(_directory.FullName, "inventory.db");
 
-        public IndexedTensorSource Source(string filename, byte[]? payload = null, byte headerMarker = 71)
+        public IndexedTensorSource Source(string filename, byte[]? payload = null, byte headerMarker = 71,
+            byte[]? secondPayload = null)
         {
             string path = Path.Combine(_directory.FullName, filename);
-            byte[] data = [headerMarker, 71, 85, 70, .. payload ?? [5, 6]];
+            byte[] firstPayload = payload ?? [5, 6];
+            byte[] data = [headerMarker, 71, 85, 70, .. firstPayload, .. secondPayload ?? []];
             File.WriteAllBytes(path, data);
-            return new(path, data.Length, File.GetLastWriteTimeUtc(path), Hash(data), Hash(data[..4]),
-                [new("tensor", "BF16", "1", 4, 2, Hash(data[4..]))]);
+            var tensors = new List<IndexedTensor> { new("tensor", "BF16", "1", 4, 2, Hash(firstPayload)) };
+            if (secondPayload != null)
+                tensors.Add(new("second", "BF16", "1", 6, 2, Hash(secondPayload)));
+            return new(path, data.Length, File.GetLastWriteTimeUtc(path), Hash(data[..]), Hash(data[..4]), tensors);
         }
 
         private static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
