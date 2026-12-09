@@ -146,6 +146,11 @@ The command saves a consistent snapshot of committed SQLite state and checks
 database integrity before making the snapshot available. The destination must
 be new. The source schema stays at its existing version. This backs up the
 index. Keep the GGUFs and tensor packs referenced by that index for recovery.
+When moving a campaign with selected scoring, retain its benchmark receipts
+and the inventory's `selected-evaluations/` directory as well. The verifier
+checks the sealed native logs before accepting saved scores. A database
+snapshot by itself is sufficient to carry the index, but can leave selected
+scores unavailable for discovery and frontier reconstruction.
 
 For a selected-graph qualification rehearsal, `pipeline --ensure-qualified-tensor-config KEY`
 ensures one previously measured hybrid from the current model, profile, and
