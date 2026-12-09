@@ -900,3 +900,24 @@ selected positional traces matched exactly. This validates one unseen
 composition of witnessed payloads on the measured route. It leaves
 unobserved extents, changed settings and other architectures outside the
 qualified execution class.
+
+### Ordinary production follow-up
+
+See the [four-arm acceptance record](pipeline-performance-acceptance.md#mq-020c-matched-graph-first-discovery)
+for adoption counts, lifecycle and cache effects. The follow-up ordinary
+CLI rehearsal at `0050d12` sampled one witness and one novel composition.
+Both matched independent ordinary scores at reported precision. Their
+General KLD values were 0.061757 and 0.002267, respectively. The pipeline
+reused verified native header geometry on 17 candidate preparations. It
+kept all three independent finalist builds and wrote the two local
+release artifacts using graph construction. The external survivor remained
+linkable, and the independent finalist report survived export.
+
+An initial whole-file checksum gate rejected both graph exports. Direct
+inspection found identical typed metadata, lengths and all 287 named
+tensor payloads in each matched export. Tensor directory order and
+offsets differ. The archive retains each separate artifact digest, the
+failed whole-file comparison and the structural evidence. Both
+reconstruction identities remain distinguishable. The current-build
+frontier, survivor set and all 18 distinct reported General comparisons
+matched the conventional control.
