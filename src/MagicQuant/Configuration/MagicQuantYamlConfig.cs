@@ -36,6 +36,7 @@ public sealed class MagicQuantYamlConfig
 
 public sealed class RuntimeDiscoveryConfig
 {
+    public bool ForceFreshCandidateScores { get; set; }
     public int? AnchorBitRange { get; set; }
     public string? AnchorBaseline { get; set; }
     public int? CandidateMaxBitRange { get; set; }

@@ -57,6 +57,8 @@ discovery:
   candidate_max_bit_range:
   exclude_exact_source_component: false
   maximum_physical_quantizations:
+  # Bypass persisted candidate score reuse without changing reference or tensor pack identities.
+  force_fresh_candidate_scores: false
 
 source:
   # Optional prepared GGUF used for construction and evaluation.

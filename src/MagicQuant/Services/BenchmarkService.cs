@@ -1352,6 +1352,9 @@ public class BenchmarkService
         IReadOnlyCollection<string>? domainsOverride = null,
         bool allowIndependentGpuTopology = true)
     {
+        if (Config.Current.Discovery.ForceFreshCandidateScores)
+            return false;
+
         var requestedDomains = ResolveRequestedDomains(quantConfig, domainsOverride);
         bool requireKld = BenchmarkEvidenceService.RequiresComparison(quantConfig, klLogitsDir, saveLogits: false);
 
@@ -1416,6 +1419,7 @@ public class BenchmarkService
         bool forceRebenchmark = false,
         IReadOnlyDictionary<string, string>? corpusOverrides = null)
     {
+        forceRebenchmark |= !saveLogits && Config.Current.Discovery.ForceFreshCandidateScores;
         Directory.CreateDirectory(benchDir);
 
         var requestedDomains = ResolveRequestedDomains(quantConfig, domainsOverride);
@@ -1779,7 +1783,9 @@ public class BenchmarkService
             await using var lease = await _resourceScheduler.AcquireAsync([slot], ct);
 
             string attemptDirectory = Path.Combine(attempts, contract.Identify().Sha256);
-            var cached = await SelectedTensorGraphBenchmark.FindReusableObservationAsync(store, contract, attemptDirectory, ct);
+            bool forceFresh = Config.Current.Discovery.ForceFreshCandidateScores;
+            var cached = forceFresh ? null :
+                await SelectedTensorGraphBenchmark.FindReusableObservationAsync(store, contract, attemptDirectory, ct);
             reused = cached != null;
             if (reused)
             {
@@ -1791,7 +1797,7 @@ public class BenchmarkService
                     return null;
             }
             observation = cached ?? await new SelectedTensorGraphBenchmark(new ProcessRunner()).MeasureAsync(
-                load, cmd, contract, attemptDirectory, environment, intentionalRepeat: false, ct);
+                load, cmd, contract, attemptDirectory, environment, intentionalRepeat: forceFresh, ct);
             string logPath = Path.Combine(attemptDirectory, observation.ObservationId.ToString("N") + ".log");
             metrics = SelectedTensorGraphBenchmark.ReadOrdinaryPrecisionMetrics(logPath, observation.Trace);
             if (Config.Current.Hardware.RequireLazyComponentPlacement)
