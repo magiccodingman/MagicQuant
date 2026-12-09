@@ -318,13 +318,15 @@ map from a selected run when an exact native-construction receipt matches
 and selected scoring succeeds. Forced relearning uses the ordinary
 artifact path. A receipt without independently proven standalone
 construction is insufficient for learning.
-On Linux, `source.calibrated_dense_graph: true` allows an exactly attested
-LFM3 recipe to regenerate missing dense variants from the in-place BF16
-source and the active imatrix. The supported operator and format classes
-are checked against the native policy plan. Each encoded or reused
-payload must match the attested ordinary payload before it can become a
-graph backing. Fresh selected evaluation still requires a matching paired
-receipt. The default remains disabled.
+On Linux, `source.calibrated_dense_graph: true` lets supported LFM3
+discovery candidates compose recipes from the in-place BF16 source and
+the active imatrix. The native policy supplies the tensor type plan. The
+encoder validates the supported operator, geometry and format classes,
+and encodes only missing variants. For ordinary scoring, MagicQuant can
+assemble the recipe as a standalone GGUF and verify every tensor payload
+before use. Fresh selected evaluation still requires a matching paired
+receipt, including its independently attested payloads. Unsupported
+construction plans use the native quantizer. The default remains disabled.
 
 Set `discovery.force_fresh_candidate_scores: true` in an isolated
 qualification run to bypass compatible candidate score reuse while
