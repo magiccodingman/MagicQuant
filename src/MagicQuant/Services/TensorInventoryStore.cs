@@ -52,7 +52,7 @@ internal sealed record TensorInventoryLocation(
 internal sealed partial class TensorInventoryStore
 {
     private const int ApplicationId = 0x4D515449;
-    private const int SchemaVersion = 2;
+    private const int SchemaVersion = 3;
     private readonly string _connectionString;
 
     public TensorInventoryStore(string databasePath)
@@ -122,6 +122,28 @@ internal sealed partial class TensorInventoryStore
                     output_name TEXT NOT NULL,
                     FOREIGN KEY (output_source, output_name) REFERENCES tensor(source_sha, name)
                 );
+                PRAGMA user_version = 2;
+                """);
+            migration.ExecuteNonQuery();
+            version = 2;
+        }
+        if (version == 2)
+        {
+            using var migration = Command(connection, transaction, $"""
+                CREATE TABLE recipe (
+                    sha TEXT NOT NULL PRIMARY KEY,
+                    primary_source TEXT NOT NULL REFERENCES source(sha),
+                    directory_sha TEXT NOT NULL
+                );
+                CREATE TABLE recipe_tensor (
+                    recipe_sha TEXT NOT NULL REFERENCES recipe(sha),
+                    tensor_name TEXT NOT NULL,
+                    backing_source_sha TEXT NOT NULL,
+                    payload_id INTEGER NOT NULL REFERENCES payload(id),
+                    PRIMARY KEY (recipe_sha, tensor_name),
+                    FOREIGN KEY (backing_source_sha, tensor_name) REFERENCES tensor(source_sha, name)
+                );
+                CREATE INDEX recipe_tensor_payload ON recipe_tensor(payload_id);
                 PRAGMA user_version = {SchemaVersion};
                 """);
             migration.ExecuteNonQuery();

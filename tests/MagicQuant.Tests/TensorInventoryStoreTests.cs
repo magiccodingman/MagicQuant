@@ -107,7 +107,7 @@ public sealed class TensorInventoryStoreTests
         {
             db.Open();
             using var command = db.CreateCommand();
-            command.CommandText = "DROP TABLE encoding; PRAGMA user_version = 1;";
+            command.CommandText = "DROP TABLE recipe_tensor; DROP TABLE recipe; DROP TABLE encoding; PRAGMA user_version = 1;";
             command.ExecuteNonQuery();
         }
         var reopened = new TensorInventoryStore(fixture.Database);
@@ -170,6 +170,49 @@ public sealed class TensorInventoryStoreTests
         var exact = request with { Dependencies = [new("tensor", source.Tensors[0].Sha256)] };
         store.RegisterEncoding(exact, source.Sha256, "tensor");
         Assert.Single(store.FindEncoding(exact));
+    }
+
+    [Fact]
+    public void Recipe_reuses_effective_payload_identity_and_reopens_changed_map()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Source("original.gguf");
+        var donor = fixture.Source("donor.gguf", [7, 8]);
+        var duplicate = fixture.Source("duplicate.gguf");
+        var store = new TensorInventoryStore(fixture.Database);
+        foreach (var artifact in new[] { source, donor, duplicate })
+            store.RegisterSource(artifact, "local");
+        var overrides = new Dictionary<string, string> { ["tensor"] = duplicate.Sha256 };
+        var untouched = store.ComposeRecipe(source.Sha256, new Dictionary<string, string>(), new HashSet<string>());
+        var noChange = store.ComposeRecipe(source.Sha256, overrides, new HashSet<string> { "tensor" });
+        Assert.Equal(untouched.Sha256, noChange.Sha256);
+        overrides["tensor"] = donor.Sha256;
+        var changed = store.ComposeRecipe(source.Sha256, overrides, new HashSet<string>());
+        Assert.NotEqual(untouched.Sha256, changed.Sha256);
+        var receipt = new TensorInventoryStore(fixture.Database).ReadRecipe(changed.Sha256);
+        var tensor = Assert.Single(receipt!.Entries);
+        Assert.Equal(donor.Sha256, tensor.BackingSourceSha256);
+        Assert.Equal(donor.Tensors[0].Sha256, tensor.PayloadSha256);
+    }
+
+    [Fact]
+    public void Recipe_rejects_protected_unknown_and_shape_mismatched_tensors()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Source("original.gguf");
+        var donor = fixture.Source("donor.gguf", [7, 8]);
+        var different = fixture.Source("other.gguf", [9, 8]);
+        different = different with { Tensors = [different.Tensors[0] with { Shape = "1,1" }] };
+        var store = new TensorInventoryStore(fixture.Database);
+        foreach (var artifact in new[] { source, donor, different })
+            store.RegisterSource(artifact, "local");
+
+        Assert.Throws<InvalidDataException>(() => store.ComposeRecipe(source.Sha256,
+            new Dictionary<string, string> { ["tensor"] = donor.Sha256 }, new HashSet<string> { "tensor" }));
+        Assert.Throws<InvalidDataException>(() => store.ComposeRecipe(source.Sha256,
+            new Dictionary<string, string> { ["missing"] = donor.Sha256 }, new HashSet<string>()));
+        Assert.Throws<InvalidDataException>(() => store.ComposeRecipe(source.Sha256,
+            new Dictionary<string, string> { ["tensor"] = different.Sha256 }, new HashSet<string>()));
     }
 
     private static TensorEncodingContract Request(IndexedTensorSource source) =>
