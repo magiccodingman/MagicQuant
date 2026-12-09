@@ -504,3 +504,23 @@ historical identities. The historical quantizer contract itself could
 not be replayed with the installed binaries and was kept distinct.
 The test reclaimed 49,883,392 bytes from its two temporary packs.
 Evidence is in `native-pack-regeneration.NcxQ1U`.
+
+### Revised Qwen4 alternate expert map
+
+A second effective recipe changed the three block-39 expert payloads
+from Q6_K to Q8_0. The retained donor's historical label did not describe
+its actual tensor types. The other 909 entries, including revised MTP,
+BF16 Engram and protected PLE, matched the first recipe. The independent
+79,996,866,880-byte standalone verified exactly. Two ordinary and two
+selected runs at 18/42 offloaded layers matched all 1,022 positions
+against the retained general BF16 reference. Mean KLD was
+0.020575518747797436 and trace SHA-256 was
+`e0877c65bbce49071312c9efa32b078876c7fdc6dbc1b202e10bca7cd40719a6`.
+
+The alternate used 195,035,136 more serialized bytes and gave lower KLD
+for this specific reference and corpus. The panel took 17m57s including
+standalone construction, readback and scoring. World 7 evidence is in
+`qwen4-alternate-map-plan.DXVGEe`. The reconstruction receipt identifies
+the untouched source files, changed payloads, exact standalone digest and
+paired traces. The temporary standalone was removed after verification,
+reclaiming 79,996,866,880 bytes.
