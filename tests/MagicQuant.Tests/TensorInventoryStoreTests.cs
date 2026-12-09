@@ -234,6 +234,26 @@ public sealed class TensorInventoryStoreTests
     }
 
     [Fact]
+    public void Pack_encoding_contracts_publish_together_after_validation()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Source("original.gguf");
+        var store = new TensorInventoryStore(fixture.Database);
+        store.RegisterSource(source, "local");
+        var first = Request(source);
+        var second = first with { OptionsSha256 = new string('f', 64) };
+
+        Assert.Throws<InvalidDataException>(() => store.RegisterEncodings(source.Sha256,
+            [(first, "tensor"), (second, "missing")]));
+        Assert.Empty(store.FindEncoding(first));
+        Assert.Empty(store.FindEncoding(second));
+
+        store.RegisterEncodings(source.Sha256, [(first, "tensor"), (second, "tensor")]);
+        Assert.Single(store.FindEncoding(first));
+        Assert.Single(store.FindEncoding(second));
+    }
+
+    [Fact]
     public void Same_request_with_different_bytes_is_rejected_and_original_retained()
     {
         using var fixture = new Fixture();

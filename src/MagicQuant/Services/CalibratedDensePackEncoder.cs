@@ -141,11 +141,10 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
                 await BenchmarkEvidenceService.ReadLinuxFileStampAsync(retained.Path, ct) != stamp))
                 throw new IOException("The published calibrated pack changed while stamping its content.");
             store.RegisterSource(retained, revision, stamp);
+            store.RegisterEncodings(retained.Sha256,
+                indexed.Tensors.Select(tensor => (contracts[tensor.Name], tensor.Name)).ToArray());
             foreach (var tensor in indexed.Tensors)
-            {
-                store.RegisterEncoding(contracts[tensor.Name], retained.Sha256, tensor.Name);
                 resolved.Add(tensor.Name, retained.Sha256);
-            }
             if (trace != null)
             {
                 JsonElement? native = null;

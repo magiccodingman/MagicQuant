@@ -1,13 +1,28 @@
+using Microsoft.Data.Sqlite;
+
 namespace MagicQuant.Services;
 
 internal sealed partial class TensorInventoryStore
 {
-    public void RegisterEncoding(TensorEncodingContract request, string outputSourceSha256, string outputTensorName)
+    public void RegisterEncoding(TensorEncodingContract request, string outputSourceSha256, string outputTensorName) =>
+        RegisterEncodings(outputSourceSha256, [(request, outputTensorName)]);
+
+    internal void RegisterEncodings(string outputSourceSha256,
+        IReadOnlyList<(TensorEncodingContract Request, string OutputTensorName)> encodings)
     {
-        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("sqlite.inventory.register-encoding");
-        var (identity, contract) = request.Identify();
+        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("sqlite.inventory.register-encoding-batch");
         using var connection = Open();
         using var transaction = connection.BeginTransaction(deferred: false);
+        foreach (var (request, outputTensorName) in encodings)
+            RegisterEncoding(connection, transaction, request, outputSourceSha256, outputTensorName);
+        transaction.Commit();
+        trace?.SetOutcome(new { count = encodings.Count });
+    }
+
+    private static void RegisterEncoding(SqliteConnection connection, SqliteTransaction transaction,
+        TensorEncodingContract request, string outputSourceSha256, string outputTensorName)
+    {
+        var (identity, contract) = request.Identify();
         using (var verify = Command(connection, transaction, """
             SELECT i.sha, i.shape, o.ggml_type, o.shape
             FROM tensor a JOIN payload i ON i.id = a.payload_id
@@ -46,7 +61,6 @@ internal sealed partial class TensorInventoryStore
             WHERE e.request_sha = $request AND e.contract = $contract AND retained.payload_id = candidate.payload_id;
             """, ("$request", identity), ("$contract", contract), ("$source", outputSourceSha256), ("$name", outputTensorName))) != 1)
             throw new InvalidDataException("An existing encoding contract produced different payload bytes.");
-        transaction.Commit();
     }
 
     public IReadOnlyList<TensorInventoryLocation> FindEncoding(TensorEncodingContract request)
