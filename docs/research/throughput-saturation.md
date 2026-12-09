@@ -89,3 +89,11 @@ With GPU 1 at 18 offloaded layers, both fresh routes reproduced all
 1,022 recorded positions and the retained trace digest. This verified a
 bounded donor hint on the retained construction. It leaves new Qwen4
 construction classes, persistent ranking and production cutover open.
+
+In a separate 24-map LFM3 selected cohort, one evaluator on GPU 1 took
+98.40 s and two evaluators on the same GPU took 60.03 s. All 24 per-map
+positional trace digests matched. Median measured ready wait fell from
+11.94 s to 4.85 s. This supports a qualified two-evaluator experiment
+for the tested dense cohort. The production slot policy remains
+unchanged because the finite cohort does not cover other models,
+context sizes or placements.
