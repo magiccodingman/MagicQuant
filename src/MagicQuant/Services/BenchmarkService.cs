@@ -102,7 +102,7 @@ public class BenchmarkService
     public BenchmarkService(PythonManager pyManager)
     {
         _bins = new LlamaBinaries(Cache.LlamaRoot);
-        _bins.Validate();
+        _bins.ValidateBenchmarkTools();
         _pyManager = pyManager;
         _ggufMetadataReader = new GgufMetadataReader(pyManager);
     }
