@@ -35,15 +35,40 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
         using var claim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync(
             $"calibrated-dense-pack:{source.Sha256}", ct);
         var resolved = new Dictionary<string, string>(StringComparer.Ordinal);
+        var trustedPacks = new Dictionary<(string Path, string Source), string?>();
         foreach (var contract in contracts.Values)
         {
-            var known = await NativeTensorPackEncoder.FindVerifiedEncodingAsync(store.FindEncoding(contract), ct);
+            var locations = store.FindEncoding(contract);
+            TensorInventoryLocation? known = null;
+            foreach (var candidate in locations)
+            {
+                var key = (candidate.Path, candidate.SourceSha256);
+                if (!trustedPacks.TryGetValue(key, out var stamp))
+                {
+                    stamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(candidate.Path, ct);
+                    if (stamp != null && !store.IsVerifiedLocation(candidate.Path, stamp, candidate.SourceSha256))
+                        stamp = null;
+                    trustedPacks.Add(key, stamp);
+                }
+                if (stamp != null)
+                {
+                    known = candidate;
+                    break;
+                }
+            }
+            known ??= await NativeTensorPackEncoder.FindVerifiedEncodingAsync(locations, ct);
             if (known is not null)
             {
                 VerifyExpectedPayload(known.Tensor, expectedPayloads);
                 resolved.Add(contract.TensorName, known.SourceSha256);
             }
         }
+
+        // This fast path is valid only for immutable, fully indexed packs.
+        // If a backing was replaced or rewritten while planning, fail closed.
+        foreach (var (key, stamp) in trustedPacks)
+            if (stamp != null && await BenchmarkEvidenceService.ReadLinuxFileStampAsync(key.Path, ct) != stamp)
+                throw new IOException("A verified calibrated pack changed during recipe preparation.");
         var missing = changed.Where(t => !resolved.ContainsKey(t.Name)).ToArray();
         if (missing.Length == 0)
         {
@@ -110,7 +135,12 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
 
             string destination = Path.Combine(packDirectory, $"{indexed.Sha256}.gguf");
             var retained = await NativeTensorPackEncoder.PublishVerifiedOutputAsync(indexed, destination, ct);
-            store.RegisterSource(retained, $"calibrated-dense:{indexed.Sha256}");
+            string revision = $"calibrated-dense:{indexed.Sha256}";
+            string? stamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(retained.Path, ct);
+            if (stamp != null && (await BenchmarkEvidenceService.HashGraphInputAsync(retained.Path, ct) != indexed.Sha256 ||
+                await BenchmarkEvidenceService.ReadLinuxFileStampAsync(retained.Path, ct) != stamp))
+                throw new IOException("The published calibrated pack changed while stamping its content.");
+            store.RegisterSource(retained, revision, stamp);
             foreach (var tensor in indexed.Tensors)
             {
                 store.RegisterEncoding(contracts[tensor.Name], retained.Sha256, tensor.Name);
