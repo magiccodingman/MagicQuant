@@ -22,8 +22,8 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
         if (!source.Tensors.Any(t => t.Name != tensorName))
             throw new InvalidDataException("Partial encoding requires an inventoried authoritative GGUF.");
         string executable = Path.Combine(Cache.LlamaBin!, OperatingSystem.IsWindows() ? "llama-quantize.exe" : "llama-quantize");
-        string encoderHash = await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct);
-        string? matrixHash = matrixPath is null ? null : await BenchmarkEvidenceService.HashFileAsync(matrixPath, ct);
+        string encoderHash = await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct, exactFileIdentity: true);
+        string? matrixHash = matrixPath is null ? null : await BenchmarkEvidenceService.HashGraphInputAsync(matrixPath, ct);
         var request = CreateRequest(source, revision, tensor, type, encoderHash, matrixHash, threads);
         string key = request.Identify().Sha256;
         string destination = Path.GetFullPath(Path.Combine(packDirectory, key + ".gguf"));
@@ -64,8 +64,8 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
                 var encoded = written.Tensors.Single();
                 if (encoded.Name != tensor.Name || encoded.Type != type || encoded.Shape != tensor.Shape)
                     throw new InvalidDataException("Native encoding changed the selected tensor contract.");
-                if (encoderHash != await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct) ||
-                    (matrixPath is not null && matrixHash != await BenchmarkEvidenceService.HashFileAsync(matrixPath, ct)))
+                if (encoderHash != await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct, exactFileIdentity: true) ||
+                    (matrixPath is not null && matrixHash != await BenchmarkEvidenceService.HashGraphInputAsync(matrixPath, ct)))
                     throw new InvalidDataException("Encoder or imatrix changed during the tensor encoding.");
                 ct.ThrowIfCancellationRequested();
                 var retained = await PublishVerifiedOutputAsync(written, destination, ct);

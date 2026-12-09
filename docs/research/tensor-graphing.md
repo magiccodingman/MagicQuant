@@ -473,3 +473,9 @@ modification time. Without a reliable native stamp the graph route
 rehashes the file. A same-size edit with restored modification time
 therefore cannot reuse an earlier selected-input digest. Recorded
 diagnostic reads still use retained evidence under their separate policy.
+
+Graph construction and native pack encoding use those same change-aware
+digests for the applied imatrix and quantizer toolchain. Existing
+compatible receipts retain the same digest values. The regression changes
+both an imatrix and an encoder in place while keeping their original
+sizes and restoring their modification times.

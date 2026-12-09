@@ -121,9 +121,18 @@ public sealed class VerifiedTensorGraphBuilderTests
             Assert.Equal(first, same);
             var withoutPure = await QualifiedGraphConstruction.IdentifyAsync(source, "Q8_0", ["--imatrix", matrix], 4, default);
             Assert.NotEqual(first, withoutPure);
-            await File.WriteAllTextAsync(renamed, "different calibration");
+            var matrixTimestamp = File.GetLastWriteTimeUtc(renamed);
+            await File.WriteAllTextAsync(renamed, "CALIBRATION");
+            File.SetLastWriteTimeUtc(renamed, matrixTimestamp);
             var otherMatrix = await QualifiedGraphConstruction.IdentifyAsync(source, "Q8_0", ["--imatrix", renamed, "--pure"], 4, default);
             Assert.NotEqual(first, otherMatrix);
+
+            string encoder = Path.Combine(root, OperatingSystem.IsWindows() ? "llama-quantize.exe" : "llama-quantize");
+            var encoderTimestamp = File.GetLastWriteTimeUtc(encoder);
+            await File.WriteAllTextAsync(encoder, "ENCODER");
+            File.SetLastWriteTimeUtc(encoder, encoderTimestamp);
+            var otherEncoder = await QualifiedGraphConstruction.IdentifyAsync(source, "Q8_0", ["--imatrix", matrix, "--pure"], 4, default);
+            Assert.NotEqual(first, otherEncoder);
         }
         finally
         {

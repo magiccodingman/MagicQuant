@@ -72,10 +72,10 @@ internal sealed record QualifiedGraphConstruction(string NativeSourceSha256, str
         for (int i = 0; i + 1 < canonical.Length; i++)
             if (canonical[i] == "--imatrix")
             {
-                canonical[i + 1] = await BenchmarkEvidenceService.HashFileAsync(canonical[i + 1], ct);
+                canonical[i + 1] = await BenchmarkEvidenceService.HashGraphInputAsync(canonical[i + 1], ct);
                 i++;
             }
-        string runtime = await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct);
+        string runtime = await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct, exactFileIdentity: true);
         return new(nativeSourceSha256, BenchmarkEvidenceService.HashJson(new
         {
             Version = 1, Policy = policy, Arguments = canonical, Threads = threads, Toolchain = runtime,

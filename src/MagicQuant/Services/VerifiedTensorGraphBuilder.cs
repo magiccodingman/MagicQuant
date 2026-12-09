@@ -92,7 +92,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
             return null;
 
         string revision = $"sha256:{source.Sha256}";
-        string toolchain = await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct);
+        string toolchain = await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct, exactFileIdentity: true);
         var overrides = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var tensor in changed)
         {
