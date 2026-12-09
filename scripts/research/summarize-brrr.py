@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Report Brrr v1.1 metrics supported by opt-in pipeline traces."""
+"""Report Brrr v1.2 metrics supported by opt-in pipeline traces."""
 import argparse
 from collections import Counter
 from importlib.machinery import SourceFileLoader
 import json
+import statistics
 from pathlib import Path
 
 profile = SourceFileLoader("pipeline_profile", str(Path(__file__).with_name(
@@ -12,10 +13,11 @@ throughput = SourceFileLoader("throughput_profile", str(Path(__file__).with_name
     "summarize-throughput.py"))).load_module()
 
 
-def summarize(path, width):
+def summarize(path, width, runway_path=None):
     summary = profile.summarize(path)
     raw = [json.loads(line)["value"] for line in path.open(encoding="utf-8")]
-    frequency = next(row["frequency"] for row in raw if row["eventType"] == "run")
+    clock = next(row for row in raw if row["eventType"] == "run")
+    frequency = clock["frequency"]
     root = next(row for row in raw if row.get("name") == "pipeline" and row.get("parent") is None)
 
     def seconds(tick):
@@ -122,8 +124,35 @@ def summarize(path, width):
             start, end = i*width, min(complete, (i+1)*width)
             if end > start:
                 tensor_rolling.append({"performance": window(start, end), "readiness": tensor_window(start,end)})
+    runway = {
+        "BR": {"value": None, "reason": "No matching prospective forecast receipt supplied."},
+        "PED": {"value": None, "reason": "No measured remaining encoding costs by actionable upcoming cohort."},
+        "PPD": {"value": None, "reason": "No measured remaining critical path for the next compatible candidate."},
+        "PS": {"value": None, "reason": "Requires runway and preparation estimates for the same candidate and capacity opening."},
+    }
+    if runway_path is not None:
+        forecast = [json.loads(line) for line in runway_path.open(encoding="utf-8")]
+        paired = [row for row in forecast if row["kind"] == "outcome" and
+                  row["model_issued_ns"] < row["actual_release_ns"]]
+        errors = [row["error_seconds"] for row in paired]
+        runway["BR"] = {
+            "mode": "prospective single-slot conditional release forecast",
+            "model": next((row for row in forecast if row["kind"] == "model"), None),
+            "predictions": sum(row["kind"] == "prediction" for row in forecast),
+            "validated_pairs": len(paired),
+            "release_with_no_ready_replacement": sum(row["conditional_capacity_gap_observable"] for row in paired),
+            "median_signed_error_seconds": statistics.median(errors) if errors else None,
+            "median_absolute_error_seconds": statistics.median(map(abs, errors)) if errors else None,
+            "p95_absolute_error_seconds": profile.percentile(list(map(abs, errors)), .95) if errors else None,
+            "scope": "An observed release is not evidence of preparation starvation. Actual availability can change.",
+        }
+        for item in tensor_rolling:
+            phase = item["performance"]
+            item["runway_forecast_outcomes"] = [row for row in paired if phase["start_seconds"] <= seconds(
+                (row["model_issued_ns"] - clock["origin"]) * frequency / 1e9) < phase["end_seconds"]]
     return {
-        "standard_version": "1.1",
+        "standard_version": "1.2",
+        "predictive_readiness": runway,
         "boundaries": {"discovery_ready": ready, "last_discovery_result": last_score,
                        "finalization_start": finalization, "invocation_end": complete},
         "full_lifecycle": window(0, complete),
@@ -166,7 +195,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
     parser.add_argument("--window-seconds", type=float, default=30)
+    parser.add_argument("--runway-receipt", type=Path)
     args = parser.parse_args()
     if args.window_seconds <= 0:
         parser.error("--window-seconds must be positive")
-    print(json.dumps(summarize(args.trace, args.window_seconds), indent=2))
+    print(json.dumps(summarize(args.trace, args.window_seconds, args.runway_receipt), indent=2))
