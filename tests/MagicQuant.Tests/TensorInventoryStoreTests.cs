@@ -107,7 +107,7 @@ public sealed class TensorInventoryStoreTests
         {
             db.Open();
             using var command = db.CreateCommand();
-            command.CommandText = "DROP TABLE recipe_tensor; DROP TABLE recipe; DROP TABLE encoding; PRAGMA user_version = 1;";
+            command.CommandText = "DROP TABLE graph_observation; DROP TABLE graph_evaluation; DROP TABLE recipe_tensor; DROP TABLE recipe; DROP TABLE encoding; PRAGMA user_version = 1;";
             command.ExecuteNonQuery();
         }
         var reopened = new TensorInventoryStore(fixture.Database);
@@ -265,6 +265,34 @@ public sealed class TensorInventoryStoreTests
         Assert.Equal("selected", bound.Environment["MQ_GRAFT_PREFETCH"]);
         Assert.Equal(["-m", source.Path, "--kl-divergence", "--shard", donor.Path], bound.ArgumentList);
         Assert.Equal($"tensor\t0{Environment.NewLine}", await File.ReadAllTextAsync(selection));
+    }
+
+    [Fact]
+    public void Evaluation_identity_separates_routes_coordinates_runtime_and_repeats()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Source("original.gguf");
+        var store = new TensorInventoryStore(fixture.Database);
+        store.RegisterSource(source, "local");
+        var recipe = store.ComposeRecipe(source.Sha256, new Dictionary<string, string>(), new HashSet<string>());
+        string sha = new('a', 64);
+        var contract = new TensorGraphEvaluationContract(recipe.Sha256, TensorGraphEvaluationRoute.FreshSelected,
+            sha, sha, sha, sha, sha, "GPU:fixture", 18);
+        var trace = new GraphPositionTrace(sha, sha, 1022, 0.001);
+        var first = new TensorGraphObservation(Guid.NewGuid(), trace, 11.0, 18, sha, DateTimeOffset.UtcNow, false);
+        store.RecordEvaluation(contract, first);
+        store.RecordEvaluation(contract, first);
+        Assert.Equal(first, Assert.Single(store.FindEvaluations(contract, intentionalRepeat: false)));
+        Assert.Empty(store.FindEvaluations(contract, intentionalRepeat: true));
+        Assert.Empty(store.FindEvaluations(contract with { Route = TensorGraphEvaluationRoute.FreshOrdinary }, false));
+        Assert.Empty(store.FindEvaluations(contract with { CorpusSha256 = new string('b', 64) }, false));
+        Assert.Empty(store.FindEvaluations(contract with { RuntimeSha256 = new string('c', 64) }, false));
+        Assert.Throws<InvalidDataException>(() => store.RecordEvaluation(contract, first with { Perplexity = 12 }));
+        Assert.Throws<InvalidDataException>(() => store.RecordEvaluation(contract, first with { ActualOffloadLayers = 17 }));
+        Assert.Throws<InvalidDataException>(() => store.RecordEvaluation(contract,
+            first with { Trace = trace with { CoordinatesSha256 = new string('d', 64) } }));
+        store.RecordEvaluation(contract, first with { ObservationId = Guid.NewGuid(), IntentionalRepeat = true });
+        Assert.Equal(2, store.FindEvaluations(contract, false).Count);
     }
 
     private static TensorEncodingContract Request(IndexedTensorSource source) =>
