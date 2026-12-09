@@ -304,3 +304,25 @@ took 8.11 seconds, including metadata parsing and filesystem checks, and
 read an 11,006,912-byte GGUF directory prefix without scanning the Engram
 payload again. Both protected digests matched the independently retained
 MQ-019B evidence. This measures the source proof path alone.
+
+## Selected scoring through the production CLI
+
+The LFM3 replay deliberately requested an existing hybrid with
+`--ensure-qualified-tensor-config 0:4:0:1:1:1:1:1:0:0`. Its construction
+receipt binds the native source, imatrix and quantizer invocation.
+The selected recipe reused the Q8 anchor and a one-tensor, 223,270,208-byte
+pack. Two paired ordinary and two paired selected runs agreed at all 15,345
+positions under the current toolchain. The ordinary pipeline then performed
+its own selected load on GPU 1 at 25 offloaded layers. Its trace matched
+the paired controls byte-for-byte.
+
+A fresh restart reused the selected observation and independently rebuilt
+and evaluated the standalone. The rebuilt GGUF matched SHA-256
+`ca202fad38731860b97c7ac006bbf1934f1e9e9ec660b389fb97f78f8ba643f5`.
+Selected mean KLD was 0.003093585 and the ordinary evaluation reported
+0.003094. Those values agree to the ordinary log's precision. The replay
+selected two release finalists under its derived state. The specifically
+requested hybrid was independently verified even though it was outside
+that replay's release set. The experiment therefore covers production
+selected scoring, restart reuse, and standalone equivalence. It does not
+demonstrate promotion of a selected candidate into a release.
