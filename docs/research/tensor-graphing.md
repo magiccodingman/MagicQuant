@@ -73,3 +73,28 @@ the original artifact identity rules.
 The current verification does not yet recompute the final frontier from fresh
 scores or adjudicate decision-sensitive near ties. Selected score dispatch
 also remains separate from the ordinary production scheduler.
+
+## Restartable source inventory
+
+Inventory schema 5 records the verified Linux file stamp with the published
+tensor directory. A restart checks device, inode, size, mtime, ctime and the
+directory digest before using the stored offsets and payload hashes. Legacy
+indexes and platforms without a supported stamp take the complete scan path.
+Back up the inventory with SQLite's backup operation before migration. To
+roll back to an older binary, restore its schema-compatible inventory snapshot
+or point it at a separate inventory. Keep the current database and packs.
+
+The CLI indexed the official Qwen4 BF16 revision
+`c93e56b88723044caa5fb44d752795e41f7a0cc8` in place. Its 912 tensors occupied
+a 112,810,987,968-byte source with SHA-256
+`6e5a3a7fe8900b49380ae36909ce78b926aa0a3b74d320f2504f591949b97d7e`.
+The inventory reopened successfully and matched prior independent digests
+for the 40,960,917,504-byte BF16 Engram table, the 65,536-byte BF16 PLE
+convolution and all 30 revised MTP tensors. The full pass took 8:10 at
+about 802 MiB peak process RSS and wrote no second model file.
+
+On the LFM3 CLI check, a fresh inventory took 9.85 seconds and a fresh
+process reopening the same receipt took 0.15 seconds with an identical
+result. The full LFM3 scan was mostly cached by the OS. This compares
+full verification with receipt-based restart, independent of cold disk
+performance.

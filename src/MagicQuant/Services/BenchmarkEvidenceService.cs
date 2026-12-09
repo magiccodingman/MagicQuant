@@ -140,7 +140,7 @@ public static class BenchmarkEvidenceService
         return hash;
     }
 
-    private static async Task<string?> ReadLinuxFileStampAsync(string path, CancellationToken ct)
+    internal static async Task<string?> ReadLinuxFileStampAsync(string path, CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux())
             return null;

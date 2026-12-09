@@ -32,6 +32,28 @@ public sealed class TensorInventoryStoreTests
     }
 
     [Fact]
+    public async Task Linux_verified_source_reopens_without_accepting_modified_payload_with_restored_mtime()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var fixture = new Fixture();
+        var source = fixture.Source("original.gguf");
+        string stamp = Assert.IsType<string>(await BenchmarkEvidenceService.ReadLinuxFileStampAsync(source.Path, default));
+        new TensorInventoryStore(fixture.Database).RegisterSource(source, "original", stamp);
+
+        var store = new TensorInventoryStore(fixture.Database);
+        var retained = Assert.IsType<IndexedTensorSource>(store.ReadVerifiedSource(source.Path, stamp));
+        Assert.Equal(source.Sha256, retained.Sha256);
+        Assert.Equal(source.Tensors, retained.Tensors);
+
+        await File.WriteAllBytesAsync(source.Path, [71, 71, 85, 70, 7, 8]);
+        File.SetLastWriteTimeUtc(source.Path, source.LastWriteUtc);
+        string changed = Assert.IsType<string>(await BenchmarkEvidenceService.ReadLinuxFileStampAsync(source.Path, default));
+        Assert.NotEqual(stamp, changed);
+        Assert.Null(store.ReadVerifiedSource(source.Path, changed));
+    }
+
+    [Fact]
     public async Task Lookup_refuses_missing_and_same_stamp_corrupt_payloads()
     {
         using var fixture = new Fixture();
@@ -107,7 +129,7 @@ public sealed class TensorInventoryStoreTests
         {
             db.Open();
             using var command = db.CreateCommand();
-            command.CommandText = "DROP TABLE graph_observation; DROP TABLE graph_evaluation; DROP TABLE recipe_tensor; DROP TABLE recipe; DROP TABLE encoding; PRAGMA user_version = 1;";
+            command.CommandText = "DROP TABLE verified_file; DROP TABLE graph_observation; DROP TABLE graph_evaluation; DROP TABLE recipe_tensor; DROP TABLE recipe; DROP TABLE encoding; PRAGMA user_version = 1;";
             command.ExecuteNonQuery();
         }
         var reopened = new TensorInventoryStore(fixture.Database);

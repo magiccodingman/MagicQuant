@@ -52,7 +52,7 @@ internal sealed record TensorInventoryLocation(
 internal sealed partial class TensorInventoryStore
 {
     private const int ApplicationId = 0x4D515449;
-    private const int SchemaVersion = 4;
+    private const int SchemaVersion = 5;
     private readonly string _connectionString;
 
     public TensorInventoryStore(string databasePath)
@@ -163,6 +163,18 @@ internal sealed partial class TensorInventoryStore
                     receipt TEXT NOT NULL,
                     PRIMARY KEY (evaluation_sha, observation_id)
                 );
+                PRAGMA user_version = 4;
+                """);
+            migration.ExecuteNonQuery();
+        }
+        if (version <= 4)
+        {
+            using var migration = Command(connection, transaction, $"""
+                CREATE TABLE verified_file (
+                    path TEXT NOT NULL PRIMARY KEY,
+                    stamp TEXT NOT NULL,
+                    source_sha TEXT NOT NULL REFERENCES source(sha)
+                );
                 PRAGMA user_version = {SchemaVersion};
                 """);
             migration.ExecuteNonQuery();
@@ -170,7 +182,7 @@ internal sealed partial class TensorInventoryStore
         transaction.Commit();
     }
 
-    public void RegisterSource(IndexedTensorSource source, string revision)
+    public void RegisterSource(IndexedTensorSource source, string revision, string? verifiedStamp = null)
     {
         if (string.IsNullOrWhiteSpace(revision))
             throw new ArgumentException("A source revision or local provenance identity is required.", nameof(revision));
@@ -212,7 +224,51 @@ internal sealed partial class TensorInventoryStore
             ON CONFLICT(source_sha, path, revision) DO UPDATE SET write_ticks = excluded.write_ticks;
             """, ("$sha", source.Sha256), ("$path", source.Path), ("$revision", revision),
             ("$ticks", source.LastWriteUtc.Ticks));
+        if (verifiedStamp != null)
+            Execute(connection, transaction, """
+                INSERT INTO verified_file(path, stamp, source_sha) VALUES ($path, $stamp, $sha)
+                ON CONFLICT(path) DO UPDATE SET stamp = excluded.stamp, source_sha = excluded.source_sha;
+                """, ("$path", source.Path), ("$stamp", verifiedStamp), ("$sha", source.Sha256));
         transaction.Commit();
+    }
+
+    internal IndexedTensorSource? ReadVerifiedSource(string path, string stamp)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: true);
+        using var command = Command(connection, transaction, """
+            SELECT s.sha, s.byte_count, s.directory_sha, min(l.write_ticks)
+            FROM verified_file f JOIN source s ON s.sha = f.source_sha
+            JOIN location l ON l.source_sha = s.sha AND l.path = f.path
+            WHERE f.path = $path AND f.stamp = $stamp GROUP BY s.sha;
+            """, ("$path", path), ("$stamp", stamp));
+        string sha, directoryHash;
+        long byteCount;
+        DateTime writeTime;
+        using (var source = command.ExecuteReader())
+        {
+            if (!source.Read())
+                return null;
+            sha = source.GetString(0);
+            byteCount = source.GetInt64(1);
+            directoryHash = source.GetString(2);
+            writeTime = new DateTime(source.GetInt64(3), DateTimeKind.Utc);
+        }
+
+        using var directory = Command(connection, transaction, """
+            SELECT t.name, p.ggml_type, p.shape, t.byte_offset, p.byte_count, p.sha
+            FROM tensor t JOIN payload p ON p.id = t.payload_id
+            WHERE t.source_sha = $sha ORDER BY t.byte_offset;
+            """, ("$sha", sha));
+        var tensors = new List<IndexedTensor>();
+        using (var rows = directory.ExecuteReader())
+            while (rows.Read())
+                tensors.Add(new(rows.GetString(0), rows.GetString(1), rows.GetString(2),
+                    rows.GetInt64(3), rows.GetInt64(4), rows.GetString(5)));
+        transaction.Commit();
+        if (tensors.Count == 0)
+            throw new InvalidDataException("Retained source identity has no tensor directory.");
+        return new(path, byteCount, writeTime, sha, directoryHash, tensors);
     }
 
     internal (long Length, string Sha256) GetDirectoryIdentity(string sourceSha256)
