@@ -2508,6 +2508,18 @@ public class QuantizationService
             }
         }
 
+        if (PipelineTrace.Enabled && selectedGraphOnly && Config.Current.Source.CalibratedDenseGraph &&
+            imatrixPath != null && _tensorGraphBuilder != null && qualifiedTensors == null &&
+            inputTensorMetadata.Architecture != "lfm3" &&
+            string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal))
+        {
+            PipelineTrace.Event("graph.calibrated-fallback", new
+            {
+                architecture = inputTensorMetadata.Architecture,
+                reason = "unqualified-production-architecture",
+            });
+        }
+
         if (allowVerifiedTensorGraph && _tensorGraphBuilder != null && string.Equals(inventoryInputPath, _tensorGraphSourcePath,
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
             !IsLearnableBaselineRun(quant) && inputTensorMetadata.Architecture == "lfm3" &&

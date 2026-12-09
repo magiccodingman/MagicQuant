@@ -110,3 +110,12 @@ standalone route incurred a full artifact write and readback. The selected
 scoring interval begins after its pack and evidence were available and
 excludes expert encoding and installation. A production throughput
 comparison needs fresh requests and a matched prepared evaluator ceiling.
+
+The opt-in pipeline trace emits `graph.calibrated-fallback` with
+`unqualified-production-architecture` when the calibrated composition
+entry otherwise applies but the source architecture lies outside the
+production class. The exact-recipe qualification route is checked
+earlier and can still supply its own evidence. The class route requires
+multiple source-bound, independently constructed native witnesses
+and matching imatrix and toolchain provenance. The Qwen4 exact-map
+pair above does not authorize class-wide admission.
