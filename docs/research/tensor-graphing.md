@@ -390,3 +390,12 @@ reference paths. Those inputs are independently bound by the recipe,
 corpus digest, reference digest and reference coordinates. Legacy
 qualifications keep their original path-bound settings digest. A legacy
 receipt cannot be reclassified by editing the settings hash.
+
+A fresh LFM3 portable-settings control produced two ordinary and two
+selected native runs on GPU 1 at 25 offloaded layers. All four traces
+matched byte for byte at 15,345 positions. Trace SHA-256 is
+`bc417bae1615547afc8c6e84326d715b164ea4819d6ef361e27f28f43a556c10`.
+World 7 evidence is in `lfm3-portable-pair.BntIqw`, including the new
+qualification and its independent inventory snapshot. The paired
+controls used the same evaluation paths. Exercising the qualification
+from a relocated production workflow is a separate verification.
