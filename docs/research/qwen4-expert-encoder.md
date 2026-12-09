@@ -46,3 +46,30 @@ a malformed tokenizer extent and a truncated header. The accelerated
 reader also rejected a sparse reference fixture whose live stat identity
 changed during the read. It leaves payload verification and protected
 tensor selection intact.
+
+## Protected native plan and production boundary
+
+A revised-source native Q8_0 dry run used the 2,936-chunk matrix and
+explicit source-format overrides for `per_layer_token_embd.weight`,
+`blk.1.ple_conv1d.weight`, and the block-1 PLE convolution, key and query
+normalizations. The plan reported 553 changed assignments, of which
+123 were expert operands and 430 were other tensors. The latter include
+164 hyperconnection projections, 123 shared-expert projections, 60
+dense attention and SSM inputs and outputs plus 30 combined SSM
+beta/alpha projections, 44 attention projections, and embedding, PLE,
+output and MTP projections. The full assignment list is preserved in
+`qwen4-q8-protected-plan.json` and the invocation output in
+`qwen4-q8-protected-plan.log`. This dry run also identifies operator
+families whose encoding, native fallback behavior, or coordinated
+placement still needs qualification for a production graph class.
+
+A separate selected-route witness composed a new exact map by changing
+only block 10's expert gate from Q8_0 to Q6_K, including the
+zero-count-expert calibration case. On GPU 1 it ran at 18 offloaded
+layers with the authoritative Engram CPU-mapped and lazy-read. The held-out
+trace covered 1,022 evaluated positions with mean KLD
+`0.02043670728152292`. Its SHA-256 is
+`0faba6a2becdfdfbd4d749eb52e750085e8fb45ca7b112d479d2357073104256`.
+This witness exercises the internal exact-map composition contract.
+The ordinary-discovery architecture gate and the LFM3-only selected
+class manifest still prevent production admission for revised Qwen4.
