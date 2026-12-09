@@ -25,7 +25,7 @@ git -C "$checkout" archive "$revision" | tar -x -C "$work/source"
     git apply "$imatrix_patch" "$selected_patch"
 )
 cmake -S "$work/source" -B "$work/build" -DCMAKE_BUILD_TYPE=Release \
-    -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_CURL=OFF "$@"
+    -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF "$@"
 cmake --build "$work/build" --target llama-perplexity llama-bench llama-cli llama-quantize llama-imatrix
 printf '%s\n' "$revision" > "$work/runtime-revision.txt"
 sha256sum "$imatrix_patch" "$selected_patch" > "$work/runtime-patches.sha256"
