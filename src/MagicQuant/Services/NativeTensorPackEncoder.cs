@@ -27,11 +27,13 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
         var request = CreateRequest(source, revision, tensor, type, encoderHash, matrixHash, threads);
         string key = request.Identify().Sha256;
         string destination = Path.GetFullPath(Path.Combine(packDirectory, key + ".gguf"));
-        var gate = InFlight.GetOrAdd(destination, _ => new SemaphoreSlim(1, 1));
+        // Gate by the encoding contract so workers sharing an inventory can reuse
+        // the published result even when they planned different pack directories.
+        var gate = InFlight.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
         {
-            using var processClaim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync($"encoding:{destination}", ct);
+            using var processClaim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync($"encoding-contract:{key}", ct);
             foreach (var known in store.FindEncoding(request))
             {
                 if (!File.Exists(known.Path))
