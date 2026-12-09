@@ -625,3 +625,23 @@ execution benefited solely from always running second. Both pairs used
 shared workstation resources and differed in multiple settings, including
 pinned provider lookup and scratch overlap. Neither isolates the cost of
 selected-range scoring or predicts production Qwen4 throughput.
+
+The repeat recorded 131.85 conventional and 145.44 graph-enabled discovery
+comparisons per hour. Median scratch queue wait was 13.374 and 1.830
+seconds respectively. Median quantization with preparation was 8.071 and
+8.159 seconds. Peak sampled scratch was approximately 3.26 GB in each
+arm, and peak sampled accelerator allocation was approximately 4.29 GB
+in each arm. Device writes during the sampled intervals were 28.76 GB
+and 22.10 GB, including unrelated activity on the same device. Maximum
+single-process RSS was approximately 4.38 million KiB in both arms.
+
+The matched timing comparison used the existing pinned LFM3 runtime
+for both arms. Its evaluator binary SHA-256 was
+`3decfaf1784e2de70a1a188d170fe753f3e81f4460d041aa42b84e9eafce088e`.
+The selected-layout paired qualification bound the separate managed
+runtime, with evaluator SHA-256
+`52ab25d1c80b85feeab6b4c449115190a0aabf7ecdf618a1564aac14e6d077dc`.
+A finalist replay inherited the timing runtime and correctly used
+ordinary scoring, even after the live native invocation reproduced the
+exact standalone artifact. Neither an identical reference nor a
+byte-identical candidate substitutes for evaluator identity.
