@@ -35,6 +35,9 @@ public sealed class CalibratedDenseEncodingScopeTests
     [InlineData("blk.1.ple_value.weight", "2048,2048", "Q6_K", true)]
     [InlineData("blk.1.ple_value.weight", "2048,2048", "Q4_K", false)]
     [InlineData("blk.1.ple_conv1d.weight", "2048,2048", "Q8_0", false)]
+    [InlineData("token_embd.weight", "2048,248320", "Q8_0", true)]
+    [InlineData("output.weight", "2048,248320", "Q8_0", true)]
+    [InlineData("output.weight", "2048,248320", "Q6_K", false)]
     public void Qwen_dense_admission_preserves_the_named_native_witness_boundary(
         string name, string shape, string format, bool expected)
     {

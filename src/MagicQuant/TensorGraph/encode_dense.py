@@ -134,14 +134,21 @@ def main(request):
                 payload = np.empty(byte_shape, dtype=np.uint8)
                 expert_payload = payload.reshape(experts, rows, -1)
                 source_rows = tensor.data.reshape(experts, rows, -1)
+                # Bound the FP32 expansion of the two large revised Qwen4
+                # matrices. They are row-independent and byte-qualified
+                # against the native Q8_0 carrier in bounded batches.
+                rows_per_batch = 512 if architecture == "qwen4exp" and tensor.name in (
+                    "token_embd.weight", "output.weight") and experts == 1 else rows
                 decode_ns = 0
                 for index, source_expert in enumerate(source_rows):
-                    decode_start = time.monotonic_ns() if trace else 0
-                    values = np.ascontiguousarray(gguf.dequantize(source_expert, tensor.tensor_type))
-                    if trace:
-                        decode_ns += time.monotonic_ns() - decode_start
-                    encode_rows(encode, pool, threads, kind, width, rows, values,
-                                weights[index] if weights is not None else None, expert_payload[index])
+                    for first in range(0, rows, rows_per_batch):
+                        last = min(first + rows_per_batch, rows)
+                        decode_start = time.monotonic_ns() if trace else 0
+                        values = np.ascontiguousarray(gguf.dequantize(source_expert[first:last], tensor.tensor_type))
+                        if trace:
+                            decode_ns += time.monotonic_ns() - decode_start
+                        encode_rows(encode, pool, threads, kind, width, last - first, values,
+                                    weights[index] if weights is not None else None, expert_payload[index, first:last])
                 encoded = time.monotonic_ns() if trace else 0
                 writer.write_tensor_data(payload)
                 if trace:

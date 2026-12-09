@@ -18,7 +18,9 @@ internal static class CalibratedDenseEncodingScope
             "lfm3" => shape.Length == 2 && SupportsOperator(source.Name, targetType),
             "qwen4exp" => targetType is "Q8_0" or "Q6_K" && (
                 shape.Length == 3 && TryReadDimension(shape[2], out experts) && experts == 256 && IsExpertWeight(source.Name) ||
-                shape.Length == 2 && IsQualifiedQwenDenseWeight(source)),
+                shape.Length == 2 && (IsQualifiedQwenDenseWeight(source) ||
+                    targetType == "Q8_0" && (source.Name, source.Shape) is
+                        ("token_embd.weight" or "output.weight", "2048,248320"))),
             _ => false
         };
         int blockSize = targetType switch

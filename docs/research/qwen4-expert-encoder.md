@@ -143,3 +143,25 @@ manifest remain in force. The former 430 non-expert assignments are
 no longer entirely unwitnessed, but the class cannot be inferred
 from one sample per operator, and the full coupled graph layout
 remains outside this encoding proof.
+
+## Full rank-two payload comparison for the protected native Q8_0 plan
+
+The revised source contains 430 changed non-expert assignments in this
+specific plan. For 416, the authoritative source payload was identical to
+the prior source and a retained independent native Q8_0 control was
+available. All 416 payloads matched the direct encoder byte for byte. The
+remaining 14 had changed source bytes. Fresh native quantizations of a
+payload-verified partial revised source matched the pack encoder for all
+14. Scratch copies were removed after verification.
+
+The two vocabulary matrices, `token_embd.weight` and `output.weight`,
+have shape [2048, 248320]. The actual pack writer independently produced
+both Q8_0 payloads, each 540,344,320 bytes, with matching native SHA-256.
+Their conversion uses 512-row batches to limit transient FP32 expansion.
+The writer still holds the encoded output allocation. This extension is
+specific to the two names, shape, and Q8_0 format.
+
+The 430/430 result is a payload comparison for one plan. Other target
+types, the 123 expert assignments as a complete cohort, full coupled
+layout execution, and class-wide Qwen4 admission remain separate
+qualification requirements. The ordinary production gate remains LFM3.
