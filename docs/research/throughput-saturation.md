@@ -71,3 +71,21 @@ identify a hard accelerator ceiling from sampled idle time.
 
 The reviewed engineering branch stays separate from Qwen4 production
 cutover. Persistent Qwen4 ranking requires a separate qualification.
+
+## Storage placement and revised-source control
+
+Cold production discovery took 556.81 s with World 7 scratch and 581.38 s
+with root scratch. Each configuration matched the same reference, 18
+General comparisons, frontier and three survivors and retained three
+native finalist builds. Both output and the durable inventory stayed on
+World 7. This comparison moved temporary GGUF writes and left the source
+and pack reads on their retained locations. The fixed order and sampled
+host I/O pressure do not support a general preference for either NVMe.
+
+The revised-source Qwen4 bounded check retained authoritative BF16 Engram,
+the PLE convolution and the three PLE normalization payloads. The
+separately mutable PLE key and value projections remained quantized.
+With GPU 1 at 18 offloaded layers, both fresh routes reproduced all
+1,022 recorded positions and the retained trace digest. This verified a
+bounded donor hint on the retained construction. It leaves new Qwen4
+construction classes, persistent ranking and production cutover open.
