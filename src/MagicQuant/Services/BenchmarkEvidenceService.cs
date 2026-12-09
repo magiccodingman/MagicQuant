@@ -423,6 +423,7 @@ public static class BenchmarkEvidenceService
             if (recorded.SelectedGraph != null)
             {
                 if (!Config.Current.Source.PreferVerifiedTensorGraph ||
+                    Config.Current.Source.SelectedGraphQualificationPath is not string qualificationPath ||
                     Config.Current.Source.TensorInventoryDirectory is not string inventoryDirectory ||
                     (requestedDomains.Count != 1 || !requestedDomains.Contains("general", StringComparer.Ordinal)))
                     return null;
@@ -431,6 +432,8 @@ public static class BenchmarkEvidenceService
                 if (receipt == null || receipt.Bind(expected, "general") != recorded.SelectedGraph)
                     return null;
                 var store = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
+                var qualification = await SelectedGraphQualification.ReadAsync(qualificationPath, ct);
+                qualification.Verify(store, receipt.Contract);
                 var observation = receipt.VerifyObservation(store, expected.NativeSourceSha256);
                 var metrics = stored.Perplexity["general"];
                 if (metrics.Kld != observation.Trace.MeanKld || metrics.Ppl != observation.Perplexity)

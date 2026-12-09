@@ -155,3 +155,10 @@ override options, thread count, and applied imatrix digest. A fresh native
 type plan must still agree with every tensor in the proposed recipe. Ordinary
 graph-enabled candidates write the invocation and measured standalone digest
 for later qualification.
+
+An exact source-primary graph can carry protected tensor policies. Admission
+checks every protected payload against the authoritative inventory. When
+required, the successful runtime must confirm lazy placement for the configured
+component. The footprint receipt binds the excluded bytes and projected
+standalone size to the graph recipe and measured run. The standalone
+verification still checks effective payloads and metadata before export.

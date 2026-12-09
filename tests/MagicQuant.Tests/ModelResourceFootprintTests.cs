@@ -6,6 +6,30 @@ namespace MagicQuant.Tests;
 public sealed class ModelResourceFootprintTests
 {
     [Fact]
+    public void Virtual_footprint_is_bound_to_the_graph_recipe_instead_of_a_file_hash()
+    {
+        string hash = new('a', 64);
+        var evidence = new MQ.DB.Models.BenchmarkEvidenceManifest
+        {
+            CompareLogits = true,
+            SelectedGraph = new(hash, new string('b', 64), Guid.NewGuid(), 128),
+        };
+        evidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(evidence);
+        var result = new MQ.DB.Models.BenchmarkResult { Evidence = evidence, ModelSizeBytes = 128 };
+        var table = new ProtectedTensor("BF16", "32", 64, hash);
+        var recipe = new TensorRecipe(hash, "source", "directory", [new("table", "source", "BF16", "32", 64, hash)]);
+        var footprint = ModelResourceFootprint.MeasureRecipe(new(128, 64), recipe,
+            new Dictionary<string, ProtectedTensor> { ["table"] = table });
+        var receipt = SourcePreservationResourceReceipt.FromMeasurement(result, footprint);
+
+        Assert.Equal(2, receipt.SchemaVersion);
+        Assert.Equal(hash, receipt.GraphRecipeSha256);
+        Assert.Empty(receipt.ArtifactSha256);
+        Assert.True(receipt.Matches(result));
+        Assert.False((receipt with { GraphRecipeSha256 = new string('c', 64) }).Matches(result));
+    }
+
+    [Fact]
     public void Virtual_recipe_accounts_for_standalone_padding_and_exactly_preserved_component()
     {
         var table = new ProtectedTensor("BF16", "40", 80, new string('a', 64));

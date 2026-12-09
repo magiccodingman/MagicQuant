@@ -158,7 +158,8 @@ public sealed class HybridArtifactExportService
                         var receipt = await SourcePreservationResourceReceipt.VerifySnapshotAsync(item.Record.Snapshot,
                             checked((ulong)measured.ExcludedComponentBytes), ct);
                         string outputHash = await BenchmarkEvidenceService.HashBenchmarkArtifactAsync(item.FullPath, ct);
-                        if (actualBytes != item.ExpectedBytes || outputHash != receipt.ArtifactSha256)
+                        if (receipt.GraphRecipeSha256 == null &&
+                            (actualBytes != item.ExpectedBytes || outputHash != receipt.ArtifactSha256))
                             throw new InvalidDataException($"Export '{fileName}' differs from its measured artifact.");
                     }
                     catch

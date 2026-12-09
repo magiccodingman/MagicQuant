@@ -1720,10 +1720,10 @@ public class BenchmarkService
 
     internal async Task<BenchmarkResult?> TryRunSelectedGraphAsync(HybridQuant quant, TensorInventoryStore store,
         SelectedTensorGraphLoad load, TensorRecipeLayout layout, string benchDir, string logitsDir,
-        bool allowIndependentGpuTopology, CancellationToken ct)
+        bool allowIndependentGpuTopology, CancellationToken ct, ModelResourceFootprint? footprint = null)
     {
         if (Config.Current.Source.SelectedGraphQualificationPath is not string qualificationPath ||
-            Config.HasSourcePreservation || Cache.SuppressBenchmarkPersistence)
+            (Config.Current.RequiresVerifiedComponentFootprints && footprint == null) || Cache.SuppressBenchmarkPersistence)
             return null;
 
         string attemptDirectory = Path.Combine(benchDir, "selected-graph-attempts");
@@ -1771,6 +1771,13 @@ public class BenchmarkService
             metrics = BenchmarkLogParser.ParsePerplexity(Path.Combine(attemptDirectory, observation.ObservationId.ToString("N") + ".log"),
                 allowMissingKld: false);
             metrics.Kld = observation.Trace.MeanKld;
+            if (Config.Current.Hardware.RequireLazyComponentPlacement)
+            {
+                string logPath = Path.Combine(attemptDirectory, observation.ObservationId.ToString("N") + ".log");
+                var placement = BenchmarkLogParser.ParseLoaderPlacement(File.ReadLines(logPath), Config.FreezeTensorNames);
+                if (placement.Components.Count == 0 || placement.Components.Values.Any(value => value != "lazy-read-reported"))
+                    throw new InvalidDataException("The selected loader did not confirm lazy placement for the configured component tensors.");
+            }
             var completed = await PrepareBenchmarkEvidenceAsync(quant, string.Empty, benchDir, logitsDir, domains,
                 tokens, saveLogits: false, allowIndependentGpuTopology, corpusOverrides: null);
             if (evidence.IdentityHash != completed.IdentityHash)
@@ -1797,6 +1804,9 @@ public class BenchmarkService
         store.RecordEvaluation(receipt.Contract, observation);
         await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(benchDir, ct);
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(benchDir, GraphBenchmarkReceipt.FileName), receipt, ct);
+        if (footprint != null)
+            await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(benchDir, SourcePreservationResourceReceipt.FileName),
+                SourcePreservationResourceReceipt.FromMeasurement(result, footprint), ct);
         await WriteMetricsJsonAsync(benchDir, result);
         await using var db = new MagicQuantContext();
         var identity = await GetOrCreateBenchmarkIdentityAsync(db, quant);

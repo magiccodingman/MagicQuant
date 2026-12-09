@@ -117,7 +117,9 @@ internal sealed record ModelResourceFootprint
 /// <summary>Serialized source-preservation facts retained independently of numerical evidence.</summary>
 internal sealed record SourcePreservationResourceReceipt(
     int SchemaVersion, string EvidenceIdentity, string ArtifactSha256, long SerializedBytes,
-    long PreservedComponentBytes, long? OtherTensorPayloadBytes, long? GgufOverheadBytes)
+    long PreservedComponentBytes, long? OtherTensorPayloadBytes, long? GgufOverheadBytes,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? GraphRecipeSha256 = null)
 {
     internal const string FileName = "source-preservation-resource.json";
 
@@ -128,9 +130,9 @@ internal sealed record SourcePreservationResourceReceipt(
         MQ.DB.Models.BenchmarkResult benchmark, ModelResourceFootprint footprint)
     {
         var evidence = benchmark.Evidence ?? throw new InvalidDataException("The preserved artifact lacks benchmark evidence.");
-        var receipt = new SourcePreservationResourceReceipt(1, evidence.IdentityHash, evidence.ModelSha256,
-            footprint.SerializedBytes, footprint.ExcludedComponentBytes, footprint.NonComponentTensorPayloadBytes,
-            footprint.SerializedOverheadBytes);
+        var receipt = new SourcePreservationResourceReceipt(evidence.SelectedGraph == null ? 1 : 2,
+            evidence.IdentityHash, evidence.ModelSha256, footprint.SerializedBytes, footprint.ExcludedComponentBytes,
+            footprint.NonComponentTensorPayloadBytes, footprint.SerializedOverheadBytes, evidence.SelectedGraph?.RecipeSha256);
         if (!receipt.Matches(benchmark))
             throw new InvalidDataException("The preserved artifact footprint does not match its benchmark.");
         return receipt;
@@ -193,10 +195,14 @@ internal sealed record SourcePreservationResourceReceipt(
     }
 
     internal bool Matches(MQ.DB.Models.BenchmarkResult benchmark) =>
-        SchemaVersion == 1 && ArtifactSha256 is { Length: 64 } && ArtifactSha256.All(Uri.IsHexDigit) &&
         benchmark.Evidence is { } evidence && EvidenceIdentity == evidence.IdentityHash &&
         EvidenceIdentity == BenchmarkEvidenceService.ComputeIdentityHash(evidence) &&
-        ArtifactSha256 == evidence.ModelSha256 && SerializedBytes > 0 &&
+        BenchmarkEvidenceService.HasValidArtifactIdentity(evidence) &&
+        (SchemaVersion == 1 && GraphRecipeSha256 == null && evidence.SelectedGraph == null &&
+            ArtifactSha256 == evidence.ModelSha256 ||
+         SchemaVersion == 2 && string.IsNullOrEmpty(ArtifactSha256) && evidence.SelectedGraph is { } graph &&
+            GraphRecipeSha256 == graph.RecipeSha256 && graph.ProjectedSerializedBytes == SerializedBytes) &&
+        SerializedBytes > 0 &&
         benchmark.ModelSizeBytes == (ulong)SerializedBytes &&
         PreservedComponentBytes > 0 && PreservedComponentBytes < SerializedBytes &&
         ((OtherTensorPayloadBytes == null && GgufOverheadBytes == null) ||

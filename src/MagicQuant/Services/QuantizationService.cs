@@ -659,7 +659,8 @@ public class QuantizationService
                 if (quantizationReport?.SelectedGraph is { } graph)
                 {
                     var selected = await _benchmarker.TryRunSelectedGraphAsync(quant, _tensorInventory!,
-                        graph.Load, graph.Layout, modelBenchDir, baseLogitsDir, allowIndependentGpuTopology, ct);
+                        graph.Load, graph.Layout, modelBenchDir, baseLogitsDir, allowIndependentGpuTopology, ct,
+                        quantizationReport.SourcePreservationFootprint);
                     if (selected != null)
                     {
                         foreach (var stage in selected.StageMilliseconds)
@@ -2172,7 +2173,7 @@ public class QuantizationService
         string quantizeLogPath = string.IsNullOrWhiteSpace(logPath) ? outputFile + ".quantize.log" : logPath;
         Directory.CreateDirectory(Path.GetDirectoryName(quantizeLogPath)!);
 
-        if (deferQualifiedSelectedBuild && _tensorGraphBuilder != null && !Config.HasSourcePreservation &&
+        if (deferQualifiedSelectedBuild && _tensorGraphBuilder != null &&
             Config.Current.Source.SelectedGraphQualificationPath is string qualificationPath &&
             !IsLearnableBaselineRun(quant) && !quant.BaseQuant.IsExternalRepositoryBaseline &&
             temporaryCarrierOverrides == null && qualifiedTensors == null &&
