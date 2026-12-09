@@ -436,7 +436,7 @@ public class QuantizationService
         }
     }
 
-    private async Task<(Guid? TensorComboId, Guid? BenchmarkId)> ResolveBenchmarkIdentityAsync(
+    internal async Task<(Guid? TensorComboId, Guid? BenchmarkId)> ResolveBenchmarkIdentityAsync(
         HybridQuant quant,
         CancellationToken ct)
     {

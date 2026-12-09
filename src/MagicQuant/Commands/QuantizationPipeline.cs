@@ -559,6 +559,23 @@ public class QuantizationPipeline : ICommand
             AnsiConsole.MarkupLine("[grey]No archival isolation coverage samples were required.[/]");
         }
 
+        string? qualificationKey = args.FirstOrDefault(a =>
+            string.Equals(a.Name, "ensure-qualified-tensor-config", StringComparison.OrdinalIgnoreCase))?.Value;
+        if (qualificationKey != null)
+        {
+            var config = TensorConfigIdentity.ParseKey(qualificationKey);
+            var candidate = (HybridQuant)config;
+            var ct = MagicQuant.Runtime.RunCancellation.Token;
+            var identity = await quantizationService.ResolveBenchmarkIdentityAsync(candidate, ct);
+            if (TensorConfigIdentity.IsPureBaseline(config) || identity.BenchmarkId == null)
+                throw new InvalidOperationException("The qualified candidate must have an existing hybrid benchmark in this discovery cohort.");
+
+            var outcome = await quantizationService.ProcessHybridQuantAsync(candidate, ct: ct);
+            if (outcome == SampleProcessState.Failed)
+                throw new InvalidOperationException("The qualified candidate did not produce a usable benchmark.");
+            AnsiConsole.WriteLine($"Requested qualification candidate {qualificationKey}: {outcome}.");
+        }
+
         var finalIsolationManifestPlan = mergedPlan.MergeWith(archivalCoveragePlan);
 
         ulong nearBaselineExcludedBytes = Config.Current.UsesComponentExcludedCandidateGrowth
@@ -906,6 +923,7 @@ public class QuantizationPipeline : ICommand
         AnsiConsole.MarkupLine("  [green]--recheck-hardware-probe[/]    Force the hardware probe and update the cached plan in SQLite (Optional)");
         AnsiConsole.WriteLine("  --anchor-bit-range <family> or --anchor-baseline <name>   Select an opt-in discovery anchor.");
         AnsiConsole.WriteLine("  --candidate-max-bit-range <family>   Override the ordinary candidate family ceiling.");
+        AnsiConsole.WriteLine("  --ensure-qualified-tensor-config <key>   Ensure a retained hybrid has compatible benchmark evidence before final selection.");
         AnsiConsole.WriteLine("  --source-gguf <path>   Use a prepared GGUF as construction and evaluation source.");
         AnsiConsole.WriteLine("  --freeze-formats <types>   Preserve GGUF formats and their companion scales, comma separated.");
         AnsiConsole.MarkupLine("  [green]--use-imatrix[/]    Enable imatrix acquisition/build and allow imatrix-required search candidates (Optional)");

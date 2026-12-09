@@ -20,6 +20,10 @@ public static class CommandPreflight
             (!config.Source.PreferVerifiedTensorGraph || !File.Exists(graphQualification) ||
              config.Hardware.BenchmarkRocmDeviceUuid == null))
             throw new InvalidOperationException("Selected graph qualification requires an existing receipt, tensor graphing and an explicit ROCm device UUID.");
+        if (Get("ensure-qualified-tensor-config") is not null &&
+            (config.Source.SelectedGraphQualificationPath == null ||
+             !new[] { "pipeline", "evolution", "build-hybrids" }.Contains(command, StringComparer.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("--ensure-qualified-tensor-config requires pipeline and a selected graph qualification file.");
         if (config.Source.FreezeTensorNames?.Any(string.IsNullOrWhiteSpace) == true)
             throw new InvalidOperationException("source.freeze_tensor_names requires non-empty exact GGUF tensor names.");
         if (config.Discovery.ExactSourceComponentTensorNames is { } component &&
