@@ -331,6 +331,7 @@ public sealed class TensorInventoryStoreTests
         Assert.Empty(store.FindEvaluations(contract with { Route = TensorGraphEvaluationRoute.FreshOrdinary }, false));
         Assert.Empty(store.FindEvaluations(contract with { CorpusSha256 = new string('b', 64) }, false));
         Assert.Empty(store.FindEvaluations(contract with { RuntimeSha256 = new string('c', 64) }, false));
+        Assert.Empty(store.FindEvaluations(contract with { RuntimeToolchainSha256 = new string('c', 64) }, false));
         Assert.Throws<InvalidDataException>(() => store.RecordEvaluation(contract, first with { Perplexity = 12 }));
         Assert.Throws<InvalidDataException>(() => store.RecordEvaluation(contract, first with { ActualOffloadLayers = 17 }));
         Assert.Throws<InvalidDataException>(() => store.RecordEvaluation(contract,

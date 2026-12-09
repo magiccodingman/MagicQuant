@@ -559,10 +559,16 @@ public static class BenchmarkEvidenceService
                 x.TensorGroupId, x.TensorName, x.FinalQuantType }).ToArray();
     }
 
-    public static async Task<string> ToolchainHashAsync(string executable, CancellationToken ct = default)
+    public static Task<string> ToolchainHashAsync(string executable, CancellationToken ct = default)
     {
         string bin = Cache.LlamaBin ?? Path.Combine(Cache.LlamaRoot ?? throw new InvalidOperationException("llama.cpp path is unset."), "build", "bin");
         string exe = Path.Combine(bin, executable + (OperatingSystem.IsWindows() ? ".exe" : ""));
+        return ToolchainHashAtPathAsync(exe, ct);
+    }
+
+    internal static async Task<string> ToolchainHashAtPathAsync(string exe, CancellationToken ct)
+    {
+        string bin = Path.GetDirectoryName(Path.GetFullPath(exe))!;
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
             [Path.GetFileName(exe)] = await HashFileAsync(exe, ct)

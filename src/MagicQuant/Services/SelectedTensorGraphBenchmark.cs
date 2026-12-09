@@ -20,6 +20,10 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
             contract.ActualOffloadLayers <= 0)
             throw new InvalidDataException("The contract does not describe the qualified selected GPU route.");
 
+        if (contract.RuntimeToolchainSha256 is not string toolchain ||
+            !DigestMatches(toolchain, await BenchmarkEvidenceService.ToolchainHashAtPathAsync(command.Executable, ct)))
+            throw new InvalidDataException("Selected benchmarking needs an exact executable and local runtime library receipt.");
+
         string corpus = ReadUniqueArgument(command, "-f", "--file");
         string reference = ReadUniqueArgument(command, "--kl-divergence-base");
         int? chunkLimit = null;
@@ -64,7 +68,8 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
             Math.Abs(kld - trace.MeanKld) > 0.000001)
             throw new InvalidDataException("Selected benchmark metrics disagree with its positional evidence.");
 
-        if (!DigestMatches(contract.CorpusSha256, await BenchmarkEvidenceService.HashFileAsync(corpus, ct)) ||
+        if (!DigestMatches(toolchain, await BenchmarkEvidenceService.ToolchainHashAtPathAsync(command.Executable, ct)) ||
+            !DigestMatches(contract.CorpusSha256, await BenchmarkEvidenceService.HashFileAsync(corpus, ct)) ||
             !DigestMatches(contract.ReferenceSha256, await BenchmarkEvidenceService.HashFileAsync(reference, ct)))
             throw new InvalidDataException("Selected benchmark inputs changed during evaluation.");
 

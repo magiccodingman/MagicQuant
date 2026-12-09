@@ -13,13 +13,13 @@ internal enum TensorGraphEvaluationRoute
 internal sealed record TensorGraphEvaluationContract(
     string RecipeSha256, TensorGraphEvaluationRoute Route, string ReferenceSha256, string CorpusSha256,
     string CoordinatesSha256, string RuntimeSha256, string SettingsSha256, string ExecutionPlacement,
-    int ActualOffloadLayers)
+    int ActualOffloadLayers, string? RuntimeToolchainSha256 = null)
 {
     public (string Sha256, string Json) Identify()
     {
         if (!Enum.IsDefined(Route) || string.IsNullOrWhiteSpace(ExecutionPlacement) || ActualOffloadLayers < 0)
             throw new InvalidDataException("An exact qualified evaluation route and placement are required.");
-        var json = JsonSerializer.Serialize(new
+        string json = JsonSerializer.Serialize(new
         {
             Version = 1,
             RecipeSha256 = Digest(RecipeSha256), Route, ReferenceSha256 = Digest(ReferenceSha256),
@@ -27,6 +27,8 @@ internal sealed record TensorGraphEvaluationContract(
             RuntimeSha256 = Digest(RuntimeSha256), SettingsSha256 = Digest(SettingsSha256),
             ExecutionPlacement, ActualOffloadLayers,
         });
+        if (RuntimeToolchainSha256 != null)
+            json = JsonSerializer.Serialize(new { Version = 2, Evaluation = json, Toolchain = Digest(RuntimeToolchainSha256) });
         return (Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json))), json);
     }
 
