@@ -70,3 +70,32 @@ digest, and the required numerical compatibility checks. The migration
 disposition is zero automatic measurement transfers. A later approved bridge
 can attach separately reviewed evidence to the new cohort without rewriting
 the historical envelopes.
+
+## Revised-source paired control
+
+Two fresh ordinary loads and two fresh selected loads of the same revised
+mixed-expert recipe produced byte-identical trace files at all 1,022 scored
+positions. Mean KLD was 0.020754113176978062 against the newly scored
+authoritative BF16 reference. All four runs used physical GPU 1
+(`0000:18:00.0`), 18 offloaded layers, and reported lazy reads for the
+authoritative BF16 Engram. The standalone control is 79,801,831,744 bytes
+with SHA-256
+`fe1552125519ed065fa23742906cfe7ed0d88834f801d7f4f62511ebd8c1eadb`.
+Both controls and both selected runs recorded 14,142 MiB of GPU model
+weights in the runtime breakdown.
+
+The paired settings were General held-out text, 2 chunks at 1,024 context,
+batch 512, microbatch 256, four CPU threads, fit off, flash attention off,
+and fresh graph state. Start-to-finish runtime log durations were 124.86
+and 51.47 seconds ordinary, and 128.00 and 17.47 seconds selected. The repeat
+ran from warmer file caches after regression work. These durations are
+observations of the panel and do not establish a selected-route speedup.
+
+The first selected run completed physically and produced the expected
+trace. A log parser incorrectly consumed a verbose timing value as KLD and
+rejected it. After fixing the parser, the harness checked the original log,
+placement, retained payload backing, and trace against the matched control.
+It reused the verified first pair and ran the second pair independently.
+The panel uses the pinned qualification runtime and does not establish
+production CLI dispatch or readiness for other recipes, contexts, or
+MTP-enabled inference.
