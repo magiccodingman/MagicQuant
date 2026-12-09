@@ -28,6 +28,10 @@ def evidence(trace):
     fallback_candidates = Counter()
     artifacts = Counter()
     attested_recipes = Counter()
+    composed_recipes = Counter()
+    probe_constructions = Counter()
+    selected_declines = Counter()
+    materializations_by_phase = defaultdict(Counter)
     selected_descriptors = Counter()
     for row in rows:
         outcome = row["outcome"] or {}
@@ -48,6 +52,20 @@ def evidence(trace):
             fallbacks[outcome["reason"]] += 1
         elif row["stage"] == "graph.resolve-construction" and outcome.get("route") == "attested":
             attested_recipes[outcome["recipe"]] += 1
+        elif row["stage"] == "graph.compose-calibrated":
+            if "recipe" in outcome:
+                composed_recipes[outcome["recipe"]] += 1
+            elif "reason" in outcome:
+                fallbacks[outcome["reason"]] += 1
+        elif row["stage"] == "hardware.probe-construction" and "route" in outcome:
+            probe_constructions[outcome["route"]] += 1
+        elif row["stage"] == "benchmark.selected" and "reason" in outcome:
+            selected_declines[outcome["reason"]] += 1
+        elif row["stage"] == "graph.standalone-export":
+            materializations_by_phase[phase]["attempted"] += 1
+            if "bytes" in outcome:
+                materializations_by_phase[phase]["verified"] += 1
+                materializations_by_phase[phase]["serialized_bytes"] += outcome["bytes"]
         elif row["stage"] == "graph.prepare-selected" and "ranges" in outcome:
             selected_descriptors["prepared"] += 1
             for key in ("ranges", "preferredRanges", "donorFiles"):
@@ -67,6 +85,10 @@ def evidence(trace):
         "candidate_routes_by_phase": dict(phase_coverage),
         "candidate_batch_requests_by_phase": dict(batch_requests),
         "attested_recipe_resolutions": dict(attested_recipes),
+        "calibrated_recipe_compositions": dict(composed_recipes),
+        "hardware_probe_constructions": dict(probe_constructions),
+        "selected_evaluation_declines": dict(selected_declines),
+        "graph_exports_by_phase": dict(materializations_by_phase),
         "selected_descriptor_preparations": dict(selected_descriptors),
         "calibrated_encodings_by_phase": dict(encodings),
         "construction_declines": dict(fallbacks),
