@@ -47,3 +47,5 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Native BF16 imatrix checkpoints](qwen4-native-imatrix-checkpoints.md) records in-process persistence, matched restart and managed runtime integration.
 
 - [Tensor graph selected-load qualification](tensor-graphing.md) records the exact LFM3 comparison and remaining production integration.
+
+- [Qwen4 tensor graph cutover plan](qwen4-tensor-graph-cutover.md) maps source revisions, calibration and evidence to separate review and rollback stages.

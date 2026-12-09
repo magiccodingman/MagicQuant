@@ -1,0 +1,47 @@
+# Qwen4 tensor graph cutover plan
+
+MQ-014 stays paused under its historical source and database identities.
+The in-place inventory of the official c93e56b revision is a separate
+research artifact. Keep the historical c584822 source and its manifests for
+rollback. Both source artifacts remain authoritative for their own revisions.
+
+## Evidence mapping
+
+| Evidence | Proposed disposition |
+| --- | --- |
+| Original native source and graph inventory | Keep separate source identities. Index each file in place and compare exact tensor and metadata digests. |
+| Imatrix and backup | Preserve the two verified copies with SHA-256 `387d6136368570484c209d5eab79d34b852867e7e4eb3c60e96a1a5d3a346cda`. Bind them by corpus, collector and route identity. MTP coverage remains unverified. |
+| BF16 Engram and protected PLE convolution | Require exact original payload hashes under either revision, including in external-derived and virtual candidates. |
+| Unchanged trunk measurements | Keep the original receipts. Consider a new compatibility bridge only when effective trunk tensors, metadata and tokenizer, exact scored positions, reference identity, runtime dependencies, placement and settings are matched. |
+| Revised MTP tensors | Give every revised payload its own identity. Separate any MTP-enabled evaluation from the unchanged-trunk cohort. |
+| Historical merged policy and frontier decisions | Keep them historical. Recompute derived ranking and selection under the adopted objective and verified new observations. |
+
+The prior migration study measured identical fresh trunk traces for the
+revised source, with 882 unchanged tensor payloads and 30 revised MTP
+payloads. All 63 metadata fields matched. That evidence supports a
+candidate compatibility study under the same trunk settings. It does not
+make complete GGUFs or MTP-enabled runtime behavior equivalent.
+
+## Owner review and rollback
+
+1. Verify the new and historical source digests and both calibration copies.
+2. Back up the historical campaign with consistent SQLite and DuckDB copies
+   while all campaign workers are stopped. Retain configuration, references,
+   benchmark envelopes and old source lookup receipts with the snapshots.
+3. Prepare a separate inventory and run-state directory. New graph
+   observations bind exact payload recipes to actual runtime routes. Never
+   put a virtual observation into an artifact-hash-only cache entry.
+4. Qualify a native reference and representative fresh paired candidate
+   routes using the updated source and intended placement. Confirm the
+   protected payloads, candidate recipe, standalone metadata, exact
+   evaluated coordinates and independent finalist behavior before proposing
+   release use.
+5. Produce a per-cohort compatibility ledger showing reused payloads,
+   separately measured routes and recalculated decisions. Keep source alias
+   changes and any campaign restart at the owner review boundary.
+6. Roll back by pointing the original binary at its original configuration,
+   source and saved database snapshots. Retain later research artifacts in
+   their separate directories for comparison.
+
+No automated conversion, merge, release or checkpoint reassignment is part
+of this plan.
