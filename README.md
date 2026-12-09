@@ -178,13 +178,15 @@ I build and maintain MagicQuant on the side, for free. Developing it and experim
 
 ## Tensor Graphing
 
-MagicQuant can index a prepared GGUF in place and track exact tensor payloads
-across recipes. Pinned external directories can supply compatible provider
-assignments with a small range fetch. The fresh selected-load route is
-opt-in and requires an exact paired qualification. Eligible candidates can
-score without a temporary standalone GGUF. Other candidates use ordinary
-construction, and release candidates receive independent standalone
-reconstruction and verification. See the [configuration
+MagicQuant can index a prepared GGUF in place and reuse exact tensor payloads
+across recipes. With calibrated dense graphing enabled, supported requests
+encode missing tensor variants directly from the BF16 source and retain
+them for later requests. Pinned external directories can supply provider
+assignments with small range fetches. Fresh scoring without a standalone
+GGUF requires matching construction and numerical qualification. Requests
+outside that coverage fall back to ordinary construction or scoring.
+Release candidates receive independent standalone reconstruction and
+verification. See the [configuration
 guide](docs/configuration.md#tensor-graphing) and [qualification
 record](docs/research/tensor-graphing.md). Use [pipeline performance tracing](docs/commands.md#opt-in-pipeline-performance-tracing) to compare actual preparation, scoring, and resource waits.
 
