@@ -101,7 +101,8 @@ public sealed class CombinationSurvivalPipelineService
             ct);
 
         var finalSurvivors = selection.Survivors;
-        if (Config.Current.Source.SelectedGraphQualificationPath != null || Config.Current.Source.SelectedGraphClassQualificationPath != null)
+        if (Config.Current.Discovery.VerifyStandaloneFinalists || Config.Current.Source.CalibratedDenseGraph ||
+            Config.Current.Source.SelectedGraphQualificationPath != null)
         {
             finalSurvivors = await PipelineTrace.MeasureAsync("finalist.verify", () => StandaloneFinalistReconciliation.VerifyAsync(selection,
                 _quantizationService.RebuildAndMeasureFinalistAsync, _finalEliminator,

@@ -346,6 +346,11 @@ campaign database when comparing the effect of a warm tensor inventory.
 The setting bypasses persisted score reuse at execution. It does not
 clear prior discovery state or change within-run request deduplication.
 
+Calibrated graph discovery independently reconstructs and scores finalists
+before release selection. Set `discovery.verify_standalone_finalists: true`
+in the conventional comparison arm to include the same independent finalist
+work in elapsed-time and frontier comparisons.
+
 When the construction proof matches but selected evaluation is unavailable,
 MagicQuant can reconstruct the exact qualified standalone and score it with
 the ordinary loader. The complete serialized hash must match before the
