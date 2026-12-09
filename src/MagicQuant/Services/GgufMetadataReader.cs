@@ -7,6 +7,9 @@ namespace MagicQuant.Services;
 internal sealed class GgufMetadataReader
 {
     private readonly PythonManager _python;
+    private DirectorySnapshot? _directorySnapshot;
+
+    private sealed record DirectorySnapshot(string Path, string Stamp, string Options, string Json);
 
     public GgufMetadataReader(PythonManager python)
     {
@@ -22,11 +25,30 @@ internal sealed class GgufMetadataReader
         bool fingerprintProtectedPayloads = true,
         IReadOnlyCollection<string>? freezeTensorNames = null,
         bool fingerprintMetadata = false,
-        bool readProtectedOptions = false)
+        bool readProtectedOptions = false,
+        bool reuseUnchangedDirectory = false)
     {
         using var trace = MagicQuant.Runtime.PipelineTrace.Begin("gguf.read-metadata");
         if (string.IsNullOrWhiteSpace(ggufPath) || !File.Exists(ggufPath))
             throw new FileNotFoundException("GGUF metadata source was not found.", ggufPath);
+
+        string? stamp = null;
+        string? options = null;
+        if (reuseUnchangedDirectory && !fingerprintProtectedPayloads && Config.Current.QualifiedRehearsal == null)
+        {
+            stamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(ggufPath, ct);
+            if (stamp != null)
+            {
+                options = JsonSerializer.Serialize(new { freezeFormats, freezeTensorNames, protectedNames,
+                    fingerprintMetadata, readProtectedOptions });
+                var cached = Volatile.Read(ref _directorySnapshot);
+                if (cached != null && cached.Path == ggufPath && cached.Stamp == stamp && cached.Options == options)
+                {
+                    trace?.SetOutcome(new { cacheHit = true });
+                    return ParseAndValidate(cached.Json, ggufPath);
+                }
+            }
+        }
 
         Directory.CreateDirectory(workingDirectory);
 
@@ -284,25 +306,13 @@ internal sealed class GgufMetadataReader
             await File.WriteAllTextAsync(scriptPath, py, ct);
             await _python.RunPythonScriptAsync(scriptPath, [payloadPath], ct: ct);
 
-            var result = JsonSerializer.Deserialize<GgufTensorReadResult>(
-                await File.ReadAllTextAsync(resultPath, ct));
+            string json = await File.ReadAllTextAsync(resultPath, ct);
+            var result = ParseAndValidate(json, ggufPath);
+            if (stamp != null && options != null &&
+                await BenchmarkEvidenceService.ReadLinuxFileStampAsync(ggufPath, ct) == stamp)
+                Volatile.Write(ref _directorySnapshot, new(ggufPath, stamp, options, json));
 
-            if (result == null)
-                throw new InvalidOperationException("Failed to parse GGUF metadata result.");
-            if (!string.IsNullOrWhiteSpace(result.Error))
-                throw new InvalidOperationException($"Failed to read GGUF metadata: {result.Error}");
-
-            if (Config.Current.Source.ExpectedFrozenTensorTypes is { Count: > 0 } expected &&
-                Config.Current.Source.GgufPath is string authoritative &&
-                Path.GetFullPath(authoritative).Equals(Path.GetFullPath(ggufPath),
-                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-            {
-                foreach (var (name, scheme) in expected)
-                    if (!result.TensorTypes.TryGetValue(name, out var actual) ||
-                        !string.Equals(actual, scheme, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException($"Authoritative tensor '{name}' must be {scheme}; found {actual ?? "missing"}.");
-            }
-
+            trace?.SetOutcome(new { cacheHit = false });
             return result;
         }
         finally
@@ -311,6 +321,29 @@ internal sealed class GgufMetadataReader
             TryDelete(resultPath);
             TryDelete(scriptPath);
         }
+    }
+
+    private static GgufTensorReadResult ParseAndValidate(string json, string ggufPath)
+    {
+        var result = JsonSerializer.Deserialize<GgufTensorReadResult>(json);
+
+        if (result == null)
+            throw new InvalidOperationException("Failed to parse GGUF metadata result.");
+        if (!string.IsNullOrWhiteSpace(result.Error))
+            throw new InvalidOperationException($"Failed to read GGUF metadata: {result.Error}");
+
+        if (Config.Current.Source.ExpectedFrozenTensorTypes is { Count: > 0 } expected &&
+            Config.Current.Source.GgufPath is string authoritative &&
+            Path.GetFullPath(authoritative).Equals(Path.GetFullPath(ggufPath),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        {
+            foreach (var (name, scheme) in expected)
+                if (!result.TensorTypes.TryGetValue(name, out var actual) ||
+                    !string.Equals(actual, scheme, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException($"Authoritative tensor '{name}' must be {scheme}; found {actual ?? "missing"}.");
+        }
+
+        return result;
     }
 
     internal static void BindIndexedProtectedPayloads(GgufTensorReadResult metadata, IndexedTensorSource source)

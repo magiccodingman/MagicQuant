@@ -88,6 +88,44 @@ public sealed class PackedSourceSmokeTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => Read("ambiguous", "NVFP4", "MXFP4"));
     }
 
+    [PackedSourceFact(requiresModel: false)]
+    public async Task Reused_metadata_is_detached_and_invalidated_after_same_size_edit()
+    {
+        var python = new PythonManager(Environment.GetEnvironmentVariable("MQ_SMOKE_RUNTIME_ROOT")!);
+        string root = Path.Combine(Environment.GetEnvironmentVariable("MQ_SMOKE_OUTPUT")!, $"directory-fixture-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        string script = Path.Combine(root, "fixture.py");
+        string reusedSource = Path.Combine(root, "source.gguf");
+        await File.WriteAllTextAsync(script, """
+            import sys
+            import gguf
+            import numpy as np
+
+            writer = gguf.GGUFWriter(sys.argv[1], "llama")
+            writer.add_tensor("blk.1.attn_q.weight", np.ones((1, 64), dtype=np.float16))
+            writer.write_header_to_file()
+            writer.write_kv_data_to_file()
+            writer.write_tensors_to_file()
+            writer.close()
+            """);
+        await python.RunPythonScriptAsync(script, [reusedSource]);
+        var reader = new GgufMetadataReader(python);
+        Task<GgufTensorReadResult> ReadDirectory() =>
+            reader.ReadAsync(reusedSource, root, fingerprintProtectedPayloads: false, reuseUnchangedDirectory: true);
+        var original = await ReadDirectory();
+        Assert.Contains("blk.1.attn_q.weight", original.TensorTypes.Keys);
+        original.TensorTypes.Clear();
+        Assert.Contains("blk.1.attn_q.weight", (await ReadDirectory()).TensorTypes.Keys);
+        var mtime = File.GetLastWriteTimeUtc(reusedSource);
+        byte[] directoryBytes = await File.ReadAllBytesAsync(reusedSource);
+        int nameOffset = directoryBytes.AsSpan().LastIndexOf("blk.1.attn_q.weight"u8);
+        Assert.True(nameOffset >= 0);
+        directoryBytes[nameOffset + 4] = (byte)'9';
+        await File.WriteAllBytesAsync(reusedSource, directoryBytes);
+        File.SetLastWriteTimeUtc(reusedSource, mtime);
+        Assert.DoesNotContain("blk.1.attn_q.weight", (await ReadDirectory()).TensorTypes.Keys);
+    }
+
     [PackedSourceFact]
     public async Task Protected_packed_payload_survives_export_and_exact_clone()
     {

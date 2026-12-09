@@ -2201,7 +2201,10 @@ public class QuantizationService
 
         var inputTensorMetadata = await _ggufMetadataReader.ReadAsync(inputFile, metadataDir, ct,
             freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames,
-            fingerprintProtectedPayloads: indexedInput == null, readProtectedOptions: indexedInput != null);
+            fingerprintProtectedPayloads: indexedInput == null && Config.HasSourcePreservation,
+            readProtectedOptions: indexedInput != null,
+            reuseUnchangedDirectory: _tensorInventory != null &&
+                string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal));
         if (indexedInput != null)
         {
             if (await TensorInventorySourceReader.HashPrefixAsync(inputFile, indexedInput.Tensors[0].Offset, ct) != indexedInput.DirectorySha256 ||
