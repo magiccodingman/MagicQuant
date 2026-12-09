@@ -39,7 +39,7 @@ internal static class CalibratedDenseEncodingScope
                 CultureInfo.InvariantCulture, out _))
             return false;
         if (targetType == "F32")
-            return suffix[(separator + 1)..] == "attn_gate.weight";
+            return suffix[(separator + 1)..].SequenceEqual("attn_gate.weight");
 
         return suffix[(separator + 1)..] switch
         {
