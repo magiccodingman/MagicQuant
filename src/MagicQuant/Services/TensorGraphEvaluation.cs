@@ -70,7 +70,8 @@ internal sealed record GraphPositionTrace(string CoordinatesSha256, string Trace
 }
 
 internal sealed record TensorGraphObservation(Guid ObservationId, GraphPositionTrace Trace, double Perplexity,
-    int ActualOffloadLayers, string LogSha256, DateTimeOffset CompletedUtc, bool IntentionalRepeat);
+    int ActualOffloadLayers, string LogSha256, DateTimeOffset CompletedUtc, bool IntentionalRepeat,
+    string? StandaloneArtifactSha256 = null);
 
 internal sealed partial class TensorInventoryStore
 {
@@ -127,7 +128,10 @@ internal sealed partial class TensorInventoryStore
             observation.Perplexity <= 0 || observation.ActualOffloadLayers != contract.ActualOffloadLayers ||
             !string.Equals(observation.Trace.CoordinatesSha256, contract.CoordinatesSha256, StringComparison.OrdinalIgnoreCase) ||
             observation.Trace.TraceSha256 is not { Length: 64 } || !observation.Trace.TraceSha256.All(Uri.IsHexDigit) ||
-            observation.LogSha256 is not { Length: 64 } || !observation.LogSha256.All(Uri.IsHexDigit))
+            observation.LogSha256 is not { Length: 64 } || !observation.LogSha256.All(Uri.IsHexDigit) ||
+            (observation.StandaloneArtifactSha256 is string artifact &&
+             (contract.Route != TensorGraphEvaluationRoute.FreshOrdinary ||
+              artifact.Length != 64 || !artifact.All(Uri.IsHexDigit))))
             throw new InvalidDataException("Evaluation observation does not match its scientific identity.");
     }
 }

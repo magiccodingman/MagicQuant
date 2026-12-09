@@ -30,16 +30,34 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
 
     public async Task<TensorRecipe?> TryResolveQualifiedAsync(SelectedGraphQualification qualification,
         string executable, string policy, IReadOnlyList<string> options, IReadOnlyDictionary<string, string> sourceTypes,
-        IReadOnlySet<string> protectedNames, int threads, CancellationToken ct)
+        IReadOnlySet<string> protectedNames, System.Text.Json.JsonElement protectedOptions,
+        int threads, string workingDirectory, CancellationToken ct)
     {
-        if (qualification.Construction == null)
+        if (qualification.Construction is not { HasStandaloneProof: true } proof)
             return null;
         var construction = await IdentifyConstructionAsync(policy, options, threads, ct);
-        if (construction != qualification.Construction)
+        if (!proof.MatchesInvocation(construction))
             return null;
 
         var recipe = store.ReadRecipe(qualification.Selected.RecipeSha256);
-        if (recipe == null || recipe.PrimarySourceSha256 != source.Sha256)
+        if (recipe == null)
+            return null;
+        var primary = new GgufMetadataReader(python);
+        string primaryPath = TensorRecipeExporter.LocatePrimary(store, recipe);
+        return await VerifyQualifiedRecipeAsync(recipe, primary, primaryPath, proof, executable, policy, options,
+            sourceTypes, protectedNames, protectedOptions, workingDirectory, ct);
+    }
+
+    private async Task<TensorRecipe?> VerifyQualifiedRecipeAsync(TensorRecipe recipe, GgufMetadataReader reader,
+        string primaryPath, QualifiedGraphConstruction proof, string executable, string policy,
+        IReadOnlyList<string> options, IReadOnlyDictionary<string, string> sourceTypes,
+        IReadOnlySet<string> protectedNames, System.Text.Json.JsonElement protectedOptions,
+        string workingDirectory, CancellationToken ct)
+    {
+        var metadata = await reader.ReadAsync(primaryPath, workingDirectory, ct, protectedNames: protectedNames,
+            fingerprintProtectedPayloads: false, fingerprintMetadata: true, readProtectedOptions: true);
+        if (metadata.MetadataSha256 != proof.CarrierMetadataSha256 ||
+            !System.Text.Json.JsonElement.DeepEquals(protectedOptions, metadata.ProtectedOptions))
             return null;
         var effective = recipe.Entries.ToDictionary(entry => entry.TensorName, StringComparer.Ordinal);
         var authoritative = source.Tensors.ToDictionary(tensor => tensor.Name, StringComparer.Ordinal);
@@ -52,10 +70,16 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         var planned = await NativeTensorPolicyPlanner.ResolveAsync(executable, source.Path, policy, options, sourceTypes, ct);
         if (NativeTensorPolicyPlanner.FindDifferences(planned,
                 effective.ToDictionary(pair => pair.Key, pair => pair.Value.Type, StringComparer.Ordinal)).Length != 0 ||
-            effective.Any(pair => !authoritative.TryGetValue(pair.Key, out var tensor) || tensor.Shape != pair.Value.Shape))
+            effective.Any(pair => !authoritative.TryGetValue(pair.Key, out var tensor) ||
+                !MatchesQualifiedShape(tensor, pair.Value)))
             return null;
         return recipe;
     }
+
+    internal static bool MatchesQualifiedShape(IndexedTensor source, TensorRecipeEntry effective) =>
+        source.Shape == effective.Shape ||
+        (source.Type == "F32" && effective.Type == "F32" && source.Length == effective.Length &&
+         source.Sha256 == effective.PayloadSha256 && source.Shape == effective.Shape + ",1");
 
     public async Task<TensorRecipe?> TryResolveAsync(string architecture,
         IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames, int threads,

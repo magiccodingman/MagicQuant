@@ -21,7 +21,8 @@ internal sealed class GgufMetadataReader
         IReadOnlyCollection<string>? protectedNames = null,
         bool fingerprintProtectedPayloads = true,
         IReadOnlyCollection<string>? freezeTensorNames = null,
-        bool fingerprintMetadata = false)
+        bool fingerprintMetadata = false,
+        bool readProtectedOptions = false)
     {
         if (string.IsNullOrWhiteSpace(ggufPath) || !File.Exists(ggufPath))
             throw new FileNotFoundException("GGUF metadata source was not found.", ggufPath);
@@ -46,6 +47,7 @@ internal sealed class GgufMetadataReader
                     protected_names = protectedNames,
                     fingerprint_payloads = fingerprintProtectedPayloads,
                     fingerprint_metadata = fingerprintMetadata,
+                    read_protected_options = readProtectedOptions,
                     maximum_hash_read_mib_per_second = Config.Current.QualifiedRehearsal?.MaximumHashReadMibPerSecond,
                     direct_payload_reads = Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true,
                     source_fingerprint_directory = Config.Current.QualifiedRehearsal?.RetainAuthoritativeDigest == true &&
@@ -205,7 +207,7 @@ internal sealed class GgufMetadataReader
                                       return value.item() if hasattr(value, "item") else value
 
                                   protected_options = {}
-                                  if selected and fingerprint_payloads:
+                                  if selected and (fingerprint_payloads or payload["read_protected_options"]):
                                       names = read_scalar("general.tensor_extra.name")
                                       if names is None:
                                           names = read_scalar("general.tensor_extra.names")

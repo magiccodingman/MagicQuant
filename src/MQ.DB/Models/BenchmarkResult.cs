@@ -48,7 +48,9 @@ public sealed class BenchmarkEvidenceManifest
 }
 
 public sealed record SelectedGraphBenchmarkEvidence(
-    string RecipeSha256, string EvaluationSha256, Guid ObservationId, long ProjectedSerializedBytes);
+    string RecipeSha256, string EvaluationSha256, Guid ObservationId, long ProjectedSerializedBytes,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? ConstructionSha256 = null);
 
 public sealed class BenchmarkDomainEvidence
 {

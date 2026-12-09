@@ -347,6 +347,7 @@ public static class BenchmarkEvidenceService
         manifest.SelectedGraph is { } graph
             ? string.IsNullOrEmpty(manifest.ModelSha256) && manifest.CompareLogits && !manifest.SaveLogits &&
               IsSha256(graph.RecipeSha256) && IsSha256(graph.EvaluationSha256) &&
+              (graph.ConstructionSha256 == null || IsSha256(graph.ConstructionSha256)) &&
               graph.ObservationId != Guid.Empty && graph.ProjectedSerializedBytes > 0
             : IsSha256(manifest.ModelSha256);
 
@@ -433,6 +434,8 @@ public static class BenchmarkEvidenceService
                     return null;
                 var store = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
                 var qualification = await SelectedGraphQualification.ReadAsync(qualificationPath, ct);
+                if (qualification.Construction != receipt.Construction)
+                    return null;
                 qualification.Verify(store, receipt.Contract);
                 var observation = receipt.VerifyObservation(store, expected.NativeSourceSha256);
                 var metrics = stored.Perplexity["general"];

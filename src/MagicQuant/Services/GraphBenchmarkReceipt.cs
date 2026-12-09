@@ -4,7 +4,7 @@ namespace MagicQuant.Services;
 
 /// <summary>Connects a selected observation to the ordinary discovery evidence envelope.</summary>
 internal sealed record GraphBenchmarkReceipt(TensorGraphEvaluationContract Contract, Guid ObservationId,
-    TensorRecipeLayout Layout)
+    TensorRecipeLayout Layout, QualifiedGraphConstruction? Construction = null)
 {
     internal const string FileName = "selected-graph-benchmark.json";
 
@@ -12,20 +12,23 @@ internal sealed record GraphBenchmarkReceipt(TensorGraphEvaluationContract Contr
     {
         if (Contract.Route != TensorGraphEvaluationRoute.FreshSelected ||
             Contract.RuntimeToolchainSha256 != manifest.EvaluatorHash ||
+            (Construction != null && (!Construction.HasStandaloneProof || Construction.NativeSourceSha256 != manifest.NativeSourceSha256)) ||
             !manifest.CompareLogits || manifest.SaveLogits || !string.IsNullOrEmpty(manifest.ModelSha256) ||
             manifest.Domains.Count != 1 || !manifest.Domains.TryGetValue(domain, out var input) ||
             input.CorpusSha256 != Contract.CorpusSha256 || input.ReferenceLogitsSha256 != Contract.ReferenceSha256 ||
             ObservationId == Guid.Empty || Layout.TensorPayloadBytes <= 0 || Layout.SerializedBytes <= Layout.TensorPayloadBytes)
             throw new InvalidDataException("Selected benchmark receipt does not match the scientific benchmark envelope.");
 
-        return new(Contract.RecipeSha256, Contract.Identify().Sha256, ObservationId, Layout.SerializedBytes);
+        return new(Contract.RecipeSha256, Contract.Identify().Sha256, ObservationId, Layout.SerializedBytes,
+            Construction == null ? null : BenchmarkEvidenceService.HashJson(Construction));
     }
 
     public TensorGraphObservation VerifyObservation(TensorInventoryStore store, string nativeSourceSha256)
     {
         var recipe = store.ReadRecipe(Contract.RecipeSha256)
             ?? throw new InvalidDataException("Selected benchmark recipe is missing from the tensor inventory.");
-        if (recipe.PrimarySourceSha256 != nativeSourceSha256 ||
+        if ((recipe.PrimarySourceSha256 != nativeSourceSha256 &&
+             (Construction is not { HasStandaloneProof: true } proof || proof.NativeSourceSha256 != nativeSourceSha256)) ||
             recipe.Entries.Sum(entry => entry.Length) != Layout.TensorPayloadBytes)
             throw new InvalidDataException("Selected benchmark recipe does not match the native source and layout.");
         return store.FindEvaluations(Contract, intentionalRepeat: false)

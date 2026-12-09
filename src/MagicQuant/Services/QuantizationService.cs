@@ -1773,7 +1773,8 @@ public class QuantizationService
                 ?? throw new InvalidDataException("Selected graph finalist has no retained recipe.");
             var metadata = await _ggufMetadataReader.ReadAsync(path, current.BenchmarkDirectory, ct,
                 fingerprintProtectedPayloads: false, fingerprintMetadata: true);
-            var primary = await _ggufMetadataReader.ReadAsync(_tensorGraphSourcePath!, current.BenchmarkDirectory, ct,
+            string carrier = TensorRecipeExporter.LocatePrimary(_tensorInventory!, recipe);
+            var primary = await _ggufMetadataReader.ReadAsync(carrier, current.BenchmarkDirectory, ct,
                 fingerprintProtectedPayloads: false, fingerprintMetadata: true);
             if (metadata.MetadataSha256 == null || metadata.MetadataSha256 != primary.MetadataSha256)
                 throw new InvalidDataException("Standalone finalist metadata differs from the selected graph primary.");
@@ -2185,7 +2186,7 @@ public class QuantizationService
                 var recipe = await _tensorGraphBuilder.TryResolveQualifiedAsync(qualification, bin, policy,
                     args.GetRange(0, nativeOptionCount), inputTensorMetadata.TensorTypes,
                     inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal),
-                    _quantThreadsPerProcess, ct);
+                    inputTensorMetadata.ProtectedOptions, _quantThreadsPerProcess, metadataDir, ct);
                 if (recipe != null)
                 {
                     var selected = await _tensorGraphBuilder.PrepareSelectedAsync(recipe, metadataDir, ct);

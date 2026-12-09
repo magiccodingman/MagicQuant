@@ -192,3 +192,17 @@ manifest entries. Both local clones matched the original exports completely.
 Their two redundant files reclaimed 3,628,989,504 bytes. The original
 outputs and the distinct locally reconstructed provider artifact were
 retained along with the verification and cleanup receipts.
+
+Carrier identity is separate from source authority. A qualified carrier
+requires the native construction proof, the carrier metadata digest, and
+ordinary observations bound to an independently verified standalone artifact.
+The production path compares protected tensor bytes and options to the
+authoritative source even when the carrier is a different retained GGUF.
+
+The Qwen4 compatibility fixture revealed one revised MTP router tensor
+encoded as F32 with a trailing singleton dimension in the official BF16 GGUF.
+The retained native Q8 carrier uses the squeezed shape. A separately verified
+pack supplies the same 8,192 bytes in the carrier layout. Generic inventory
+composition still requires equal layout. The qualified comparison allows
+only an unchanged, byte-identical F32 tensor with one trailing singleton
+removed, subject to the registered standalone proof.

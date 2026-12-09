@@ -132,8 +132,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
     private async Task RunWriterAsync(TensorRecipe recipe, string stage, string workingDirectory,
         bool pack, string? measurement, CancellationToken ct)
     {
-        var primary = GetLocation(store.Locate(recipe.PrimarySourceSha256, recipe.Entries[0].TensorName),
-            recipe.Entries[0].TensorName).Path;
+        string primary = LocatePrimary(store, recipe);
         var sources = recipe.Entries.ToDictionary(entry => entry.TensorName,
             entry => GetLocation(store.LocatePayload(entry), entry.TensorName).Path, StringComparer.Ordinal);
 
@@ -162,6 +161,9 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
             File.Delete(script);
         }
     }
+
+    internal static string LocatePrimary(TensorInventoryStore store, TensorRecipe recipe) =>
+        GetLocation(store.Locate(recipe.PrimarySourceSha256, recipe.Entries[0].TensorName), recipe.Entries[0].TensorName).Path;
 
     internal static void VerifyPayloads(TensorRecipe recipe, IndexedTensorSource export)
     {

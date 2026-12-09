@@ -6,6 +6,17 @@ namespace MagicQuant.Tests;
 public sealed class VerifiedTensorGraphBuilderTests
 {
     [Fact]
+    public void Qualified_singleton_normalization_requires_unchanged_f32_payload()
+    {
+        var tensor = new IndexedTensor("router", "F32", "2048,1", 64, 8192, "original");
+        var effective = new TensorRecipeEntry("router", "donor", "F32", "2048", 8192, "original");
+        Assert.True(VerifiedTensorGraphBuilder.MatchesQualifiedShape(tensor, effective));
+        Assert.False(VerifiedTensorGraphBuilder.MatchesQualifiedShape(tensor, effective with { PayloadSha256 = "different" }));
+        Assert.False(VerifiedTensorGraphBuilder.MatchesQualifiedShape(tensor, effective with { Shape = "1024,2" }));
+        Assert.False(VerifiedTensorGraphBuilder.MatchesQualifiedShape(tensor, effective with { Type = "BF16" }));
+    }
+
+    [Fact]
     public async Task Construction_identity_pins_matrix_bytes_and_quantizer_options()
     {
         string root = Directory.CreateTempSubdirectory("mq-graph-invocation-").FullName;

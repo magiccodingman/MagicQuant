@@ -1782,7 +1782,7 @@ public class BenchmarkService
                 tokens, saveLogits: false, allowIndependentGpuTopology, corpusOverrides: null);
             if (evidence.IdentityHash != completed.IdentityHash)
                 throw new InvalidDataException("Selected benchmark inputs changed during the measurement.");
-            receipt = new GraphBenchmarkReceipt(contract, observation.ObservationId, layout);
+            receipt = new GraphBenchmarkReceipt(contract, observation.ObservationId, layout, qualification.Construction);
             evidence.SelectedGraph = receipt.Bind(evidence, domain);
             evidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(evidence);
         }
