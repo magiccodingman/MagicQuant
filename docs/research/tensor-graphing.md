@@ -599,3 +599,8 @@ SHA-256 `3350a7a25220b33966af8df1d6ed0eebf6b0d2dd3866ef19876ae93e878b6e12`
 and declined a mismatched Q4 invocation. Evidence is retained in
 `retained-probe-resolution.SQegd2`. This validates artifact selection,
 not a fresh measurement of hardware probe performance.
+
+A cold LFM3 hardware-plan probe reused the exact retained 1.72 GB Q8_0
+standalone and the 3.23 GB native anchor. Both reached 25/25 layers on
+physical GPU 1 with one benchmark slot. The isolated scratch contained
+no newly constructed GGUF. The probe made no discovery requests.
