@@ -352,6 +352,10 @@ public sealed class TensorInventoryStoreTests
         var replacement = Assert.Single(locations, location => File.Exists(location.Path));
         Assert.Equal(alternate.Path, replacement.Path);
         Assert.Equal(locations, store.FindEncoding(encoding));
+        var incompatible = encoding with { OptionsSha256 = new string('b', 64) };
+        var batch = store.FindEncodingBatch([encoding, incompatible]);
+        Assert.Equal(locations, batch[encoding]);
+        Assert.Empty(batch[incompatible]);
         await using var copied = new MemoryStream();
         await replacement.CopyVerifiedAsync(copied);
         Assert.Equal(new byte[] { 5, 6 }, copied.ToArray());

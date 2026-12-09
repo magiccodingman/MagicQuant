@@ -81,4 +81,34 @@ internal sealed partial class TensorInventoryStore
         return LocatePayload(new(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3),
             row.GetInt64(4), row.GetString(5)));
     }
+    internal ILookup<TensorEncodingContract, TensorInventoryLocation> FindEncodingBatch(
+        IReadOnlyList<TensorEncodingContract> requests)
+    {
+        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("encoding.lookup-batch");
+        string input = System.Text.Json.JsonSerializer.Serialize(requests.Select(request =>
+        {
+            var (digest, canonical) = request.Identify();
+            return new { digest, canonical };
+        }));
+        using var connection = Open();
+        using var command = Command(connection, null, """
+            SELECT l.path, s.byte_count, l.write_ticks, l.revision, p.ggml_type,
+                   p.shape, t.byte_offset, p.byte_count, p.sha, s.sha, t.name,
+                   request.key
+            FROM json_each($requests) request
+            JOIN encoding e ON e.request_sha = json_extract(request.value, '$.digest')
+                AND e.contract = json_extract(request.value, '$.canonical')
+            JOIN tensor preferred ON preferred.source_sha = e.output_source AND preferred.name = e.output_name
+            JOIN tensor t ON t.payload_id = preferred.payload_id AND t.name = preferred.name
+            JOIN payload p ON p.id = t.payload_id JOIN source s ON s.sha = t.source_sha
+            JOIN location l ON l.source_sha = t.source_sha
+            ORDER BY request.key, (s.sha = e.output_source) DESC, l.path, l.revision;
+            """, ("$requests", input));
+        using var rows = command.ExecuteReader();
+        var matches = new List<(TensorEncodingContract Request, TensorInventoryLocation Location)>();
+        while (rows.Read())
+            matches.Add((requests[rows.GetInt32(11)], ReadLocation(rows)));
+        trace?.SetOutcome(new { requests = requests.Count, locations = matches.Count });
+        return matches.ToLookup(match => match.Request, match => match.Location);
+    }
 }

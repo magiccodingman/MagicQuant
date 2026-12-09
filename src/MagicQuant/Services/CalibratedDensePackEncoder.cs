@@ -30,48 +30,22 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
             $"sha256:{source.Sha256}", t.Name, t.Sha256, types[t.Name], recipeEncoder, options, matrixSha, []),
             StringComparer.Ordinal);
 
-        // Claims for one source serialize overlapping batches across campaigns.
-        // The pack is fully published before its encodings become available.
+        var resolved = new Dictionary<string, string>(StringComparer.Ordinal);
+        await ResolveExistingAsync(contracts.Values.ToArray());
+        if (resolved.Count == changed.Length)
+        {
+            trace?.SetOutcome(new { hits = resolved.Count, misses = 0, bytes = 0 });
+            return resolved;
+        }
+
+        // Only incomplete plans need an exclusive publication claim. Recheck
+        // those contracts under the claim to reuse completed overlapping work.
         System.Net.Sockets.Socket? encodingClaim;
         using (PipelineTrace.Begin("queue.encoding-contracts"))
             encodingClaim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync(
                 $"calibrated-dense-pack:{source.Sha256}", ct);
         using var claim = encodingClaim;
-        var resolved = new Dictionary<string, string>(StringComparer.Ordinal);
-        var trustedPacks = new Dictionary<(string Path, string Source), string?>();
-        foreach (var contract in contracts.Values)
-        {
-            var locations = store.FindEncoding(contract);
-            TensorInventoryLocation? known = null;
-            foreach (var candidate in locations)
-            {
-                var key = (candidate.Path, candidate.SourceSha256);
-                if (!trustedPacks.TryGetValue(key, out var stamp))
-                {
-                    stamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(candidate.Path, ct);
-                    if (stamp != null && !store.IsVerifiedLocation(candidate.Path, stamp, candidate.SourceSha256))
-                        stamp = null;
-                    trustedPacks.Add(key, stamp);
-                }
-                if (stamp != null)
-                {
-                    known = candidate;
-                    break;
-                }
-            }
-            known ??= await NativeTensorPackEncoder.FindVerifiedEncodingAsync(locations, ct);
-            if (known is not null)
-            {
-                VerifyExpectedPayload(known.Tensor, expectedPayloads);
-                resolved.Add(contract.TensorName, known.SourceSha256);
-            }
-        }
-
-        // This fast path is valid only for immutable, fully indexed packs.
-        // If a backing was replaced or rewritten while planning, fail closed.
-        foreach (var (key, stamp) in trustedPacks)
-            if (stamp != null && await BenchmarkEvidenceService.ReadLinuxFileStampAsync(key.Path, ct) != stamp)
-                throw new IOException("A verified calibrated pack changed during recipe preparation.");
+        await ResolveExistingAsync(contracts.Values.Where(contract => !resolved.ContainsKey(contract.TensorName)).ToArray());
         var missing = changed.Where(t => !resolved.ContainsKey(t.Name)).ToArray();
         if (missing.Length == 0)
         {
@@ -169,6 +143,43 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
         {
             File.Delete(stage);
             Directory.Delete(work, recursive: true);
+        }
+
+        async Task ResolveExistingAsync(TensorEncodingContract[] requests)
+        {
+            var locationsByTensor = store.FindEncodingBatch(requests);
+            var trustedPacks = new Dictionary<(string Path, string Source), string?>();
+            foreach (var contract in requests)
+            {
+                ct.ThrowIfCancellationRequested();
+                var locations = locationsByTensor[contract].ToArray();
+                TensorInventoryLocation? known = null;
+                foreach (var candidate in locations)
+                {
+                    var key = (candidate.Path, candidate.SourceSha256);
+                    if (!trustedPacks.TryGetValue(key, out var stamp))
+                    {
+                        stamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(candidate.Path, ct);
+                        if (stamp != null && !store.IsVerifiedLocation(candidate.Path, stamp, candidate.SourceSha256))
+                            stamp = null;
+                        trustedPacks.Add(key, stamp);
+                    }
+                    if (stamp != null)
+                    {
+                        known = candidate;
+                        break;
+                    }
+                }
+                known ??= await NativeTensorPackEncoder.FindVerifiedEncodingAsync(locations, ct);
+                if (known != null)
+                {
+                    VerifyExpectedPayload(known.Tensor, expectedPayloads);
+                    resolved.Add(contract.TensorName, known.SourceSha256);
+                }
+            }
+            foreach (var (key, stamp) in trustedPacks)
+                if (stamp != null && await BenchmarkEvidenceService.ReadLinuxFileStampAsync(key.Path, ct) != stamp)
+                    throw new IOException("A verified calibrated pack changed during recipe preparation.");
         }
     }
 

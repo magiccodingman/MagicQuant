@@ -369,11 +369,14 @@ internal sealed partial class TensorInventoryStore
         using var rows = command.ExecuteReader();
         var locations = new List<TensorInventoryLocation>();
         while (rows.Read())
-            locations.Add(new(rows.GetString(0), rows.GetInt64(1), new(rows.GetInt64(2), DateTimeKind.Utc),
-                rows.GetString(9), rows.GetString(3), new(rows.GetString(10), rows.GetString(4), rows.GetString(5),
-                    rows.GetInt64(6), rows.GetInt64(7), rows.GetString(8))));
+            locations.Add(ReadLocation(rows));
         return locations;
     }
+
+    private static TensorInventoryLocation ReadLocation(SqliteDataReader row) =>
+        new(row.GetString(0), row.GetInt64(1), new(row.GetInt64(2), DateTimeKind.Utc),
+            row.GetString(9), row.GetString(3), new(row.GetString(10), row.GetString(4), row.GetString(5),
+                row.GetInt64(6), row.GetInt64(7), row.GetString(8)));
 
     private static bool EqualsExistingDirectory(SqliteConnection connection, SqliteTransaction transaction,
         IndexedTensorSource source)
