@@ -111,5 +111,30 @@ public sealed class PreflightTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("pipeline", _config, []));
     }
 
+    [Fact]
+    public void Durable_inventory_must_be_outside_disposable_scratch_and_export()
+    {
+        string scratch = Path.Combine(_root, "scratch", ".MagicQuant_tmp");
+        _config.Paths.ScratchRoots = [scratch];
+        _config.Source.TensorInventoryDirectory = Path.Combine(scratch, "inventory");
+        var error = Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("pipeline", _config, []));
+        Assert.Contains("disposable scratch", error.Message);
+        _config.Source.TensorInventoryDirectory = Path.Combine(_root, "inventory");
+        _config.Output.OutputDir = _config.Source.TensorInventoryDirectory;
+        Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("pipeline", _config, []));
+    }
+
+    [Fact]
+    public void Export_cannot_contain_an_authoritative_gguf_outside_the_model_folder()
+    {
+        string export = Path.Combine(_root, "export");
+        Directory.CreateDirectory(export);
+        _config.Source.GgufPath = Path.Combine(export, "authoritative.gguf");
+        File.WriteAllText(_config.Source.GgufPath, "fixture");
+        _config.Output.OutputDir = export;
+        var error = Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("pipeline", _config, []));
+        Assert.Contains("authoritative GGUF", error.Message);
+    }
+
     public void Dispose() => Directory.Delete(_root, recursive: true);
 }

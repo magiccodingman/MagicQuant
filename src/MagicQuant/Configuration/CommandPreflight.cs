@@ -202,7 +202,19 @@ public static class CommandPreflight
         };
         if (!string.IsNullOrWhiteSpace(config.Paths.LlamaRoot)) managed.Add(config.Paths.LlamaRoot);
         if (!string.IsNullOrWhiteSpace(config.Paths.LlamaBin)) managed.Add(config.Paths.LlamaBin);
-        managed.AddRange(config.Paths.ScratchRoots.Select(s => Path.Combine(s, ".MagicQuant_tmp")));
+        var disposable = config.Paths.ScratchRoots.Select(path =>
+            Path.GetFileName(Path.TrimEndingDirectorySeparator(path)).Equals(".MagicQuant_tmp", StringComparison.OrdinalIgnoreCase)
+                ? path : Path.Combine(path, ".MagicQuant_tmp"))
+            .Append(Path.Combine(work, ".MagicQuant_tmp")).ToArray();
+        managed.AddRange(disposable);
+        if (config.Source.TensorInventoryDirectory is { Length: > 0 } inventory)
+        {
+            if (disposable.Any(root => PathSafety.Contains(root, inventory)))
+                throw new InvalidOperationException("The durable tensor inventory cannot live inside disposable scratch.");
+            managed.Add(inventory);
+        }
+        if (config.Source.GgufPath is { Length: > 0 } source && PathSafety.Contains(output, PathSafety.ResolveFilePath(source)))
+            throw new InvalidOperationException("The export directory cannot contain the authoritative GGUF.");
         PathSafety.ValidateExportDirectory(output, model, runtime, managed.ToArray());
         if (clone)
         {
