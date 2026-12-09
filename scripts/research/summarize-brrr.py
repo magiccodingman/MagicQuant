@@ -112,7 +112,10 @@ def summarize(path, width):
     ready = point("brrr.discovery-ready")
     finalization = point("brrr.finalization-start")
     complete = next((seconds(row["tick"]) for row in reversed(raw) if row["eventType"] == "status"), None)
-    last_score = max((row["end_seconds"] for row in candidates.values()), default=None)
+    research = next((row for row in rows if row["stage"] == "brrr.research-production-panel"), None)
+    ordinary_end = research["start_seconds"] if research else complete
+    last_score = max((row["end_seconds"] for row in candidates.values()
+                      if ordinary_end is None or row["end_seconds"] <= ordinary_end), default=None)
     tensor_rolling = []
     if complete is not None:
         for i in range(int(complete // width) + 1):
@@ -126,7 +129,9 @@ def summarize(path, width):
         "full_lifecycle": window(0, complete),
         "bootstrap": window(0, ready),
         "discovery": window(ready, last_score),
-        "finalization": window(finalization, complete),
+        "finalization": window(finalization, ordinary_end),
+        "ordinary_invocation": window(0, ordinary_end),
+        "experimental_panel": window(research["start_seconds"], research["end_seconds"]) if research else None,
         "discovery_finalization_overlap_seconds":
             max(0, last_score - finalization) if last_score is not None and finalization is not None else None,
         "mature_discovery": {"value": None, "reason":
@@ -134,6 +139,9 @@ def summarize(path, width):
         "tensor_readiness": {
             "scope": "Calibrated dense encoder's first contract lookup. No request-time identity is inferred.",
             "full_lifecycle": tensor_window(0, complete) if complete is not None else None,
+            "bootstrap": tensor_window(0, ready) if ready is not None else None,
+            "discovery": tensor_window(ready, last_score) if ready is not None and last_score is not None else None,
+            "finalization": tensor_window(finalization, ordinary_end) if finalization is not None and ordinary_end is not None else None,
             "rolling": tensor_rolling,
             "TRR_at_candidate_request": {"value": None, "reason": "First lookup occurs after candidate and graph setup."},
             "HRR": {"value": None, "reason": "No compatible per-payload host page residency snapshot."},
