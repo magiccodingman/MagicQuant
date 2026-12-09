@@ -136,3 +136,14 @@ Engram excluded from the optimization size. A one-request construction
 budget bounds the intended rehearsal. Config validation did not
 initialize the runtime, generate reference logits or start discovery.
 The isolated directories are separate from the paused MQ-014 state.
+
+The bounded reference-only variant of the isolated CLI profile exited
+successfully. It used physical GPU 1 at 18/42 offloaded layers, confirmed
+lazy reads of the 39,063 MiB BF16 Engram table, and atomically retained
+507,582,468 bytes of logits for two complete General chunks. This
+profile used context 1,024, batch 128 and microbatch 64. The resulting
+logits SHA-256 is
+`853d1a36ef3316d0d700da2de3f280bbb738988b89ccefe9e3a10e8ec2e73a09`.
+It is a separate reference cohort from the batch-512 paired controls.
+This prepares bounded evidence and does not replace MQ-014 reference
+artifacts or qualify unrestricted ordinary-discovery settings.

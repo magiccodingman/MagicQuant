@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
+using MagicQuant.Configuration;
 using MagicQuant.Services;
+using MQ.DB;
 using Microsoft.Data.Sqlite;
 using Xunit;
 
@@ -80,6 +82,37 @@ public sealed class TensorInventoryStoreTests
         string changed = Assert.IsType<string>(await BenchmarkEvidenceService.ReadLinuxFileStampAsync(source.Path, default));
         Assert.NotEqual(stamp, changed);
         Assert.Null(store.ReadVerifiedSource(source.Path, changed));
+    }
+
+    [Fact]
+    public async Task Benchmark_authority_uses_only_an_unchanged_indexed_source()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var fixture = new Fixture();
+        var source = fixture.Source("original.gguf");
+        string root = Path.GetDirectoryName(fixture.Database)!;
+        string stamp = Assert.IsType<string>(await BenchmarkEvidenceService.ReadLinuxFileStampAsync(source.Path, default));
+        new TensorInventoryStore(Path.Combine(root, "tensor-inventory.sqlite")).RegisterSource(source, "original", stamp);
+        var previous = Config.Current;
+        var config = MagicQuantYamlConfig.CreateDefault();
+        config.Source.TensorInventoryDirectory = root;
+        Config.Load(config);
+        try
+        {
+            Assert.Equal(source.Sha256, await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(source.Path, default));
+            byte[] replacement = [71, 71, 85, 70, 7, 8];
+            await File.WriteAllBytesAsync(source.Path, replacement);
+            File.SetLastWriteTimeUtc(source.Path, source.LastWriteUtc);
+            string expected = Convert.ToHexStringLower(SHA256.HashData(replacement));
+            Assert.NotEqual(source.Sha256, expected);
+            Assert.Equal(expected, await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(source.Path, default));
+        }
+        finally
+        {
+            Config.Load(previous);
+        }
     }
 
     [Fact]
