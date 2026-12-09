@@ -294,9 +294,17 @@ To inventory cache dependencies before an owner-approved cleanup, run
 `python3 scripts/research/audit-tensor-inventory-retention.py INVENTORY`.
 The read-only report shows which files are recorded for each source digest,
 which recipes use the source as a primary or backing file, and which native
-encoding contracts reference it. A source with no current recipe or encoding
-edges can still be authoritative or irreplaceable. Such sources remain
+encoding contracts reference it as input or output. It flags referenced
+sources with no size-matching file for recovery review. File size is a
+triage check. Exact digest, ownership, active readers, and reconstruction
+evidence still determine whether deletion is safe. Sources without current
+recipe or encoding edges can be authoritative or irreplaceable and remain
 retained by default.
+
+The Qwen4 production and LFM3 selected-production inventory audits covered
+five and four source identities respectively. Neither audit flagged a
+referenced source with no size-matching location. These audits did not
+rehash payloads or reclaim storage.
 
 The revised Qwen4 file registered the same source and directory digests after
 the one-time legacy reindex. A subsequent protected-payload verification

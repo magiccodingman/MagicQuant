@@ -5,6 +5,7 @@ import argparse
 import json
 import sqlite3
 from pathlib import Path
+from collections import Counter
 
 
 def audit(path):
@@ -23,6 +24,10 @@ def audit(path):
             FROM source s
             ORDER BY s.sha
         """).fetchall()
+        inputs = Counter(
+            json.loads(contract)["SourceSha256"]
+            for (contract,) in db.execute("SELECT contract FROM encoding")
+        )
         result = []
         for digest, size, primary, backing, encodings in rows:
             locations = []
@@ -31,12 +36,26 @@ def audit(path):
                 ORDER BY path, revision
             """, (digest,)):
                 location = Path(filename)
-                locations.append({"path": filename, "revision": revision, "exists": location.is_file()})
+                try:
+                    present = location.is_file()
+                    size_matches = present and location.stat().st_size == size
+                except FileNotFoundError:
+                    present = size_matches = False
+                locations.append({
+                    "path": filename, "revision": revision,
+                    "exists": present, "size_matches": size_matches,
+                })
+            input_count = inputs[digest]
+            referenced = primary or backing or encodings or input_count
+            surviving_locations = sum(loc["size_matches"] for loc in locations)
             result.append({
                 "sha256": digest, "encoded_file_bytes": size,
                 "primary_recipes": primary, "backed_recipes": backing, "encoding_contracts": encodings,
                 "locations": locations,
-                "retention": "referenced" if primary or backing or encodings else "retained-source-or-payload",
+                "encoding_inputs": input_count,
+                "size_matching_locations": surviving_locations,
+                "retention": "referenced" if referenced else "retained-source-or-payload",
+                "attention": "check-recovery" if referenced and not surviving_locations else None,
             })
         return {"schema_version": version, "inventory": str(path), "sources": result}
 
