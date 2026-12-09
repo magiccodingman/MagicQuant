@@ -111,8 +111,12 @@ public sealed class QualifiedComponentArtifactSmokeTests
                     .Where(pair => pair.Key.EndsWith(".attn_q.weight", StringComparison.Ordinal)).ToArray();
                 Assert.NotEmpty(restoredTensors);
                 Assert.All(restoredTensors, pair => Assert.Equal("BF16", pair.Value));
-                Assert.Equal("BF16", candidateMetadata.TensorTypes["blk.0.attn_k.weight"]);
-                Assert.Equal("BF16", candidateMetadata.TensorTypes["blk.0.attn_v.weight"]);
+                var restoredKv = candidateMetadata.TensorTypes.Where(pair =>
+                    pair.Key.EndsWith(".attn_k.weight", StringComparison.Ordinal) ||
+                    pair.Key.EndsWith(".attn_v.weight", StringComparison.Ordinal)).ToArray();
+                Assert.Contains(restoredKv, pair => pair.Key.EndsWith(".attn_k.weight", StringComparison.Ordinal));
+                Assert.Contains(restoredKv, pair => pair.Key.EndsWith(".attn_v.weight", StringComparison.Ordinal));
+                Assert.All(restoredKv, pair => Assert.Equal("BF16", pair.Value));
                 Assert.Equal(tensor.ByteCount, candidateFootprint.ExcludedComponentBytes);
                 Assert.Equal(new FileInfo(lease.GgufPath).Length, candidateFootprint.SerializedBytes);
                 Assert.True(File.Exists(lease.GgufPath + ".qualification.json"));
