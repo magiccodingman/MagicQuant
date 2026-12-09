@@ -372,3 +372,13 @@ candidate holds the same device's GGUF writer claim. A qualification
 miss or unsuccessful selected evaluation acquires an ordinary writer
 lease before constructing a GGUF. Both lease kinds use the same
 live-owner and stale-cleanup rules.
+
+The isolated LFM3 production replay `lfm3-metadata-lease-replay.CKace1`
+tested fallback after moving the reference and corpus to a new workspace.
+It exited 0, scored the rebuilt target with actual offload 25, and
+completed release export and clone manifests. The target stage receipt
+records a separate scratch fallback wait before ordinary construction.
+The selected settings digest includes command argument paths, so the
+earlier selected qualification is path-bound. This replay demonstrates
+ordinary fallback after metadata planning. It does not add a new
+selected-scoring measurement.
