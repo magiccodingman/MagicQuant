@@ -747,3 +747,12 @@ and 16.684766 perplexity. Benchmark evidence carried the standalone
 digest and no selected observation. A separate deliberately incorrect
 expected digest left neither a published nor a temporary GGUF. The
 targeted replay stopped after the measurement and released its scratch.
+
+A 24-layer LFM3 control exposed a capped-probe logging defect. The loader
+completed perplexity on GPU 1, but the probe required a layer count and
+had omitted verbose placement reporting. It rejected that usable route
+and chose CPU. Capped probing and ordinary evaluation now request the
+placement log before checking the count. The hardware-plan cache key
+also distinguishes older capped plans. The physical rerun admitted GPU 1
+and confirmed 24 of the model's 25 layers for both Q8_0 and the BF16
+anchor. The configured cap remains enforced.
