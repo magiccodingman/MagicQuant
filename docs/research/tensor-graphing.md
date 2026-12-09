@@ -465,3 +465,11 @@ The fresh BF16 reference SHA-256 was
 The full panel took 6m55s and reused the verified mixed-map standalone.
 This is a scoped code-corpus result for that recipe and pinned runtime.
 Evidence is in `qwen4-code-pair.WpBYD7`.
+
+Live selected evaluation and result reuse validate the corpus, reference
+and toolchain with a change-aware file identity. On Linux the hash cache
+includes device, inode and inode change time alongside size and
+modification time. Without a reliable native stamp the graph route
+rehashes the file. A same-size edit with restored modification time
+therefore cannot reuse an earlier selected-input digest. Recorded
+diagnostic reads still use retained evidence under their separate policy.

@@ -1771,11 +1771,17 @@ public class BenchmarkService
                 ["ROCR_VISIBLE_DEVICES"] = Config.Current.Hardware.BenchmarkRocmDeviceUuid!,
             };
             var contract = new TensorGraphEvaluationContract(load.RecipeSha256, TensorGraphEvaluationRoute.FreshSelected,
-                evidence.Domains[domain].ReferenceLogitsSha256!, evidence.Domains[domain].CorpusSha256,
+                await BenchmarkEvidenceService.HashGraphInputAsync(reference, ct),
+                await BenchmarkEvidenceService.HashGraphInputAsync(corpus, ct),
                 await GraphReferenceCoordinates.ReadAsync(reference, null, ct),
-                await BenchmarkEvidenceService.HashFileAsync(_bins.Ppl, ct),
+                await BenchmarkEvidenceService.HashGraphInputAsync(_bins.Ppl, ct),
                 SelectedTensorGraphBenchmark.IdentifySettings(cmd, environment),
-                string.Empty, ngl, evidence.EvaluatorHash);
+                string.Empty, ngl,
+                await BenchmarkEvidenceService.ToolchainHashAtPathAsync(_bins.Ppl, ct, exactFileIdentity: true));
+            if (contract.ReferenceSha256 != evidence.Domains[domain].ReferenceLogitsSha256 ||
+                contract.CorpusSha256 != evidence.Domains[domain].CorpusSha256 ||
+                contract.RuntimeToolchainSha256 != evidence.EvaluatorHash)
+                return null;
             var portableContract = contract with
             {
                 SettingsSha256 = SelectedTensorGraphBenchmark.IdentifyPortableSettings(cmd, environment)

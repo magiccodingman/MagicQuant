@@ -21,7 +21,7 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
             throw new InvalidDataException("The contract does not describe the qualified selected GPU route.");
 
         if (contract.RuntimeToolchainSha256 is not string toolchain ||
-            !DigestMatches(toolchain, await BenchmarkEvidenceService.ToolchainHashAtPathAsync(command.Executable, ct)))
+            !DigestMatches(toolchain, await BenchmarkEvidenceService.ToolchainHashAtPathAsync(command.Executable, ct, exactFileIdentity: true)))
             throw new InvalidDataException("Selected benchmarking needs an exact executable and local runtime library receipt.");
 
         string corpus = ReadUniqueArgument(command, "-f", "--file");
@@ -38,8 +38,8 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
             !DigestMatches(contract.CoordinatesSha256, await GraphReferenceCoordinates.ReadAsync(reference, chunkLimit, ct)) ||
             !(DigestMatches(contract.SettingsSha256, IdentifySettings(command, environment)) ||
               DigestMatches(contract.SettingsSha256, IdentifyPortableSettings(command, environment))) ||
-            !DigestMatches(contract.CorpusSha256, await BenchmarkEvidenceService.HashFileAsync(corpus, ct)) ||
-            !DigestMatches(contract.ReferenceSha256, await BenchmarkEvidenceService.HashFileAsync(reference, ct)))
+            !DigestMatches(contract.CorpusSha256, await BenchmarkEvidenceService.HashGraphInputAsync(corpus, ct)) ||
+            !DigestMatches(contract.ReferenceSha256, await BenchmarkEvidenceService.HashGraphInputAsync(reference, ct)))
             throw new InvalidDataException("Selected benchmark inputs do not match the evaluation contract.");
 
         Directory.CreateDirectory(attemptDirectory);
@@ -69,9 +69,9 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
             Math.Abs(kld - trace.MeanKld) > 0.000001)
             throw new InvalidDataException("Selected benchmark metrics disagree with its positional evidence.");
 
-        if (!DigestMatches(toolchain, await BenchmarkEvidenceService.ToolchainHashAtPathAsync(command.Executable, ct)) ||
-            !DigestMatches(contract.CorpusSha256, await BenchmarkEvidenceService.HashFileAsync(corpus, ct)) ||
-            !DigestMatches(contract.ReferenceSha256, await BenchmarkEvidenceService.HashFileAsync(reference, ct)))
+        if (!DigestMatches(toolchain, await BenchmarkEvidenceService.ToolchainHashAtPathAsync(command.Executable, ct, exactFileIdentity: true)) ||
+            !DigestMatches(contract.CorpusSha256, await BenchmarkEvidenceService.HashGraphInputAsync(corpus, ct)) ||
+            !DigestMatches(contract.ReferenceSha256, await BenchmarkEvidenceService.HashGraphInputAsync(reference, ct)))
             throw new InvalidDataException("Selected benchmark inputs changed during evaluation.");
 
         return new(id, trace, metrics.Ppl, contract.ActualOffloadLayers,

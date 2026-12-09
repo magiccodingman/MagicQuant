@@ -51,6 +51,9 @@ public static class BenchmarkEvidenceService
     public static Task<string> HashFileAsync(string path, CancellationToken ct = default) =>
         HashFileWithStampAsync(path, null, ct);
 
+    internal static Task<string> HashGraphInputAsync(string path, CancellationToken ct = default) =>
+        HashFileWithStampAsync(path, null, ct, requireFreshIdentity: true);
+
     internal static Task<string> HashBenchmarkArtifactAsync(string path, CancellationToken ct) =>
         HashFileWithStampAsync(path, null, ct, benchmarkArtifact: true);
 
@@ -59,7 +62,7 @@ public static class BenchmarkEvidenceService
             ? HashAuthoritativeWithReceiptAsync(path, Path.Combine(output, AuthoritativeDigestReceiptFileName), ct)
             : HashFileAsync(path, ct);
 
-    private static async Task<string> HashFileWithStampAsync(string path, string? identityStamp, CancellationToken ct, bool benchmarkArtifact = false)
+    private static async Task<string> HashFileWithStampAsync(string path, string? identityStamp, CancellationToken ct, bool benchmarkArtifact = false, bool requireFreshIdentity = false)
     {
         string fullPath = Path.GetFullPath(path);
         var before = new FileInfo(fullPath);
@@ -68,11 +71,14 @@ public static class BenchmarkEvidenceService
         string stamp = $"{fullPath}|{before.Length}|{before.LastWriteTimeUtc.Ticks}|{before.CreationTimeUtc.Ticks}";
         if (identityStamp != null)
             stamp += $"|{identityStamp}";
+        string? graphStamp = requireFreshIdentity ? await ReadLinuxFileStampAsync(fullPath, ct) : null;
+        if (graphStamp != null)
+            stamp += $"|graph:{graphStamp}";
         bool directRead = Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true &&
             (identityStamp != null || (benchmarkArtifact && before.Length >= 1024L * 1024 * 1024));
         if (directRead)
             stamp += "|direct";
-        var task = FileHashes.GetOrAdd(stamp, _ => new Lazy<Task<string>>(async () =>
+        async Task<string> ReadDigestAsync()
         {
             int? readLimit = Config.Current.QualifiedRehearsal?.MaximumHashReadMibPerSecond;
             byte[] hash;
@@ -93,8 +99,19 @@ public static class BenchmarkEvidenceService
             if (!after.Exists || after.Length != before.Length || after.LastWriteTimeUtc != before.LastWriteTimeUtc)
                 throw new IOException($"Evidence input changed while hashing: {fullPath}");
             return Convert.ToHexString(hash).ToLowerInvariant();
-        })).Value;
-        try { return await task.WaitAsync(ct); }
+        }
+
+        if (requireFreshIdentity && graphStamp == null)
+            return await ReadDigestAsync();
+
+        var task = FileHashes.GetOrAdd(stamp, _ => new Lazy<Task<string>>(ReadDigestAsync)).Value;
+        try
+        {
+            string digest = await task.WaitAsync(ct);
+            if (graphStamp != null && await ReadLinuxFileStampAsync(fullPath, ct) != graphStamp)
+                throw new IOException($"Graph evidence input changed while hashing: {fullPath}");
+            return digest;
+        }
         catch { FileHashes.TryRemove(stamp, out _); throw; }
     }
 
@@ -480,6 +497,17 @@ public static class BenchmarkEvidenceService
                 var receipt = JsonSerializer.Deserialize<GraphBenchmarkReceipt>(await File.ReadAllTextAsync(receiptPath, ct));
                 if (receipt == null || receipt.Bind(expected, "general") != recorded.SelectedGraph)
                     return null;
+                if (!RecordedDiagnosticRead.Value)
+                {
+                    string binaryRoot = Cache.LlamaBin ?? Path.Combine(Cache.LlamaRoot!, "build", "bin");
+                    string binary = Path.Combine(binaryRoot, OperatingSystem.IsWindows()
+                        ? "llama-perplexity.exe" : "llama-perplexity");
+                    if (await HashGraphInputAsync(ResolveCorpusPath(benchDir, "general"), ct) != receipt.Contract.CorpusSha256 ||
+                        await HashGraphInputAsync(Path.Combine(paths.GetBaseLogitsDirectory(), "kld_logits_general.bin"), ct)
+                            != receipt.Contract.ReferenceSha256 ||
+                        await ToolchainHashAtPathAsync(binary, ct, exactFileIdentity: true) != receipt.Contract.RuntimeToolchainSha256)
+                        return null;
+                }
                 var store = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
                 var qualifications = await SelectedGraphQualification.ReadSetAsync(qualificationPath, ct);
                 var qualification = qualifications.SingleOrDefault(item => item.Selected == receipt.Contract);
@@ -654,18 +682,20 @@ public static class BenchmarkEvidenceService
         return ToolchainHashAtPathAsync(exe, ct);
     }
 
-    internal static async Task<string> ToolchainHashAtPathAsync(string exe, CancellationToken ct)
+    internal static async Task<string> ToolchainHashAtPathAsync(string exe, CancellationToken ct,
+        bool exactFileIdentity = false)
     {
+        Task<string> HashAsync(string path) => exactFileIdentity ? HashGraphInputAsync(path, ct) : HashFileAsync(path, ct);
         string bin = Path.GetDirectoryName(Path.GetFullPath(exe))!;
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
-            [Path.GetFileName(exe)] = await HashFileAsync(exe, ct)
+            [Path.GetFileName(exe)] = await HashAsync(exe)
         };
         foreach (string path in Directory.EnumerateFiles(bin).Where(p =>
                      Path.GetFileName(p).Contains("ggml", StringComparison.OrdinalIgnoreCase) ||
                      Path.GetFileName(p).StartsWith("libllama", StringComparison.OrdinalIgnoreCase) ||
                      Path.GetFileName(p).Equals("llama.dll", StringComparison.OrdinalIgnoreCase)))
-            if (new FileInfo(path).Length > 0) files[Path.GetFileName(path)] = await HashFileAsync(path, ct);
+            if (new FileInfo(path).Length > 0) files[Path.GetFileName(path)] = await HashAsync(path);
         return HashJson(files);
     }
 

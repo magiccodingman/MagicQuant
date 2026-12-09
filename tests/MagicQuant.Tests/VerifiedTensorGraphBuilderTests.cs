@@ -6,6 +6,25 @@ namespace MagicQuant.Tests;
 public sealed class VerifiedTensorGraphBuilderTests
 {
     [Fact]
+    public async Task Graph_input_digest_notices_content_edits_with_restored_mtime()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(path, "first");
+            var modified = File.GetLastWriteTimeUtc(path);
+            string first = await BenchmarkEvidenceService.HashGraphInputAsync(path);
+            await File.WriteAllTextAsync(path, "other");
+            File.SetLastWriteTimeUtc(path, modified);
+            Assert.NotEqual(first, await BenchmarkEvidenceService.HashGraphInputAsync(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void Portable_route_settings_ignore_only_independently_identified_input_paths()
     {
         MagicQuant.Runtime.NativeCommand Command(string directory, string depth) =>

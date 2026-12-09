@@ -111,7 +111,7 @@ internal sealed class SelectedTensorGraphLoad
     public async Task<ProcessStartInfo> BindAsync(NativeCommand command, string executableSha256,
         string selectionPath, IReadOnlyDictionary<string, string> environment, CancellationToken ct)
     {
-        string observed = await BenchmarkEvidenceService.HashFileAsync(command.Executable, ct);
+        string observed = await BenchmarkEvidenceService.HashGraphInputAsync(command.Executable, ct);
         if (!string.Equals(executableSha256, observed, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Selected loading requires the qualified binary digest.");
         var args = command.Arguments.ToList();
