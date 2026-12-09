@@ -399,3 +399,11 @@ World 7 evidence is in `lfm3-portable-pair.BntIqw`, including the new
 qualification and its independent inventory snapshot. The paired
 controls used the same evaluation paths. Exercising the qualification
 from a relocated production workflow is a separate verification.
+
+The relocated ordinary CLI replay `lfm3-portable-replay.8Gn3ju` used
+that portable qualification for a fresh selected observation
+`585a6593-1d95-44bd-b133-6f7609658c08`. Its trace matched all four
+paired controls. The target stage receipt records 0.099 seconds to
+acquire metadata scratch, 28.074 seconds for preparation, and 4.223
+seconds for selected scoring, with no GGUF writer fallback for this
+target. These are observed stage times from a single replay.
