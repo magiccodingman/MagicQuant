@@ -66,6 +66,7 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
                 await resource.CopyToAsync(output, ct);
 
             string input = Path.Combine(work, "input.json");
+            string? timing = trace != null ? Path.Combine(work, "timing.json") : null;
             await File.WriteAllTextAsync(input, JsonSerializer.Serialize(new
             {
                 Source = source.Path,
@@ -73,6 +74,7 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
                 Library = library,
                 Output = stage,
                 Threads = threads,
+                Timing = timing,
                 Tensors = missing.Select(t => new { t.Name, Type = types[t.Name], SourceSha256 = t.Sha256 })
             }), ct);
             await python.RunPythonScriptAsync(script, [input], ct: ct);
@@ -99,7 +101,21 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
                 store.RegisterEncoding(contracts[tensor.Name], retained.Sha256, tensor.Name);
                 resolved.Add(tensor.Name, retained.Sha256);
             }
-            trace?.SetOutcome(new { hits = changed.Length - missing.Length, misses = missing.Length, bytes = retained.Length });
+            if (trace != null)
+            {
+                JsonElement? native = null;
+                try
+                {
+                    using var nativeTiming = JsonDocument.Parse(await File.ReadAllTextAsync(timing!, ct));
+                    native = nativeTiming.RootElement.Clone();
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+                {
+                    // A missing diagnostic never invalidates an attested pack.
+                }
+                trace.SetOutcome(new { hits = changed.Length - missing.Length, misses = missing.Length,
+                    bytes = retained.Length, native });
+            }
             return resolved;
         }
         finally

@@ -1,4 +1,5 @@
 using MagicQuant.Helpers;
+using MagicQuant.Runtime;
 
 namespace MagicQuant.Services;
 
@@ -20,8 +21,14 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
     public async Task<(SelectedTensorGraphLoad Load, TensorRecipeLayout Layout)> PrepareSelectedAsync(
         TensorRecipe recipe, string workingDirectory, CancellationToken ct)
     {
-        var load = await SelectedTensorGraphLoad.PrepareAsync(store, recipe.Sha256, ct);
-        var layout = await new TensorRecipeExporter(python, store).MeasureLayoutAsync(recipe.Sha256, workingDirectory, ct);
+        using var trace = PipelineTrace.Begin("graph.prepare-selected", recipe.Sha256);
+        SelectedTensorGraphLoad load;
+        using (PipelineTrace.Begin("graph.descriptor-lookup"))
+            load = await SelectedTensorGraphLoad.PrepareAsync(store, recipe.Sha256, ct);
+        TensorRecipeLayout layout;
+        using (PipelineTrace.Begin("graph.serialized-layout"))
+            layout = await new TensorRecipeExporter(python, store).MeasureLayoutAsync(recipe.Sha256, workingDirectory, ct);
+        trace?.SetOutcome(new { layout.TensorPayloadBytes, layout.SerializedBytes });
         return (load, layout);
     }
 
@@ -34,23 +41,43 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         IReadOnlySet<string> protectedNames, System.Text.Json.JsonElement protectedOptions,
         int threads, string workingDirectory, CancellationToken ct, string? calibratedMatrix = null)
     {
+        using var trace = PipelineTrace.Begin("graph.resolve-construction");
         if (!qualifications.Any(item => item.Construction is { HasStandaloneProof: true }))
+        {
+            trace?.SetOutcome(new { reason = "no-standalone-attestation" });
             return null;
-        var construction = await IdentifyConstructionAsync(policy, options, threads, ct);
+        }
+
+        QualifiedGraphConstruction construction;
+        using (PipelineTrace.Begin("graph.identify-native-invocation"))
+            construction = await IdentifyConstructionAsync(policy, options, threads, ct);
         var qualification = qualifications.FirstOrDefault(item =>
             item.Construction is { HasStandaloneProof: true } candidate && candidate.MatchesInvocation(construction));
         if (qualification?.Construction is not { } proof)
+        {
+            trace?.SetOutcome(new { reason = "native-invocation-mismatch" });
             return null;
+        }
 
-        var recipe = store.ReadRecipe(qualification.Selected.RecipeSha256);
+        TensorRecipe? recipe;
+        using (PipelineTrace.Begin("graph.recipe-lookup"))
+            recipe = store.ReadRecipe(qualification.Selected.RecipeSha256);
         if (recipe == null)
+        {
+            trace?.SetOutcome(new { reason = "missing-inventory-recipe", recipe = qualification.Selected.RecipeSha256 });
             return null;
+        }
         var primary = new GgufMetadataReader(python);
         string primaryPath = TensorRecipeExporter.LocatePrimary(store, recipe);
-        var verified = await VerifyQualifiedRecipeAsync(recipe, primary, primaryPath, proof, executable, policy, options,
-            sourceTypes, protectedNames, protectedOptions, workingDirectory, ct);
+        TensorRecipe? verified;
+        using (PipelineTrace.Begin("graph.verify-construction"))
+            verified = await VerifyQualifiedRecipeAsync(recipe, primary, primaryPath, proof, executable, policy, options,
+                sourceTypes, protectedNames, protectedOptions, workingDirectory, ct);
         if (verified == null)
+        {
+            trace?.SetOutcome(new { reason = "carrier-metadata-or-policy-mismatch", recipe = recipe.Sha256 });
             return null;
+        }
 
         if (calibratedMatrix != null)
         {
@@ -74,6 +101,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
             }
         }
 
+        trace?.SetOutcome(new { route = "attested", recipe = verified.Sha256 });
         return (verified, proof);
     }
 

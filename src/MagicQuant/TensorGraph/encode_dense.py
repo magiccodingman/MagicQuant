@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import gguf
@@ -75,6 +76,8 @@ def main(request):
     tensors = {tensor.name: tensor for tensor in source.tensors}
     matrix_tensors = {tensor.name: tensor for tensor in matrix.tensors}
     jobs = []
+    timings = []
+    trace = request.get("Timing")
     names = set()
     writer = gguf.GGUFWriter(request["Output"], "lfm3")
     try:
@@ -104,19 +107,39 @@ def main(request):
         threads = request["Threads"]
         with ThreadPoolExecutor(max_workers=threads) as pool:
             for entry, tensor, kind, width, rows, byte_shape in jobs:
+                start = time.monotonic_ns() if trace else 0
                 if hashlib.sha256(memoryview(tensor.data)).hexdigest() != entry["SourceSha256"]:
                     raise ValueError(f"Source payload changed for {tensor.name}")
+                verified = time.monotonic_ns() if trace else 0
                 values = np.ascontiguousarray(gguf.dequantize(tensor.data, tensor.tensor_type))
+                decoded = time.monotonic_ns() if trace else 0
                 weights = weights_for(matrix_tensors, tensor.name, width)
+                normalized = time.monotonic_ns() if trace else 0
                 payload = np.empty(byte_shape, dtype=np.uint8)
                 encode_rows(encode, pool, threads, kind, width, rows, values, weights, payload)
+                encoded = time.monotonic_ns() if trace else 0
                 writer.write_tensor_data(payload)
+                if trace:
+                    timings.append({
+                        "tensor": tensor.name, "type": kind.name, "sourceBytes": tensor.n_bytes,
+                        "encodedBytes": payload.nbytes, "verifyNs": verified - start,
+                        "decodeNs": decoded - verified, "imatrixNs": normalized - decoded,
+                        "encodeNs": encoded - normalized, "writeNs": time.monotonic_ns() - encoded,
+                    })
     finally:
         writer.close()
     if initial != (stamp(source_path), stamp(matrix_path), stamp(request["Library"])):
         raise ValueError("An encoding input changed during the batch")
+    sync_start = time.monotonic_ns() if trace else 0
     with open(request["Output"], "rb") as pack:
         os.fsync(pack.fileno())
+    if trace:
+        fsync_ns = time.monotonic_ns() - sync_start
+        try:
+            with open(trace, "w", encoding="utf-8") as stream:
+                json.dump({"tensors": timings, "fsyncNs": fsync_ns}, stream)
+        except OSError:
+            pass
 
 
 if __name__ == "__main__":
