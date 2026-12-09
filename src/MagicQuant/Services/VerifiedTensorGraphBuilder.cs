@@ -96,7 +96,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         SemaphoreSlim? cpuPermit = null)
     {
         using var trace = PipelineTrace.Begin("graph.compose-calibrated");
-        if (!OperatingSystem.IsLinux() || architecture != "lfm3" ||
+        if (!OperatingSystem.IsLinux() || architecture is not ("lfm3" or "qwen4exp") ||
             plannedTypes.Count != source.Tensors.Count ||
             source.Tensors.Any(tensor => !plannedTypes.TryGetValue(tensor.Name, out string? target) ||
                 (target != tensor.Type && (protectedNames.Contains(tensor.Name) ||

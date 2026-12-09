@@ -27,7 +27,7 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
         string matrixSha = await BenchmarkEvidenceService.HashGraphInputAsync(matrix, ct);
         string librarySha = await BenchmarkEvidenceService.HashGraphInputAsync(library, ct);
         string recipeEncoder = BenchmarkEvidenceService.HashJson(new { encoderIdentity, librarySha });
-        string options = BenchmarkEvidenceService.HashJson(new { Method = "ggml-dense-f32-imatrix-v1", threads });
+        string options = BenchmarkEvidenceService.HashJson(new { Method = architecture == "lfm3" ? "ggml-dense-f32-imatrix-v1" : "ggml-expert-f32-imatrix-v1", threads });
         var contracts = changed.ToDictionary(t => t.Name, t => new TensorEncodingContract(source.Sha256,
             $"sha256:{source.Sha256}", t.Name, t.Sha256, types[t.Name], recipeEncoder, options, matrixSha, []),
             StringComparer.Ordinal);
@@ -119,6 +119,7 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
             string? timing = trace != null ? Path.Combine(work, "timing.json") : null;
             await File.WriteAllTextAsync(input, JsonSerializer.Serialize(new
             {
+                Architecture = architecture,
                 Source = source.Path,
                 Matrix = matrix,
                 Library = library,

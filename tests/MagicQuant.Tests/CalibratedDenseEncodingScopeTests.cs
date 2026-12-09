@@ -27,4 +27,19 @@ public sealed class CalibratedDenseEncodingScopeTests
         Assert.Equal(expected, CalibratedDenseEncodingScope.Supports(architecture, source, targetType));
         Assert.False(CalibratedDenseEncodingScope.Supports(architecture, source with { Length = source.Length + 2 }, targetType));
     }
+
+    [Theory]
+    [InlineData("blk.10.ffn_gate_exps.weight", "Q6_K", true)]
+    [InlineData("blk.40.ffn_up_exps.weight", "Q8_0", true)]
+    [InlineData("blk.39.ffn_down_exps.weight", "Q6_K", true)]
+    [InlineData("blk.39.ffn_down_exps.weight", "Q4_K", false)]
+    [InlineData("blk.1.ple_conv1d.weight", "Q8_0", false)]
+    [InlineData("per_layer_token_embd.weight", "Q8_0", false)]
+    public void Expert_admission_requires_verified_operator_format_and_geometry(string name, string format, bool expected)
+    {
+        var source = new IndexedTensor(name, "BF16", "2048,512,256", 0, 536870912, new string('a', 64));
+        Assert.Equal(expected, CalibratedDenseEncodingScope.Supports("qwen4exp", source, format));
+        Assert.False(CalibratedDenseEncodingScope.Supports("qwen4exp", source with { Length = source.Length + 2 }, format));
+        Assert.False(CalibratedDenseEncodingScope.Supports("qwen4exp", source with { Shape = "2048,512,128" }, format));
+    }
 }

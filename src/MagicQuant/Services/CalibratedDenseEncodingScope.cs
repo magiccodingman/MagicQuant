@@ -2,15 +2,24 @@ using System.Globalization;
 
 namespace MagicQuant.Services;
 
-/// <summary>Geometry and operator admission for the physically compared LFM3 dense encoder.
+/// <summary>Geometry and operator admission for the calibrated dense and expert pack encoder.
 /// Admission here still requires the calibrated encoder and construction identity checks.</summary>
 internal static class CalibratedDenseEncodingScope
 {
     internal static bool Supports(string architecture, IndexedTensor source, string targetType)
     {
-        if (architecture != "lfm3" || source.Type != "BF16" || !SupportsOperator(source.Name, targetType))
+        if (source.Type != "BF16")
             return false;
 
+        string[] shape = source.Shape.Split(',');
+        long experts = 1;
+        bool supported = architecture switch
+        {
+            "lfm3" => shape.Length == 2 && SupportsOperator(source.Name, targetType),
+            "qwen4exp" => shape.Length == 3 && targetType is "Q8_0" or "Q6_K" &&
+                TryReadDimension(shape[2], out experts) && experts == 256 && IsExpertWeight(source.Name),
+            _ => false
+        };
         int blockSize = targetType switch
         {
             "F32" => 1,
@@ -18,12 +27,21 @@ internal static class CalibratedDenseEncodingScope
             "Q3_K" or "Q4_K" or "Q5_K" or "Q6_K" => 256,
             _ => 0
         };
-        string[] shape = source.Shape.Split(',');
-        return blockSize != 0 && shape.Length == 2 &&
-            long.TryParse(shape[0], NumberStyles.None, CultureInfo.InvariantCulture, out long width) &&
-            long.TryParse(shape[1], NumberStyles.None, CultureInfo.InvariantCulture, out long rows) &&
-            width > 0 && rows > 0 && width % blockSize == 0 &&
-            source.Length % 2 == 0 && source.Length / 2 / width == rows && source.Length / 2 % width == 0;
+        return supported && blockSize > 0 &&
+            TryReadDimension(shape[0], out long width) && TryReadDimension(shape[1], out long rows) &&
+            width % blockSize == 0 && source.Length > 0 && source.Length % 2 == 0 &&
+            source.Length / 2 % width == 0 && source.Length / 2 / width % rows == 0 &&
+            source.Length / 2 / width / rows == experts;
+    }
+
+    private static bool TryReadDimension(string value, out long size) =>
+        long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out size) && size > 0;
+
+    private static bool IsExpertWeight(string name)
+    {
+        var parts = name.Split('.');
+        return parts is ["blk", _, "ffn_gate_exps" or "ffn_up_exps" or "ffn_down_exps", "weight"] &&
+            int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out _);
     }
 
     internal static long PayloadBytes(IndexedTensor source, string targetType)
