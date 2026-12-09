@@ -97,3 +97,69 @@ positional trace digests matched. Median measured ready wait fell from
 for the tested dense cohort. The production slot policy remains
 unchanged because the finite cohort does not cover other models,
 context sizes or placements.
+
+## MQ-020E evaluator saturation and preparation audit
+
+The 24-map LFM3 controlled panel used the witnessed selected route, physical GPU 1,
+the same ordered reference coordinates, and six preparation workers. Only the cap on
+independently launched scorer processes changed. All four arms reproduced all 24
+positional trace SHA-256 values. The table reports observed wall times in fixed arm
+order on a shared host. The observation with four slots is a plateau witness,
+without enough repeats to resolve a small difference between three and four.
+
+| Evaluators | Wall seconds | Evaluations/hour | Mean scorer occupancy seconds |
+| --- | ---: | ---: | ---: |
+| 1 | 101.31 | 853 | 4.22 |
+| 2 | 63.32 | 1,364 | 5.26 |
+| 3 | 53.63 | 1,611 | 6.49 |
+| 4 | 54.45 | 1,587 | 9.02 |
+
+The 1 s sampler observed a peak of 9,799,892,992 dedicated VRAM bytes across the
+panel and a peak at sampled PSS intervals of 4,775,532 KiB for the process tree.
+Neither is a hard maximum. The selected evaluator logs report up to 1,745.34 MiB
+each for GPU weights in this fixture and 268.77 MiB each for GPU compute buffers.
+Each process has its own dedicated allocations. The opt-in production receipt
+uses class identity, exact device identity and successful evaluation route,
+an explicit footprint bound, and instantaneous headroom. The ordinary pipeline
+panel is separate from the standalone observations above.
+
+Reanalysis of the 564.29 s MQ-020D optimized trace places the first actual
+selected evaluator child at 180.51 s. The child-process interval union is 97.87 s.
+Under a priority-based disjoint classification of traced time after that start,
+Python GGUF metadata reads account for 94.64 s, standalone graph export 65.90 s,
+class-control wait 35.94 s, native quantization 27.57 s, encoding-contract wait
+22.97 s, and other evaluator children 20.85 s. These are labeled interval
+observations, not independent speedup estimates. The metadata operation's
+inclusive union is 151.44 s, including overlap with other labels, and 11.08 s
+had no named operation under this classification. The earlier coarse
+scratch/publication attribution should not be treated as a measurement of
+storage wait. Scratch admission itself occupies only milliseconds in this arm.
+An observed 9.68 s metadata span contains 9.68 s inside its Python child. The
+new opt-in profiler splits that child into import, directory parsing, protected
+hashing, metadata verification, and result output.
+
+The panel's inventory identifies 95.86–99.09% shared encoded bytes for the 276
+recipe pairs, normalized to the larger payload in each pair. Encoded payload
+overlap cannot establish unique device-resident allocation. The first changed
+block is 0 for 144 pairs, 1 for 72, 10 for 36, 11 for 16, and 12 for 8.
+Consequently, reusing the same whole-layer prefix for all maps would save no
+complete LFM3 block. Late-diverging subfamilies are possible test cases.
+Any reuse needs a validated boundary at each ordered microbatch, transfer
+accounting, and compatible cache and recurrent state. A full serialized
+llama context checkpoint does not establish an intermediate-layer operand
+handoff. The ROCm backend allocates owned device buffers per model and frees
+them with the owning buffer context. Using two contexts over one model
+reuses the *same* weights and is inadequate evidence for divergent maps.
+A divergent-map prototype would need shared read-only buffer ownership,
+backend-address and layout compatibility checks, private changed weights,
+and synchronized lifetime accounting.
+
+The revised Qwen4 retained recipe has 117 rank-three expert tensor changes
+from authoritative BF16 to Q8_0, three to Q6_K, and two rank-two PLE key/value
+changes to Q8_0. The LFM3 calibrated encoder requires rank-two BF16 operands
+and admits only a finite operator set. The selected graph class independently
+requires the witnessed LFM3 architecture and construction policy. A retained
+Qwen4 evaluation match can support loader behavior for that map and does not
+qualify new component-aware calibrated construction. The protected payload
+audit verifies the untouched 40,960,917,504-byte BF16 Engram table, PLE
+convolution, and PLE normalization in that retained map.
