@@ -123,3 +123,16 @@ trace receipts, timings and standalone reconstruction details.
 These bounded controls do not bridge old campaign rows into the revised
 cohort. Ordinary CLI scoring of a revised Qwen4 anchor and campaign
 cutover remain separate gates.
+
+## Isolated ordinary-pipeline config preflight
+
+The isolated profile in `qwen4-revised-production-preflight.o4ZQ2f`
+passed `pipeline --strict-config --check-config`. Its World 7 work
+directory uses links to the original inputs, a private inventory snapshot and a
+verified copy of the full 2,936-by-512 imatrix. It pins physical GPU 1
+and uses the measured 18-layer route for its intended bounded check.
+Engram and the PLE convolution are frozen by exact name, with only
+Engram excluded from the optimization size. A one-request construction
+budget bounds the intended rehearsal. Config validation did not
+initialize the runtime, generate reference logits or start discovery.
+The isolated directories are separate from the paused MQ-014 state.
