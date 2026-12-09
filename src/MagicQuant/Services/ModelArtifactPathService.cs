@@ -47,7 +47,7 @@ public sealed class ModelArtifactPathService
     public string GetNativeBaseGgufPath()
     {
         if (Config.Current.Source.GgufPath is string source)
-            return source;
+            return PathSafety.ResolveFilePath(source);
 
         string modelName = new DirectoryInfo(ModelDirectory).Name;
         var torchType = Cache.TorchType ?? Cache.MainTorchType.BF16;

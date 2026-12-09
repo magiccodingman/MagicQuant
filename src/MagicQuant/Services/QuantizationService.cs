@@ -2160,7 +2160,7 @@ public class QuantizationService
 
         string metadataDir = metadataWorkingDirectory ?? Path.GetDirectoryName(outputFile)!;
         string? inventoryInputPath = _tensorInventory == null
-            ? null : TensorInventorySourceReader.ResolveSourcePath(inputFile);
+            ? null : PathSafety.ResolveFilePath(inputFile);
         inputFile = inventoryInputPath ?? inputFile;
         string? inventoryStamp = null;
         IndexedTensorSource? indexedInput = null;

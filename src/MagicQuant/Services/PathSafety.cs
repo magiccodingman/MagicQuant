@@ -5,6 +5,14 @@ public static class PathSafety
 {
     private static StringComparison Comparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
+    internal static string ResolveFilePath(string path)
+    {
+        string full = Path.GetFullPath(path);
+        var info = new FileInfo(full);
+        return info.LinkTarget == null ? full : info.ResolveLinkTarget(returnFinalTarget: true)?.FullName
+            ?? throw new IOException($"Cannot resolve file link '{full}'.");
+    }
+
     public static string ResolvePhysicalPath(string path)
     {
         string full = Path.GetFullPath(path);
