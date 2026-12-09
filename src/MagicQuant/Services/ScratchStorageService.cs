@@ -135,8 +135,6 @@ public sealed class ScratchStorageService
     private readonly int _writerCapacity;
     private readonly SemaphoreSlim _availableRoots;
     private readonly SemaphoreSlim _overlapResidents = new(2, 2);
-    private readonly object _reservationLock = new();
-    private long _reservedBytes;
     private int _cursor = -1;
 
     public ScratchStorageService(ModelArtifactPathService? paths = null)
@@ -178,7 +176,6 @@ public sealed class ScratchStorageService
         var acquisition = Stopwatch.StartNew();
         bool overlap = reservationBytes > 0 && _roots.Count == 1;
         bool writerPermit = false;
-        bool reserved = false;
         if (overlap)
             await _overlapResidents.WaitAsync(ct);
         int rootIndex = -1;
@@ -225,14 +222,10 @@ public sealed class ScratchStorageService
             if (overlap)
             {
                 Directory.CreateDirectory(root);
-                lock (_reservationLock)
-                {
-                    long free = new DriveInfo(root).AvailableFreeSpace;
-                    if (reservationBytes > free - _reservedBytes)
-                        throw new IOException("Insufficient scratch space for the requested artifact reservation.");
-                    _reservedBytes += reservationBytes;
-                    reserved = true;
-                }
+                // The disk writer claim serializes reservations. Published residents are
+                // already reflected in available space and keep their separate resident permit.
+                if (reservationBytes > new DriveInfo(root).AvailableFreeSpace)
+                    throw new IOException("Insufficient scratch space for the requested artifact reservation.");
             }
             leaseDir = Path.Combine(tmpRoot, _modelNamespace, leaseId.ToString("N"));
             Directory.CreateDirectory(leaseDir);
@@ -274,8 +267,6 @@ public sealed class ScratchStorageService
                         if (overlap)
                         {
                             lease.ReleaseWriter();
-                            lock (_reservationLock)
-                                _reservedBytes -= reservationBytes;
                             _overlapResidents.Release();
                         }
                         else
@@ -297,11 +288,6 @@ public sealed class ScratchStorageService
                     ReleaseRoot(rootIndex, deviceClaim);
                 else if (writerPermit)
                     _availableRoots.Release();
-                if (reserved)
-                {
-                    lock (_reservationLock)
-                        _reservedBytes -= reservationBytes;
-                }
                 if (overlap)
                     _overlapResidents.Release();
             }

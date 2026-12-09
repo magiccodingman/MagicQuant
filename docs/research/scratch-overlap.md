@@ -56,3 +56,9 @@ that claim remains responsible for releasing it. Direct conventional exports
 stage on the destination filesystem, verify construction and rename the result
 into place. A failed construction leaves an existing destination available.
 The success marker follows the completed rename.
+
+A published resident contributes to filesystem usage immediately. Admission for
+the next same-disk writer checks current free space under the writer claim and
+does not subtract the earlier reservation again. The independent resident
+permit still bounds the number of temporary GGUFs waiting for or undergoing
+evaluation.
