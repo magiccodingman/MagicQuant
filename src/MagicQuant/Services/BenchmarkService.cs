@@ -1867,9 +1867,18 @@ public class BenchmarkService
             else
             {
                 load.AdviseDonorPrefetch(Config.Current.Hardware.SelectedDonorPrefetchMib * 1024L * 1024L, ct);
+                SameDeviceGpuAdmission? admission = null;
+                if (composition != null &&
+                    _verifiedClassSamples.ContainsKey((composition.ClassSha256, true)) &&
+                    _verifiedClassSamples.ContainsKey((composition.ClassSha256, false)))
+                {
+                    admission = SelectedGpuConcurrencyReceipt.TryCreateAdmission(
+                        Config.Current.Hardware.SelectedGpuConcurrencyReceiptPath, composition.ClassSha256,
+                        environment["ROCR_VISIBLE_DEVICES"], ngl, modelBytes);
+                }
                 GpuResourceScheduler.GpuResourceLease lease;
                 using (PipelineTrace.Begin("queue.selected-gpu"))
-                    lease = await _resourceScheduler.AcquireAsync([slot], ct);
+                    lease = await _resourceScheduler.AcquireAsync([slot], ct, admission);
                 await using (lease)
                     observation = await new SelectedTensorGraphBenchmark(new ProcessRunner()).MeasureAsync(
                         load, cmd, contract, attemptDirectory, environment, intentionalRepeat: forceFresh, ct);

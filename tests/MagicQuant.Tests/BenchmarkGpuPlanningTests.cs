@@ -192,6 +192,44 @@ public class BenchmarkGpuPlanningTests
     }
 
     [Fact]
+    public async Task ResourceScheduler_SharedSlotsRespectLiveFitAndExcludeOrdinaryWork()
+    {
+        var scheduler = new GpuResourceScheduler();
+        var slot = Slot(1, 57, (48, 4.3), (57, 3.1));
+        ulong? available = 100;
+        var shared = new SameDeviceGpuAdmission("qualified", 2, 40, () => available);
+        await using var first = await scheduler.AcquireAsync([slot], admission: shared);
+        available = 60;
+        var secondTask = scheduler.AcquireAsync([slot], admission: shared).AsTask();
+        Assert.False(secondTask.IsCompleted);
+        available = 100;
+        await first.DisposeAsync();
+        await using var second = await secondTask.WaitAsync(TimeSpan.FromSeconds(2));
+        await using var third = await scheduler.AcquireAsync([slot], admission: shared);
+        var exclusiveTask = scheduler.AcquireAsync([slot]).AsTask();
+        Assert.False(exclusiveTask.IsCompleted);
+        await second.DisposeAsync();
+        Assert.False(exclusiveTask.IsCompleted);
+        await third.DisposeAsync();
+        await using var exclusive = await exclusiveTask.WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public async Task ResourceScheduler_MissingPhysicalEvidenceKeepsTheExclusiveRoute()
+    {
+        var scheduler = new GpuResourceScheduler();
+        var slot = Slot(1, 57, (48, 4.3), (57, 3.1));
+        ulong? available = null;
+        var shared = new SameDeviceGpuAdmission("qualified", 2, 40, () => available);
+        await using var first = await scheduler.AcquireAsync([slot], admission: shared);
+        available = 100;
+        var nextTask = scheduler.AcquireAsync([slot], admission: shared).AsTask();
+        Assert.False(nextTask.IsCompleted);
+        await first.DisposeAsync();
+        await using var second = await nextTask.WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
     public void TopologyCacheCodec_RoundTripsMeasuredProfiles()
     {
         var independentSlots = new[]

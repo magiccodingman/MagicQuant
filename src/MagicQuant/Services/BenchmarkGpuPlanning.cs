@@ -344,21 +344,25 @@ internal static class BenchmarkGpuPlanner
     }
 }
 
+internal sealed record SameDeviceGpuAdmission(string Cohort, int MaximumSlots, ulong ReservedBytes,
+    Func<ulong?> ReadAvailableBytes);
+
 internal sealed class GpuResourceScheduler
 {
     private readonly object _sync = new();
-    private readonly HashSet<int> _busyDevices = new();
+    private readonly Dictionary<int, List<SameDeviceGpuAdmission?>> _devices = new();
     private readonly LinkedList<Waiter> _waiters = new();
 
     public ValueTask<GpuResourceLease> AcquireAsync(IReadOnlyList<BenchmarkSlot> candidates,
-        CancellationToken ct = default) => MagicQuant.Runtime.PipelineTrace.Enabled
-        ? AcquireTracedAsync(candidates, ct) : AcquireCore(candidates, ct);
+        CancellationToken ct = default, SameDeviceGpuAdmission? admission = null) =>
+        MagicQuant.Runtime.PipelineTrace.Enabled
+            ? AcquireTracedAsync(candidates, admission, ct) : AcquireCore(candidates, admission, ct);
 
     private async ValueTask<GpuResourceLease> AcquireTracedAsync(IReadOnlyList<BenchmarkSlot> candidates,
-        CancellationToken ct)
+        SameDeviceGpuAdmission? admission, CancellationToken ct)
     {
         using var trace = MagicQuant.Runtime.PipelineTrace.Begin("queue.gpu");
-        var pending = AcquireCore(candidates, ct);
+        var pending = AcquireCore(candidates, admission, ct);
         bool queued = !pending.IsCompleted;
         var lease = await pending;
         trace?.SetOutcome(new { queued, devices = lease.Slot.DeviceIndices, lease.Slot.UsesGpu });
@@ -367,22 +371,26 @@ internal sealed class GpuResourceScheduler
 
     private ValueTask<GpuResourceLease> AcquireCore(
         IReadOnlyList<BenchmarkSlot> candidates,
-        CancellationToken ct = default)
+        SameDeviceGpuAdmission? admission, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(candidates);
         ct.ThrowIfCancellationRequested();
         if (candidates.Count == 0)
             throw new ArgumentException("At least one benchmark slot candidate is required.", nameof(candidates));
 
+        if (admission != null && (admission.MaximumSlots < 2 || admission.ReservedBytes == 0 ||
+            candidates.Count != 1 || candidates[0].DeviceCount != 1))
+            throw new ArgumentException("Same-device admission requires a qualified single-device slot.", nameof(admission));
+
         lock (_sync)
         {
-            if (_waiters.Count == 0 && TryReserveFirstAvailable(candidates, out var immediate))
+            if (_waiters.Count == 0 && TryReserveFirstAvailable(candidates, admission, out var immediate))
             {
-                TraceQueue("dispatch", immediate);
-                return ValueTask.FromResult(new GpuResourceLease(this, immediate!));
+                TraceQueue("dispatch", immediate!.Slot);
+                return ValueTask.FromResult(immediate);
             }
 
-            var waiter = new Waiter(candidates);
+            var waiter = new Waiter(candidates, admission);
             waiter.Node = _waiters.AddLast(waiter);
             TraceQueue("ready");
 
@@ -419,28 +427,61 @@ internal sealed class GpuResourceScheduler
         }
     }
 
-    private bool TryReserveFirstAvailable(
-        IReadOnlyList<BenchmarkSlot> candidates,
-        out BenchmarkSlot? selected)
+    private bool TryReserveFirstAvailable(IReadOnlyList<BenchmarkSlot> candidates,
+        SameDeviceGpuAdmission? admission, out GpuResourceLease? selected)
     {
-        selected = candidates.FirstOrDefault(slot =>
-            ReservationKeys(slot).All(device => !_busyDevices.Contains(device)));
+        foreach (var slot in candidates)
+        {
+            var keys = ReservationKeys(slot).ToArray();
+            bool free = keys.All(key => !_devices.ContainsKey(key));
+            if (!free && (admission == null || !CanShare(_devices[keys[0]], admission)))
+                continue;
 
-        if (selected == null)
+            SameDeviceGpuAdmission? reservation = admission;
+            // On an empty device, missing live memory evidence keeps the normal exclusive route.
+            if (free && admission != null &&
+                (admission.ReadAvailableBytes() is not ulong live || live < admission.ReservedBytes))
+                reservation = null;
+
+            foreach (int key in keys)
+            {
+                if (!_devices.TryGetValue(key, out var occupants))
+                    _devices[key] = occupants = [];
+                occupants.Add(reservation);
+            }
+            selected = new GpuResourceLease(this, slot, reservation);
+            return true;
+        }
+        selected = null;
+        return false;
+    }
+
+    private static bool CanShare(List<SameDeviceGpuAdmission?> occupants, SameDeviceGpuAdmission request)
+    {
+        if (occupants.Count >= request.MaximumSlots ||
+            occupants.Any(item => item == null || item.Cohort != request.Cohort || occupants.Count >= item.MaximumSlots) ||
+            request.ReadAvailableBytes() is not ulong free || request.ReservedBytes > free)
             return false;
 
-        foreach (int device in ReservationKeys(selected))
-            _busyDevices.Add(device);
-
+        // The live sample may already charge part of an active process'
+        // footprint. Conservatively keep each unresolved full reservation.
+        ulong remaining = free - request.ReservedBytes;
+        foreach (var occupant in occupants)
+        {
+            if (occupant!.ReservedBytes > remaining)
+                return false;
+            remaining -= occupant.ReservedBytes;
+        }
         return true;
     }
 
-    private void Release(BenchmarkSlot slot)
+    private void Release(BenchmarkSlot slot, SameDeviceGpuAdmission? reservation)
     {
         lock (_sync)
         {
             foreach (int device in ReservationKeys(slot))
-                _busyDevices.Remove(device);
+                if (_devices[device].Remove(reservation) && _devices[device].Count == 0)
+                    _devices.Remove(device);
 
             TraceQueue("finish", slot);
             DispatchReady();
@@ -450,14 +491,14 @@ internal sealed class GpuResourceScheduler
     private void DispatchReady()
     {
         while (_waiters.First is { Value: var waiter } &&
-            TryReserveFirstAvailable(waiter.Candidates, out var slot))
+            TryReserveFirstAvailable(waiter.Candidates, waiter.Admission, out var lease))
         {
             _waiters.RemoveFirst();
             waiter.Node = null;
             // A cancellation callback can already be waiting on _sync.
             waiter.Cancellation.Unregister();
-            TraceQueue("dispatch", slot);
-            waiter.Completion.TrySetResult(new GpuResourceLease(this, slot!));
+            TraceQueue("dispatch", lease!.Slot);
+            waiter.Completion.TrySetResult(lease);
         }
     }
 
@@ -466,7 +507,8 @@ internal sealed class GpuResourceScheduler
         if (MagicQuant.Runtime.PipelineTrace.Enabled)
             MagicQuant.Runtime.PipelineTrace.Event("gpu.scheduler", new
             {
-                action, readyDepth = _waiters.Count, reservedDevices = _busyDevices.Count,
+                action, readyDepth = _waiters.Count, reservedDevices = _devices.Count,
+                activeReservations = _devices.Values.Sum(occupants => occupants.Count),
                 devices = slot?.DeviceIndices, usesGpu = slot?.UsesGpu,
             });
     }
@@ -477,14 +519,16 @@ internal sealed class GpuResourceScheduler
     private sealed class Waiter
     {
         public IReadOnlyList<BenchmarkSlot> Candidates { get; }
+        public SameDeviceGpuAdmission? Admission { get; }
         public TaskCompletionSource<GpuResourceLease> Completion { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         public LinkedListNode<Waiter>? Node { get; set; }
         public CancellationTokenRegistration Cancellation { get; set; }
 
-        public Waiter(IReadOnlyList<BenchmarkSlot> candidates)
+        public Waiter(IReadOnlyList<BenchmarkSlot> candidates, SameDeviceGpuAdmission? admission)
         {
             Candidates = candidates;
+            Admission = admission;
         }
     }
 
@@ -492,16 +536,18 @@ internal sealed class GpuResourceScheduler
     {
         private GpuResourceScheduler? _owner;
         public BenchmarkSlot Slot { get; }
+        private readonly SameDeviceGpuAdmission? _reservation;
 
-        internal GpuResourceLease(GpuResourceScheduler owner, BenchmarkSlot slot)
+        internal GpuResourceLease(GpuResourceScheduler owner, BenchmarkSlot slot, SameDeviceGpuAdmission? reservation)
         {
             _owner = owner;
             Slot = slot;
+            _reservation = reservation;
         }
 
         public ValueTask DisposeAsync()
         {
-            Interlocked.Exchange(ref _owner, null)?.Release(Slot);
+            Interlocked.Exchange(ref _owner, null)?.Release(Slot, _reservation);
             return ValueTask.CompletedTask;
         }
     }
