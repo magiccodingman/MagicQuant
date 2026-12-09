@@ -206,3 +206,17 @@ pack supplies the same 8,192 bytes in the carrier layout. Generic inventory
 composition still requires equal layout. The qualified comparison allows
 only an unchanged, byte-identical F32 tensor with one trailing singleton
 removed, subject to the registered standalone proof.
+
+## Reproducing the fresh selected runtime
+
+`scripts/research/build-selected-runtime.sh` materializes the pinned
+llama.cpp revision into an isolated build directory, applies the durable
+imatrix patch and the fresh selected-loader and position-recorder patch, and
+writes binary and patch SHA-256 manifests. Supply the relevant backend CMake
+options. The script leaves the supplied checkout intact. Configure its source,
+binary and conversion paths explicitly to qualify and use this runtime.
+
+The fresh runtime recorder emits the evaluated block geometry, ordered token
+coordinates, positional KLD values and probability differences. No
+persistent context or mutation mode is required for selected loading. The
+standard managed build remains available for conventional use.
