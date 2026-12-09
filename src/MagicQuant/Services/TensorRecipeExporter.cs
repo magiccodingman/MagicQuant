@@ -5,16 +5,19 @@ using MagicQuant.Helpers;
 namespace MagicQuant.Services;
 
 internal sealed record TensorRecipeLayout(long SerializedBytes, long TensorPayloadBytes);
+internal sealed record NativeTensorMetadata(string Path, string Sha256);
 
 internal sealed class TensorRecipeExporter(PythonManager python, TensorInventoryStore store)
 {
     public async Task<IndexedTensorSource> ExportAsync(string recipeSha256, string outputPath, string workingDirectory,
-        CancellationToken ct, bool scratchWriterHeld = false, string? expectedArtifactSha256 = null)
+        CancellationToken ct, bool scratchWriterHeld = false, string? expectedArtifactSha256 = null,
+        NativeTensorMetadata? nativeMetadata = null)
     {
         using var trace = MagicQuant.Runtime.PipelineTrace.Begin("graph.standalone-export");
         using var claim = scratchWriterHeld ? null : await ScratchDeviceWriterLease.AcquireAsync(
             Path.GetDirectoryName(Path.GetFullPath(outputPath))!, ct);
-        return await WriteAsync(ResolveRecipe(recipeSha256), outputPath, workingDirectory, pack: false, ct, expectedArtifactSha256);
+        return await WriteAsync(ResolveRecipe(recipeSha256), outputPath, workingDirectory, pack: false, ct,
+            expectedArtifactSha256, nativeMetadata);
     }
 
     public async Task<TensorRecipeLayout> MeasureLayoutAsync(string recipeSha256, string workingDirectory, CancellationToken ct)
@@ -108,7 +111,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
     }
 
     private async Task<IndexedTensorSource> WriteAsync(TensorRecipe recipe, string outputPath, string workingDirectory,
-        bool pack, CancellationToken ct, string? expectedArtifactSha256 = null)
+        bool pack, CancellationToken ct, string? expectedArtifactSha256 = null, NativeTensorMetadata? nativeMetadata = null)
     {
         outputPath = Path.GetFullPath(outputPath);
         if (File.Exists(outputPath))
@@ -120,7 +123,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
         string stage = Path.Combine(outputDirectory, $".{Guid.NewGuid():N}.partial.gguf");
         try
         {
-            await RunWriterAsync(recipe, stage, workingDirectory, pack, measurement: null, ct);
+            await RunWriterAsync(recipe, stage, workingDirectory, pack, measurement: null, ct, nativeMetadata);
             var metadata = await new GgufMetadataReader(python).ReadAsync(stage, workingDirectory, ct,
                 fingerprintProtectedPayloads: false);
             var verified = await TensorInventorySourceReader.ReadAsync(stage, metadata, ct);
@@ -138,7 +141,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
     }
 
     private async Task RunWriterAsync(TensorRecipe recipe, string stage, string workingDirectory,
-        bool pack, string? measurement, CancellationToken ct)
+        bool pack, string? measurement, CancellationToken ct, NativeTensorMetadata? nativeMetadata)
     {
         string primary = LocatePrimary(store, recipe);
         var sources = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -163,7 +166,8 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
                 $"No verified tensor backing file exists for {entry.TensorName}.")).Path);
         }
 
-        await RunWriterAsync(primary, recipe.DirectorySha256, sources, stage, workingDirectory, pack, measurement, ct);
+        await RunWriterAsync(primary, recipe.DirectorySha256, sources, stage, workingDirectory, pack, measurement, ct,
+            nativeMetadata: nativeMetadata);
     }
 
     internal static async Task<TensorInventoryLocation?> ResolveAlternateAsync(TensorInventoryStore store,
@@ -200,7 +204,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
 
     internal async Task RunWriterAsync(string primary, string directorySha256, IReadOnlyDictionary<string, string> sources,
         string stage, string workingDirectory, bool pack, string? measurement, CancellationToken ct,
-        IReadOnlyDictionary<string, long>? indexedLengths = null)
+        IReadOnlyDictionary<string, long>? indexedLengths = null, NativeTensorMetadata? nativeMetadata = null)
     {
         Directory.CreateDirectory(workingDirectory);
         string script = Path.Combine(workingDirectory, $"export-recipe-{Guid.NewGuid():N}.py");
@@ -212,7 +216,11 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
                 ?? throw new InvalidOperationException("The tensor graph exporter resource is missing.");
             await using (var file = new FileStream(script, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 await resource.CopyToAsync(file, ct);
-            await File.WriteAllTextAsync(request, JsonSerializer.Serialize(new { Primary = primary, DirectorySha256 = directorySha256, Output = stage, Sources = sources, Pack = pack, Measurement = measurement, IndexedLengths = indexedLengths }), ct);
+            await File.WriteAllTextAsync(request, JsonSerializer.Serialize(new
+            {
+                Primary = primary, DirectorySha256 = directorySha256, Output = stage, Sources = sources,
+                Pack = pack, Measurement = measurement, IndexedLengths = indexedLengths, NativeMetadata = nativeMetadata,
+            }), ct);
             await python.RunPythonScriptAsync(script, [request], ct: ct);
         }
         finally

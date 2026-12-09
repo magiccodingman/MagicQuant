@@ -721,7 +721,8 @@ public class QuantizationService
                 {
                     graphFallbackReason = quantizationReport?.SelectedGraph != null ? "selected-evaluation-declined" :
                         quantizationReport?.PreparedCalibratedRecipe != null ? "ordinary-graph-scoring" : "graph-construction-unavailable";
-                    await preparationLease.DisposeAsync();
+                    if (quantizationReport?.PreparedNativeMetadata == null)
+                        await preparationLease.DisposeAsync();
                     lease = await _scratchStorage.AcquireAsync(leaseKind, modelName, ct: ct,
                         reservationBytes: reservationBytes);
                     stageMilliseconds["scratch_fallback_queue_wait"] = lease.WaitMilliseconds;
@@ -2396,8 +2397,8 @@ public class QuantizationService
             try
             {
                 var nativeOptions = args.GetRange(0, nativeOptionCount);
-                var types = await NativeTensorPolicyPlanner.ResolveAsync(bin, inputFile, policy, nativeOptions,
-                    inputTensorMetadata.TensorTypes, ct);
+                var (types, nativeMetadata) = await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, inputFile, policy,
+                    nativeOptions, inputTensorMetadata.TensorTypes, metadataDir, ct);
                 var recipe = await _tensorGraphBuilder.TryComposeCalibratedAsync(inputTensorMetadata.Architecture,
                     types, inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal), bin, imatrixPath,
                     _quantThreadsPerProcess, metadataDir, ct, _cpuQuantLock);
@@ -2411,6 +2412,7 @@ public class QuantizationService
                         ResolvedOverrides = concreteOverrides,
                         PreparedCalibratedRecipe = recipe,
                         PreparedSourceMetadata = inputTensorMetadata,
+                        PreparedNativeMetadata = nativeMetadata,
                         NativeInvocation = invocation,
                         ConstructionIdentity = invocation.BindSource(recipe.PrimarySourceSha256),
                     };
@@ -4068,7 +4070,7 @@ public class QuantizationService
         {
             artifact = await new TensorRecipeExporter(_python, _tensorInventory)
                 .ExportAsync(recipeSha, lease.GgufPath, lease.LeaseDirectory, ct,
-                    scratchWriterHeld: true, expectedArtifactSha256: expected);
+                    scratchWriterHeld: true, expectedArtifactSha256: expected, nativeMetadata: prepared.PreparedNativeMetadata);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
         {
@@ -4108,6 +4110,7 @@ public class QuantizationService
         public TensorRecipe? SelectedBaselineRecipe { get; set; }
         public TensorRecipe? PreparedCalibratedRecipe { get; set; }
         public GgufTensorReadResult? PreparedSourceMetadata { get; set; }
+        public NativeTensorMetadata? PreparedNativeMetadata { get; set; }
         public QualifiedGraphConstruction? SelectedConstructionProof { get; set; }
         public string? RetainedProbePath { get; set; }
     }

@@ -31,12 +31,36 @@ def verify_directory(path, reader, expected):
         raise ValueError("Primary GGUF directory changed after inventory registration")
 
 
+NATIVE_QUANTIZATION_FIELDS = {
+    "general.file_type", "general.quantization_version", "quantize.imatrix.file",
+    "quantize.imatrix.dataset", "quantize.imatrix.entries_count", "quantize.imatrix.chunks_count",
+}
+
+
+def projected_metadata(primary, projection):
+    with open(projection["Path"], "rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != projection["Sha256"]:
+            raise ValueError("Native metadata sidecar changed after planning")
+    native = gguf.GGUFReader(projection["Path"])
+    if native.tensors or native.byte_order != "I":
+        raise ValueError("Expected a little-endian native metadata sidecar without tensors")
+    before, after = metadata(primary), metadata(native)
+    for key in before.keys() | after.keys():
+        if key not in NATIVE_QUANTIZATION_FIELDS and before.get(key) != after.get(key):
+            raise ValueError(f"Native plan would change unsupported GGUF metadata: {key}")
+    if not {"general.file_type", "general.quantization_version"} <= after.keys():
+        raise ValueError("Native metadata sidecar is missing quantization fields")
+    return native
+
+
 def export(request):
     primary = gguf.GGUFReader(request["Primary"])
     verify_directory(request["Primary"], primary, request["DirectorySha256"])
-    fields = primary.fields
-    if primary.byte_order != "I" or any(key.startswith("split.") for key in fields):
+    if primary.byte_order != "I" or any(key.startswith("split.") for key in primary.fields):
         raise ValueError("Standalone export requires an unsplit little-endian primary GGUF")
+    projection = request.get("NativeMetadata")
+    header = projected_metadata(primary, projection) if projection else primary
+    fields = header.fields
     readers = {request["Primary"]: primary}
     maps = {request["Primary"]: {tensor.name: tensor for tensor in primary.tensors}}
     selected = request["Sources"]
@@ -107,8 +131,8 @@ def export(request):
     if measurement:
         with open(measurement, "w", encoding="utf-8") as report:
             json.dump({"SerializedBytes": serialized_bytes, "TensorPayloadBytes": sum(lengths)}, report)
-    elif metadata(gguf.GGUFReader(request["Output"])) != metadata(primary):
-        raise ValueError("Serialized metadata differs from the primary model")
+    elif metadata(gguf.GGUFReader(request["Output"])) != metadata(header):
+        raise ValueError("Serialized metadata differs from the verified header")
 
 
 with open(sys.argv[1], encoding="utf-8") as stream:

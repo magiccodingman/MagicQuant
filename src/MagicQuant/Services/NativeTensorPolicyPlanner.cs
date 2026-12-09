@@ -13,13 +13,31 @@ internal static partial class NativeTensorPolicyPlanner
 
     public static async Task<IReadOnlyDictionary<string, string>> ResolveAsync(string executable,
         string inputGguf, string policy, IReadOnlyList<string> nativeOptions,
-        IReadOnlyDictionary<string, string> sourceTypes, CancellationToken ct)
+        IReadOnlyDictionary<string, string> sourceTypes, CancellationToken ct) =>
+        (await ResolvePlanAsync(executable, inputGguf, policy, nativeOptions, sourceTypes, null, ct)).Types;
+
+    internal static async Task<(IReadOnlyDictionary<string, string> Types, NativeTensorMetadata? Metadata)> ResolvePlanAsync(
+        string executable, string inputGguf, string policy, IReadOnlyList<string> nativeOptions,
+        IReadOnlyDictionary<string, string> sourceTypes, string? metadataDirectory, CancellationToken ct)
     {
+        const string metadataVariable = "MQ_GRAPH_NATIVE_HEADER";
         var start = new NativeCommand(executable, ["--dry-run", .. nativeOptions, inputGguf, policy]).CreateStartInfo();
+        start.Environment.Remove(metadataVariable);
+        string? sidecar = null;
+        if (metadataDirectory != null)
+        {
+            Directory.CreateDirectory(metadataDirectory);
+            sidecar = Path.GetFullPath(Path.Combine(metadataDirectory, $"native-gguf-metadata-{Guid.NewGuid():N}.gguf"));
+            start.Environment[metadataVariable] = sidecar;
+        }
         var result = await new ProcessRunner().RunAsync(start, ct: ct);
         if (!result.Success)
             throw new InvalidOperationException($"Native quantization dry run failed with exit code {result.ExitCode}.\n{result.StdErr}");
-        return Parse(result.StdOut + "\n" + result.StdErr, sourceTypes);
+        var types = Parse(result.StdOut + "\n" + result.StdErr, sourceTypes);
+        var metadata = sidecar != null && File.Exists(sidecar)
+            ? new NativeTensorMetadata(sidecar, await BenchmarkEvidenceService.HashGraphInputAsync(sidecar, ct))
+            : null;
+        return (types, metadata);
     }
 
     internal static string[] FindDifferences(IReadOnlyDictionary<string, string> predicted,
