@@ -37,6 +37,11 @@ public sealed class NativeModelConversionService(ModelArtifactPathService paths,
             string successFile = Path.Combine(_paths.GgufDir, $"{fileName}.success.json");
             string convertLogPath = outputPath + ".convert.log";
 
+            if (!deleteProcess && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(successFile))
+                return outputPath;
+            Directory.CreateDirectory(_paths.GgufDir);
+            using var claim = await ScratchDeviceWriterLease.AcquireAsync(_paths.GgufDir, RunCancellation.Token);
+
             if (deleteProcess)
             {
                 if (!Directory.Exists(_paths.GgufDir))

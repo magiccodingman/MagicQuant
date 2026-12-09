@@ -127,3 +127,23 @@ dominance and spacing rules. Decision-sensitive pairs repeat. The release
 receipt retains both outcomes and uses the less favorable observed KLD for
 ranking. This avoids selecting the most optimistic repeat. The provisional
 archive remains intact.
+
+## Pinned Qwen3.5 payload and paired inference
+
+The Qwen3.5-0.8B case imported `blk.23.ffn_gate.weight` in Q4_K from the
+Unsloth GGUF published at revision `6ab461498e2023f6e3c1baea90a8f0fe38ab64d0`.
+A trusted prior payload digest verified the 2,064,384-byte extent. The
+13,007,456-byte pack adds the metadata and directory required to load it.
+The importer kept the original provider object identity and byte interval in
+the pack receipt and registered the compact file in SQLite. Its effective
+recipe used the local original BF16 source and retained all other tensors.
+
+At context 1,024, two fresh selected loads and two independently loaded
+standalone controls returned identical positional traces across 1,022 scored
+positions. Native BF16 served as the reference. The runs used physical GPU 1
+at 26 offloaded layers. Mean KLD was 0.0005460179856782876. The trace SHA-256
+was `de8036d5e93db9715583fb83e8350a9d49abdd9e6dcff2ccb614ae9bbe214d0a`.
+The temporary 1,552,385,088-byte standalone control was removed after
+verification. The pack, reference, both route identities, all four scores
+and the paired qualification receipt were kept. The comparison qualifies
+this recipe in the recorded settings.

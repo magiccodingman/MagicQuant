@@ -1436,38 +1436,38 @@ public class QuantizationService
         var baseQuant = BaselineQuants.ResolveBuiltInStandardBaseline(baseQuantName)
                         ?? BaselineQuants.Q8_0;
 
-        Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+        outputPath = Path.GetFullPath(outputPath);
+        string directory = Path.GetDirectoryName(outputPath)!;
+        Directory.CreateDirectory(directory);
+        string nativeBasePath = await EnsureBaseModelFileAsync();
+        using var claim = await ScratchDeviceWriterLease.AcquireAsync(directory, ct);
 
-        if (!forceRebuild && !Config.HasSourcePreservation && Config.Current.Source.GgufPath == null && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
+        if (!forceRebuild && !Config.HasSourcePreservation && Config.Current.Source.GgufPath == null &&
+            File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
             return outputPath;
 
-        if (File.Exists(outputPath) && (forceRebuild || Config.Current.Source.GgufPath != null || Config.HasSourcePreservation))
-            await HardDeleteHelper.DeleteFileIfExistsAsync(outputPath);
-
+        string staging = Path.Combine(directory, $".{Guid.NewGuid():N}.partial.gguf");
         await _cpuQuantLock.WaitAsync(ct);
         try
         {
-            string nativeBasePath = await EnsureBaseModelFileAsync();
             await RunLlamaQuantizeWithExactTensorMapAsync(
                 inputFile: nativeBasePath,
-                outputFile: outputPath,
+                outputFile: staging,
                 tensorTypes: tensorTypes,
                 baseQuant: baseQuant,
+                logPath: outputPath + ".quantize.log",
                 ct: ct,
                 allowMissingTensors: allowMissingTensors);
 
-            await File.WriteAllTextAsync(outputPath + ".success.json", "{\"status\":\"success\"}", ct);
+            ct.ThrowIfCancellationRequested();
+            File.Move(staging, outputPath, overwrite: true);
+            await BenchmarkEvidenceService.AtomicWriteAsync(outputPath + ".success.json", new { status = "success" }, ct);
             return outputPath;
-        }
-        catch
-        {
-            await HardDeleteHelper.DeleteFileIfExistsAsync(outputPath);
-            await HardDeleteHelper.DeleteFileIfExistsAsync(outputPath + ".success.json");
-            throw;
         }
         finally
         {
             _cpuQuantLock.Release();
+            File.Delete(staging);
         }
     }
 
@@ -1846,6 +1846,7 @@ public class QuantizationService
             throw new InvalidOperationException("The supplied scratch lease does not own the export output.");
         string directory = Path.GetDirectoryName(outputPath)!;
         Directory.CreateDirectory(directory);
+        string nativeBasePath = await EnsureBaseModelFileAsync();
         using var claim = scratchLease == null
             ? await ScratchDeviceWriterLease.AcquireAsync(directory, ct)
             : null;
@@ -1862,8 +1863,6 @@ public class QuantizationService
         await _cpuQuantLock.WaitAsync(ct);
         try
         {
-            string nativeBasePath = await EnsureBaseModelFileAsync();
-
             var report = await RunLlamaQuantizeAsync(
                 inputFile: nativeBasePath,
                 outputFile: staging,
