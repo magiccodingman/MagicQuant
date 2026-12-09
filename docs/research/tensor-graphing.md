@@ -342,3 +342,26 @@ using the live reference, corpus, coordinates, executable, settings and
 offload plan, then verifies observed placement against that receipt.
 Reuse loads the exact recorded contract. Ambiguous placement expectations
 for otherwise identical inputs cause ordinary fallback.
+
+### Qwen4 revised carrier at a second offload depth
+
+Two fresh ordinary and two fresh selected runs at 16/42 offloaded layers
+on physical GPU 1 reproduced the 18-layer panel's exact 1,022-position
+trace. The four new runs logged lazy BF16 Engram reads and the same ROCm
+breakdown of 12,414 MiB of weights, 30 MiB of context and 321 MiB of
+compute. Mean KLD was 0.020754113176978062. The existing 18-layer native
+BF16 reference was held fixed, so this tests candidate placement for one
+recipe and corpus. It does not establish equivalence between separately
+generated BF16 references or other recipes and domains.
+
+The panel reused the verified 79,801,831,744-byte standalone and a private
+inventory backup. It wrote no full-model artifact. Total wall time was
+4m46s. The ordinary native logs ended at 61s and 113s, and the selected
+logs at 83s and 19s. This variation does not support a route speed
+conclusion. Peak child RSS reported by time was 21,310,644 KiB.
+
+The World 7 evidence directory is `qwen4-placement-panel.IAPLmn` within
+the MQ-020 run root. It contains the exact launch arguments, harness,
+preflight failures, inventory snapshot, trace files and qualification
+receipt. The trace SHA-256 is
+`a04737ca4e8f53745233ea0538bdb4aa53b72c5230920c27a77f93f1cd8719ef`.
