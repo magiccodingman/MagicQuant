@@ -1779,7 +1779,10 @@ public class BenchmarkService
             var qualification = qualifications.SingleOrDefault(item =>
                 SelectedGraphQualification.WithoutPlacement(item.Selected) == contract);
             if (qualification == null)
+            {
+                AnsiConsole.WriteLine("Selected scoring has no qualification for the current evaluation contract. Using ordinary construction.");
                 return null;
+            }
             contract = qualification.Selected;
             qualification.Verify(store, contract);
 
