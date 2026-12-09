@@ -69,3 +69,44 @@ extra 8 GiB H2D pass at the measured pinned completion rate would take
 about 0.595 seconds for transfer service alone if that rate held.
 The actual workload must establish its transfer count, bytes, staging
 and storage contention, and overlap independently.
+
+## Matched full and partial LFM3 ROCm capture
+
+The standalone LFM3 Q8_0 control and traced run used the same pinned
+runtime, GPU 1, two 2,048-token reference chunks, batch 512, ubatch
+256, four CPU threads, and disabled graph reuse. The untraced and
+traced files matched exactly within each placement across all 2,046
+scored positions. The traces at 25/25 and 8/25 layers used different
+numerical routes and have distinct positional hashes.
+
+| Actual GPU layers | Kernel events | Kernel interval union, s | Device copies | Copy interval union, s | Kernel and copy overlap, s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 25/25 | 12,802 | 0.328 | 264 | 0.210 | 0.000000 |
+| 8/25 | 13,368 | 0.265 | 2,836 | 1.432 | 0.000068 |
+
+The largest difference was H2D copy service, 0.136 s from 255 events
+at full offload and 1.307 s from 2,315 events with partial offload.
+Copy CSVs lack byte counts. The intervals cover the entire captured
+process and cannot be used as native BDC. A native decode-call timer
+includes host dispatch and synchronization as well as computation.
+The readback uses an independent exact positional control for each
+placement, with no inference-equivalence assertion between placements.
+
+| Actual GPU layers | Untraced invocation, s | Traced invocation, s | Untraced decode calls, s | Traced decode calls, s |
+| --- | ---: | ---: | ---: | ---: |
+| 25/25 | 9.46 | 9.51 | 6.825 | 7.312 |
+| 8/25 | 7.75 | 8.83 | 6.021 | 6.643 |
+
+Single ordered pairs are insufficient to estimate profiler perturbation
+or select a throughput winner. For example, reference read time
+changed from 0.841 s to 0.052 s in the 25-layer pair. That change
+is larger than the end-to-end wall difference. A previous attempt
+requested context 1,024 against this 2,048-token reference and
+failed to score despite the native process returning success. Use
+both a successful exit and the actual positional result.
+
+Reproduction uses `rocprofv3 --runtime-trace --output-format csv`
+on the traced arm and `MQ_EVAL_POSITION_RECORD` in both. Preserve
+the runtime and reference identities, actual layer receipts, original
+CSV and timers, and exact byte comparisons. No additional copy of the
+candidate model is needed to retain these measurements.
