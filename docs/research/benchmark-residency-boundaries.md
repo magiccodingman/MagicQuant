@@ -183,3 +183,37 @@ large serialized overlap. These results establish the independent
 allocation comparison for a future cross-map sharing prototype.
 They do not establish transfer or allocation savings for that prototype
 or predict near-capacity performance.
+
+### Distinct-map shared device buffer witness
+
+The GPU 1 micrograph uses real payload extents from the two retained
+LFM3 maps. Both graphs use the identical 16,711,680-byte Q8_0
+`blk.1.ffn_down.weight`. Their second operations use their respective
+`token_embd.weight` payloads, Q8_0 and Q6_K. These are two independent
+matrix multiplications per graph, with deterministic FP32 inputs of
+16 columns. The embedding payload is used as a matrix operand here.
+This is a backend isolation test rather than a model inference trace.
+
+The independent controls allocated each weight separately. The shared
+case reused one backend weight buffer from two independently
+initialized GPU backend contexts and kept both activations and changed
+weights private. The sum of explicit weight buffer sizes fell from
+526,991,360 to 510,279,680 bytes. One transfer of 16,711,680 bytes was
+eliminated by construction. The two graph arenas allocated another
+17,891,328 bytes total. These figures describe the explicit buffers
+and uploads, excluding backend allocator pools and driver overhead.
+
+Both shared graphs matched their respective independent output bytes
+in sequential and concurrent execution. The distinct maps returned
+different output bytes. The surviving graph also matched after the
+other graph arena and private weight were freed. The original shared
+arena was retained by an outer owner until both graphs finished.
+This does not implement an eviction policy, llama.cpp model-level
+weight sharing, or automatic graph lifetime accounting.
+
+Reproduce with `scripts/research/probe-ggml-shared-weights.cpp` linked
+against the pinned GPU backend build. Run under the exclusive GPU
+lease with one GPU visible, then pass its expected PCI address and
+three weight slices. Each slice supplies a verified GGUF path, payload
+offset, length, ggml type name, width and height. Preserve the slice
+digests and actual device log alongside the JSON result.
