@@ -1845,12 +1845,28 @@ public class QuantizationService
             string carrier = TensorRecipeExporter.LocatePrimary(_tensorInventory!, recipe);
             var primary = await _ggufMetadataReader.ReadAsync(carrier, current.BenchmarkDirectory, ct,
                 fingerprintProtectedPayloads: false, fingerprintMetadata: true);
-            if (metadata.MetadataSha256 == null || metadata.MetadataSha256 != primary.MetadataSha256)
-                throw new InvalidDataException("Standalone finalist metadata differs from the selected graph primary.");
             var index = await TensorInventorySourceReader.ReadAsync(path, metadata, ct);
-            TensorRecipeExporter.VerifyPayloads(recipe, index);
             if (index.Sha256 != await BenchmarkEvidenceService.HashBenchmarkArtifactAsync(path, ct))
                 throw new InvalidDataException("Standalone finalist changed during verification.");
+
+            if (metadata.MetadataSha256 != null && metadata.MetadataSha256 == primary.MetadataSha256)
+            {
+                TensorRecipeExporter.VerifyPayloads(recipe, index);
+            }
+            else
+            {
+                // A selected load can retain authoritative metadata while the
+                // independently qualified native standalone has its own headers.
+                string receiptPath = Path.Combine(current.BenchmarkDirectory, GraphBenchmarkReceipt.FileName);
+                var receipt = JsonSerializer.Deserialize<GraphBenchmarkReceipt>(
+                    await File.ReadAllTextAsync(receiptPath, ct));
+                if (receipt == null || receipt.Bind(evidence, "general") != graph ||
+                    receipt.Construction is not { HasStandaloneProof: true } proof ||
+                    proof.StandaloneArtifactSha256 != index.Sha256 ||
+                    proof.CarrierMetadataSha256 != primary.MetadataSha256)
+                    throw new InvalidDataException("Standalone finalist metadata differs from the selected graph primary.");
+                VerifiedTensorGraphBuilder.VerifyNativeControlPayloads(recipe, index);
+            }
             verifiedRecipe = recipe.Sha256;
         }
         string identityPath = Path.Combine(current.BenchmarkDirectory, StandaloneTensorIdentity.FileName);

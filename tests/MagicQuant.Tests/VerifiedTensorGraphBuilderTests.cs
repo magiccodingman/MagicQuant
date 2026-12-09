@@ -142,6 +142,21 @@ public sealed class VerifiedTensorGraphBuilderTests
     }
 
     [Fact]
+    public void Attested_native_payloads_allow_only_the_known_float_singleton_expansion()
+    {
+        var recipe = new TensorRecipe("recipe", "source", "directory",
+            [new("norm.weight", "source", "F32", "4", 16, "digest")]);
+        var tensor = new IndexedTensor("norm.weight", "F32", "4,1", 32, 16, "digest");
+        var artifact = new IndexedTensorSource("native.gguf", 48, DateTime.UnixEpoch, "artifact", "directory", [tensor]);
+
+        VerifiedTensorGraphBuilder.VerifyNativeControlPayloads(recipe, artifact);
+        Assert.Throws<InvalidDataException>(() => VerifiedTensorGraphBuilder.VerifyNativeControlPayloads(recipe,
+            artifact with { Tensors = [tensor with { Shape = "2,2" }] }));
+        Assert.Throws<InvalidDataException>(() => VerifiedTensorGraphBuilder.VerifyNativeControlPayloads(recipe,
+            artifact with { Tensors = [tensor with { Sha256 = "changed" }] }));
+    }
+
+    [Fact]
     public void Graph_route_is_limited_to_the_known_exact_scope()
     {
         const string name = "blk.0.ffn_down.weight";

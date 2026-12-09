@@ -161,6 +161,16 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         return recipe;
     }
 
+    internal static void VerifyNativeControlPayloads(TensorRecipe recipe, IndexedTensorSource artifact)
+    {
+        var native = artifact.Tensors.ToDictionary(tensor => tensor.Name, StringComparer.Ordinal);
+        if (native.Count != recipe.Entries.Count || recipe.Entries.Any(entry =>
+                !native.TryGetValue(entry.TensorName, out var tensor) || entry.Type != tensor.Type ||
+                entry.Length != tensor.Length || entry.PayloadSha256 != tensor.Sha256 ||
+                !MatchesQualifiedShape(tensor, entry)))
+            throw new InvalidDataException("The attested native control changed the recipe payloads or geometry.");
+    }
+
     internal static bool MatchesQualifiedShape(IndexedTensor source, TensorRecipeEntry effective) =>
         source.Shape == effective.Shape ||
         (source.Type == "F32" && effective.Type == "F32" && source.Length == effective.Length &&
