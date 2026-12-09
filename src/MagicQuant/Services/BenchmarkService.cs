@@ -1714,6 +1714,30 @@ public class BenchmarkService
             forceRebenchmark: true, corpus, normalizedRecipeIdentity, fixedNgl);
     }
 
+    internal async Task<BenchmarkResult> VerifyStandaloneFinalistAsync(HybridQuant quant,
+        string modelPath, string originalBenchDir, string logitsDir, BenchmarkEvidenceManifest original,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        string directory = Path.Combine(originalBenchDir, "standalone-verification", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var domains = original.Domains.Keys.ToArray();
+        var corpora = domains.ToDictionary(domain => domain,
+            domain => BenchmarkEvidenceService.ResolveCorpusPath(originalBenchDir, domain), StringComparer.Ordinal);
+        var evidence = await PrepareBenchmarkEvidenceAsync(quant, modelPath, directory, logitsDir, domains,
+            original.TokenTarget, saveLogits: false, original.AllowIndependentGpuTopology, corpora);
+        if (!BenchmarkEvidenceService.IsCompatible(original, evidence))
+            throw new InvalidDataException("The standalone finalist does not match its measured artifact and benchmark inputs.");
+
+        var result = await RunAllBenchmarksTransientAsync(quant, modelPath, directory, original.TokenTarget,
+            logitsDir, saveLogits: false, domains, requireKld: true, original.AllowIndependentGpuTopology,
+            evidence, forceRebenchmark: true, corpora);
+        ct.ThrowIfCancellationRequested();
+        await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, "standalone-verification.json"),
+            new { OriginalEvidence = original.IdentityHash, StandaloneEvidence = evidence.IdentityHash, Route = "fresh-ordinary" }, ct);
+        return result;
+    }
+
     private async Task<BenchmarkResult> RunAllBenchmarksTransientAsync(
         HybridQuant quantConfig,
         string modelPath,
@@ -2654,6 +2678,7 @@ with open(out_path, 'w', encoding='utf-8') as f:
         IReadOnlyDictionary<string, string>? extraEnv = null)
     {
         var startInfo = cmd.CreateStartInfo(extraEnv);
+        SelectedTensorGraphLoad.ClearSelectedEnvironment(startInfo);
         var result = await new MagicQuant.Runtime.ProcessRunner().RunAsync(startInfo, logPath);
         return new CommandRunResult
         {

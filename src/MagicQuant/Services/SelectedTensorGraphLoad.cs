@@ -87,17 +87,22 @@ internal sealed class SelectedTensorGraphLoad
                 await writer.WriteLineAsync(line.AsMemory(), ct);
 
         var start = new NativeCommand(command.Executable, args).CreateStartInfo(environment);
-        foreach (var key in start.Environment.Keys.Where(key =>
-            key.StartsWith("MQ_GRAFT_", StringComparison.Ordinal) ||
-            key.StartsWith("MQ_GROUP_", StringComparison.Ordinal) ||
-            key.StartsWith("MQ_EVAL_", StringComparison.Ordinal)).ToArray())
-            start.Environment.Remove(key);
+        ClearSelectedEnvironment(start);
         if (environment.TryGetValue("MQ_EVAL_POSITION_RECORD", out var trace))
             start.Environment["MQ_EVAL_POSITION_RECORD"] = trace;
         start.Environment["MQ_GRAFT_SELECTION"] = Path.GetFullPath(selectionPath);
         start.Environment["MQ_GRAFT_PREFETCH"] = "selected";
         start.Environment["LLAMA_GRAPH_REUSE_DISABLE"] = "1";
         return start;
+    }
+
+    internal static void ClearSelectedEnvironment(ProcessStartInfo start)
+    {
+        foreach (var key in start.Environment.Keys.Where(key =>
+            key.StartsWith("MQ_GRAFT_", StringComparison.Ordinal) ||
+            key.StartsWith("MQ_GROUP_", StringComparison.Ordinal) ||
+            key.StartsWith("MQ_EVAL_", StringComparison.Ordinal)).ToArray())
+            start.Environment.Remove(key);
     }
 
     internal async Task VerifyBackingAsync(CancellationToken ct)

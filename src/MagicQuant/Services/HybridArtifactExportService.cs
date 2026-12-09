@@ -49,7 +49,7 @@ public sealed class HybridArtifactExportService
 
         Directory.CreateDirectory(Cache.OutputDirectory);
         bool hasSourcePolicy = Config.HasSourcePreservation || Config.Current.Source.GgufPath != null;
-        bool reuseSizeMatched = Config.ReuseExistingFinalArtifacts && !hasSourcePolicy;
+        bool reuseSizeMatched = Config.ReuseExistingFinalArtifacts && !hasSourcePolicy && !Config.Current.Source.PreferVerifiedTensorGraph;
         await CleanOutputDirectoryAsync(Cache.OutputDirectory!, Config.ReuseExistingFinalArtifacts, ct);
 
         var output = new List<ExportedArtifactRecord>();
@@ -160,6 +160,20 @@ public sealed class HybridArtifactExportService
                         string outputHash = await BenchmarkEvidenceService.HashBenchmarkArtifactAsync(item.FullPath, ct);
                         if (actualBytes != item.ExpectedBytes || outputHash != receipt.ArtifactSha256)
                             throw new InvalidDataException($"Export '{fileName}' differs from its measured artifact.");
+                    }
+                    catch
+                    {
+                        await HardDeleteHelper.DeleteFileIfExistsAsync(item.FullPath);
+                        await HardDeleteHelper.DeleteFileIfExistsAsync(item.FullPath + ".success.json");
+                        throw;
+                    }
+                }
+
+                if (Config.Current.Source.PreferVerifiedTensorGraph)
+                {
+                    try
+                    {
+                        await _quantizationService.VerifyStandaloneFinalistAsync(item.Record.Snapshot, item.FullPath, ct);
                     }
                     catch
                     {

@@ -51,3 +51,19 @@ Recipe resource accounting checks the exact type, shape, payload length and
 digest before excluding any fixed component. The resulting optimization bytes
 describe the projected serialized recipe. Runtime memory still requires a
 separate placement measurement.
+
+## Standalone export verification
+
+With `source.prefer_verified_tensor_graph` enabled, production local finalists
+now rebuild conventionally and undergo an independent ordinary benchmark
+against the same identified corpus and native reference. This path bypasses
+size-only export reuse and strips selected-loader controls inherited from the
+environment. It first requires an exact artifact digest match and keeps the
+fresh score and its logs beside the original benchmark, without overwriting
+discovery evidence. A failed verification rejects the export.
+
+This gate currently covers byte-identical standalone reconstruction. Selected
+graph score integration still needs a verified effective-recipe equivalence
+check for eligible GGUFs with different serialized headers. The current
+verification does not yet recompute the final frontier from fresh scores or
+adjudicate decision-sensitive near ties.

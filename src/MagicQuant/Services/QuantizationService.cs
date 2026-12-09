@@ -1712,6 +1712,15 @@ public class QuantizationService
         return outputPath;
     }
 
+    internal async Task VerifyStandaloneFinalistAsync(MagicQuant.Models.BenchmarkSnapshotRecord snapshot,
+        string path, CancellationToken ct)
+    {
+        var current = await BenchmarkEvidenceService.ReadCurrentAsync(snapshot.Quant, snapshot.EvidenceIdentityHash, ct)
+            ?? throw new InvalidDataException("Finalist has no compatible benchmark evidence to verify.");
+        await _benchmarker.VerifyStandaloneFinalistAsync(snapshot.Quant, path, current.BenchmarkDirectory,
+            GetBaseLogitsDirectory(), current.Result.Evidence!, ct);
+    }
+
     internal async Task<(ScratchArtifactLease Lease, ModelResourceFootprint Footprint)> BuildAuthoritativeRehearsalLeaseAsync(
         HybridQuant quant, long maximumArtifactBytes, CancellationToken ct)
     {
