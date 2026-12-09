@@ -289,3 +289,11 @@ The conventional arm ran first, so file cache and provider acquisition may
 also account for part of the difference. This is one sequential comparison
 with shared device I/O. It gives no isolated selected-scoring speed estimate
 and shows no reduction in physical request count for these settings.
+
+To inventory cache dependencies before an owner-approved cleanup, run
+`python3 scripts/research/audit-tensor-inventory-retention.py INVENTORY`.
+The read-only report shows which files are recorded for each source digest,
+which recipes use the source as a primary or backing file, and which native
+encoding contracts reference it. A source with no current recipe or encoding
+edges can still be authoritative or irreplaceable. Such sources remain
+retained by default.
