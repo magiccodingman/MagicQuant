@@ -119,3 +119,27 @@ earlier and can still supply its own evidence. The class route requires
 multiple source-bound, independently constructed native witnesses
 and matching imatrix and toolchain provenance. The Qwen4 exact-map
 pair above does not authorize class-wide admission.
+
+## Named rank-two native encoding witnesses
+
+A CPU-only panel selected one real revised-source tensor from each of
+21 non-expert operator families in the protected native Q8_0 plan.
+The two large embedding and output operators were outside this
+bounded panel. It wrote a verified partial source with the original
+metadata and compared ordinary native `--pure --imatrix` quantization
+with the shared pack encoder. All 42 Q8_0 and Q6_K pairs matched
+exactly in tensor type, shape, byte length and payload SHA-256. There
+were 16 operator witnesses with matrix entries and five without.
+These are exact-row payload comparisons, not a proof of a whole
+model routing class. Temporary source and encoded packs were removed
+after the receipts were saved.
+
+The calibrated pack scope now admits exactly these named Qwen4
+rank-two witnesses with their verified shapes in Q8_0 and Q6_K. It
+retains a separate encoding contract from the expert-only policy.
+Other names, shapes and formats still need their own qualification.
+The production calibrated architecture gate and the execution-class
+manifest remain in force. The former 430 non-expert assignments are
+no longer entirely unwitnessed, but the class cannot be inferred
+from one sample per operator, and the full coupled graph layout
+remains outside this encoding proof.

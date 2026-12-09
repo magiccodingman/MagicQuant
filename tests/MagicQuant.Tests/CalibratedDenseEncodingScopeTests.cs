@@ -29,6 +29,22 @@ public sealed class CalibratedDenseEncodingScopeTests
     }
 
     [Theory]
+    [InlineData("blk.0.attn_qkv_gate.weight", "2048,12288", "Q8_0", true)]
+    [InlineData("blk.1.attn_qkv_gate.weight", "2048,12288", "Q8_0", false)]
+    [InlineData("blk.0.attn_qkv_gate.weight", "2048,6144", "Q8_0", false)]
+    [InlineData("blk.1.ple_value.weight", "2048,2048", "Q6_K", true)]
+    [InlineData("blk.1.ple_value.weight", "2048,2048", "Q4_K", false)]
+    [InlineData("blk.1.ple_conv1d.weight", "2048,2048", "Q8_0", false)]
+    public void Qwen_dense_admission_preserves_the_named_native_witness_boundary(
+        string name, string shape, string format, bool expected)
+    {
+        long length = shape.Split(',').Select(long.Parse).Aggregate(2L, (a, b) => a * b);
+        var source = new IndexedTensor(name, "BF16", shape, 0, length, new string('a', 64));
+        Assert.Equal(expected, CalibratedDenseEncodingScope.Supports("qwen4exp", source, format));
+        Assert.False(CalibratedDenseEncodingScope.Supports("qwen4exp", source with { Length = length + 2 }, format));
+    }
+
+    [Theory]
     [InlineData("blk.10.ffn_gate_exps.weight", "Q6_K", true)]
     [InlineData("blk.40.ffn_up_exps.weight", "Q8_0", true)]
     [InlineData("blk.39.ffn_down_exps.weight", "Q6_K", true)]

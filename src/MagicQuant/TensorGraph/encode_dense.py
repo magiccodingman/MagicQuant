@@ -95,14 +95,13 @@ def main(request):
             if architecture == "lfm3":
                 supported = len(shape) == 2
             else:
-                supported = (len(shape) == 3 and shape[2] == 256
-                             and kind.name in ("Q8_0", "Q6_K")
+                supported = kind.name in ("Q8_0", "Q6_K") and (len(shape) == 2 or (len(shape) == 3 and shape[2] == 256
                              and name.split(".")[0] == "blk"
                              and len(name.split(".")) == 4
                              and name.split(".")[1].isdigit()
                              and name.split(".")[2:] in (
                                  ["ffn_gate_exps", "weight"], ["ffn_up_exps", "weight"],
-                                 ["ffn_down_exps", "weight"]))
+                                 ["ffn_down_exps", "weight"])))
             if not supported or name in names or tensor.tensor_type != gguf.GGMLQuantizationType.BF16:
                 raise ValueError(f"Invalid BF16 encoding request for {name}")
             names.add(name)

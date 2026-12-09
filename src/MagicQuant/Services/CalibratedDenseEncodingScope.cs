@@ -16,8 +16,9 @@ internal static class CalibratedDenseEncodingScope
         bool supported = architecture switch
         {
             "lfm3" => shape.Length == 2 && SupportsOperator(source.Name, targetType),
-            "qwen4exp" => shape.Length == 3 && targetType is "Q8_0" or "Q6_K" &&
-                TryReadDimension(shape[2], out experts) && experts == 256 && IsExpertWeight(source.Name),
+            "qwen4exp" => targetType is "Q8_0" or "Q6_K" && (
+                shape.Length == 3 && TryReadDimension(shape[2], out experts) && experts == 256 && IsExpertWeight(source.Name) ||
+                shape.Length == 2 && IsQualifiedQwenDenseWeight(source)),
             _ => false
         };
         int blockSize = targetType switch
@@ -43,6 +44,32 @@ internal static class CalibratedDenseEncodingScope
         return parts is ["blk", _, "ffn_gate_exps" or "ffn_up_exps" or "ffn_down_exps", "weight"] &&
             int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out _);
     }
+
+    // Limit this entry to the exact named/shape witnesses in the revised Qwen4
+    // native Q8_0/Q6_K parity panel. Production class admission is separate.
+    private static bool IsQualifiedQwenDenseWeight(IndexedTensor source) =>
+        (source.Name, source.Shape) is
+        ("output_hc_down.weight", "8192,256") or
+        ("output_hc_up.weight", "256,8192") or
+        ("blk.0.attn_qkv_gate.weight", "2048,12288") or
+        ("blk.0.ffn_down_shexp.weight", "512,2048") or
+        ("blk.0.ffn_gate_shexp.weight", "2048,512") or
+        ("blk.0.ffn_up_shexp.weight", "2048,512") or
+        ("blk.0.hc_attn_down_inject.weight", "8192,260") or
+        ("blk.0.hc_attn_up.weight", "256,8192") or
+        ("blk.0.hc_ffn_down_inject.weight", "8192,260") or
+        ("blk.0.hc_ffn_up.weight", "256,8192") or
+        ("blk.0.ssm_beta_alpha.weight", "2048,64") or
+        ("blk.0.ssm_out.weight", "4096,2048") or
+        ("blk.1.ple_key.weight", "2048,8192") or
+        ("blk.1.ple_value.weight", "2048,2048") or
+        ("blk.3.attn_k.weight", "2048,512") or
+        ("blk.3.attn_output.weight", "4096,2048") or
+        ("blk.3.attn_q.weight", "2048,8192") or
+        ("blk.3.attn_v.weight", "2048,512") or
+        ("blk.40.nextn.eh_proj.weight", "4096,2048") or
+        ("blk.40.nextn.hc_head_down.weight", "8192,256") or
+        ("blk.40.nextn.hc_head_up.weight", "256,8192");
 
     internal static long PayloadBytes(IndexedTensor source, string targetType)
     {

@@ -27,7 +27,10 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
         string matrixSha = await BenchmarkEvidenceService.HashGraphInputAsync(matrix, ct);
         string librarySha = await BenchmarkEvidenceService.HashGraphInputAsync(library, ct);
         string recipeEncoder = BenchmarkEvidenceService.HashJson(new { encoderIdentity, librarySha });
-        string options = BenchmarkEvidenceService.HashJson(new { Method = architecture == "lfm3" ? "ggml-dense-f32-imatrix-v1" : "ggml-expert-f32-imatrix-v1", threads });
+        string method = architecture == "lfm3" ? "ggml-dense-f32-imatrix-v1" : "ggml-expert-f32-imatrix-v1";
+        if (architecture == "qwen4exp" && changed.Any(t => t.Shape.Count(c => c == ',') == 1))
+            method = "ggml-dense-and-expert-f32-imatrix-v2";
+        string options = BenchmarkEvidenceService.HashJson(new { Method = method, threads });
         var contracts = changed.ToDictionary(t => t.Name, t => new TensorEncodingContract(source.Sha256,
             $"sha256:{source.Sha256}", t.Name, t.Sha256, types[t.Name], recipeEncoder, options, matrixSha, []),
             StringComparer.Ordinal);
