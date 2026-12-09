@@ -45,3 +45,5 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Qwen4 paced single-GPU calibration](qwen4-paced-single-gpu.md) records the direct I/O and pageable-buffer route and its verified restart.
 
 - [Native BF16 imatrix checkpoints](qwen4-native-imatrix-checkpoints.md) records in-process persistence, matched restart and managed runtime integration.
+
+- [Tensor graph selected-load qualification](tensor-graphing.md) records the exact LFM3 comparison and remaining production integration.

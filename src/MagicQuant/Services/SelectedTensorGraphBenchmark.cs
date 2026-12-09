@@ -1,0 +1,94 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using MagicQuant.Runtime;
+
+namespace MagicQuant.Services;
+
+/// <summary>Runs a fresh selected load and seals its evidence before exposing metrics.</summary>
+internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
+{
+    public async Task<TensorGraphObservation> MeasureAsync(
+        SelectedTensorGraphLoad load, NativeCommand command, TensorGraphEvaluationContract contract,
+        string attemptDirectory, IReadOnlyDictionary<string, string> environment, bool intentionalRepeat,
+        CancellationToken ct)
+    {
+        _ = contract.Identify();
+        if (contract.Route != TensorGraphEvaluationRoute.FreshSelected ||
+            !string.Equals(load.RecipeSha256, contract.RecipeSha256, StringComparison.OrdinalIgnoreCase) ||
+            contract.ActualOffloadLayers <= 0)
+            throw new InvalidDataException("The contract does not describe the qualified selected GPU route.");
+
+        string corpus = ReadUniqueArgument(command, "-f", "--file");
+        string reference = ReadUniqueArgument(command, "--kl-divergence-base");
+        if (command.Arguments.Count(arg => arg == "--kl-divergence") != 1 ||
+            !DigestMatches(contract.SettingsSha256, IdentifySettings(command, environment)) ||
+            !DigestMatches(contract.CorpusSha256, await BenchmarkEvidenceService.HashFileAsync(corpus, ct)) ||
+            !DigestMatches(contract.ReferenceSha256, await BenchmarkEvidenceService.HashFileAsync(reference, ct)))
+            throw new InvalidDataException("Selected benchmark inputs do not match the evaluation contract.");
+
+        Directory.CreateDirectory(attemptDirectory);
+        var id = Guid.NewGuid();
+        string prefix = Path.Combine(attemptDirectory, id.ToString("N"));
+        string tracePath = prefix + ".positions";
+        string logPath = prefix + ".log";
+        var processEnvironment = new Dictionary<string, string>(environment)
+        {
+            ["MQ_EVAL_POSITION_RECORD"] = tracePath,
+        };
+        var start = await load.BindAsync(command, contract.RuntimeSha256, prefix + ".tsv", processEnvironment, ct);
+        var result = await runner.RunAsync(start, logPath, ct: ct);
+        if (!result.Success)
+            throw new InvalidDataException($"Selected benchmark exited with code {result.ExitCode}. See {logPath}.");
+
+        load.VerifySuccessfulLoaderLog(result.CombinedOutput);
+        VerifyPlacement(result.CombinedOutput, contract);
+        var trace = GraphPositionTrace.Read(await File.ReadAllBytesAsync(tracePath + ".0", ct));
+        if (!string.Equals(trace.CoordinatesSha256, contract.CoordinatesSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Selected benchmark scored different token coordinates.");
+
+        var metrics = BenchmarkLogParser.ParsePerplexity(logPath, allowMissingKld: false);
+        if (!double.IsFinite(metrics.Ppl) || metrics.Ppl <= 0 ||
+            metrics.Kld is not double kld || !double.IsFinite(kld) ||
+            Math.Abs(kld - trace.MeanKld) > 0.000001)
+            throw new InvalidDataException("Selected benchmark metrics disagree with its positional evidence.");
+
+        if (!DigestMatches(contract.CorpusSha256, await BenchmarkEvidenceService.HashFileAsync(corpus, ct)) ||
+            !DigestMatches(contract.ReferenceSha256, await BenchmarkEvidenceService.HashFileAsync(reference, ct)))
+            throw new InvalidDataException("Selected benchmark inputs changed during evaluation.");
+
+        return new(id, trace, metrics.Ppl, contract.ActualOffloadLayers,
+            await BenchmarkEvidenceService.HashFileAsync(logPath, ct), DateTimeOffset.UtcNow, intentionalRepeat);
+    }
+
+    public static string IdentifySettings(NativeCommand command, IReadOnlyDictionary<string, string> environment) =>
+        Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            command.Arguments,
+            Environment = environment.OrderBy(pair => pair.Key, StringComparer.Ordinal),
+        })));
+
+    private static bool DigestMatches(string expected, string actual) =>
+        string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase);
+
+    private static string ReadUniqueArgument(NativeCommand command, params string[] names)
+    {
+        var positions = Enumerable.Range(0, command.Arguments.Count)
+            .Where(i => names.Contains(command.Arguments[i], StringComparer.Ordinal)).ToArray();
+        if (positions.Length != 1 || positions[0] + 1 >= command.Arguments.Count ||
+            command.Arguments.Any(argument => names.Any(name => argument.StartsWith(name + "=", StringComparison.Ordinal))))
+            throw new InvalidDataException("Selected benchmark requires explicit, unique corpus and reference arguments.");
+        return command.Arguments[positions[0] + 1];
+    }
+
+    private static void VerifyPlacement(string log, TensorGraphEvaluationContract contract)
+    {
+        var devices = Regex.Matches(log,
+            @"llama_prepare_model_devices: using device [^\r\n]*\(([0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7])\)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (devices.Count != 1 ||
+            !string.Equals(devices[0].Groups[1].Value, contract.ExecutionPlacement, StringComparison.OrdinalIgnoreCase) ||
+            BenchmarkLogParser.ReadActualOffloadLayers(log.Split('\n')) != contract.ActualOffloadLayers)
+            throw new InvalidDataException("Selected benchmark did not execute on the qualified GPU and offload depth.");
+    }
+}
