@@ -121,8 +121,8 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
         var devices = Regex.Matches(log,
             @"llama_prepare_model_devices: using device [^\r\n]*\(([0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7])\)",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        if (devices.Count != 1 ||
-            !string.Equals(devices[0].Groups[1].Value, contract.ExecutionPlacement, StringComparison.OrdinalIgnoreCase) ||
+        if (devices.Count == 0 || devices.Any(device =>
+                !string.Equals(device.Groups[1].Value, contract.ExecutionPlacement, StringComparison.OrdinalIgnoreCase)) ||
             BenchmarkLogParser.ReadActualOffloadLayers(log.Split('\n')) != contract.ActualOffloadLayers)
             throw new InvalidDataException("Selected benchmark did not execute on the qualified GPU and offload depth.");
     }

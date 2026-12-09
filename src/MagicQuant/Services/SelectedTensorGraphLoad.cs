@@ -121,11 +121,14 @@ internal sealed class SelectedTensorGraphLoad
 
     public void VerifySuccessfulLoaderLog(string log)
     {
-        var actual = log.Split('\n').Where(line =>
-            line.Contains("llama_model_loader: tensor '", StringComparison.Ordinal) &&
-            line.Contains("' overridden by ", StringComparison.Ordinal)).Select(line => line.TrimEnd('\r')).ToArray();
-        if (actual.Length != _ranges.Count || _ranges.Any(range => actual.Count(line =>
-                line.EndsWith($"tensor '{range.TensorName}' overridden by {range.Location.Path}", StringComparison.Ordinal)) != 1))
+        var actual = log.Split('\n').Select(line => line.TrimEnd('\r'))
+            .Where(line => line.Contains("llama_model_loader: tensor '", StringComparison.Ordinal) &&
+                line.Contains("' overridden by ", StringComparison.Ordinal)).ToArray();
+        // Fit probing and the final load can each emit the complete override
+        // directory. Every pass must agree on all names and backing files.
+        if (actual.Length == 0 || actual.Length % _ranges.Count != 0 || _ranges.Any(range => actual.Count(line =>
+                line.EndsWith($"tensor '{range.TensorName}' overridden by {range.Location.Path}", StringComparison.Ordinal))
+                != actual.Length / _ranges.Count))
             throw new InvalidDataException("Selected loader receipts do not match the effective tensor recipe.");
     }
 

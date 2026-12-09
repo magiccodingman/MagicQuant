@@ -307,7 +307,11 @@ public sealed class TensorInventoryStoreTests
         var cmd = new MagicQuant.Runtime.NativeCommand(source.Path, ["-m", source.Path, "--kl-divergence"]);
         var selection = Path.Combine(Path.GetDirectoryName(source.Path)!, "selected.tsv");
         Assert.Throws<InvalidDataException>(() => load.VerifySuccessfulLoaderLog("no overrides"));
-        load.VerifySuccessfulLoaderLog($"I llama_model_loader: tensor 'tensor' overridden by {donor.Path}");
+        string receipt = $"I llama_model_loader: tensor 'tensor' overridden by {donor.Path}";
+        load.VerifySuccessfulLoaderLog(receipt);
+        load.VerifySuccessfulLoaderLog(receipt + "\n" + receipt);
+        Assert.Throws<InvalidDataException>(() => load.VerifySuccessfulLoaderLog(receipt + "\n" +
+            "I llama_model_loader: tensor 'tensor' overridden by unexpected.gguf"));
         await Assert.ThrowsAsync<InvalidDataException>(() => load.BindAsync(cmd, new string('0', 64), selection,
             new Dictionary<string, string>(), default));
         var bound = await load.BindAsync(cmd, source.Sha256, selection,
