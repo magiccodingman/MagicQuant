@@ -21,12 +21,13 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
     }
 
     public async Task<(SelectedTensorGraphLoad Load, TensorRecipeLayout Layout)> PrepareSelectedAsync(
-        TensorRecipe recipe, string workingDirectory, CancellationToken ct, QualifiedGraphConstruction? construction = null)
+        TensorRecipe recipe, string workingDirectory, CancellationToken ct, QualifiedGraphConstruction? construction = null,
+        IReadOnlyDictionary<string, string>? preferredDonors = null)
     {
         using var trace = PipelineTrace.Begin("graph.prepare-selected", recipe.Sha256);
         SelectedTensorGraphLoad load;
         using (PipelineTrace.Begin("graph.descriptor-lookup"))
-            load = await SelectedTensorGraphLoad.PrepareAsync(store, recipe.Sha256, ct);
+            load = await SelectedTensorGraphLoad.PrepareAsync(store, recipe.Sha256, ct, preferredDonors);
         TensorRecipeLayout layout;
         bool usesAttestedSize = false;
         using (PipelineTrace.Begin("graph.serialized-layout"))
@@ -54,7 +55,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         IReadOnlyList<string> options, int threads, CancellationToken ct) =>
         QualifiedGraphConstruction.IdentifyAsync(source.Sha256, policy, options, threads, ct);
 
-    public async Task<(TensorRecipe Recipe, QualifiedGraphConstruction Proof)?> TryResolveQualifiedAsync(IReadOnlyList<SelectedGraphQualification> qualifications,
+    public async Task<(TensorRecipe Recipe, QualifiedGraphConstruction Proof, IReadOnlyDictionary<string, string>? PreferredDonors)?> TryResolveQualifiedAsync(IReadOnlyList<SelectedGraphQualification> qualifications,
         string executable, string policy, IReadOnlyList<string> options, IReadOnlyDictionary<string, string> sourceTypes,
         IReadOnlySet<string> protectedNames, System.Text.Json.JsonElement protectedOptions,
         int threads, string workingDirectory, CancellationToken ct, string? calibratedMatrix = null,
@@ -97,6 +98,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
             return null;
         }
 
+        IReadOnlyDictionary<string, string>? preferredDonors = null;
         if (calibratedMatrix != null)
         {
             var expected = verified.Entries.ToDictionary(entry => entry.TensorName, StringComparer.Ordinal);
@@ -110,7 +112,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
                 string library = Path.Combine(Path.GetDirectoryName(executable)!, "libggml-base.so");
                 if (File.Exists(library))
                 {
-                    await new CalibratedDensePackEncoder(python, store).ResolveAsync(source, "lfm3",
+                    preferredDonors = await new CalibratedDensePackEncoder(python, store).ResolveAsync(source, "lfm3",
                         effectiveTypes, protectedNames, library, calibratedMatrix,
                         await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct, exactFileIdentity: true),
                         threads, Path.Combine(inventoryDirectory, "encoded-packs"), workingDirectory, ct,
@@ -121,7 +123,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         }
 
         trace?.SetOutcome(new { route = "attested", recipe = verified.Sha256 });
-        return (verified, proof);
+        return (verified, proof, preferredDonors);
     }
 
     internal async Task<string?> TryResolveRetainedProbeAsync(

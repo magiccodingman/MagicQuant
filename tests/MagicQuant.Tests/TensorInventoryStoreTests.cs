@@ -466,6 +466,32 @@ public sealed class TensorInventoryStoreTests
     }
 
     [Fact]
+    public async Task Selected_load_prefers_an_exact_generated_pack_without_changing_recipe_identity()
+    {
+        using var fixture = new Fixture();
+        var primary = fixture.Source("primary.gguf");
+        var standalone = fixture.Source("standalone.gguf", [7, 8]);
+        var pack = fixture.Source("pack.gguf", [7, 8], headerMarker: 72);
+        var wrong = fixture.Source("wrong.gguf", [8, 7], headerMarker: 72);
+        var store = new TensorInventoryStore(fixture.Database);
+        store.RegisterSource(primary, "primary");
+        store.RegisterSource(standalone, "standalone");
+        store.RegisterSource(pack, "pack");
+        store.RegisterSource(wrong, "wrong");
+        var recipe = store.ComposeRecipe(primary.Sha256,
+            new Dictionary<string, string> { ["tensor"] = standalone.Sha256 }, new HashSet<string>());
+
+        var load = await SelectedTensorGraphLoad.PrepareAsync(store, recipe.Sha256, default,
+            new Dictionary<string, string> { ["tensor"] = pack.Sha256 });
+        load.VerifySuccessfulLoaderLog($"I llama_model_loader: tensor 'tensor' overridden by {pack.Path}");
+        Assert.Equal(recipe.Sha256, load.RecipeSha256);
+
+        var fallback = await SelectedTensorGraphLoad.PrepareAsync(store, recipe.Sha256, default,
+            new Dictionary<string, string> { ["tensor"] = wrong.Sha256 });
+        fallback.VerifySuccessfulLoaderLog($"I llama_model_loader: tensor 'tensor' overridden by {standalone.Path}");
+    }
+
+    [Fact]
     public async Task Selected_receipt_recovers_from_a_corrupt_donor_with_a_verified_alias()
     {
         using var fixture = new Fixture();

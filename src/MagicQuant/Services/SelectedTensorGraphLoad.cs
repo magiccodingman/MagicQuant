@@ -32,7 +32,7 @@ internal sealed class SelectedTensorGraphLoad
     public string Primary { get; }
 
     public static async Task<SelectedTensorGraphLoad> PrepareAsync(TensorInventoryStore store,
-        string recipeSha256, CancellationToken ct)
+        string recipeSha256, CancellationToken ct, IReadOnlyDictionary<string, string>? preferredDonors = null)
     {
         using var trace = MagicQuant.Runtime.PipelineTrace.Begin("graph.prepare-selected");
         var recipe = store.ReadRecipe(recipeSha256)
@@ -48,6 +48,7 @@ internal sealed class SelectedTensorGraphLoad
         };
         await VerifyDirectoryAsync(directories[primary.Path], ct);
         var ranges = new List<SelectedTensorRange>();
+        int preferredRanges = 0;
         var donors = store.LocateRecipeDonors(recipe);
         foreach (var tensor in recipe.Entries)
         {
@@ -55,7 +56,13 @@ internal sealed class SelectedTensorGraphLoad
                 continue;
             if (tensor.TensorName.IndexOfAny(['\t', '\r', '\n', '\'']) >= 0)
                 throw new InvalidDataException("Tensor name cannot be represented in a selected loader receipt.");
-            var backing = await FindVerifiedDonorAsync(store, tensor.TensorName, donors[tensor.TensorName], directories, ct);
+            var eligible = donors[tensor.TensorName];
+            string? preferred = preferredDonors?.GetValueOrDefault(tensor.TensorName);
+            if (preferred != null)
+                eligible = eligible.OrderByDescending(location => location.SourceSha256 == preferred);
+            var backing = await FindVerifiedDonorAsync(store, tensor.TensorName, eligible, directories, ct);
+            if (backing.SourceSha256 == preferred)
+                preferredRanges++;
             ranges.Add(new(tensor.TensorName, backing));
         }
         if (ranges.Count == 0)
@@ -71,6 +78,7 @@ internal sealed class SelectedTensorGraphLoad
                 store.RecordVerifiedLocation(primary, primaryStamp);
             }
         }
+        trace?.SetOutcome(new { ranges = ranges.Count, preferredRanges, donorFiles = directories.Count - 1 });
         return new SelectedTensorGraphLoad(recipeSha256, primary, primaryStamp, ranges, directories.Values.ToArray());
     }
 

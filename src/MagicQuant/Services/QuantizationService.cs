@@ -2367,8 +2367,8 @@ public class QuantizationService
                     _cpuQuantLock);
                 if (qualified is { } verified)
                 {
-                    var (recipe, proof) = verified;
-                    var selected = await _tensorGraphBuilder.PrepareSelectedAsync(recipe, metadataDir, ct, proof);
+                    var (recipe, proof, preferredDonors) = verified;
+                    var selected = await _tensorGraphBuilder.PrepareSelectedAsync(recipe, metadataDir, ct, proof, preferredDonors);
                     var exactNames = Config.ExactSourceComponentTensorNames;
                     var footprint = exactNames.Length == 0 ? null : ModelResourceFootprint.MeasureRecipe(
                         selected.Layout, recipe,
