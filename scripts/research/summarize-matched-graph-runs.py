@@ -66,13 +66,18 @@ def evidence(trace):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("experiment", type=Path, help="Parent directory containing matched-A through matched-D.")
+    parser.add_argument("--extra-run", action="append", default=[], type=Path,
+                        help="Analyze an additional run against A under its directory name.")
     args = parser.parse_args()
     lifecycle = module("summarize-tensor-graph-lifecycle")
     profiling = module("summarize-pipeline-trace")
     runs = {}
     before = {}
-    for letter in "ABCD":
-        directory = args.experiment / f"matched-{letter}"
+    directories = [(letter, args.experiment / f"matched-{letter}") for letter in "ABCD"]
+    directories.extend((run.name, run) for run in args.extra_run)
+    for label, directory in directories:
+        if label in runs:
+            parser.error(f"Duplicate run label: {label}")
         if not (directory / "exit-code").is_file():
             continue
         arm = lifecycle.summarize(directory)
@@ -85,7 +90,7 @@ def main():
             arm["resources"] = profiling.summarize_resources(
                 directory / "resources.jsonl", os.sysconf("SC_CLK_TCK"), os.sysconf("SC_PAGE_SIZE"))
         current = {row["artifact"]: row for row in arm["general_comparisons"]}
-        if letter == "A":
+        if label == "A":
             before = current
         if before:
             arm["comparison_with_A"] = {
@@ -95,7 +100,7 @@ def main():
                 "references_equal": arm["reference_receipts"] == runs.get("A", arm)["reference_receipts"],
                 "survivors_equal": arm["final_survivors"] == runs.get("A", arm)["final_survivors"],
             }
-        runs[letter] = arm
+        runs[label] = arm
     print(json.dumps({"arms": runs, "limits": [
         "Counts read from retained metrics and trace describe different evidence units.",
         "Projected bytes, process I/O and device-wide observations are separate.",
