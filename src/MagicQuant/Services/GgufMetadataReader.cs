@@ -71,6 +71,7 @@ internal sealed class GgufMetadataReader
                     fingerprint_payloads = fingerprintProtectedPayloads,
                     fingerprint_metadata = fingerprintMetadata,
                     read_protected_options = readProtectedOptions,
+                    profile_metadata = trace != null,
                     maximum_hash_read_mib_per_second = Config.Current.QualifiedRehearsal?.MaximumHashReadMibPerSecond,
                     direct_payload_reads = Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true,
                     source_fingerprint_directory = Config.Current.QualifiedRehearsal?.RetainAuthoritativeDigest == true &&
@@ -185,11 +186,22 @@ internal sealed class GgufMetadataReader
                                       return str(v)
                                   return "UNKNOWN"
 
+                              stages = {}
+                              stage_start = time.monotonic()
+
+                              def finish_stage(name):
+                                  global stage_start
+                                  now = time.monotonic()
+                                  stages[name] = now - stage_start
+                                  stage_start = now
+
                               try:
                                   import gguf
+                                  finish_stage("import_seconds")
                                   source_stamp = (file_stamp(payload["gguf_path"])
                                                   if payload["source_fingerprint_directory"] else None)
                                   reader = gguf.GGUFReader(payload["gguf_path"])
+                                  finish_stage("directory_seconds")
                                   tensor_names = [t.name for t in reader.tensors]
                                   tensor_types = {t.name: resolve_type_name(t) for t in reader.tensors}
 
@@ -221,6 +233,8 @@ internal sealed class GgufMetadataReader
                                               "ByteCount": int(t.n_bytes),
                                               "Sha256": fingerprint(t, payload.get("maximum_hash_read_mib_per_second")) if fingerprint_payloads else ""
                                           }
+
+                                  finish_stage("tensor_checks_and_protected_hashes_seconds")
 
                                   def read_scalar(key):
                                       field = reader.fields.get(key)
@@ -274,6 +288,7 @@ internal sealed class GgufMetadataReader
                                               digest.update(len(raw).to_bytes(8, "little"))
                                               digest.update(raw)
                                       metadata_sha = digest.hexdigest()
+                                  finish_stage("metadata_checks_and_digest_seconds")
                                   result = {
                                       "Architecture": architecture_key,
                                       "MetadataSha256": metadata_sha,
@@ -301,6 +316,9 @@ internal sealed class GgufMetadataReader
 
                               with open(output_path, "w", encoding="utf-8") as f:
                                   json.dump(result, f, indent=2)
+                              if payload["profile_metadata"]:
+                                  finish_stage("result_write_seconds")
+                                  print("MQ_GGUF_PROFILE " + json.dumps(stages, sort_keys=True))
                               """;
 
             await File.WriteAllTextAsync(scriptPath, py, ct);
