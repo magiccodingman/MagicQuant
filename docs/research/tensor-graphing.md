@@ -882,3 +882,21 @@ size and digest, including the Q5_K embedding and 11 BF16-to-F32 attention
 gate casts. Admission for these two operator/format cases now covers
 compatible rank-two LFM3 tensors. Other source types, operators and row
 geometries still follow their own admission rules.
+
+On the patched ROCm runtime, Q8_0, Q4_K_M, a mixed BF16 isolation carrier,
+and the normalized Bartowski baseline matched their independent native
+controls in projected metadata, serialized length, and effective tensor
+payloads. Each comparison used two ordinary and two selected GPU 1 runs
+with 25 layers offloaded and 15,345 scored positions per run. The first
+provider rehearsal used an incorrect attention-gate name comparison and
+failed before scoring. The corrected gate accepted the previously verified
+native provider artifact and reproduced its full positional trace.
+
+The held-out contextual recipe `e0f046cb928e0f3c65fb2b0d3b30acef2c2a5cd5ff531f3df01b295aca9131d2`
+was tested independently and excluded from the execution-class witness
+manifest. Every one of its 287 exact tensor extents was covered by the
+Q8_0, Q4_K_M, and BF16-context witnesses collectively. Its ordinary and
+selected positional traces matched exactly. This validates one unseen
+composition of witnessed payloads on the measured route. It leaves
+unobserved extents, changed settings and other architectures outside the
+qualified execution class.
