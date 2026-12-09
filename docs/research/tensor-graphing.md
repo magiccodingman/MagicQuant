@@ -579,9 +579,10 @@ through ordinary verification and export. It does not establish
 promotion of a distinct selected hybrid.
 
 Selected preflight hashes the runtime, corpus and reference and reads the
-evaluation coordinates before acquiring a GPU scheduling slot. The slot
-is still acquired before route matching, and the benchmark or reuse path
-rechecks the live inputs. When exact-source component exclusion and
+evaluation coordinates before acquiring a GPU scheduling slot. It
+matches the configured single GPU and offload plan to the exact paired
+route before reserving that slot. The benchmark or reuse path rechecks
+the live inputs. When exact-source component exclusion and
 verified lazy placement are enabled, dynamic offload uses the measured
 native and anchor limits. Serialized GGUF size remains separate from
 actual accelerator allocation.

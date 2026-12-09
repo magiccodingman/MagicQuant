@@ -1205,29 +1205,20 @@ public class BenchmarkService
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
         ct.ThrowIfCancellationRequested();
-        if (_currentPlan == null)
-            throw new InvalidOperationException(
-                "Benchmark execution plan has not been initialized. Call EnsureExecutionPlanAsync() first.");
+        return await _resourceScheduler.AcquireAsync(ResolveBenchmarkSlots(modelSizeBytes, allowIndependentTopology), ct);
+    }
 
+    private static IReadOnlyList<BenchmarkSlot> ResolveBenchmarkSlots(ulong modelSizeBytes, bool allowIndependentTopology)
+    {
+        var plan = _currentPlan ?? throw new InvalidOperationException(
+            "Benchmark execution plan has not been initialized. Call EnsureExecutionPlanAsync() first.");
         bool useIndependentTopology = BenchmarkGpuPlanner.ShouldUseIndependentTopology(
-                modelSizeBytes,
-                _currentPlan.IndependentMaxModelSizeBytes,
-                _currentPlan.IndependentProfile.Slots.Count,
-                allowIndependentTopology);
-
-        BenchmarkTopologyProfile profile = useIndependentTopology
-            ? _currentPlan.IndependentProfile
-            : _currentPlan.SharedProfile;
-
-        IReadOnlyList<BenchmarkSlot> candidates = useIndependentTopology
-            ? BenchmarkGpuPlanner.RankIndependentSlotsForModel(
-                profile.Slots,
-                _currentPlan.Q8ModelSizeBytes,
-                _currentPlan.MaxCandidateNgl,
-                modelSizeBytes)
-            : profile.Slots;
-
-        return await _resourceScheduler.AcquireAsync(candidates, ct);
+            modelSizeBytes, plan.IndependentMaxModelSizeBytes, plan.IndependentProfile.Slots.Count,
+            allowIndependentTopology);
+        return useIndependentTopology
+            ? BenchmarkGpuPlanner.RankIndependentSlotsForModel(plan.IndependentProfile.Slots,
+                plan.Q8ModelSizeBytes, plan.MaxCandidateNgl, modelSizeBytes)
+            : plan.SharedProfile.Slots;
     }
 
     // ----------------------------------------------------------------
@@ -1767,12 +1758,12 @@ public class BenchmarkService
                 corpusSha != evidence.Domains[domain].CorpusSha256 || toolchainSha != evidence.EvaluatorHash)
                 return null;
 
-            await using var lease = await AcquireBenchmarkSlotAsync(
-                checked((ulong)layout.SerializedBytes), allowIndependentGpuTopology, ct);
-            var slot = lease.Slot;
-            if (slot.DeviceIndices is not [int device] || device != Config.Current.Hardware.BenchmarkGpuIndex)
+            ulong modelBytes = checked((ulong)layout.SerializedBytes);
+            var slot = ResolveBenchmarkSlots(modelBytes, allowIndependentGpuTopology).FirstOrDefault(candidate =>
+                candidate.DeviceIndices is [int device] && device == Config.Current.Hardware.BenchmarkGpuIndex);
+            if (slot == null)
                 return null;
-            int ngl = ResolveDynamicNglForModel(checked((ulong)layout.SerializedBytes), slot);
+            int ngl = ResolveDynamicNglForModel(modelBytes, slot);
             var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, load.Primary, corpus, gpu: true, ngl,
                 BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), reference, compareLogits: true,
                 lazyMode: Config.Current.Hardware.BenchmarkLazyMode, reportPlacement: true);
@@ -1799,6 +1790,7 @@ public class BenchmarkService
             }
             contract = qualification.Selected;
             qualification.Verify(store, contract);
+            await using var lease = await _resourceScheduler.AcquireAsync([slot], ct);
 
             string attemptDirectory = Path.Combine(attempts, contract.Identify().Sha256);
             var cached = await SelectedTensorGraphBenchmark.FindReusableObservationAsync(store, contract, attemptDirectory, ct);
