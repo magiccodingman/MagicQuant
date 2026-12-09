@@ -85,3 +85,17 @@ run on an otherwise unreserved device if its filesystem can fit it.
 Publication rejects an underestimated artifact and cleanup releases its
 reservation. Legacy leases without an estimate retain the prior writer
 rules.
+
+Calibrated durable pack construction uses the same capacity ledger while its
+private staging file exists. Publishing atomically moves the file into the
+inventory pack directory before registering its source and bindings. A
+published pack consumes actual filesystem space and has no temporary
+reservation. An interrupted publication can be adopted if an independently
+reproduced pack has the same full digest.
+
+Run `scripts/research/audit-tensor-inventory-retention.py INVENTORY --pack-root PACKS`
+to inspect registered paths, reference counts and candidate missing backings.
+A pack may still be referred to by a separate inventory or a retained
+qualification receipt. The audit treats unindexed and partially written
+files as ownership questions. It reports candidates for investigation and
+does not delete inventory data.
