@@ -99,7 +99,14 @@ public sealed class CombinationSurvivalPipelineService
             (TensorConfig)HybridQuant.CreatePureBaseline(BaselineQuants.GetNativeQuant()),
             ct);
 
-        var selectedRows = _selectionCli.Prompt(selection.Survivors, pureBaselines, nativeReference);
+        var finalSurvivors = selection.Survivors;
+        if (Config.Current.Source.SelectedGraphQualificationPath != null)
+        {
+            finalSurvivors = await StandaloneFinalistReconciliation.VerifyAsync(selection,
+                _quantizationService.RebuildAndMeasureFinalistAsync, _finalEliminator,
+                Path.Combine(Cache.OutputDirectory!, "magicquant-manifest", "magicquant.standalone-frontier.json"), ct);
+        }
+        var selectedRows = _selectionCli.Prompt(finalSurvivors, pureBaselines, nativeReference);
 
         var exportedArtifacts = await _exportService.ExportAsync(selectedRows, pureBaselines, ct);
 

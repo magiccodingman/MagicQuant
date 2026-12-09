@@ -309,6 +309,7 @@ public sealed class HybridArtifactExportService
                 {
                     string name = Path.GetFileName(file);
                     if (name == "magicquant.measured-frontier.json" ||
+                        (Config.Current.Source.SelectedGraphQualificationPath != null && name == "magicquant.standalone-frontier.json") ||
                         (Config.AnomalyDetection.Enabled && name == "magicquant.anomaly-selection-reconciliation.json"))
                         continue;
 

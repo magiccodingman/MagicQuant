@@ -101,3 +101,29 @@ process reopening the same receipt took 0.15 seconds with an identical
 result. The full LFM3 scan was mostly cached by the OS. This compares
 full verification with receipt-based restart, independent of cold disk
 performance.
+
+## Ordinary LFM3 discovery rehearsal
+
+The bounded production CLI completed with the existing 4 MB LFM3 imatrix,
+Q8_0 and Q4_K_M built-in baselines, and a normalized Bartowski comparison
+baseline on physical GPU 1. Bartowski's pinned directory supplied all 287
+assignments with an 8 MiB transfer. The configured comparison-only donor
+remained in the measured cohort. Two defects had first admitted it into
+coefficient fitting and then synthetic DuckDB anchor generation, even though
+its role supplied no isolated measurements. The fixes exclude it at both
+entry points and remove stale synthetic rows without editing measured truth.
+
+The continuation reused the GPU plan, native reference, and compatible
+isolation measurements. It completed prediction, hybrid scoring, and final
+ordinary export with two local files and one provider reference. The CLI
+generated the model card, isolation manifest and clone tensor maps. No scratch
+lease files remained after exit. This run used conventional candidate scoring
+with opt-in graph inventory and provider directory learning. It did not use a
+selected qualification receipt.
+
+For qualified selected runs, release reconciliation now independently scores
+provisional survivors and measured near ties before applying the final
+dominance and spacing rules. Decision-sensitive pairs repeat. The release
+receipt retains both outcomes and uses the less favorable observed KLD for
+ranking. This avoids selecting the most optimistic repeat. The provisional
+archive remains intact.

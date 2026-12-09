@@ -1751,7 +1751,7 @@ public class QuantizationService
         return outputPath;
     }
 
-    internal async Task VerifyStandaloneFinalistAsync(MagicQuant.Models.BenchmarkSnapshotRecord snapshot,
+    internal async Task<BenchmarkResult> VerifyStandaloneFinalistAsync(MagicQuant.Models.BenchmarkSnapshotRecord snapshot,
         string path, CancellationToken ct)
     {
         var current = await BenchmarkEvidenceService.ReadCurrentAsync(snapshot.Quant, snapshot.EvidenceIdentityHash, ct)
@@ -1788,8 +1788,19 @@ public class QuantizationService
             equivalent = (original, StandaloneTensorIdentity.Create(index, metadata));
         }
 
-        await _benchmarker.VerifyStandaloneFinalistAsync(snapshot.Quant, path, current.BenchmarkDirectory,
+        return await _benchmarker.VerifyStandaloneFinalistAsync(snapshot.Quant, path, current.BenchmarkDirectory,
             GetBaseLogitsDirectory(), evidence, ct, equivalent, verifiedRecipe);
+    }
+
+    internal async Task<BenchmarkResult> RebuildAndMeasureFinalistAsync(
+        MagicQuant.Models.BenchmarkSnapshotRecord snapshot, CancellationToken ct)
+    {
+        await using var lease = await _scratchStorage.AcquireAsync(ScratchArtifactKind.QuantizedSample,
+            GenerateHybridName(snapshot.Quant), ct: ct);
+        await BuildExportArtifactWithFootprintAsync(snapshot.Quant, lease.GgufPath, true, ct,
+            lease.PrimaryLogPath, lease);
+        await lease.PublishForEvaluationAsync(ct);
+        return await VerifyStandaloneFinalistAsync(snapshot, lease.GgufPath, ct);
     }
 
     internal async Task<(ScratchArtifactLease Lease, ModelResourceFootprint Footprint)> BuildAuthoritativeRehearsalLeaseAsync(
