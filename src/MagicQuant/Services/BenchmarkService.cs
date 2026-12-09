@@ -57,6 +57,8 @@ public class BenchmarkService
     private static GpuResourceScheduler _resourceScheduler = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Class, bool WitnessRecipe), byte> _verifiedClassSamples = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _suspendedCompositionClasses = new();
+    private SameDeviceGpuAdmission? _selectedPreparationAdmission;
+
 
     internal static string CurrentExecutionPlanFingerprint()
     {
@@ -94,6 +96,23 @@ public class BenchmarkService
                     1,
                     Math.Max(_currentPlan.SharedProfile.Slots.Count, _currentPlan.IndependentProfile.Slots.Count));
             }
+        }
+    }
+
+    internal int CurrentPreparationLookahead
+    {
+        get
+        {
+            int ordinarySlots = CurrentParallelSlotCount;
+            var qualified = Volatile.Read(ref _selectedPreparationAdmission);
+            if (qualified == null || _suspendedCompositionClasses.ContainsKey(qualified.Cohort) ||
+                qualified.ReadAvailableBytes() is not ulong available)
+                return ordinarySlots;
+
+            // Preparation is bounded independently of actual evaluator admission.
+            // The scheduler rechecks live fit and every outstanding reservation.
+            int fitSlots = (int)Math.Min((ulong)qualified.MaximumSlots, available / qualified.ReservedBytes);
+            return Math.Max(ordinarySlots, fitSlots);
         }
     }
 
@@ -1875,6 +1894,8 @@ public class BenchmarkService
                     admission = SelectedGpuConcurrencyReceipt.TryCreateAdmission(
                         Config.Current.Hardware.SelectedGpuConcurrencyReceiptPath, composition.ClassSha256,
                         environment["ROCR_VISIBLE_DEVICES"], ngl, modelBytes);
+                    if (admission != null)
+                        Volatile.Write(ref _selectedPreparationAdmission, admission);
                 }
                 GpuResourceScheduler.GpuResourceLease lease;
                 using (PipelineTrace.Begin("queue.selected-gpu"))

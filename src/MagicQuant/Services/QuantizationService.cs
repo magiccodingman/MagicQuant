@@ -380,7 +380,7 @@ public class QuantizationService
 
         return Math.Max(1, Math.Min(
             itemCount,
-            _maxConcurrentQuantizations + _benchmarker.CurrentParallelSlotCount));
+            _maxConcurrentQuantizations + _benchmarker.CurrentPreparationLookahead));
     }
 
 
