@@ -28,6 +28,17 @@ internal sealed class PipelineTrace : IDisposable
 
     internal static bool Enabled => Current.Value != null;
 
+    internal static void Event(string name, object outcome)
+    {
+        if (Current.Value is { } parent)
+            parent._trace.Write(new
+            {
+                eventType = "point", parent = parent.Id, correlation = parent.Correlation,
+                name, tick = parent._trace.Tick(), outcome,
+            });
+    }
+
+
     internal Span BeginRoot() => new(this, null, "pipeline", null);
     internal static Span? Begin(string name, string? correlation = null) =>
         Current.Value is { } parent ? new Span(parent._trace, parent, name, correlation) : null;
@@ -89,6 +100,9 @@ internal sealed class PipelineTrace : IDisposable
             _start = trace.Tick();
             Current.Value = this;
         }
+
+        internal long Id => _id;
+        internal string? Correlation => _correlation;
 
         internal void SetOutcome(object outcome) => _outcome = outcome;
 

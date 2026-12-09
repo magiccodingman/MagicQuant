@@ -370,16 +370,21 @@ internal sealed class GpuResourceScheduler
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(candidates);
+        ct.ThrowIfCancellationRequested();
         if (candidates.Count == 0)
             throw new ArgumentException("At least one benchmark slot candidate is required.", nameof(candidates));
 
         lock (_sync)
         {
             if (_waiters.Count == 0 && TryReserveFirstAvailable(candidates, out var immediate))
+            {
+                TraceQueue("dispatch", immediate);
                 return ValueTask.FromResult(new GpuResourceLease(this, immediate!));
+            }
 
             var waiter = new Waiter(candidates);
             waiter.Node = _waiters.AddLast(waiter);
+            TraceQueue("ready");
 
             if (ct.CanBeCanceled)
             {
@@ -390,6 +395,8 @@ internal sealed class GpuResourceScheduler
                         pair.Scheduler.Cancel(pair.Waiter);
                     },
                     (this, waiter));
+                if (waiter.Node == null)
+                    waiter.Cancellation.Unregister();
             }
 
             return new ValueTask<GpuResourceLease>(waiter.Completion.Task);
@@ -405,8 +412,10 @@ internal sealed class GpuResourceScheduler
 
             _waiters.Remove(waiter.Node);
             waiter.Node = null;
-            waiter.Cancellation.Dispose();
+            waiter.Cancellation.Unregister();
             waiter.Completion.TrySetCanceled();
+            TraceQueue("cancel");
+            DispatchReady();
         }
     }
 
@@ -428,28 +437,38 @@ internal sealed class GpuResourceScheduler
 
     private void Release(BenchmarkSlot slot)
     {
-        List<(Waiter Waiter, BenchmarkSlot Slot)> ready = new();
-
         lock (_sync)
         {
             foreach (int device in ReservationKeys(slot))
                 _busyDevices.Remove(device);
 
-            while (_waiters.First != null)
-            {
-                var waiter = _waiters.First.Value;
-                if (!TryReserveFirstAvailable(waiter.Candidates, out var selected))
-                    break;
-
-                _waiters.RemoveFirst();
-                waiter.Node = null;
-                waiter.Cancellation.Dispose();
-                ready.Add((waiter, selected!));
-            }
+            TraceQueue("finish", slot);
+            DispatchReady();
         }
+    }
 
-        foreach (var item in ready)
-            item.Waiter.Completion.TrySetResult(new GpuResourceLease(this, item.Slot));
+    private void DispatchReady()
+    {
+        while (_waiters.First is { Value: var waiter } &&
+            TryReserveFirstAvailable(waiter.Candidates, out var slot))
+        {
+            _waiters.RemoveFirst();
+            waiter.Node = null;
+            // A cancellation callback can already be waiting on _sync.
+            waiter.Cancellation.Unregister();
+            TraceQueue("dispatch", slot);
+            waiter.Completion.TrySetResult(new GpuResourceLease(this, slot!));
+        }
+    }
+
+    private void TraceQueue(string action, BenchmarkSlot? slot = null)
+    {
+        if (MagicQuant.Runtime.PipelineTrace.Enabled)
+            MagicQuant.Runtime.PipelineTrace.Event("gpu.scheduler", new
+            {
+                action, readyDepth = _waiters.Count, reservedDevices = _busyDevices.Count,
+                devices = slot?.DeviceIndices, usesGpu = slot?.UsesGpu,
+            });
     }
 
     private static IEnumerable<int> ReservationKeys(BenchmarkSlot slot) =>

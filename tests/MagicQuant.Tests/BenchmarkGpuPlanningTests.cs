@@ -174,6 +174,24 @@ public class BenchmarkGpuPlanningTests
     }
 
     [Fact]
+    public async Task ResourceScheduler_CancelledHeadDispatchesReadyIndependentSlot()
+    {
+        var scheduler = new GpuResourceScheduler();
+        var first = Slot(0, 44, (35, 6.5), (44, 5.4));
+        var second = Slot(1, 57, (48, 4.3), (57, 3.1));
+        await using var occupied = await scheduler.AcquireAsync([first]);
+        using var cancellation = new CancellationTokenSource();
+        var cancelled = scheduler.AcquireAsync([first], cancellation.Token).AsTask();
+        var available = scheduler.AcquireAsync([second]).AsTask();
+
+        Assert.False(available.IsCompleted);
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+        await using var lease = await available.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(1, lease.Slot.DeviceIndices[0]);
+    }
+
+    [Fact]
     public void TopologyCacheCodec_RoundTripsMeasuredProfiles()
     {
         var independentSlots = new[]

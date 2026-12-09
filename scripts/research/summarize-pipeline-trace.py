@@ -133,6 +133,12 @@ def summarize(path):
             "scope": "Native quantizer and perplexity process intervals under candidate evaluation. Candidate outcome attributes the attempt and may include fallback processes.",
         },
         "candidate_batches": candidate_batches,
+        "scheduler_events": [
+            {"seconds": (item["tick"] - root["start"]) / frequency,
+             "parent": item["parent"], "correlation": item["correlation"], **item["outcome"]}
+            for item in sorted(values, key=lambda event: event.get("tick", 0))
+            if item["eventType"] == "point" and item["name"] == "gpu.scheduler"
+        ],
         "stage_outcome_counts": dict(outcome_counts),
         "native_by_executable": {
             name: {"count": len(durations), "work_seconds": sum(durations),
@@ -211,6 +217,14 @@ def main():
                 "dur": (row["end_seconds"] - row["start_seconds"]) * 1e6,
                 "args": {"id": row["id"], "parent": row["parent"], "outcome": row["outcome"]},
             })
+        if summary["scheduler_events"]:
+            queue_lane = len(lanes) + 1
+            events.append({"name": "thread_name", "ph": "M", "pid": 1,
+                           "tid": queue_lane, "args": {"name": "GPU scheduler"}})
+            for event in summary["scheduler_events"]:
+                events.append({"name": "Scheduler state", "ph": "C", "pid": 1, "tid": queue_lane,
+                               "ts": event["seconds"] * 1e6,
+                               "args": {"Ready": event["readyDepth"], "Reserved": event["reservedDevices"]}})
         args.chrome_trace.write_text(json.dumps({"traceEvents": events}) + "\n")
     print(json.dumps(summary, indent=2))
 

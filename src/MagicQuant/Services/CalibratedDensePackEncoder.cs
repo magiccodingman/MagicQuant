@@ -32,8 +32,11 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
 
         // Claims for one source serialize overlapping batches across campaigns.
         // The pack is fully published before its encodings become available.
-        using var claim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync(
-            $"calibrated-dense-pack:{source.Sha256}", ct);
+        System.Net.Sockets.Socket? encodingClaim;
+        using (PipelineTrace.Begin("queue.encoding-contracts"))
+            encodingClaim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync(
+                $"calibrated-dense-pack:{source.Sha256}", ct);
+        using var claim = encodingClaim;
         var resolved = new Dictionary<string, string>(StringComparer.Ordinal);
         var trustedPacks = new Dictionary<(string Path, string Source), string?>();
         foreach (var contract in contracts.Values)
