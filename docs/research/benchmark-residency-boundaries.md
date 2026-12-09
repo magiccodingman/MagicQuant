@@ -289,3 +289,38 @@ layer. Their numerical prefix can diverge immediately. This is a
 benchmark-specific reuse boundary independent of the ability to share
 immutable tensor allocations. The research probe lives in
 `scripts/research/probe-llama-prefix-state.cpp`.
+
+### Native scoring-window attribution
+
+A private rebuild of the pinned perplexity implementation added
+opt-in monotonic phase timestamps, without changing its calls,
+configuration or score reduction. The instrumented runs at 25/25
+and 8/25 GPU layers matched their exact uninstrumented positional
+controls. The new marker interval separates the scoring loop from
+initial loading, warmup and teardown.
+
+| Observed scoring work | 25/25 GPU layers | 8/25 GPU layers |
+| --- | ---: | ---: |
+| Scoring window, s | 7.591 | 7.254 |
+| Client decode, logits access and sync union, s | 7.465 | 7.126 |
+| Device kernel interval union, s | 0.321 | 0.262 |
+| Device H2D copy interval union, s | 0.0068 | 1.256 |
+| Device D2H copy interval union, s | 0.0746 | 0.1250 |
+| Reference reads, s | 0.0570 | 0.0566 |
+| CPU KLD reduction, s | 0.0671 | 0.0683 |
+
+Scoring-window H2D events rose from 80 to 2,256 with partial offload.
+The decode, logits and synchronization calls occupied about 98%
+of the window in both arms. GPU kernel intervals occupied about 4.2%
+and 3.6% respectively. These denominators isolate the scoring window.
+The client interval can include CPU compute, runtime dispatch or
+waiting, and cannot assign all unaccounted time to CPU arithmetic or
+establish native BDC for the complete pipeline. The comparable wall
+times here are single paired captures.
+
+Apply `scripts/research/llama-perplexity-phase-markers.patch` to the
+already instrumented positional scorer source used in MQ-021.
+Rebuild the perplexity implementation separately to avoid changing the
+qualified runtime in place. Set `MQ_EVAL_PHASE_TRACE` to a private
+CSV path, retain the matching ROCm CSVs, and run
+`scripts/research/summarize-native-scoring-phases.py PHASES PROFILE_DIR`.
