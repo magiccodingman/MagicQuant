@@ -217,3 +217,44 @@ lease with one GPU visible, then pass its expected PCI address and
 three weight slices. Each slice supplies a verified GGUF path, payload
 offset, length, ggml type name, width and height. Preserve the slice
 digests and actual device log alongside the JSON result.
+
+### Bounded tensor streaming witness
+
+Eight actual LFM3 Q8_0 feed-forward weight tensors were used as
+independent matrix operands on GPU 1 with 128 input columns. A resident
+control uploaded all eight. The alternative read their exact GGUF
+file extents into two pinned host buffers and issued asynchronous
+tensor sets followed by GPU graph execution on two backend queues.
+It synchronized each slot before reusing its staging or collecting
+output. There were three measured passes. All 24 streamed outputs
+matched the resident GPU outputs byte for byte.
+
+| Route | Explicit device weight bytes | Three-pass scoring wall, s |
+| --- | ---: | ---: |
+| Resident GPU | 133,693,440 | 0.0120 |
+| Streamed GPU | 33,423,360 | 0.0726 |
+| CPU-only matrix control, four threads | 0 | 0.1753 |
+
+Device weight capacity fell fourfold, at the cost of 33,423,360 pinned
+host bytes and 133,693,440 logical bytes read and uploaded each pass.
+The CPU control uses a different numerical execution route. Its
+maximum absolute output delta from the GPU result was 0.001338.
+These are standalone matrix workloads with local steady-state file
+reads. They do not measure full causal inference or cold storage
+behavior.
+
+The matching profiled streaming arm took 0.0781 s. Timestamp filtering
+to the recorded monotonic scoring interval found 24 H2D copies with
+0.02813 s interval union, 48 kernels with 0.00244 s interval union,
+and 24 D2H copies with 0.00205 s interval union. Observed H2D and
+kernel overlap was zero. Two staging slots and an asynchronous API
+therefore did not produce measured overlap in this witness. The
+copy trace does not carry bytes. The payload and call accounting
+provide the logical upload size.
+
+Use `scripts/research/probe-ggml-streaming.cpp` linked against the
+pinned ggml GPU and CPU backends. It accepts the PCI address and at
+least four verified same-layout weight slices in the format described
+above. Keep the phase timestamps, slice receipts and profiler CSVs.
+Operate out-of-core policy development behind the exact full-model
+reference gate.
