@@ -298,6 +298,8 @@ public static class BenchmarkEvidenceService
                 Domain = x.Key, x.Value.CorpusSha256, x.Value.ReferenceDefinitionHash, x.Value.ReferenceLogitsSha256
             }).ToArray()
         });
+        if (manifest.SelectedGraph != null)
+            identity = HashJson(new { Evidence = identity, Graph = manifest.SelectedGraph });
         if (manifest.QualifiedPayloadIdentity != null)
             identity = HashJson(new { Evidence = identity, QualifiedPayload = manifest.QualifiedPayloadIdentity });
         if (manifest.NormalizedConstructionPolicyHash != null)
@@ -318,7 +320,8 @@ public static class BenchmarkEvidenceService
             equivalentArtifacts is { } pair && pair.Original.ArtifactSha256 == stored?.ModelSha256 &&
             pair.Rebuilt.ArtifactSha256 == expected.ModelSha256 && pair.Original.HasSameEffectiveContent(pair.Rebuilt);
         if (stored == null || stored.Domains == null || stored.Domains.Values.Any(x => x == null) || stored.SchemaVersion != SchemaVersion ||
-            !IsSha256(stored.ModelSha256) || !IsSha256(stored.RecipeHash) ||
+            !HasValidArtifactIdentity(stored) || !IsSha256(stored.RecipeHash) ||
+            stored.SelectedGraph != expected.SelectedGraph ||
             stored.IdentityHash != ComputeIdentityHash(stored) ||
             stored.RecipeHash != expected.RecipeHash || stored.QualifiedPayloadIdentity != expected.QualifiedPayloadIdentity ||
             stored.QualifiedRestorationIdentity != expected.QualifiedRestorationIdentity ||
@@ -337,8 +340,18 @@ public static class BenchmarkEvidenceService
             actual.ReferenceLogitsSha256 == x.Value.ReferenceLogitsSha256);
     }
 
+    internal static bool HasValidArtifactIdentity(BenchmarkEvidenceManifest manifest) =>
+        manifest.SelectedGraph is { } graph
+            ? string.IsNullOrEmpty(manifest.ModelSha256) && manifest.CompareLogits && !manifest.SaveLogits &&
+              IsSha256(graph.RecipeSha256) && IsSha256(graph.EvaluationSha256) &&
+              graph.ObservationId != Guid.Empty && graph.ProjectedSerializedBytes > 0
+            : IsSha256(manifest.ModelSha256);
+
     public static bool HasValidMetrics(BenchmarkResult result, IEnumerable<string> domains, bool requireKld) =>
-        result.ModelSizeBytes > 0 && result.Perplexity != null && domains.All(domain => result.Perplexity.TryGetValue(domain, out var p) && p != null &&
+        result.ModelSizeBytes > 0 &&
+        (result.Evidence?.SelectedGraph is not { } projected ||
+         (projected.ProjectedSerializedBytes > 0 && result.ModelSizeBytes == (ulong)projected.ProjectedSerializedBytes)) &&
+        result.Perplexity != null && domains.All(domain => result.Perplexity.TryGetValue(domain, out var p) && p != null &&
             double.IsFinite(p.Ppl) && p.Ppl > 0 && double.IsFinite(p.PplError) && p.PplError >= 0 &&
             (!requireKld || p.Kld is { } kld && double.IsFinite(kld) && kld >= 0));
 
@@ -404,12 +417,29 @@ public static class BenchmarkEvidenceService
             // allocation. Live selection with a known plan requires current routing.
             var expected = await CreateCoreAsync(quant, string.Empty, benchDir, paths.GetBaseLogitsDirectory(),
                 requestedDomains, DefaultTokenTarget, native, recorded.AllowIndependentGpuTopology, ct, null, recorded);
+            if (recorded.SelectedGraph != null)
+            {
+                if (!Config.Current.Source.PreferVerifiedTensorGraph ||
+                    Config.Current.Source.TensorInventoryDirectory is not string inventoryDirectory ||
+                    (requestedDomains.Count != 1 || !requestedDomains.Contains("general", StringComparer.Ordinal)))
+                    return null;
+                string receiptPath = Path.Combine(benchDir, GraphBenchmarkReceipt.FileName);
+                var receipt = JsonSerializer.Deserialize<GraphBenchmarkReceipt>(await File.ReadAllTextAsync(receiptPath, ct));
+                if (receipt == null || receipt.Bind(expected, "general") != recorded.SelectedGraph)
+                    return null;
+                var store = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
+                var observation = receipt.VerifyObservation(store, expected.NativeSourceSha256);
+                var metrics = stored.Perplexity["general"];
+                if (metrics.Kld != observation.Trace.MeanKld || metrics.Ppl != observation.Perplexity)
+                    return null;
+                expected.SelectedGraph = recorded.SelectedGraph;
+            }
             return IsCompatible(recorded, expected) &&
                    (!native || await ReferencesAreCompatibleAsync(expected, paths.GetBaseLogitsDirectory(), ct))
                 ? (stored, benchDir)
                 : null;
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException) { return null; }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException or InvalidOperationException) { return null; }
     }
 
     public static Task<BenchmarkEvidenceManifest> CreateAsync(HybridQuant quant, string modelPath,

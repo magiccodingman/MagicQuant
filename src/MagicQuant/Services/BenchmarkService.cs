@@ -1960,7 +1960,8 @@ public class BenchmarkService
         string modelPath,
         IReadOnlyCollection<PendingBenchmarkRunTiming> executedRunTimings)
     {
-        if (res.Evidence == null || res.Evidence.IdentityHash != BenchmarkEvidenceService.ComputeIdentityHash(res.Evidence))
+        if (res.Evidence == null || !BenchmarkEvidenceService.HasValidArtifactIdentity(res.Evidence) ||
+            res.Evidence.IdentityHash != BenchmarkEvidenceService.ComputeIdentityHash(res.Evidence))
             throw new InvalidOperationException("Refusing to persist benchmark metrics without a complete evidence identity.");
         using var transaction = await db.Database.BeginTransactionAsync();
 

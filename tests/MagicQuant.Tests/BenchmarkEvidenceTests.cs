@@ -60,6 +60,29 @@ public sealed class BenchmarkEvidenceTests
     }
 
     [Fact]
+    public void Graph_measurement_never_matches_ordinary_or_another_observation()
+    {
+        string hash = new('a', 64);
+        var ordinary = new BenchmarkEvidenceManifest { RecipeHash = hash, ModelSha256 = hash, CompareLogits = true };
+        ordinary.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(ordinary);
+        var graph = new BenchmarkEvidenceManifest
+        {
+            RecipeHash = hash,
+            CompareLogits = true,
+            SelectedGraph = new(hash, new string('b', 64), Guid.NewGuid(), 100),
+        };
+        graph.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(graph);
+        Assert.True(BenchmarkEvidenceService.IsCompatible(graph, graph));
+        Assert.False(BenchmarkEvidenceService.IsCompatible(graph, ordinary));
+        Assert.False(BenchmarkEvidenceService.IsCompatible(ordinary, graph));
+        graph.SelectedGraph = graph.SelectedGraph with { ObservationId = Guid.NewGuid() };
+        Assert.False(BenchmarkEvidenceService.IsCompatible(graph, graph));
+        graph.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(graph);
+        graph.ModelSha256 = hash;
+        Assert.False(BenchmarkEvidenceService.HasValidArtifactIdentity(graph));
+    }
+
+    [Fact]
     public void Qualified_route_uses_observed_loader_offload()
     {
         Assert.Equal(4, BenchmarkLogParser.ReadActualOffloadLayers(["load_tensors: offloaded 4/42 layers to GPU"]));
