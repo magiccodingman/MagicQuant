@@ -20,7 +20,7 @@ internal sealed class PipelineTrace : IDisposable
         {
             AutoFlush = true
         };
-        Write(new { eventType = "run", schema = 1, utc = DateTimeOffset.UtcNow, frequency = Stopwatch.Frequency });
+        Write(new { eventType = "run", schema = 1, utc = DateTimeOffset.UtcNow, frequency = Stopwatch.Frequency, origin = _origin });
     }
 
     internal static PipelineTrace? Open(string? path) =>

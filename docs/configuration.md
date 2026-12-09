@@ -328,3 +328,20 @@ Virtual projected bytes describe standalone GGUF serialization. They do not
 measure VRAM or physical model residency. Standalone qualification checks
 both effective payloads and metadata, performs a fresh ordinary evaluation
 and records final reconciliation separately from earlier discovery evidence.
+
+### Pipeline performance trace
+
+Set `MAGICQUANT_TRACE_PATH` to a new JSONL file on the intended storage
+volume before running `pipeline`. Tracing is optional and does not change
+candidate selection or measurement identity. It records correlated
+monotonic spans and explicit route outcomes. Keep this trace with the run
+manifest and stage receipts. Native command arguments and raw corpus or
+logit contents are excluded.
+
+Use `python3 scripts/research/summarize-pipeline-trace.py TRACE.jsonl`
+for wall-time and work accounting. Add `--chrome-trace TIMELINE.json`
+for the interactive timeline. On Linux,
+`sample-pipeline-resources.py PID GPU_SYSFS_PATH` emits a separate
+process-tree and device resource stream. Device-wide VRAM and busy
+samples include activity outside the run. Process I/O counters and RSS
+are snapshots, and short-lived workers can fall between samples.
