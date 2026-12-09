@@ -49,5 +49,6 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Tensor graph selected-load qualification](tensor-graphing.md) records the exact LFM3 comparison and remaining production integration.
 
 - [Pipeline performance acceptance](pipeline-performance-acceptance.md) records production LFM3 profiling, scratch overlap, and scoped compatibility checks.
+- [MQ-020D throughput and asynchronous execution](throughput-saturation.md)
 
 - [Qwen4 tensor graph cutover plan](qwen4-tensor-graph-cutover.md) maps source revisions, calibration and evidence to separate review and rollback stages.
