@@ -161,6 +161,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
         var sources = new Dictionary<string, string>(StringComparer.Ordinal);
         var donors = store.LocateRecipeDonors(recipe);
         var verifiedDirectories = new HashSet<(string Path, string SourceSha256, DateTime LastWriteUtc)>();
+        var donorStamps = new Dictionary<(string Path, string SourceSha256), string?>();
         foreach (var entry in recipe.Entries)
         {
             ct.ThrowIfCancellationRequested();
@@ -175,25 +176,42 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
             // The output verifier already checks payloads for the common single-copy case.
             // With alternatives, validate the selected copy before committing to a full write.
             var location = locations.Length == 1 ? locations[0] :
-                await ResolveAlternateAsync(store, locations, verifiedDirectories, ct);
+                await ResolveAlternateAsync(store, locations, verifiedDirectories, ct, donorStamps);
             sources.Add(entry.TensorName, (location ?? throw new InvalidDataException(
                 $"No verified tensor backing file exists for {entry.TensorName}.")).Path);
         }
 
         await RunWriterAsync(primary, recipe.DirectorySha256, sources, stage, workingDirectory, pack, measurement, ct,
             nativeMetadata: nativeMetadata);
+        foreach (var (key, stamp) in donorStamps)
+            if (stamp != null && await BenchmarkEvidenceService.ReadLinuxFileStampAsync(key.Path, ct) != stamp)
+                throw new IOException("A verified GGUF donor changed during graph export.");
     }
 
     internal static async Task<TensorInventoryLocation?> ResolveAlternateAsync(TensorInventoryStore store,
         IEnumerable<TensorInventoryLocation> locations,
         HashSet<(string Path, string SourceSha256, DateTime LastWriteUtc)> verifiedDirectories,
-        CancellationToken ct)
+        CancellationToken ct, Dictionary<(string Path, string SourceSha256), string?>? donorStamps = null)
     {
         foreach (var location in locations)
         {
             ct.ThrowIfCancellationRequested();
             try
             {
+                if (donorStamps != null)
+                {
+                    var fileKey = (location.Path, location.SourceSha256);
+                    if (!donorStamps.TryGetValue(fileKey, out var stamp))
+                    {
+                        stamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(location.Path, ct);
+                        if (stamp != null && !store.IsVerifiedLocation(location.Path, stamp, location.SourceSha256))
+                            stamp = null;
+                        donorStamps.Add(fileKey, stamp);
+                    }
+                    if (stamp != null)
+                        return location;
+                }
+
                 var key = (location.Path, location.SourceSha256, location.LastWriteUtc);
                 if (!verifiedDirectories.Contains(key))
                 {
