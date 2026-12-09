@@ -353,6 +353,13 @@ public sealed class RankSafeKldPredictionService
             if (!double.IsFinite(snapshot.Kld) || snapshot.Kld < 0d)
                 continue;
 
+            if (snapshot.Quant.BaseQuant is { IsExternalRepositoryBaseline: true,
+                IsCombinationCarrierCandidate: false, IsExplicitGroupCombinationCandidate: false } comparison)
+            {
+                skippedFitReasons.Add($"{comparison.CanonicalKey} is a measured comparison baseline with no discovery role.");
+                continue;
+            }
+
             /*
              * Keep the rank-safe predictor entirely in prediction space.
              *

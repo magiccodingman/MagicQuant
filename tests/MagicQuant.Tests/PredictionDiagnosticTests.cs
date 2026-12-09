@@ -129,6 +129,36 @@ public sealed class PredictionDiagnosticTests
     }
 
     [Fact]
+    public void Measured_only_external_baseline_does_not_require_isolation_for_prediction_fit()
+    {
+        var baseline = BaselineQuants.RegisterCustomExternalBaseline(new BaselineQuants.ExternalBaselineRegistration
+        {
+            CanonicalKey = "test:measured-only",
+            DisplayName = "MEASURED_ONLY_Q4",
+            QuantizeBaseArgumentName = "Q4_K_M",
+            Repository = "test/repository",
+            RepositoryFileName = "q4.gguf",
+            OwnerShortName = "test",
+            BaselineFamilyName = "Q4_K_M",
+            TensorScheme = TensorWeightScheme.Q4_K,
+            AddAsLearningBaseline = true,
+            BitRange = 4,
+        });
+        try
+        {
+            var context = Model();
+            var measured = Snapshot(Recipe(baseline, null, null), .03);
+            Assert.Empty(RankSafeKldPredictionService.BuildFitRows(context, [measured], new HashSet<string>()));
+            Assert.Contains(context.Notes, note => note.Contains("measured comparison baseline", StringComparison.Ordinal));
+            Assert.Equal(.03, measured.Kld);
+        }
+        finally
+        {
+            BaselineQuants.ResetDynamicCustomBaselines();
+        }
+    }
+
+    [Fact]
     public void Coefficient_holdout_removes_targets_and_canonical_aliases_before_fitting()
     {
         var previous = Config.Current;
