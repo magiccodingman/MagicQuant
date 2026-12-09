@@ -269,6 +269,27 @@ public sealed class ScratchStorageServiceTests
     }
 
     [Fact]
+    public void Linux_device_claim_uses_kernel_exclusion_and_releases_on_dispose()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        string key = $"test:{Guid.NewGuid():N}";
+        Assert.True(ScratchDeviceWriterLease.TryAcquire(key, out var owner));
+        using (owner)
+        {
+            Assert.NotNull(owner);
+            Assert.False(ScratchDeviceWriterLease.TryAcquire(key, out var conflict));
+            Assert.Null(conflict);
+            Assert.True(ScratchDeviceWriterLease.TryAcquire(key + ":second", out var independent));
+            independent?.Dispose();
+        }
+
+        Assert.True(ScratchDeviceWriterLease.TryAcquire(key, out var successor));
+        successor?.Dispose();
+    }
+
+    [Fact]
     public void Mount_resolution_uses_escaped_path_boundaries_and_deepest_match()
     {
         string[] mounts =

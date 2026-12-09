@@ -131,6 +131,7 @@ public sealed class ScratchStorageService
     private readonly IReadOnlyList<string> _roots;
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> DeviceWriters = new();
     private readonly SemaphoreSlim[] _rootLocks;
+    private readonly string[] _deviceKeys;
     private readonly int _writerCapacity;
     private readonly SemaphoreSlim _availableRoots;
     private readonly SemaphoreSlim _overlapResidents = new(2, 2);
@@ -158,9 +159,9 @@ public sealed class ScratchStorageService
             ? [fallbackRoot]
             : configured.Select(x => Path.GetFullPath(x)).ToList();
 
-        string[] deviceKeys = _roots.Select(resolveDevice).ToArray();
-        _rootLocks = deviceKeys.Select(id => DeviceWriters.GetOrAdd(id, _ => new SemaphoreSlim(1, 1))).ToArray();
-        _writerCapacity = deviceKeys.Distinct(StringComparer.Ordinal).Count();
+        _deviceKeys = _roots.Select(resolveDevice).ToArray();
+        _rootLocks = _deviceKeys.Select(id => DeviceWriters.GetOrAdd(id, _ => new SemaphoreSlim(1, 1))).ToArray();
+        _writerCapacity = _deviceKeys.Distinct(StringComparer.Ordinal).Count();
         _availableRoots = new SemaphoreSlim(_writerCapacity, _writerCapacity);
     }
 
@@ -182,26 +183,32 @@ public sealed class ScratchStorageService
             await _overlapResidents.WaitAsync(ct);
         int rootIndex = -1;
         string? leaseDir = null;
+        System.Net.Sockets.Socket? deviceClaim = null;
         try
         {
             await _availableRoots.WaitAsync(ct);
             writerPermit = true;
-            if (_writerCapacity == 1)
-            {
-                int next = (int)((uint)Interlocked.Increment(ref _cursor) % (uint)_roots.Count);
-                await _rootLocks[next].WaitAsync(ct);
-                rootIndex = next;
-            }
             while (rootIndex < 0)
             {
                 int start = (Interlocked.Increment(ref _cursor) % _roots.Count + _roots.Count) % _roots.Count;
                 for (int i = 0; i < _roots.Count; i++)
                 {
                     int idx = (start + i) % _roots.Count;
-                    if (_rootLocks[idx].Wait(0))
+                    if (!_rootLocks[idx].Wait(0))
+                        continue;
+
+                    try
                     {
-                        rootIndex = idx;
-                        break;
+                        if (ScratchDeviceWriterLease.TryAcquire(_deviceKeys[idx], out deviceClaim))
+                        {
+                            rootIndex = idx;
+                            break;
+                        }
+                    }
+                    finally
+                    {
+                        if (rootIndex < 0)
+                            _rootLocks[idx].Release();
                     }
                 }
 
@@ -272,10 +279,10 @@ public sealed class ScratchStorageService
                             _overlapResidents.Release();
                         }
                         else
-                            ReleaseRoot(rootIndex);
+                            ReleaseRoot(rootIndex, deviceClaim);
                     }
                 }, acquisition.Elapsed.TotalMilliseconds,
-                overlap ? () => ReleaseRoot(rootIndex) : null, reservationBytes);
+                overlap ? () => ReleaseRoot(rootIndex, deviceClaim) : null, reservationBytes);
         }
         catch
         {
@@ -287,7 +294,7 @@ public sealed class ScratchStorageService
             finally
             {
                 if (rootIndex >= 0)
-                    ReleaseRoot(rootIndex);
+                    ReleaseRoot(rootIndex, deviceClaim);
                 else if (writerPermit)
                     _availableRoots.Release();
                 if (reserved)
@@ -302,8 +309,9 @@ public sealed class ScratchStorageService
         }
     }
 
-    private void ReleaseRoot(int index)
+    private void ReleaseRoot(int index, System.Net.Sockets.Socket? deviceClaim)
     {
+        deviceClaim?.Dispose();
         _rootLocks[index].Release();
         _availableRoots.Release();
     }

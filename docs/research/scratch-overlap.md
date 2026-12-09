@@ -33,3 +33,19 @@ Phase 4 adds native child-process failure and cancellation fixtures both before 
 Stale cleanup checks the owning PID for ordinary and overlapping leases. New markers include process start time so cleanup can recognize a PID recycled for a visibly newer process. Legacy markers use the lease creation timestamp when present. A PID-only legacy marker is retained while the PID is live. Unreadable or malformed markers and folders without a published marker are conservatively retained. These may need manual cleanup once their owners are known to have exited. Cleanup leaves empty model namespaces in place so a concurrently created lease can publish its marker safely.
 
 This protection covers processes on the same host with access to the same PID namespace. The scheduler's writer gates and reservations remain process-local. Use separate scratch roots for concurrent campaigns and allow for combined disk usage when they share a volume. The qualified overlap configuration still uses one effective scratch root.
+
+## Tensor Graphing writer claim
+
+On Linux, MagicQuant scratch writers now also claim a kernel-managed abstract
+socket keyed by the resolved disk and effective Unix user. Instances in the
+same network namespace using separate scratch directories for partitions on
+the same detected disk compete for one claim. The kernel releases the claim
+on process exit and no lock file needs cleanup. The process-local writer gate
+still applies on other systems. Layered volumes with multiple backing disks
+and isolated namespaces require deployment-specific validation.
+
+Writer exclusion and aggregate storage reservation are separate. Live
+reservation counters still apply per service. Completed artifacts may remain
+resident while another writer has the device, and other programs can use
+available space independently. This change does not extend the qualified
+single-root overlap policy.
