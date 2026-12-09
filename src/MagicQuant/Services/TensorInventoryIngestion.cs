@@ -3,7 +3,7 @@ namespace MagicQuant.Services;
 internal sealed class TensorInventoryIngestion(GgufMetadataReader reader, TensorInventoryStore store)
 {
     public async Task<IndexedTensorSource> RegisterLocalAsync(
-        string path, string revision, string workingDirectory, CancellationToken ct)
+        string path, string? revision, string workingDirectory, CancellationToken ct)
     {
         path = Path.GetFullPath(path);
         var source = new FileInfo(path);
@@ -15,7 +15,7 @@ internal sealed class TensorInventoryIngestion(GgufMetadataReader reader, Tensor
             throw new IOException("GGUF source changed between directory reading and indexing.");
 
         ct.ThrowIfCancellationRequested();
-        store.RegisterSource(index, revision);
+        store.RegisterSource(index, revision ?? $"sha256:{index.Sha256}");
         return index;
     }
 }

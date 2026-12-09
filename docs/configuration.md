@@ -161,6 +161,16 @@ A frozen tensor retains its encoded type, shape and bytes, including recognized 
 
 The discovery anchor supplies the carrier for isolation learning. The source artifact supplies the production reference logits. First-class mixed native anchors and independent primary reference artifacts are research follow-ups. A request such as `--anchor-baseline native` fails validation. See the [research record](research/anchors-preservation-phase3.md) for qualification boundaries and the earlier [preservation record](research/anchors-preservation.md) for examples.
 
+### Optional authoritative tensor inventory
+
+Set `source.tensor_inventory_directory` to a durable directory
+outside disposable scratch. The ordinary pipeline indexes the prepared
+or converted GGUF in place, using its whole-file SHA-256 as local
+provenance. It records exact tensor extents in `tensor-inventory.sqlite`.
+The current opt-in indexes the source on each run to verify the
+whole-file identity. Existing candidate construction and evaluation
+still use the ordinary routes.
+
 ### Experimental interior confirmation
 
 Set `candidate_selection.interior_near_miss_tolerance` to a small positive KLD margin if you want one extra confirmation when the ordinary interior queue is empty. The default is `0.0`. The candidate still has to fit the actual byte window and beat the measured line. New measurements consume the shared conditional budget. Compatible cached measurements can be used at a zero cap. Stock anchors and near-anchor safeguards retain their existing policies.

@@ -61,6 +61,8 @@ discovery:
 source:
   # Optional prepared GGUF used for construction and evaluation.
   gguf_path:
+  # Optional durable directory for an in-place exact tensor inventory.
+  tensor_inventory_directory:
   # Match encoded GGUF types. Matched payloads and companion scales are immutable.
   freeze_formats: []
   freeze_tensor_names: []

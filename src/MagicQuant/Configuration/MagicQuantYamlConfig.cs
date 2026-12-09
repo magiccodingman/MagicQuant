@@ -72,6 +72,7 @@ public sealed class RuntimeQualifiedRehearsalConfig
 public sealed class RuntimeSourceConfig
 {
     public string? GgufPath { get; set; }
+    public string? TensorInventoryDirectory { get; set; }
     public List<string> FreezeFormats { get; set; } = new();
     public List<string> FreezeTensorNames { get; set; } = new();
     public Dictionary<string, string> ExpectedFrozenTensorTypes { get; set; } = new(StringComparer.Ordinal);

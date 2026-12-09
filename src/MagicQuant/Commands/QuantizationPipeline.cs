@@ -135,6 +135,14 @@ public class QuantizationPipeline : ICommand
         string q8QuantizationKey = BaselineQuants.DiscoveryAnchor.Names[0];
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         var bf16ModelGgufPath = await quantizationService.EnsureBaseModelFileAsync(true);
+        if (Config.Current.Source.TensorInventoryDirectory is string inventoryDirectory)
+        {
+            var inventory = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
+            var ingestion = new TensorInventoryIngestion(new GgufMetadataReader(pyManager), inventory);
+            var sourceReceipt = await ingestion.RegisterLocalAsync(bf16ModelGgufPath, revision: null,
+                Path.Combine(inventoryDirectory, "index-work"), MagicQuant.Runtime.RunCancellation.Token);
+            AnsiConsole.WriteLine($"Tensor inventory registered {sourceReceipt.Tensors.Count:N0} authoritative tensors ({sourceReceipt.Sha256}).");
+        }
         IReadOnlyCollection<string> frozenNames = [];
         ModelResourceFootprint? nativeSourceFootprint = null;
         var freezeFormats = Config.FreezeFormats;
