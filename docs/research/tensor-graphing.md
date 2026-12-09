@@ -297,3 +297,10 @@ which recipes use the source as a primary or backing file, and which native
 encoding contracts reference it. A source with no current recipe or encoding
 edges can still be authoritative or irreplaceable. Such sources remain
 retained by default.
+
+The revised Qwen4 file registered the same source and directory digests after
+the one-time legacy reindex. A subsequent protected-payload verification
+took 8.11 seconds, including metadata parsing and filesystem checks, and
+read an 11,006,912-byte GGUF directory prefix without scanning the Engram
+payload again. Both protected digests matched the independently retained
+MQ-019B evidence. This measures the source proof path alone.
