@@ -556,8 +556,9 @@ public class QuantizationService
                                     leaseKind == ScratchArtifactKind.QuantizedSample
                 ? checked(new FileInfo(inputPath).Length * 2)
                 : 0;
-            await using var lease = await _scratchStorage.AcquireAsync(leaseKind, modelName, ct: ct,
+            await using var preparationLease = await _scratchStorage.AcquireAsync(leaseKind, modelName, ct: ct,
                 reservationBytes: reservationBytes);
+            var lease = preparationLease;
             if (!forceBaselineRelearn && baselineLearnedTruthExists &&
                 await _benchmarker.TryReuseExistingBenchmarksAsync(quant, string.Empty, modelBenchDir,
                     baseLogitsDir, ["general"], allowIndependentGpuTopology))
@@ -658,6 +659,9 @@ public class QuantizationService
 
                 if (quantizationReport?.SelectedGraph is { } graph)
                 {
+                    // A selected load reads retained inventory payloads. It has no
+                    // staged GGUF to protect while waiting for the evaluator.
+                    await preparationLease.DisposeAsync();
                     var selected = await _benchmarker.TryRunSelectedGraphAsync(quant, _tensorInventory!,
                         graph.Load, graph.Layout, modelBenchDir, baseLogitsDir, allowIndependentGpuTopology, ct,
                         quantizationReport.SourcePreservationFootprint);
@@ -668,6 +672,10 @@ public class QuantizationService
                         return SampleProcessState.Completed;
                     }
 
+                    lease = await _scratchStorage.AcquireAsync(leaseKind, modelName, ct: ct,
+                        reservationBytes: reservationBytes);
+                    stageMilliseconds["scratch_fallback_queue_wait"] = lease.WaitMilliseconds;
+                    benchmarkModelPath = lease.GgufPath;
                     await _cpuQuantLock.WaitAsync(ct);
                     try
                     {
@@ -778,6 +786,11 @@ public class QuantizationService
                     });
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                finally
+                {
+                    if (!ReferenceEquals(lease, preparationLease))
+                        await lease.DisposeAsync();
+                }
             }
         }
         finally
