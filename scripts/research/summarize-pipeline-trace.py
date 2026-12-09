@@ -96,11 +96,34 @@ def summarize(path):
             "p50_seconds": percentile(durations, .50), "p95_seconds": percentile(durations, .95),
             "max_seconds": max(durations),
         }
+    selection_workers = defaultdict(list)
+    for child in spans.values():
+        if child["name"] != "native.process":
+            continue
+        parent = spans.get(child["parent"])
+        while parent is not None and parent["name"] != "candidate.evaluate":
+            parent = spans.get(parent["parent"])
+        if parent is not None:
+            executable = (child["outcome"] or {}).get("executable")
+            selection_workers[executable].append((child["start"], child["end"]))
+    quant_intervals = selection_workers["llama-quantize"]
+    score_intervals = selection_workers["llama-perplexity"]
+    quant_wall = union_length(quant_intervals)
+    score_wall = union_length(score_intervals)
+    shared_wall = quant_wall + score_wall - union_length(quant_intervals + score_intervals)
     return {
         "status": status["status"],
         "observed_wall_seconds": (root["end"] - root["start"]) / frequency,
         "root_unattributed_seconds": grouped[root["name"]][0][2],
         "candidate_routes": dict(route_counts),
+        "candidate_native_overlap": {
+            "ordinary_quantizer_wall_seconds": quant_wall / frequency,
+            "ordinary_scorer_wall_seconds": score_wall / frequency,
+            "intersection_wall_seconds": shared_wall / frequency,
+            "seconds_to_first_ordinary_score_start":
+                (min(start for start, _ in score_intervals) - root["start"]) / frequency if score_intervals else None,
+            "scope": "Native quantizer and perplexity process intervals under candidate evaluation.",
+        },
         "candidate_batches": candidate_batches,
         "stage_outcome_counts": dict(outcome_counts),
         "native_by_executable": {
