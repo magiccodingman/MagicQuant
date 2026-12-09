@@ -566,3 +566,14 @@ uses the same native printed scalar as ordinary scoring and verifies
 its agreement with the retained trace. Earlier selected metrics that
 used a different scalar are not live-equivalent. Compatible sealed logs
 can supply the corrected scalar without another candidate inference.
+
+The corrected Q8 replay reused the sealed selected log, recorded
+KLD 0.003059, and retained the original `LM-Q8_0` survivor rather than
+its byte-identical hybrid alias. Two fresh ordinary verification
+receipts bind that graph recipe to standalone SHA-256
+`3350a7a25220b33966af8df1d6ed0eebf6b0d2dd3866ef19876ae93e878b6e12`.
+Export and clone-manifest generation completed. The two survivors were
+the verified built-in Q8 baseline and the linked Bartowski comparator.
+This physically exercises promotion of a selected stock baseline
+through ordinary verification and export. It does not establish
+promotion of a distinct selected hybrid.
