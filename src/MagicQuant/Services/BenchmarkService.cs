@@ -1717,6 +1717,7 @@ public class BenchmarkService
             (Config.Current.RequiresVerifiedComponentFootprints && footprint == null) || Cache.SuppressBenchmarkPersistence)
             return null;
 
+        using var trace = PipelineTrace.Begin("benchmark.selected");
         string attempts = Path.Combine(inventoryDirectory, "selected-evaluations");
         using var claim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync(
             $"selected-scoring:{Path.GetFullPath(attempts)}:{load.RecipeSha256}", ct);
@@ -1728,21 +1729,29 @@ public class BenchmarkService
         bool reused;
         try
         {
-            var qualifications = await SelectedGraphQualification.ReadSetAsync(qualificationPath, ct);
+            IReadOnlyList<SelectedGraphQualification> qualifications;
+            using (PipelineTrace.Begin("benchmark.selected-qualification-read"))
+                qualifications = await SelectedGraphQualification.ReadSetAsync(qualificationPath, ct);
             if (!qualifications.Any(item => item.Selected.RecipeSha256 == load.RecipeSha256))
+            {
+                trace?.SetOutcome(new { reason = "no-paired-recipe" });
                 return null;
+            }
 
             const string domain = "general";
             string[] domains = [domain];
             const int tokens = BenchmarkEvidenceService.DefaultTokenTarget;
-            evidence = await PrepareBenchmarkEvidenceAsync(quant, string.Empty, benchDir, logitsDir, domains,
-                tokens, saveLogits: false, allowIndependentGpuTopology, corpusOverrides: null);
+            using (PipelineTrace.Begin("benchmark.selected-evidence-inputs"))
+                evidence = await PrepareBenchmarkEvidenceAsync(quant, string.Empty, benchDir, logitsDir, domains,
+                    tokens, saveLogits: false, allowIndependentGpuTopology, corpusOverrides: null);
             // Complete file-backed evidence preparation before claiming the GPU.
             string corpus = BenchmarkEvidenceService.ResolveCorpusPath(benchDir, domain);
             string reference = Path.Combine(logitsDir, "kld_logits_general.bin");
             string corpusSha = await BenchmarkEvidenceService.HashGraphInputAsync(corpus, ct);
             string referenceSha = await BenchmarkEvidenceService.HashGraphInputAsync(reference, ct);
-            string coordinatesSha = await GraphReferenceCoordinates.ReadAsync(reference, null, ct);
+            string coordinatesSha;
+            using (PipelineTrace.Begin("benchmark.selected-reference-coordinates"))
+                coordinatesSha = await GraphReferenceCoordinates.ReadAsync(reference, null, ct);
             string runtimeSha = await BenchmarkEvidenceService.HashGraphInputAsync(_bins.Ppl, ct);
             string toolchainSha = await BenchmarkEvidenceService.ToolchainHashAtPathAsync(_bins.Ppl, ct, exactFileIdentity: true);
             if (referenceSha != evidence.Domains[domain].ReferenceLogitsSha256 ||
@@ -1776,17 +1785,20 @@ public class BenchmarkService
                     SelectedGraphQualification.WithoutPlacement(item.Selected) == portableContract);
             if (qualification == null)
             {
+                trace?.SetOutcome(new { reason = "no-paired-live-route" });
                 AnsiConsole.WriteLine("Selected scoring has no qualification for the current evaluation contract. Using ordinary construction.");
                 return null;
             }
             contract = qualification.Selected;
-            qualification.Verify(store, contract);
-            await using var lease = await _resourceScheduler.AcquireAsync([slot], ct);
+            using (PipelineTrace.Begin("benchmark.selected-verify-pair"))
+                qualification.Verify(store, contract);
 
             string attemptDirectory = Path.Combine(attempts, contract.Identify().Sha256);
             bool forceFresh = Config.Current.Discovery.ForceFreshCandidateScores;
-            var cached = forceFresh ? null :
-                await SelectedTensorGraphBenchmark.FindReusableObservationAsync(store, contract, attemptDirectory, ct);
+            TensorGraphObservation? cached;
+            using (PipelineTrace.Begin("benchmark.selected-cache-lookup"))
+                cached = forceFresh ? null :
+                    await SelectedTensorGraphBenchmark.FindReusableObservationAsync(store, contract, attemptDirectory, ct);
             reused = cached != null;
             if (reused)
             {
@@ -1797,8 +1809,20 @@ public class BenchmarkService
                         != contract.RuntimeToolchainSha256)
                     return null;
             }
-            observation = cached ?? await new SelectedTensorGraphBenchmark(new ProcessRunner()).MeasureAsync(
-                load, cmd, contract, attemptDirectory, environment, intentionalRepeat: forceFresh, ct);
+            if (cached != null)
+            {
+                observation = cached;
+            }
+            else
+            {
+                GpuResourceScheduler.GpuResourceLease lease;
+                using (PipelineTrace.Begin("queue.selected-gpu"))
+                    lease = await _resourceScheduler.AcquireAsync([slot], ct);
+                await using (lease)
+                    observation = await new SelectedTensorGraphBenchmark(new ProcessRunner()).MeasureAsync(
+                        load, cmd, contract, attemptDirectory, environment, intentionalRepeat: forceFresh, ct);
+            }
+
             string logPath = Path.Combine(attemptDirectory, observation.ObservationId.ToString("N") + ".log");
             metrics = SelectedTensorGraphBenchmark.ReadOrdinaryPrecisionMetrics(logPath, observation.Trace);
             if (Config.Current.Hardware.RequireLazyComponentPlacement)
@@ -1818,6 +1842,7 @@ public class BenchmarkService
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or
             System.ComponentModel.Win32Exception or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
+            trace?.SetOutcome(new { reason = ex.GetType().Name });
             AnsiConsole.WriteLine($"Selected scoring unavailable ({ex.GetType().Name}). Using ordinary construction.");
             return null;
         }
@@ -1833,6 +1858,7 @@ public class BenchmarkService
                 [reused ? "selected_graph_evidence_reuse" : "selected_graph_benchmark"] = clock.Elapsed.TotalMilliseconds
             },
         };
+        using var publish = PipelineTrace.Begin("benchmark.selected-publish");
         store.RecordEvaluation(receipt.Contract, observation);
         await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(benchDir, ct);
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(benchDir, GraphBenchmarkReceipt.FileName), receipt, ct);
@@ -1848,6 +1874,8 @@ public class BenchmarkService
                 Category = DomainToCategory("general"), Domain = "general",
                 StartedUtc = DateTime.UtcNow - clock.Elapsed, CompletedUtc = DateTime.UtcNow, Succeeded = true,
             }]);
+        trace?.SetOutcome(new { route = reused ? "selected-reuse" : "selected-fresh", recipe = load.RecipeSha256,
+            serializedBytes = layout.SerializedBytes });
         return result;
     }
 
