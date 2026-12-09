@@ -310,7 +310,7 @@ public sealed class ScratchStorageService
                 logPath,
                 async lease =>
                 {
-                    using var cleanupTrace = MagicQuant.Runtime.PipelineTrace.Begin("scratch.cleanup");
+                    using var cleanupTrace = MagicQuant.Runtime.PipelineTrace.Begin("scratch.cleanup", lease.LeaseId.ToString());
                     try
                     {
                         if (lease.OwnsGgufLifecycle && Directory.Exists(lease.LeaseDirectory))
