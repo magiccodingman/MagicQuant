@@ -62,6 +62,21 @@ public sealed class TensorInventorySourceReaderTests
             await File.WriteAllBytesAsync(path, bytes);
             File.CreateSymbolicLink(alias, Path.GetFileName(path));
 
+            var previous = Config.Current;
+            try
+            {
+                var config = MagicQuant.Configuration.MagicQuantYamlConfig.CreateDefault();
+                config.Source.GgufPath = alias;
+                Config.Load(config);
+                string nativePath = new ModelArtifactPathService().GetNativeBaseGgufPath();
+                Assert.Equal(path, nativePath);
+                Assert.Equal(bytes.Length, new FileInfo(nativePath).Length);
+            }
+            finally
+            {
+                Config.Load(previous);
+            }
+
             var source = await TensorInventorySourceReader.ReadAsync(alias, Directory());
             Assert.Equal(path, source.Path);
             Assert.Equal(bytes.Length, source.Length);

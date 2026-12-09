@@ -713,3 +713,15 @@ This work exposed two length checks that read a symbolic link's own length.
 The inventory and the prepared-source entry point now use the physical file
 for extent checks and capacity planning. The configured source alias
 remains in run provenance.
+
+A production CLI restart removed the 287 learned Q4_K_M rows from its
+private cohort. MagicQuant used the exact selected route and relearned all
+287 tensor names, types, and group IDs, matching the ordinary map. The
+live positional trace matched all four paired traces byte for byte. The
+Q4 request used no scratch GGUF and issued no physical Q4 construction.
+The prepared source was supplied through a symlink. The replay exposed a
+separate size-estimation error in the older executable after that stage,
+so it was canceled before accepting subsequent fallback benchmarks. The
+cancellation preserved the Q4 observation and map and left no scratch
+GGUF. The follow-up resolves the explicit source path before hardware
+planning.
