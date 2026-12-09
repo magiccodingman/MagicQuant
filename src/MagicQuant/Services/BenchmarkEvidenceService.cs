@@ -178,6 +178,9 @@ public static class BenchmarkEvidenceService
     {
         if (!OperatingSystem.IsLinux())
             return null;
+        ct.ThrowIfCancellationRequested();
+        if (LinuxEvidenceFileStamp.Read(path) is { } stamp)
+            return stamp;
         var start = new System.Diagnostics.ProcessStartInfo("stat")
         {
             RedirectStandardOutput = true,

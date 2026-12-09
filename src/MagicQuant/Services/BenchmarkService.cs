@@ -1725,15 +1725,29 @@ public class BenchmarkService
 
         using var trace = PipelineTrace.Begin("benchmark.selected");
         string attempts = Path.Combine(inventoryDirectory, "selected-evaluations");
-        using var classClaim = composition == null ? null : await ScratchDeviceWriterLease.AcquireScopedKeyAsync(
-            $"selected-class-control:{Path.GetFullPath(attempts)}:{composition.ClassSha256}", ct);
+        // Until both ordinary controls pass, keep the class serialized so a
+        // fresh score cannot race a suspension. Completed controls are
+        // monotonic for this invocation and no longer need the class gate.
+        System.Net.Sockets.Socket? classControlClaim = null;
+        if (composition != null &&
+            (!_verifiedClassSamples.ContainsKey((composition.ClassSha256, true)) ||
+             !_verifiedClassSamples.ContainsKey((composition.ClassSha256, false))))
+        {
+            using var controlQueue = PipelineTrace.Begin("queue.selected-class-control");
+            classControlClaim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync(
+                $"selected-class-control:{Path.GetFullPath(attempts)}:{composition.ClassSha256}", ct);
+        }
+        using var classClaim = classControlClaim;
         if (composition != null && _suspendedCompositionClasses.ContainsKey(composition.ClassSha256))
         {
             trace?.SetOutcome(new { reason = "class-suspended-by-ordinary-control" });
             return null;
         }
-        using var claim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync(
-            $"selected-scoring:{Path.GetFullPath(attempts)}:{load.RecipeSha256}", ct);
+        System.Net.Sockets.Socket? recipeClaim;
+        using (PipelineTrace.Begin("queue.selected-recipe"))
+            recipeClaim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync(
+                $"selected-scoring:{Path.GetFullPath(attempts)}:{load.RecipeSha256}", ct);
+        using var claim = recipeClaim;
         var clock = Stopwatch.StartNew();
         TensorGraphObservation observation;
         GraphBenchmarkReceipt receipt;
