@@ -73,3 +73,40 @@ trace covered 1,022 evaluated positions with mean KLD
 This witness exercises the internal exact-map composition contract.
 The ordinary-discovery architecture gate and the LFM3-only selected
 class manifest still prevent production admission for revised Qwen4.
+
+## Independent standalone comparison
+
+The ordinary writer used the separately native-encoded block-10 gate
+and the verified backing sources for every other assignment. Independent
+readback verified the type, shape, size, and payload digest of all
+tensors. The resulting 79,736,820,032-byte artifact had SHA-256
+`55472ad8517e788ea717cad311fcec0980011f63ed67c58b1d453927245e50c7`.
+The first scoring preflight stopped because the historical settings
+digest includes the literal model path. The recovery matched the
+historical command by original path, changed only the argument to the
+new verified artifact, independently checked reference, corpus and
+runtime identity, and scored without another write.
+
+Both routes produced byte-identical positional traces across all
+1,022 positions at 18 offloaded layers, with mean KLD
+`0.02043670728152292`. This qualifies the single revised map for
+the tested route and reference. The saved evidence includes the
+construction receipt, both positional records, the failed preflight
+and the recovery log. The disposable standalone file was removed after
+direct byte comparison. The authoritative weights and backing packs
+are retained for reconstruction.
+
+| Observed work | Seconds |
+| --- | ---: |
+| Standalone write, metadata scan, full readback and tensor verification | 987.62 |
+| Standalone recovery scoring invocation, including preflight | 139.49 |
+| Selected driver scoring interval | 84.65 |
+| Standalone native scoring loop | 102.95 |
+| Selected native scoring loop | 53.39 |
+
+This is a matched numerical pair. The order, backing files, residency
+and workstation contention were not controlled for a speed claim. The
+standalone route incurred a full artifact write and readback. The selected
+scoring interval begins after its pack and evidence were available and
+excludes expert encoding and installation. A production throughput
+comparison needs fresh requests and a matched prepared evaluator ceiling.
