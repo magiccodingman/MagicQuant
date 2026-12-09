@@ -650,7 +650,8 @@ public class QuantizationService
                             metadataWorkingDirectory: lease.LeaseDirectory,
                             ct: ct,
                             allowVerifiedTensorGraph: true,
-                            deferQualifiedSelectedBuild: Config.Current.Source.SelectedGraphQualificationPath != null);
+                            deferQualifiedSelectedBuild: Config.Current.Source.SelectedGraphQualificationPath != null,
+                            baselineTruthAlreadyLearned: baselineLearnedTruthExists && !forceBaselineRelearn);
                     }
                 }
                 finally
@@ -671,6 +672,8 @@ public class QuantizationService
                     {
                         foreach (var stage in selected.StageMilliseconds)
                             stageMilliseconds[stage.Key] = stage.Value;
+                        await PersistQuantizationRunAsync(quant, imatrixDefinitionId: null, startedUtc,
+                            completedUtc: DateTime.UtcNow, succeeded: true, outputModelPath: null, error: null, ct);
                         return SampleProcessState.Completed;
                     }
 
@@ -2090,7 +2093,8 @@ public class QuantizationService
         CancellationToken ct = default,
         IReadOnlyDictionary<string, ProtectedTensor>? qualifiedTensors = null,
         bool allowVerifiedTensorGraph = false,
-        bool deferQualifiedSelectedBuild = false)
+        bool deferQualifiedSelectedBuild = false,
+        bool baselineTruthAlreadyLearned = false)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -2213,7 +2217,8 @@ public class QuantizationService
 
         if (deferQualifiedSelectedBuild && _tensorGraphBuilder != null &&
             Config.Current.Source.SelectedGraphQualificationPath is string qualificationPath &&
-            !IsLearnableBaselineRun(quant) && !quant.BaseQuant.IsExternalRepositoryBaseline &&
+            (!IsLearnableBaselineRun(quant) || baselineTruthAlreadyLearned) &&
+            !quant.BaseQuant.IsExternalRepositoryBaseline &&
             temporaryCarrierOverrides == null && qualifiedTensors == null &&
             string.Equals(Path.GetFullPath(inputFile), _tensorGraphSourcePath, StringComparison.Ordinal))
         {
