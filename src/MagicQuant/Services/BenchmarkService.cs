@@ -1352,7 +1352,7 @@ public class BenchmarkService
         IReadOnlyCollection<string>? domainsOverride = null,
         bool allowIndependentGpuTopology = true)
     {
-        if (Config.Current.Discovery.ForceFreshCandidateScores)
+        if (Config.Current.Discovery.ForceFreshCandidateScores && quantConfig.BaseQuant.UniqueId != BaselineQuants.NativeSourceUniqueId)
             return false;
 
         var requestedDomains = ResolveRequestedDomains(quantConfig, domainsOverride);
@@ -1419,7 +1419,8 @@ public class BenchmarkService
         bool forceRebenchmark = false,
         IReadOnlyDictionary<string, string>? corpusOverrides = null)
     {
-        forceRebenchmark |= !saveLogits && Config.Current.Discovery.ForceFreshCandidateScores;
+        forceRebenchmark |= !saveLogits && quantConfig.BaseQuant.UniqueId != BaselineQuants.NativeSourceUniqueId &&
+            Config.Current.Discovery.ForceFreshCandidateScores;
         Directory.CreateDirectory(benchDir);
 
         var requestedDomains = ResolveRequestedDomains(quantConfig, domainsOverride);
@@ -2519,6 +2520,7 @@ public class BenchmarkService
         string logFile = Path.Combine(benchDir, $"perplexity_{domain}.log");
 
         string? logitsPath = null;
+        string? publishedLogitsPath = null;
         bool expectKld = false;
 
         if (!string.IsNullOrEmpty(klLogitsDir))
@@ -2527,7 +2529,8 @@ public class BenchmarkService
 
             if (saveLogits)
             {
-                logitsPath = logitsFile;
+                publishedLogitsPath = logitsFile;
+                logitsPath = Path.Combine(klLogitsDir, $".kld_logits_{domain}.{Guid.NewGuid():N}.partial");
                 expectKld = false;
             }
             else if (File.Exists(logitsFile))
@@ -2546,34 +2549,51 @@ public class BenchmarkService
             maximumChunks: fixedRehearsal?.TokenTarget / contextLength,
             contextLength: contextLength, fixedRoute: fixedRehearsal != null, reportPlacement: requireLazyComponent || confirmOffload);
 
-        await RunFixedCommandWithRetryAsync(
-            label: $"perplexity-{domain}",
-            cmd: cmd,
-            logFile: logFile,
-            slot: slot,
-            attempts: fixedRehearsal == null ? 2 : 1,
-            requirePplMarker: true);
-
-        if (confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
-            throw new InvalidDataException("The loader did not confirm the requested capped GPU offload route.");
-
-        if (requireLazyComponent)
+        try
         {
-            var placement = BenchmarkLogParser.ParseLoaderPlacement(File.ReadLines(logFile), Config.ExactSourceComponentTensorNames);
-            if (placement.Components.Count == 0 || placement.Components.Values.Any(value => value != "lazy-read-reported"))
-                throw new InvalidDataException("The loader did not confirm lazy reads for all configured component tensors.");
+            await RunFixedCommandWithRetryAsync(
+                label: $"perplexity-{domain}",
+                cmd: cmd,
+                logFile: logFile,
+                slot: slot,
+                attempts: fixedRehearsal == null ? 2 : 1,
+                requirePplMarker: true);
+
+            if (confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
+                throw new InvalidDataException("The loader did not confirm the requested capped GPU offload route.");
+
+            if (requireLazyComponent)
+            {
+                var placement = BenchmarkLogParser.ParseLoaderPlacement(File.ReadLines(logFile), Config.ExactSourceComponentTensorNames);
+                if (placement.Components.Count == 0 || placement.Components.Values.Any(value => value != "lazy-read-reported"))
+                    throw new InvalidDataException("The loader did not confirm lazy reads for all configured component tensors.");
+            }
+
+            bool allowMissingKld = !expectKld;
+            var parsed = BenchmarkLogParser.ParsePerplexity(logFile, allowMissingKld);
+
+            if (expectKld && !HasMeaningfulKld(parsed.Kld))
+            {
+                throw new InvalidOperationException(
+                    $"Expected a real KLD for domain '{domain}', but parsed '{parsed.Kld?.ToString(CultureInfo.InvariantCulture) ?? "null"}' from {logFile}");
+            }
+
+            if (publishedLogitsPath != null)
+            {
+                var staged = new FileInfo(logitsPath!);
+                if (!staged.Exists || staged.Length == 0)
+                    throw new InvalidDataException("Native reference generation produced no logits.");
+                // Rename the staged file over the local entry. In a rehearsal this
+                // entry can be a link to a retained reference owned by another run.
+                File.Move(staged.FullName, publishedLogitsPath, overwrite: true);
+            }
+            return parsed;
         }
-
-        bool allowMissingKld = !expectKld;
-        var parsed = BenchmarkLogParser.ParsePerplexity(logFile, allowMissingKld);
-
-        if (expectKld && !HasMeaningfulKld(parsed.Kld))
+        finally
         {
-            throw new InvalidOperationException(
-                $"Expected a real KLD for domain '{domain}', but parsed '{parsed.Kld?.ToString(CultureInfo.InvariantCulture) ?? "null"}' from {logFile}");
+            if (publishedLogitsPath != null)
+                File.Delete(logitsPath!);
         }
-
-        return parsed;
     }
 
     private async Task<PplMetrics> RunPplBenchmarkWithNglFallbackAsync(

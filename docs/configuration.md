@@ -318,6 +318,21 @@ map from a selected run when an exact native-construction receipt matches
 and selected scoring succeeds. Forced relearning uses the ordinary
 artifact path. A receipt without independently proven standalone
 construction is insufficient for learning.
+On Linux, `source.calibrated_dense_graph: true` allows an exactly attested
+LFM3 recipe to regenerate missing dense variants from the in-place BF16
+source and the active imatrix. The supported operator and format classes
+are checked against the native policy plan. Each encoded or reused
+payload must match the attested ordinary payload before it can become a
+graph backing. Fresh selected evaluation still requires a matching paired
+receipt. The default remains disabled.
+
+Set `discovery.force_fresh_candidate_scores: true` in an isolated
+qualification run to bypass compatible candidate score reuse while
+retaining calibration, reference evidence and tensor packs. Use a clean
+campaign database when comparing the effect of a warm tensor inventory.
+The setting bypasses persisted score reuse at execution. It does not
+clear prior discovery state or change within-run request deduplication.
+
 When the construction proof matches but selected evaluation is unavailable,
 MagicQuant can reconstruct the exact qualified standalone and score it with
 the ordinary loader. The complete serialized hash must match before the
