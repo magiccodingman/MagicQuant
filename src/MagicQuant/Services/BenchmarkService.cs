@@ -1755,14 +1755,24 @@ public class BenchmarkService
             const int tokens = BenchmarkEvidenceService.DefaultTokenTarget;
             evidence = await PrepareBenchmarkEvidenceAsync(quant, string.Empty, benchDir, logitsDir, domains,
                 tokens, saveLogits: false, allowIndependentGpuTopology, corpusOverrides: null);
+            // Complete file-backed evidence preparation before claiming the GPU.
+            string corpus = BenchmarkEvidenceService.ResolveCorpusPath(benchDir, domain);
+            string reference = Path.Combine(logitsDir, "kld_logits_general.bin");
+            string corpusSha = await BenchmarkEvidenceService.HashGraphInputAsync(corpus, ct);
+            string referenceSha = await BenchmarkEvidenceService.HashGraphInputAsync(reference, ct);
+            string coordinatesSha = await GraphReferenceCoordinates.ReadAsync(reference, null, ct);
+            string runtimeSha = await BenchmarkEvidenceService.HashGraphInputAsync(_bins.Ppl, ct);
+            string toolchainSha = await BenchmarkEvidenceService.ToolchainHashAtPathAsync(_bins.Ppl, ct, exactFileIdentity: true);
+            if (referenceSha != evidence.Domains[domain].ReferenceLogitsSha256 ||
+                corpusSha != evidence.Domains[domain].CorpusSha256 || toolchainSha != evidence.EvaluatorHash)
+                return null;
+
             await using var lease = await AcquireBenchmarkSlotAsync(
                 checked((ulong)layout.SerializedBytes), allowIndependentGpuTopology, ct);
             var slot = lease.Slot;
             if (slot.DeviceIndices is not [int device] || device != Config.Current.Hardware.BenchmarkGpuIndex)
                 return null;
             int ngl = ResolveDynamicNglForModel(checked((ulong)layout.SerializedBytes), slot);
-            string corpus = BenchmarkEvidenceService.ResolveCorpusPath(benchDir, domain);
-            string reference = Path.Combine(logitsDir, "kld_logits_general.bin");
             var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, load.Primary, corpus, gpu: true, ngl,
                 BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), reference, compareLogits: true,
                 lazyMode: Config.Current.Hardware.BenchmarkLazyMode, reportPlacement: true);
@@ -1771,17 +1781,9 @@ public class BenchmarkService
                 ["ROCR_VISIBLE_DEVICES"] = Config.Current.Hardware.BenchmarkRocmDeviceUuid!,
             };
             var contract = new TensorGraphEvaluationContract(load.RecipeSha256, TensorGraphEvaluationRoute.FreshSelected,
-                await BenchmarkEvidenceService.HashGraphInputAsync(reference, ct),
-                await BenchmarkEvidenceService.HashGraphInputAsync(corpus, ct),
-                await GraphReferenceCoordinates.ReadAsync(reference, null, ct),
-                await BenchmarkEvidenceService.HashGraphInputAsync(_bins.Ppl, ct),
+                referenceSha, corpusSha, coordinatesSha, runtimeSha,
                 SelectedTensorGraphBenchmark.IdentifySettings(cmd, environment),
-                string.Empty, ngl,
-                await BenchmarkEvidenceService.ToolchainHashAtPathAsync(_bins.Ppl, ct, exactFileIdentity: true));
-            if (contract.ReferenceSha256 != evidence.Domains[domain].ReferenceLogitsSha256 ||
-                contract.CorpusSha256 != evidence.Domains[domain].CorpusSha256 ||
-                contract.RuntimeToolchainSha256 != evidence.EvaluatorHash)
-                return null;
+                string.Empty, ngl, toolchainSha);
             var portableContract = contract with
             {
                 SettingsSha256 = SelectedTensorGraphBenchmark.IdentifyPortableSettings(cmd, environment)
@@ -1802,7 +1804,14 @@ public class BenchmarkService
             var cached = await SelectedTensorGraphBenchmark.FindReusableObservationAsync(store, contract, attemptDirectory, ct);
             reused = cached != null;
             if (reused)
+            {
                 await load.VerifyBackingAsync(ct);
+                if (await BenchmarkEvidenceService.HashGraphInputAsync(corpus, ct) != contract.CorpusSha256 ||
+                    await BenchmarkEvidenceService.HashGraphInputAsync(reference, ct) != contract.ReferenceSha256 ||
+                    await BenchmarkEvidenceService.ToolchainHashAtPathAsync(_bins.Ppl, ct, exactFileIdentity: true)
+                        != contract.RuntimeToolchainSha256)
+                    return null;
+            }
             observation = cached ?? await new SelectedTensorGraphBenchmark(new ProcessRunner()).MeasureAsync(
                 load, cmd, contract, attemptDirectory, environment, intentionalRepeat: false, ct);
             string logPath = Path.Combine(attemptDirectory, observation.ObservationId.ToString("N") + ".log");
