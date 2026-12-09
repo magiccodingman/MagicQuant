@@ -97,6 +97,7 @@ def summarize(path):
             "max_seconds": max(durations),
         }
     selection_workers = defaultdict(list)
+    scorer_by_route = defaultdict(list)
     for child in spans.values():
         if child["name"] != "native.process":
             continue
@@ -105,7 +106,11 @@ def summarize(path):
             parent = spans.get(parent["parent"])
         if parent is not None:
             executable = (child["outcome"] or {}).get("executable")
-            selection_workers[executable].append((child["start"], child["end"]))
+            interval = child["start"], child["end"]
+            selection_workers[executable].append(interval)
+            if executable == "llama-perplexity":
+                route = (parent["outcome"] or {}).get("route", "unrecorded")
+                scorer_by_route[route].append(interval)
     quant_intervals = selection_workers["llama-quantize"]
     score_intervals = selection_workers["llama-perplexity"]
     quant_wall = union_length(quant_intervals)
@@ -118,11 +123,14 @@ def summarize(path):
         "candidate_routes": dict(route_counts),
         "candidate_native_overlap": {
             "ordinary_quantizer_wall_seconds": quant_wall / frequency,
-            "ordinary_scorer_wall_seconds": score_wall / frequency,
+            "candidate_scorer_wall_seconds": score_wall / frequency,
+            "scorer_wall_seconds_by_candidate_outcome": {
+                route: union_length(intervals) / frequency for route, intervals in scorer_by_route.items()
+            },
             "intersection_wall_seconds": shared_wall / frequency,
-            "seconds_to_first_ordinary_score_start":
+            "seconds_to_first_candidate_score_start":
                 (min(start for start, _ in score_intervals) - root["start"]) / frequency if score_intervals else None,
-            "scope": "Native quantizer and perplexity process intervals under candidate evaluation.",
+            "scope": "Native quantizer and perplexity process intervals under candidate evaluation. Candidate outcome attributes the attempt and may include fallback processes.",
         },
         "candidate_batches": candidate_batches,
         "stage_outcome_counts": dict(outcome_counts),

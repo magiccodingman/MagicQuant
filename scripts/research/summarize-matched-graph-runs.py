@@ -24,6 +24,8 @@ def evidence(trace):
     encodings = defaultdict(Counter)
     per_tensor_work_ns = Counter()
     fallbacks = Counter()
+    fallback_candidates = Counter()
+    artifacts = Counter()
     for row in rows:
         outcome = row["outcome"] or {}
         parent = parents.get(row["parent"])
@@ -32,6 +34,9 @@ def evidence(trace):
         phase = "outside batch" if parent is None else ((parent["outcome"] or {}).get("phase") or "unnamed batch")
         if row["stage"] == "candidate.evaluate":
             phase_coverage[phase][outcome.get("route", "unrecorded")] += 1
+            if outcome.get("route") == "ordinary":
+                fallback_candidates[outcome.get("reason") or "unrecorded"] += 1
+                artifacts[outcome.get("artifact") or "unrecorded"] += 1
         elif row["stage"] == "graph.resolve-construction" and "reason" in outcome:
             fallbacks[outcome["reason"]] += 1
         elif row["stage"] == "encoding.calibrated-batch" and outcome:
@@ -49,6 +54,8 @@ def evidence(trace):
         "candidate_routes_by_phase": dict(phase_coverage),
         "calibrated_encodings_by_phase": dict(encodings),
         "construction_declines": dict(fallbacks),
+        "ordinary_candidate_reasons": dict(fallback_candidates),
+        "ordinary_candidate_artifacts": dict(artifacts),
         "native_pack_work_seconds": {k.removesuffix("Ns"): v / 1e9 for k, v in per_tensor_work_ns.items()},
         "native_candidate_overlap": trace["candidate_native_overlap"],
         "trace_root_seconds": trace["observed_wall_seconds"],

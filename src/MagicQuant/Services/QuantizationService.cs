@@ -601,6 +601,7 @@ public class QuantizationService
             try
             {
                 QuantizationExecutionReport? quantizationReport = null;
+                string? graphFallbackReason = null;
                 PreparedExternalBaselineBuild? preparedExternalBaseline = null;
                 HybridQuant quantToExecute = quant;
                 string constructionInput = inputPath;
@@ -717,6 +718,9 @@ public class QuantizationService
 
                 if (planGraphBeforeConstruction)
                 {
+                    graphFallbackReason = quantizationReport?.SelectedGraph == null
+                        ? "no-attested-construction"
+                        : "selected-evaluation-declined";
                     await preparationLease.DisposeAsync();
                     lease = await _scratchStorage.AcquireAsync(leaseKind, modelName, ct: ct,
                         reservationBytes: reservationBytes);
@@ -806,8 +810,16 @@ public class QuantizationService
                     error: null,
                     ct: ct);
 
-                trace?.SetOutcome(new { route = "ordinary", bytes = benchmarkResult.ModelSizeBytes,
-                    graphFallback = planGraphBeforeConstruction, stages = stageMilliseconds });
+                if (trace != null)
+                {
+                    if (!planGraphBeforeConstruction)
+                        graphFallbackReason = pureExternalBaseline ? "ordinary-provider-normalization" :
+                            forceBaselineRelearn ? "forced-baseline-relearn" : "graph-route-disabled-or-ineligible";
+                    trace.SetOutcome(new { route = "ordinary", bytes = benchmarkResult.ModelSizeBytes,
+                        graphFallback = planGraphBeforeConstruction, reason = graphFallbackReason,
+                        artifact = quantizationReport?.StandaloneIdentity != null ? "graph-standalone" : "native-standalone",
+                        stages = stageMilliseconds });
+                }
                 return SampleProcessState.Completed;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
