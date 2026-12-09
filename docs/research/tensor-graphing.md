@@ -495,3 +495,12 @@ missing tensor and verifies that digest before publishing the new copy.
 An unknown contract or a conflicting regeneration takes the ordinary
 path. This does not enable fresh partial encoding for unqualified
 architectures, tensor geometries or imatrix policies.
+
+The CPU-only LFM3 regeneration test used a private inventory snapshot and
+the current pinned quantizer. It encoded one tensor, removed the test
+copy, and recovered it through the production graph resolver. The
+recovered payload and effective recipe both matched the independent
+historical identities. The historical quantizer contract itself could
+not be replayed with the installed binaries and was kept distinct.
+The test reclaimed 49,883,392 bytes from its two temporary packs.
+Evidence is in `native-pack-regeneration.NcxQ1U`.
