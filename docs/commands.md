@@ -37,6 +37,20 @@ The pipeline converts/loads the native source, reviews tensor groups, resolves i
 
 `--use-imatrix` enables the configured acquisition/build flow. Provide an appropriate `imatrix` source in YAML. `--recheck-hardware-probe` refreshes execution-plan probing after hardware changes. `--skip-tensor-group-confirm` suppresses the tensor-group prompt for an already reviewed unattended campaign; it does not bypass all other confirmations.
 
+## Opt-in pipeline performance tracing
+
+Set `MAGICQUANT_TRACE_PATH` to a new file on the intended diagnostics volume. The trace is newline-delimited JSON with a monotonic clock, nested stages, candidate correlations, routing outcomes, and a terminal status. Use a separate trace file for each invocation. Leave the variable unset for normal operation.
+
+```sh
+MAGICQUANT_TRACE_PATH=/data/diagnostics/discovery.jsonl magicquant pipeline --config config.local.yaml --strict-config
+python3 scripts/research/summarize-pipeline-trace.py /data/diagnostics/discovery.jsonl \
+  --chrome-trace /data/diagnostics/discovery-timeline.json
+```
+
+The analyzer reports inclusive and exclusive work and elapsed interval unions. Concurrent work can exceed elapsed wall time. Stage unions can also overlap one another. Parent-child span relationships describe instrumentation scope, and coverage differs from a dependency-critical-path calculation. Compare the root span to external process elapsed time to account for startup and shutdown outside the trace.
+
+On Linux, the optional `sample-pipeline-resources.py` script samples a process tree rooted at an owned PID and the selected GPU PCI sysfs directory. Pass its output to the analyzer with `--resources` on the sampling host, or pass the source host's `--clock-ticks` and `--page-size` when analyzing elsewhere. Process samples omit unsampled lifetimes, summed RSS can count shared pages more than once, and GPU counters are device-wide. Encoded and reserved bytes in span outcomes have different meanings from sampled storage I/O. The trace omits raw corpus and logit contents. Review candidate identifiers and route metadata before sharing.
+
 ## Clone known tensor configurations
 
 For the complete publisher-to-user walkthrough, including manifest filenames and pointing at another Hugging Face release, see [manifests and cloning](manifests-and-cloning.md).
