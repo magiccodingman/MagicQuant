@@ -28,15 +28,17 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         IReadOnlyList<string> options, int threads, CancellationToken ct) =>
         QualifiedGraphConstruction.IdentifyAsync(source.Sha256, policy, options, threads, ct);
 
-    public async Task<TensorRecipe?> TryResolveQualifiedAsync(SelectedGraphQualification qualification,
+    public async Task<TensorRecipe?> TryResolveQualifiedAsync(IReadOnlyList<SelectedGraphQualification> qualifications,
         string executable, string policy, IReadOnlyList<string> options, IReadOnlyDictionary<string, string> sourceTypes,
         IReadOnlySet<string> protectedNames, System.Text.Json.JsonElement protectedOptions,
         int threads, string workingDirectory, CancellationToken ct)
     {
-        if (qualification.Construction is not { HasStandaloneProof: true } proof)
+        if (!qualifications.Any(item => item.Construction is { HasStandaloneProof: true }))
             return null;
         var construction = await IdentifyConstructionAsync(policy, options, threads, ct);
-        if (!proof.MatchesInvocation(construction))
+        var qualification = qualifications.SingleOrDefault(item =>
+            item.Construction is { HasStandaloneProof: true } candidate && candidate.MatchesInvocation(construction));
+        if (qualification?.Construction is not { } proof)
             return null;
 
         var recipe = store.ReadRecipe(qualification.Selected.RecipeSha256);

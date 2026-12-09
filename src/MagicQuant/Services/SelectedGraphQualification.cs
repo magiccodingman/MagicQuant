@@ -6,12 +6,25 @@ namespace MagicQuant.Services;
 internal sealed record SelectedGraphQualification(int SchemaVersion, TensorGraphEvaluationContract Selected,
     TensorGraphEvaluationContract Ordinary, QualifiedGraphConstruction? Construction = null)
 {
-    public static async Task<SelectedGraphQualification> ReadAsync(string path, CancellationToken ct)
+    public static async Task<IReadOnlyList<SelectedGraphQualification>> ReadSetAsync(string path, CancellationToken ct)
     {
         await using var file = File.OpenRead(path);
-        var result = await JsonSerializer.DeserializeAsync<SelectedGraphQualification>(file, cancellationToken: ct);
-        return result is { SchemaVersion: 1, Selected: not null, Ordinary: not null }
-            ? result : throw new InvalidDataException("Unknown selected graph qualification format.");
+        using var json = await JsonDocument.ParseAsync(file, cancellationToken: ct);
+        var root = json.RootElement;
+        SelectedGraphQualification?[]? entries = root.ValueKind == JsonValueKind.Array
+            ? root.Deserialize<SelectedGraphQualification?[]>()
+            : [root.Deserialize<SelectedGraphQualification>()];
+        if (entries is not { Length: > 0 } ||
+            entries.Any(entry => entry is not { SchemaVersion: 1, Selected: not null, Ordinary: not null }))
+            throw new InvalidDataException("Unknown selected graph qualification format.");
+
+        var receipts = entries.Select(entry => entry!).ToArray();
+        if (receipts.Select(receipt => receipt.Selected.RecipeSha256).Distinct(StringComparer.Ordinal).Count() != receipts.Length ||
+            receipts.Where(receipt => receipt.Construction is { HasStandaloneProof: true })
+                .GroupBy(receipt => (receipt.Construction!.NativeSourceSha256, receipt.Construction.NativeInvocationSha256))
+                .Any(group => group.Count() > 1))
+            throw new InvalidDataException("Selected graph qualifications must identify unambiguous recipes and native invocations.");
+        return receipts;
     }
 
     public void Verify(TensorInventoryStore store, TensorGraphEvaluationContract actual)

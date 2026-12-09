@@ -2182,8 +2182,8 @@ public class QuantizationService
         {
             try
             {
-                var qualification = await SelectedGraphQualification.ReadAsync(qualificationPath, ct);
-                var recipe = await _tensorGraphBuilder.TryResolveQualifiedAsync(qualification, bin, policy,
+                var qualifications = await SelectedGraphQualification.ReadSetAsync(qualificationPath, ct);
+                var recipe = await _tensorGraphBuilder.TryResolveQualifiedAsync(qualifications, bin, policy,
                     args.GetRange(0, nativeOptionCount), inputTensorMetadata.TensorTypes,
                     inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal),
                     inputTensorMetadata.ProtectedOptions, _quantThreadsPerProcess, metadataDir, ct);

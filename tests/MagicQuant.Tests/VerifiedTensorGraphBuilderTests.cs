@@ -6,6 +6,43 @@ namespace MagicQuant.Tests;
 public sealed class VerifiedTensorGraphBuilderTests
 {
     [Fact]
+    public async Task Qualification_file_accepts_multiple_distinct_receipts_and_rejects_ambiguity()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            string sha = new('a', 64);
+            var selected = new TensorGraphEvaluationContract(sha, TensorGraphEvaluationRoute.FreshSelected,
+                sha, sha, sha, sha, sha, "GPU:fixture", 18);
+            var first = new SelectedGraphQualification(1, selected,
+                selected with { Route = TensorGraphEvaluationRoute.FreshOrdinary },
+                new QualifiedGraphConstruction(sha, sha, sha, sha));
+            await File.WriteAllTextAsync(path, System.Text.Json.JsonSerializer.Serialize(first));
+            Assert.Equal(first, Assert.Single(await SelectedGraphQualification.ReadSetAsync(path, default)));
+
+            string secondSha = new('b', 64);
+            var second = first with
+            {
+                Selected = first.Selected with { RecipeSha256 = secondSha },
+                Ordinary = first.Ordinary with { RecipeSha256 = secondSha },
+                Construction = first.Construction! with { NativeInvocationSha256 = secondSha }
+            };
+            await File.WriteAllTextAsync(path, System.Text.Json.JsonSerializer.Serialize(new[] { first, second }));
+            Assert.Equal(new[] { first, second }, await SelectedGraphQualification.ReadSetAsync(path, default));
+
+            await File.WriteAllTextAsync(path, System.Text.Json.JsonSerializer.Serialize(new[]
+                { first, second with { Construction = first.Construction } }));
+            await Assert.ThrowsAsync<InvalidDataException>(() => SelectedGraphQualification.ReadSetAsync(path, default));
+            await File.WriteAllTextAsync(path, System.Text.Json.JsonSerializer.Serialize(new[] { first, first }));
+            await Assert.ThrowsAsync<InvalidDataException>(() => SelectedGraphQualification.ReadSetAsync(path, default));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void Qualified_singleton_normalization_requires_unchanged_f32_payload()
     {
         var tensor = new IndexedTensor("router", "F32", "2048,1", 64, 8192, "original");

@@ -309,7 +309,9 @@ trusted payload digest.
 
 `source.prefer_verified_tensor_graph: true` permits qualified graph
 reconstruction for eligible recipes. Set `source.selected_graph_qualification_path`
-to a paired ordinary/selected receipt to allow fresh selected scoring. The
+to a JSON file containing a paired ordinary/selected receipt or an array of
+such receipts. Recipes and proven native invocations must be unique within a
+file. The
 candidate recipe, reference, corpus, coordinates, runtime libraries, settings
 and physical route must match. A qualification miss or failed selected load
 uses ordinary construction and evaluation. Source-protected or calibrated

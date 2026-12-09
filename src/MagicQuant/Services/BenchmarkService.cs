@@ -1742,8 +1742,9 @@ public class BenchmarkService
         PplMetrics metrics;
         try
         {
-            var qualification = await SelectedGraphQualification.ReadAsync(qualificationPath, ct);
-            if (qualification.Selected.RecipeSha256 != load.RecipeSha256)
+            var qualifications = await SelectedGraphQualification.ReadSetAsync(qualificationPath, ct);
+            var qualification = qualifications.SingleOrDefault(item => item.Selected.RecipeSha256 == load.RecipeSha256);
+            if (qualification == null)
                 return null;
 
             const string domain = "general";
