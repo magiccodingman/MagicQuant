@@ -604,3 +604,24 @@ A cold LFM3 hardware-plan probe reused the exact retained 1.72 GB Q8_0
 standalone and the 3.23 GB native anchor. Both reached 25/25 layers on
 physical GPU 1 with one benchmark slot. The isolated scratch contained
 no newly constructed GGUF. The probe made no discovery requests.
+
+### Repeated lifecycle with reversed order
+
+The ordinary CLI replay at `82489f5d2a4e7c1b7905e679dbeec81e5f6cec20`
+ran the graph-enabled arm first and the conventional arm second on physical
+GPU 1. They completed in 445.54 and 491.48 seconds respectively. The three
+reference receipts matched exactly. All 18 common General results matched in
+KLD, perplexity and serialized bytes, and both arms kept the same three
+survivors with identical scores and sizes. The graph-enabled arm logged
+22 physical quantization requests and the conventional arm logged 21.
+A one-second process sampler started during graph setup observed both an
+owned encoder and an owned evaluator in 2 of 366 graph-enabled samples.
+None of the 472 conventional samples showed that overlap. This counts
+concurrent processes and does not measure GPU kernel occupancy.
+
+The 45.94-second wall-time difference favors graph-enabled execution in
+this pair. Reversing the order weakens the explanation that graph-enabled
+execution benefited solely from always running second. Both pairs used
+shared workstation resources and differed in multiple settings, including
+pinned provider lookup and scratch overlap. Neither isolates the cost of
+selected-range scoring or predicts production Qwen4 throughput.
