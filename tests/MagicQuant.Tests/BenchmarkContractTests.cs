@@ -129,6 +129,7 @@ public sealed class BenchmarkContractTests
     }
 
     [Theory]
+    [InlineData("Mean PPL(Q) : 12.024747 ± 1.122201\n1.58.645.111 I kl_divergence: 74.57 seconds per pass - ETA\nMean    KLD: 0.020754 ± 0.001336", 12.024747, 0.020754)]
     [InlineData("PPL = 12.5 +/- 0.2\nMean KLD: 1.2e-3", 12.5, 0.0012)]
     [InlineData("\u001b[32mMean PPL(Q) : 8.1 ± 0.1\u001b[0m\nKL-divergence = 0.02", 8.1, 0.02)]
     public void Parses_plain_and_ansi_scientific_notation_logs(string content, double ppl, double kld)

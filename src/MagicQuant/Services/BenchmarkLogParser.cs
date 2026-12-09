@@ -132,10 +132,19 @@ public static class BenchmarkLogParser
 
         metrics.ReferencePpl = ReadMatchedReferencePerplexity(cleanText);
 
-        var kldMatch = Regex.Match(
-            cleanText,
-            @"(?:Mean\s+KLD|Mean\s+KL|KL[-_\s]*divergence|KLD|kl[-_\s]*div)\s*[:=]\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)",
-            RegexOptions.IgnoreCase);
+        // Verbose timing lines use the "kl_divergence:" logger prefix, so
+        // a number after that prefix is not necessarily a divergence statistic.
+        const string number = @"([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)";
+        const string lineStart = @"^[ 	]*(?:\d+(?:\.\d+){3}[ 	]+[A-Z][ 	]+)?";
+        const string statisticEnd = @"(?=[ 	]*(?:±|\+/-|?$))";
+        const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant;
+        var kldMatch = Regex.Match(cleanText,
+            lineStart + @"Mean[ 	]+(?:KLD|KL(?:[-_ 	]*divergence)?)[ 	]*[:=][ 	]*" + number + statisticEnd,
+            options);
+        if (!kldMatch.Success)
+            kldMatch = Regex.Match(cleanText,
+                lineStart + @"(?:KLD|KL[-_ 	]*divergence|KL[-_ 	]*div)[ 	]*[:=][ 	]*" + number + statisticEnd,
+                options);
 
         if (kldMatch.Success)
         {
