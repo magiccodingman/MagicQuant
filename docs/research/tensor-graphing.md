@@ -798,3 +798,30 @@ inventory and no generated packs. Arm C inherited B's packs and forced
 fresh scores. Arm D inherited B's compatible score evidence as well as
 the packs. This is an ordered comparison on one workstation, with no
 attempt to evict the shared OS page cache between arms.
+
+The frozen conventional, cold graph and warm graph runs took 337.17,
+425.39 and 389.24 seconds respectively. All three agreed on 18 unique
+General comparisons, the eight-entry unspaced measured frontier and the
+three curated survivors. Cold and warm graphing each measured three
+candidates through the selected route. The cold run created 308 variants
+in 2,926,287,872 bytes of packs. The warm run recorded 462 hits, including
+variants used by multiple candidates, with zero new pack writes. The warm
+run reduced preparation work and still took longer than the conventional
+control end to end.
+
+The first saved-score snapshot omitted the sealed selected-evaluation logs.
+The ordinary evidence was still usable, but the contextual hybrid's selected
+evidence failed verification. The discovery frontier then contained seven
+entries and the release selection contained two. For an evidence-preserving
+snapshot, copy the selected evaluation logs as well as the SQLite inventory
+and the benchmark receipts. The incomplete snapshot remains a negative
+control for that requirement.
+
+The revised Qwen4 physical control used the installed `c93e56b` source
+identity, one retained ordinary GGUF and its corresponding selected graph.
+Both processes matched the prior position trace exactly at 1,022 positions,
+with mean positional KLD 0.020754113176978062 and 18 of 42 layers offloaded
+on GPU 1. Both logged lazy BF16 Engram placement. The indexed Engram and
+checked PLE convolution payloads matched the authoritative source. This
+qualifies the tested fresh route under those settings. Readiness to resume
+MQ-014 and persistent selected Qwen4 rankings remain outside this result.
