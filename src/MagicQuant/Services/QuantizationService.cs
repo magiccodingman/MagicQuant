@@ -1725,7 +1725,7 @@ public class QuantizationService
             if (maximumArtifactBytes > new DriveInfo(lease.ScratchRoot).AvailableFreeSpace)
                 throw new IOException("Insufficient scratch space for the source-preserved candidate.");
             var footprint = await MonitorQualifiedOutputAsync(lease.GgufPath, maximumArtifactBytes,
-                token => BuildExportArtifactWithFootprintAsync(quant, lease.GgufPath, true, token, lease.PrimaryLogPath), ct)
+                token => BuildExportArtifactWithFootprintAsync(quant, lease.GgufPath, true, token, lease.PrimaryLogPath, lease), ct)
                 ?? throw new InvalidDataException("The candidate has no verified source component footprint.");
             await lease.PublishForEvaluationAsync(ct);
             return (lease, footprint);
@@ -1738,7 +1738,7 @@ public class QuantizationService
     }
 
     internal async Task<ModelResourceFootprint?> BuildExportArtifactWithFootprintAsync(
-        HybridQuant quant, string outputPath, bool forceRebuild, CancellationToken ct, string? logPath = null)
+        HybridQuant quant, string outputPath, bool forceRebuild, CancellationToken ct, string? logPath = null, ScratchArtifactLease? scratchLease = null)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -1750,13 +1750,21 @@ public class QuantizationService
             throw new InvalidOperationException("Export output path is required.");
         EnsureSeparateExportPath(outputPath);
 
-        Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+        outputPath = Path.GetFullPath(outputPath);
+        if (scratchLease != null && outputPath != scratchLease.GgufPath)
+            throw new InvalidOperationException("The supplied scratch lease does not own the export output.");
+        string directory = Path.GetDirectoryName(outputPath)!;
+        Directory.CreateDirectory(directory);
+        using var claim = scratchLease == null
+            ? await ScratchDeviceWriterLease.AcquireAsync(directory, ct)
+            : null;
 
         if (!forceRebuild && !Config.HasSourcePreservation && Config.Current.Source.GgufPath == null && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
             return null;
 
-        if (File.Exists(outputPath) && (forceRebuild || Config.Current.Source.GgufPath != null || Config.HasSourcePreservation))
-            await HardDeleteHelper.DeleteFileIfExistsAsync(outputPath);
+        string staging = scratchLease == null
+            ? Path.Combine(directory, $".{Guid.NewGuid():N}.partial.gguf")
+            : outputPath;
 
         var (quantToExecute, temporaryCarrierOverrides) = ResolveExportCarrier(quant);
 
@@ -1767,24 +1775,23 @@ public class QuantizationService
 
             var report = await RunLlamaQuantizeAsync(
                 inputFile: nativeBasePath,
-                outputFile: outputPath,
+                outputFile: staging,
                 quant: quantToExecute,
                 temporaryCarrierOverrides: temporaryCarrierOverrides,
-                logPath: logPath,
+                logPath: logPath ?? outputPath + ".quantize.log",
                 ct: ct);
 
-            await File.WriteAllTextAsync(outputPath + ".success.json", "{\"status\":\"success\"}", ct);
+            ct.ThrowIfCancellationRequested();
+            if (staging != outputPath)
+                File.Move(staging, outputPath, overwrite: true);
+            await BenchmarkEvidenceService.AtomicWriteAsync(outputPath + ".success.json", new { status = "success" }, ct);
             return report.SourcePreservationFootprint;
-        }
-        catch
-        {
-            await HardDeleteHelper.DeleteFileIfExistsAsync(outputPath);
-            await HardDeleteHelper.DeleteFileIfExistsAsync(outputPath + ".success.json");
-            throw;
         }
         finally
         {
             _cpuQuantLock.Release();
+            if (staging != outputPath)
+                File.Delete(staging);
         }
     }
 
@@ -2079,7 +2086,7 @@ public class QuantizationService
                     args.GetRange(0, nativeOptionCount), inputTensorMetadata.TensorTypes, ct);
                 var graphResult = await _tensorGraphBuilder.TryBuildAsync(inputTensorMetadata.Architecture, types,
                     inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal),
-                    _quantThreadsPerProcess, outputFile, metadataDir, ct);
+                    _quantThreadsPerProcess, outputFile, metadataDir, ct, scratchWriterHeld: true);
                 if (graphResult is { } graph)
                 {
                     var footprint = await VerifyProtectedOutputAsync(inputTensorMetadata, outputFile, metadataDir,

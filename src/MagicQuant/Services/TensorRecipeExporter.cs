@@ -8,9 +8,13 @@ internal sealed record TensorRecipeLayout(long SerializedBytes, long TensorPaylo
 
 internal sealed class TensorRecipeExporter(PythonManager python, TensorInventoryStore store)
 {
-    public Task<IndexedTensorSource> ExportAsync(string recipeSha256, string outputPath, string workingDirectory,
-        CancellationToken ct) =>
-        WriteAsync(ResolveRecipe(recipeSha256), outputPath, workingDirectory, pack: false, ct);
+    public async Task<IndexedTensorSource> ExportAsync(string recipeSha256, string outputPath, string workingDirectory,
+        CancellationToken ct, bool scratchWriterHeld = false)
+    {
+        using var claim = scratchWriterHeld ? null : await ScratchDeviceWriterLease.AcquireAsync(
+            Path.GetDirectoryName(Path.GetFullPath(outputPath))!, ct);
+        return await WriteAsync(ResolveRecipe(recipeSha256), outputPath, workingDirectory, pack: false, ct);
+    }
 
     public async Task<TensorRecipeLayout> MeasureLayoutAsync(string recipeSha256, string workingDirectory, CancellationToken ct)
     {

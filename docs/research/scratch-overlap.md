@@ -49,3 +49,10 @@ reservation counters still apply per service. Completed artifacts may remain
 resident while another writer has the device, and other programs can use
 available space independently. This change does not extend the qualified
 single-root overlap policy.
+
+Standalone recipe export and conventional release reconstruction also acquire
+the destination disk's writer claim. A benchmark scratch lease already holding
+that claim remains responsible for releasing it. Direct conventional exports
+stage on the destination filesystem, verify construction and rename the result
+into place. A failed construction leaves an existing destination available.
+The success marker follows the completed rename.

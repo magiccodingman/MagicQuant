@@ -6,13 +6,13 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
 {
     public async Task<(TensorRecipe Recipe, IndexedTensorSource Artifact)?> TryBuildAsync(string architecture,
         IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames, int threads,
-        string output, string workingDirectory, CancellationToken ct)
+        string output, string workingDirectory, CancellationToken ct, bool scratchWriterHeld = false)
     {
         var recipe = await TryResolveAsync(architecture, plannedTypes, protectedNames, threads, ct);
         if (recipe == null)
             return null;
         var artifact = await new TensorRecipeExporter(python, store)
-            .ExportAsync(recipe.Sha256, output, workingDirectory, ct);
+            .ExportAsync(recipe.Sha256, output, workingDirectory, ct, scratchWriterHeld);
         return (recipe, artifact);
     }
 
