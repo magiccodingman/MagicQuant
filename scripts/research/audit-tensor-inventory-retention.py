@@ -7,14 +7,17 @@ import json
 import os
 import sqlite3
 import stat
+import tempfile
 from collections import Counter
 from pathlib import Path
 
 
+def identity(info):
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
 def verify_location(path, size, digest):
     """Verify a regular file and reject changes or replacement during its read."""
-    def identity(info):
-        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
     try:
         before = path.lstat()
@@ -58,6 +61,48 @@ def find_verified_duplicates(sources, duplicate_root):
                     "file_bytes": size, "allocated_bytes_if_unlinked": info.st_blocks * 512 if info.st_nlink == 1 else 0,
                 })
     return proposals
+
+
+def reclaim_generated_duplicates(sources, duplicate_root):
+    """Coalesce verified immutable generated packs without retiring a path."""
+    reclaimed = []
+    for source in sources:
+        paths = {
+            Path(location["path"]) for location in source["locations"]
+            if location["size_matches"] and location["revision"].startswith("generated:")
+        }
+        paths = {path for path in paths if path.is_absolute() and path.parent.name == "encoded-packs"
+                 and path == path.resolve()}
+        candidates = sorted(p for p in paths if p.is_relative_to(duplicate_root))
+        outside = sorted(paths.difference(candidates))
+        size, digest = source["encoded_file_bytes"], source["sha256"]
+        for candidate in candidates:
+            prior = verify_location(candidate, size, digest)
+            if prior is None or prior.st_uid != os.geteuid() or prior.st_nlink != 1:
+                continue
+            for keeper in outside:
+                verified = verify_location(keeper, size, digest)
+                if (verified is None or verified.st_dev != prior.st_dev or verified.st_uid != prior.st_uid
+                        or verified.st_gid != prior.st_gid or verified.st_mode != prior.st_mode
+                        or verified.st_mtime_ns != prior.st_mtime_ns):
+                    continue
+                with tempfile.TemporaryDirectory(prefix=".mq-coalesce-", dir=candidate.parent) as work:
+                    link = Path(work) / "verified-pack"
+                    os.link(keeper, link, follow_symlinks=False)
+                    # Adding a link changes ctime on the keeper. The staged link must
+                    # identify the same inode and unchanged content stamp.
+                    linked = link.lstat()
+                    if (identity(linked)[:-1] != identity(verified)[:-1]
+                            or identity(keeper.lstat()) != identity(linked)
+                            or identity(candidate.lstat()) != identity(prior)):
+                        raise RuntimeError("A generated pack changed before duplicate replacement.")
+                    os.replace(link, candidate)
+                reclaimed.append({
+                    "candidate": str(candidate), "keeper": str(keeper), "sha256": digest,
+                    "allocated_bytes_if_released": prior.st_blocks * 512,
+                })
+                break
+    return reclaimed
 
 
 def audit(path, duplicate_root=None):
@@ -124,8 +169,19 @@ def main():
     args.add_argument("inventory", type=Path)
     args.add_argument("--duplicate-root", type=Path,
                       help="Read and verify copies in this root against a retained copy outside it.")
+    args.add_argument("--coalesce-generated-packs", action="store_true",
+                      help="Coalesce exact generated packs within the specified duplicate root during maintenance.")
     options = args.parse_args()
-    print(json.dumps(audit(options.inventory, options.duplicate_root), indent=2))
+    if options.coalesce_generated_packs and (options.duplicate_root is None or os.name != "posix"):
+        args.error("--coalesce-generated-packs requires POSIX and --duplicate-root.")
+    report = audit(options.inventory, None if options.coalesce_generated_packs else options.duplicate_root)
+    if options.coalesce_generated_packs:
+        root = options.duplicate_root.resolve(strict=True)
+        if not root.is_dir():
+            args.error("--duplicate-root must identify a directory.")
+        report["duplicate_root"] = str(root)
+        report["coalesced_generated_packs"] = reclaim_generated_duplicates(report["sources"], root)
+    print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":

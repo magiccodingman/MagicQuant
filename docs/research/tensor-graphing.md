@@ -657,3 +657,15 @@ The final GGUF was 1,782,750,752 bytes and matched the qualified standalone
 digest `ca202fad38731860b97c7ac006bbf1934f1e9e9ec660b389fb97f78f8ba643f5`.
 Production used GPU 1, the existing compatible imatrix and the retained
 reference logits. The prior fallback observations remain separate.
+
+On POSIX, during maintenance with writers to the included pack roots
+stopped, add `--coalesce-generated-packs` to that duplicate-root audit to
+consolidate exact immutable generated pack copies. This mode is opt-in.
+It requires independently hashed generated packs on the same filesystem,
+with matching owners, permissions, and modification timestamps so the
+inventory's existing file checks remain valid. It atomically replaces
+the duplicate with a hard link to the verified keeper and leaves both
+registered paths available. Open readers can finish using the original
+inode. Unique, imported, unmatched and already shared files remain
+retained. Consolidated packs must continue to follow the normal
+immutable publication contract.
