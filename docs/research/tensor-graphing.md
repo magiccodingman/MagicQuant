@@ -479,3 +479,11 @@ digests for the applied imatrix and quantizer toolchain. Existing
 compatible receipts retain the same digest values. The regression changes
 both an imatrix and an encoder in place while keeping their original
 sizes and restoring their modification times.
+
+The retention audit also accepts `--duplicate-root PATH` for an explicit
+cleanup review. It hashes candidates and requires a verified whole-file
+copy outside that root. It excludes symlinks from verified copies and
+reports no directly reclaimable blocks for hard links. Reports are
+time-of-check evidence. Keepers, ownership, active readers and external
+references must be reconciled before deletion. The script does not
+unlink files or change inventory rows.
