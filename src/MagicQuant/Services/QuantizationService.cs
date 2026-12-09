@@ -558,8 +558,12 @@ public class QuantizationService
                                     leaseKind == ScratchArtifactKind.QuantizedSample
                 ? checked(new FileInfo(inputPath).Length * 2)
                 : 0;
-            await using var preparationLease = await _scratchStorage.AcquireAsync(leaseKind, modelName, ct: ct,
-                reservationBytes: reservationBytes);
+            bool planGraphBeforeConstruction = leaseKind == ScratchArtifactKind.QuantizedSample &&
+                _tensorGraphBuilder != null && Config.Current.Source.SelectedGraphQualificationPath != null &&
+                (!IsLearnableBaselineRun(quant) || (baselineLearnedTruthExists && !forceBaselineRelearn));
+            await using var preparationLease = await _scratchStorage.AcquireAsync(
+                planGraphBeforeConstruction ? ScratchArtifactKind.MetadataRead : leaseKind, modelName, ct: ct,
+                reservationBytes: planGraphBeforeConstruction ? 0 : reservationBytes);
             var lease = preparationLease;
             if (!forceBaselineRelearn && baselineLearnedTruthExists &&
                 await _benchmarker.TryReuseExistingBenchmarksAsync(quant, string.Empty, modelBenchDir,
@@ -650,8 +654,9 @@ public class QuantizationService
                             metadataWorkingDirectory: lease.LeaseDirectory,
                             ct: ct,
                             allowVerifiedTensorGraph: true,
-                            deferQualifiedSelectedBuild: Config.Current.Source.SelectedGraphQualificationPath != null,
-                            baselineTruthAlreadyLearned: baselineLearnedTruthExists && !forceBaselineRelearn);
+                            deferQualifiedSelectedBuild: planGraphBeforeConstruction,
+                            baselineTruthAlreadyLearned: baselineLearnedTruthExists && !forceBaselineRelearn,
+                            selectedGraphOnly: planGraphBeforeConstruction);
                     }
                 }
                 finally
@@ -676,7 +681,11 @@ public class QuantizationService
                             completedUtc: DateTime.UtcNow, succeeded: true, outputModelPath: null, error: null, ct);
                         return SampleProcessState.Completed;
                     }
+                }
 
+                if (planGraphBeforeConstruction)
+                {
+                    await preparationLease.DisposeAsync();
                     lease = await _scratchStorage.AcquireAsync(leaseKind, modelName, ct: ct,
                         reservationBytes: reservationBytes);
                     stageMilliseconds["scratch_fallback_queue_wait"] = lease.WaitMilliseconds;
@@ -685,7 +694,8 @@ public class QuantizationService
                     try
                     {
                         quantizationReport = await RunLlamaQuantizeAsync(inputPath, lease.GgufPath, quant,
-                            logPath: lease.PrimaryLogPath, metadataWorkingDirectory: lease.LeaseDirectory, ct: ct);
+                            logPath: lease.PrimaryLogPath, metadataWorkingDirectory: lease.LeaseDirectory, ct: ct,
+                            allowVerifiedTensorGraph: quantizationReport?.SelectedGraph == null);
                     }
                     finally
                     {
@@ -2094,7 +2104,8 @@ public class QuantizationService
         IReadOnlyDictionary<string, ProtectedTensor>? qualifiedTensors = null,
         bool allowVerifiedTensorGraph = false,
         bool deferQualifiedSelectedBuild = false,
-        bool baselineTruthAlreadyLearned = false)
+        bool baselineTruthAlreadyLearned = false,
+        bool selectedGraphOnly = false)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -2270,6 +2281,9 @@ public class QuantizationService
                         return new QuantizationExecutionReport { SelectedGraph = selected, LogPath = quantizeLogPath };
                     }
                 }
+                if (selectedGraphOnly)
+                    return new QuantizationExecutionReport { LogPath = quantizeLogPath };
+
                 var graphResult = await _tensorGraphBuilder.TryBuildAsync(inputTensorMetadata.Architecture, types,
                     inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal),
                     _quantThreadsPerProcess, outputFile, metadataDir, ct, scratchWriterHeld: true);
@@ -2296,6 +2310,9 @@ public class QuantizationService
                 AnsiConsole.WriteLine($"Tensor graph was unavailable ({ex.GetType().Name}). Using conventional construction.");
             }
         }
+
+        if (selectedGraphOnly)
+            return new QuantizationExecutionReport { LogPath = quantizeLogPath };
 
         IReadOnlyDictionary<string, string>? nativeTypePlan = null;
         if (Config.Current.Source.TensorInventoryDirectory is not null && quant.Tensors.Count == 0 &&

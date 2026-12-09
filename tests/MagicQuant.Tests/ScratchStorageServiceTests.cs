@@ -250,6 +250,14 @@ public sealed class ScratchStorageServiceTests
 
             await using (var held = await first.AcquireAsync(ScratchArtifactKind.QuantizedSample, "first"))
             {
+                using var metadataDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await using (var metadata = await second.AcquireAsync(ScratchArtifactKind.MetadataRead, "graph",
+                    ct: metadataDeadline.Token))
+                {
+                    await second.CleanupStaleScratchArtifactsAsync(metadataDeadline.Token);
+                    Assert.True(File.Exists(Path.Combine(metadata.LeaseDirectory, "lease.json")));
+                }
+
                 using var cancellation = new CancellationTokenSource();
                 var waiting = second.AcquireAsync(ScratchArtifactKind.QuantizedSample, "second", ct: cancellation.Token);
                 Assert.False(waiting.IsCompleted);

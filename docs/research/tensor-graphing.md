@@ -365,3 +365,10 @@ the MQ-020 run root. It contains the exact launch arguments, harness,
 preflight failures, inventory snapshot, trace files and qualification
 receipt. The trace SHA-256 is
 `a04737ca4e8f53745233ea0538bdb4aa53b72c5230920c27a77f93f1cd8719ef`.
+
+Qualified graph planning uses an owned metadata scratch lease. It can
+read the inventory and prepare a selected route while a different
+candidate holds the same device's GGUF writer claim. A qualification
+miss or unsuccessful selected evaluation acquires an ordinary writer
+lease before constructing a GGUF. Both lease kinds use the same
+live-owner and stale-cleanup rules.

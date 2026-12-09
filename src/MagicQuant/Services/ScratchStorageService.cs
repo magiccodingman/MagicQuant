@@ -174,6 +174,9 @@ public sealed class ScratchStorageService
         long reservationBytes = 0)
     {
         var acquisition = Stopwatch.StartNew();
+        bool metadataOnly = kind == ScratchArtifactKind.MetadataRead;
+        if (metadataOnly && reservationBytes != 0)
+            throw new ArgumentException("A metadata lease cannot reserve artifact bytes.", nameof(reservationBytes));
         bool overlap = reservationBytes > 0 && _roots.Count == 1;
         bool writerPermit = false;
         if (overlap)
@@ -183,34 +186,42 @@ public sealed class ScratchStorageService
         System.Net.Sockets.Socket? deviceClaim = null;
         try
         {
-            await _availableRoots.WaitAsync(ct);
-            writerPermit = true;
-            while (rootIndex < 0)
+            ct.ThrowIfCancellationRequested();
+            if (metadataOnly)
             {
-                int start = (Interlocked.Increment(ref _cursor) % _roots.Count + _roots.Count) % _roots.Count;
-                for (int i = 0; i < _roots.Count; i++)
+                rootIndex = (int)((uint)Interlocked.Increment(ref _cursor) % (uint)_roots.Count);
+            }
+            else
+            {
+                await _availableRoots.WaitAsync(ct);
+                writerPermit = true;
+                while (rootIndex < 0)
                 {
-                    int idx = (start + i) % _roots.Count;
-                    if (!_rootLocks[idx].Wait(0))
-                        continue;
-
-                    try
+                    int start = (Interlocked.Increment(ref _cursor) % _roots.Count + _roots.Count) % _roots.Count;
+                    for (int i = 0; i < _roots.Count; i++)
                     {
-                        if (ScratchDeviceWriterLease.TryAcquire(_deviceKeys[idx], out deviceClaim))
+                        int idx = (start + i) % _roots.Count;
+                        if (!_rootLocks[idx].Wait(0))
+                            continue;
+
+                        try
                         {
-                            rootIndex = idx;
-                            break;
+                            if (ScratchDeviceWriterLease.TryAcquire(_deviceKeys[idx], out deviceClaim))
+                            {
+                                rootIndex = idx;
+                                break;
+                            }
+                        }
+                        finally
+                        {
+                            if (rootIndex < 0)
+                                _rootLocks[idx].Release();
                         }
                     }
-                    finally
-                    {
-                        if (rootIndex < 0)
-                            _rootLocks[idx].Release();
-                    }
-                }
 
-                if (rootIndex < 0)
-                    await Task.Delay(20, ct);
+                    if (rootIndex < 0)
+                        await Task.Delay(20, ct);
+                }
             }
 
             var leaseId = Guid.NewGuid();
@@ -269,7 +280,7 @@ public sealed class ScratchStorageService
                             lease.ReleaseWriter();
                             _overlapResidents.Release();
                         }
-                        else
+                        else if (writerPermit)
                             ReleaseRoot(rootIndex, deviceClaim);
                     }
                 }, acquisition.Elapsed.TotalMilliseconds,
@@ -284,7 +295,7 @@ public sealed class ScratchStorageService
             }
             finally
             {
-                if (rootIndex >= 0)
+                if (writerPermit && rootIndex >= 0)
                     ReleaseRoot(rootIndex, deviceClaim);
                 else if (writerPermit)
                     _availableRoots.Release();
