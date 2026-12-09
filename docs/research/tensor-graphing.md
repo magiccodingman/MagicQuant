@@ -72,7 +72,10 @@ the original artifact identity rules.
 
 The current verification does not yet recompute the final frontier from fresh
 scores or adjudicate decision-sensitive near ties. Selected score dispatch
-also remains separate from the ordinary production scheduler.
+uses the ordinary production scheduler when explicitly configured with an exact
+paired qualification receipt. Unqualified candidates still use the ordinary
+pipeline. A selected candidate that fails admission or measurement is rebuilt
+and benchmarked conventionally.
 
 ## Restartable source inventory
 

@@ -314,14 +314,17 @@ public static class BenchmarkEvidenceService
         IsCompatible(stored, expected, equivalentArtifacts: null);
 
     internal static bool IsCompatible(BenchmarkEvidenceManifest? stored, BenchmarkEvidenceManifest expected,
-        (StandaloneTensorIdentity Original, StandaloneTensorIdentity Rebuilt)? equivalentArtifacts)
+        (StandaloneTensorIdentity Original, StandaloneTensorIdentity Rebuilt)? equivalentArtifacts,
+        string? verifiedGraphRecipe = null)
     {
+        bool matchedGraph = verifiedGraphRecipe != null && stored?.SelectedGraph?.RecipeSha256 == verifiedGraphRecipe &&
+            expected.SelectedGraph == null && IsSha256(expected.ModelSha256);
         bool sameArtifact = stored?.ModelSha256 == expected.ModelSha256 || string.IsNullOrEmpty(expected.ModelSha256) ||
             equivalentArtifacts is { } pair && pair.Original.ArtifactSha256 == stored?.ModelSha256 &&
             pair.Rebuilt.ArtifactSha256 == expected.ModelSha256 && pair.Original.HasSameEffectiveContent(pair.Rebuilt);
         if (stored == null || stored.Domains == null || stored.Domains.Values.Any(x => x == null) || stored.SchemaVersion != SchemaVersion ||
             !HasValidArtifactIdentity(stored) || !IsSha256(stored.RecipeHash) ||
-            stored.SelectedGraph != expected.SelectedGraph ||
+            (!matchedGraph && stored.SelectedGraph != expected.SelectedGraph) ||
             stored.IdentityHash != ComputeIdentityHash(stored) ||
             stored.RecipeHash != expected.RecipeHash || stored.QualifiedPayloadIdentity != expected.QualifiedPayloadIdentity ||
             stored.QualifiedRestorationIdentity != expected.QualifiedRestorationIdentity ||
@@ -332,7 +335,7 @@ public static class BenchmarkEvidenceService
             stored.SaveLogits != expected.SaveLogits ||
             stored.CompareLogits != expected.CompareLogits ||
             stored.AllowIndependentGpuTopology != expected.AllowIndependentGpuTopology ||
-            !sameArtifact)
+            (!matchedGraph && !sameArtifact))
             return false;
         return expected.Domains.All(x => stored.Domains.TryGetValue(x.Key, out var actual) &&
             actual.CorpusSha256 == x.Value.CorpusSha256 &&

@@ -88,6 +88,8 @@ internal sealed class SelectedTensorGraphLoad
 
         var start = new NativeCommand(command.Executable, args).CreateStartInfo(environment);
         ClearSelectedEnvironment(start);
+        if (environment.TryGetValue("ROCR_VISIBLE_DEVICES", out var uuid) && uuid.StartsWith("GPU-", StringComparison.Ordinal))
+            BenchmarkCommands.PinRocmDevice(start, uuid);
         if (environment.TryGetValue("MQ_EVAL_POSITION_RECORD", out var trace))
             start.Environment["MQ_EVAL_POSITION_RECORD"] = trace;
         start.Environment["MQ_GRAFT_SELECTION"] = Path.GetFullPath(selectionPath);

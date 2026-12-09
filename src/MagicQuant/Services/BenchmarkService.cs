@@ -1718,9 +1718,101 @@ public class BenchmarkService
             forceRebenchmark: true, corpus, normalizedRecipeIdentity, fixedNgl);
     }
 
+    internal async Task<BenchmarkResult?> TryRunSelectedGraphAsync(HybridQuant quant, TensorInventoryStore store,
+        SelectedTensorGraphLoad load, TensorRecipeLayout layout, string benchDir, string logitsDir,
+        bool allowIndependentGpuTopology, CancellationToken ct)
+    {
+        if (Config.Current.Source.SelectedGraphQualificationPath is not string qualificationPath ||
+            Config.HasSourcePreservation || Cache.SuppressBenchmarkPersistence)
+            return null;
+
+        string attemptDirectory = Path.Combine(benchDir, "selected-graph-attempts");
+        var clock = Stopwatch.StartNew();
+        TensorGraphObservation observation;
+        GraphBenchmarkReceipt receipt;
+        BenchmarkEvidenceManifest evidence;
+        PplMetrics metrics;
+        try
+        {
+            var qualification = await SelectedGraphQualification.ReadAsync(qualificationPath, ct);
+            if (qualification.Selected.RecipeSha256 != load.RecipeSha256)
+                return null;
+
+            const string domain = "general";
+            string[] domains = [domain];
+            const int tokens = BenchmarkEvidenceService.DefaultTokenTarget;
+            evidence = await PrepareBenchmarkEvidenceAsync(quant, string.Empty, benchDir, logitsDir, domains,
+                tokens, saveLogits: false, allowIndependentGpuTopology, corpusOverrides: null);
+            await using var lease = await AcquireBenchmarkSlotAsync(
+                checked((ulong)layout.SerializedBytes), allowIndependentGpuTopology, ct);
+            var slot = lease.Slot;
+            if (slot.DeviceIndices is not [int device] || device != Config.Current.Hardware.BenchmarkGpuIndex)
+                return null;
+            int ngl = ResolveDynamicNglForModel(checked((ulong)layout.SerializedBytes), slot);
+            string corpus = BenchmarkEvidenceService.ResolveCorpusPath(benchDir, domain);
+            string reference = Path.Combine(logitsDir, "kld_logits_general.bin");
+            var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, load.Primary, corpus, gpu: true, ngl,
+                BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), reference, compareLogits: true,
+                lazyMode: Config.Current.Hardware.BenchmarkLazyMode, reportPlacement: true);
+            var environment = new Dictionary<string, string>
+            {
+                ["ROCR_VISIBLE_DEVICES"] = Config.Current.Hardware.BenchmarkRocmDeviceUuid!,
+            };
+            var contract = new TensorGraphEvaluationContract(load.RecipeSha256, TensorGraphEvaluationRoute.FreshSelected,
+                evidence.Domains[domain].ReferenceLogitsSha256!, evidence.Domains[domain].CorpusSha256,
+                await GraphReferenceCoordinates.ReadAsync(reference, null, ct),
+                await BenchmarkEvidenceService.HashFileAsync(_bins.Ppl, ct),
+                SelectedTensorGraphBenchmark.IdentifySettings(cmd, environment),
+                qualification.Selected.ExecutionPlacement, ngl, evidence.EvaluatorHash);
+            qualification.Verify(store, contract);
+
+            observation = await new SelectedTensorGraphBenchmark(new ProcessRunner()).MeasureAsync(
+                load, cmd, contract, attemptDirectory, environment, intentionalRepeat: false, ct);
+            metrics = BenchmarkLogParser.ParsePerplexity(Path.Combine(attemptDirectory, observation.ObservationId.ToString("N") + ".log"),
+                allowMissingKld: false);
+            metrics.Kld = observation.Trace.MeanKld;
+            var completed = await PrepareBenchmarkEvidenceAsync(quant, string.Empty, benchDir, logitsDir, domains,
+                tokens, saveLogits: false, allowIndependentGpuTopology, corpusOverrides: null);
+            if (evidence.IdentityHash != completed.IdentityHash)
+                throw new InvalidDataException("Selected benchmark inputs changed during the measurement.");
+            receipt = new GraphBenchmarkReceipt(contract, observation.ObservationId, layout);
+            evidence.SelectedGraph = receipt.Bind(evidence, domain);
+            evidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(evidence);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or
+            System.ComponentModel.Win32Exception or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            AnsiConsole.WriteLine($"Selected scoring unavailable ({ex.GetType().Name}). Using ordinary construction.");
+            return null;
+        }
+
+        var result = new BenchmarkResult
+        {
+            Evidence = evidence,
+            ModelSizeBytes = checked((ulong)layout.SerializedBytes),
+            Perplexity = new Dictionary<string, PplMetrics>(StringComparer.OrdinalIgnoreCase) { ["general"] = metrics },
+            LlamaBench = new LlamaBenchMetrics { Ngl = observation.ActualOffloadLayers, Backend = "selected" },
+            StageMilliseconds = new() { ["selected_graph_benchmark"] = clock.Elapsed.TotalMilliseconds },
+        };
+        store.RecordEvaluation(receipt.Contract, observation);
+        await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(benchDir, ct);
+        await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(benchDir, GraphBenchmarkReceipt.FileName), receipt, ct);
+        await WriteMetricsJsonAsync(benchDir, result);
+        await using var db = new MagicQuantContext();
+        var identity = await GetOrCreateBenchmarkIdentityAsync(db, quant);
+        await SaveBenchmarkToDbAsync(db, identity.AiModelHash, identity.TensorCombo, identity.ImatrixDefinitionId,
+            result, string.Empty, [new PendingBenchmarkRunTiming
+            {
+                Category = DomainToCategory("general"), Domain = "general",
+                StartedUtc = DateTime.UtcNow - clock.Elapsed, CompletedUtc = DateTime.UtcNow, Succeeded = true,
+            }]);
+        return result;
+    }
+
     internal async Task<BenchmarkResult> VerifyStandaloneFinalistAsync(HybridQuant quant,
         string modelPath, string originalBenchDir, string logitsDir, BenchmarkEvidenceManifest original,
-        CancellationToken ct, (StandaloneTensorIdentity Original, StandaloneTensorIdentity Rebuilt)? equivalentArtifacts = null)
+        CancellationToken ct, (StandaloneTensorIdentity Original, StandaloneTensorIdentity Rebuilt)? equivalentArtifacts = null,
+        string? verifiedGraphRecipe = null)
     {
         ct.ThrowIfCancellationRequested();
         string directory = Path.Combine(originalBenchDir, "standalone-verification", Guid.NewGuid().ToString("N"));
@@ -1730,7 +1822,7 @@ public class BenchmarkService
             domain => BenchmarkEvidenceService.ResolveCorpusPath(originalBenchDir, domain), StringComparer.Ordinal);
         var evidence = await PrepareBenchmarkEvidenceAsync(quant, modelPath, directory, logitsDir, domains,
             original.TokenTarget, saveLogits: false, original.AllowIndependentGpuTopology, corpora);
-        if (!BenchmarkEvidenceService.IsCompatible(original, evidence, equivalentArtifacts))
+        if (!BenchmarkEvidenceService.IsCompatible(original, evidence, equivalentArtifacts, verifiedGraphRecipe))
             throw new InvalidDataException("The standalone finalist does not match its measured artifact and benchmark inputs.");
 
         var result = await RunAllBenchmarksTransientAsync(quant, modelPath, directory, original.TokenTarget,
@@ -1744,6 +1836,7 @@ public class BenchmarkService
                 StandaloneEvidence = evidence.IdentityHash,
                 Route = "fresh-ordinary",
                 TensorEquivalence = equivalentArtifacts is { } pair ? pair.Rebuilt : null,
+                VerifiedGraphRecipe = verifiedGraphRecipe,
             }, ct);
         return result;
     }

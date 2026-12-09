@@ -51,10 +51,12 @@ public class QuantizationService
     private readonly PythonManager _python;
     private readonly GgufMetadataReader _ggufMetadataReader;
     private VerifiedTensorGraphBuilder? _tensorGraphBuilder;
+    private TensorInventoryStore? _tensorInventory;
     private string? _tensorGraphSourcePath;
 
     internal void ConfigureTensorGraph(TensorInventoryStore store, IndexedTensorSource source)
     {
+        _tensorInventory = store;
         _tensorGraphBuilder = new VerifiedTensorGraphBuilder(_python, store, source);
         _tensorGraphSourcePath = source.Path;
     }
@@ -556,6 +558,11 @@ public class QuantizationService
                 : 0;
             await using var lease = await _scratchStorage.AcquireAsync(leaseKind, modelName, ct: ct,
                 reservationBytes: reservationBytes);
+            if (!forceBaselineRelearn && baselineLearnedTruthExists &&
+                await _benchmarker.TryReuseExistingBenchmarksAsync(quant, string.Empty, modelBenchDir,
+                    baseLogitsDir, ["general"], allowIndependentGpuTopology))
+                return SampleProcessState.Skipped;
+
             string benchmarkModelPath = lease.GgufPath;
             var stageMilliseconds = new Dictionary<string, double>(StringComparer.Ordinal)
             {
@@ -639,13 +646,37 @@ public class QuantizationService
                             logPath: lease.PrimaryLogPath,
                             metadataWorkingDirectory: lease.LeaseDirectory,
                             ct: ct,
-                            allowVerifiedTensorGraph: true);
+                            allowVerifiedTensorGraph: true,
+                            deferQualifiedSelectedBuild: Config.Current.Source.SelectedGraphQualificationPath != null);
                     }
                 }
                 finally
                 {
                     stageMilliseconds["quantization_with_preparation"] = quantizationClock.Elapsed.TotalMilliseconds;
                     _cpuQuantLock.Release();
+                }
+
+                if (quantizationReport?.SelectedGraph is { } graph)
+                {
+                    var selected = await _benchmarker.TryRunSelectedGraphAsync(quant, _tensorInventory!,
+                        graph.Load, graph.Layout, modelBenchDir, baseLogitsDir, allowIndependentGpuTopology, ct);
+                    if (selected != null)
+                    {
+                        foreach (var stage in selected.StageMilliseconds)
+                            stageMilliseconds[stage.Key] = stage.Value;
+                        return SampleProcessState.Completed;
+                    }
+
+                    await _cpuQuantLock.WaitAsync(ct);
+                    try
+                    {
+                        quantizationReport = await RunLlamaQuantizeAsync(inputPath, lease.GgufPath, quant,
+                            logPath: lease.PrimaryLogPath, metadataWorkingDirectory: lease.LeaseDirectory, ct: ct);
+                    }
+                    finally
+                    {
+                        _cpuQuantLock.Release();
+                    }
                 }
 
                 await lease.PublishForEvaluationAsync(ct);
@@ -1727,8 +1758,26 @@ public class QuantizationService
             ?? throw new InvalidDataException("Finalist has no compatible benchmark evidence to verify.");
         var evidence = current.Result.Evidence!;
         (StandaloneTensorIdentity, StandaloneTensorIdentity)? equivalent = null;
+        string? verifiedRecipe = null;
+        if (evidence.SelectedGraph is { } graph)
+        {
+            var recipe = _tensorInventory?.ReadRecipe(graph.RecipeSha256)
+                ?? throw new InvalidDataException("Selected graph finalist has no retained recipe.");
+            var metadata = await _ggufMetadataReader.ReadAsync(path, current.BenchmarkDirectory, ct,
+                fingerprintProtectedPayloads: false, fingerprintMetadata: true);
+            var primary = await _ggufMetadataReader.ReadAsync(_tensorGraphSourcePath!, current.BenchmarkDirectory, ct,
+                fingerprintProtectedPayloads: false, fingerprintMetadata: true);
+            if (metadata.MetadataSha256 == null || metadata.MetadataSha256 != primary.MetadataSha256)
+                throw new InvalidDataException("Standalone finalist metadata differs from the selected graph primary.");
+            var index = await TensorInventorySourceReader.ReadAsync(path, metadata, ct);
+            TensorRecipeExporter.VerifyPayloads(recipe, index);
+            if (index.Sha256 != await BenchmarkEvidenceService.HashBenchmarkArtifactAsync(path, ct))
+                throw new InvalidDataException("Standalone finalist changed during verification.");
+            verifiedRecipe = recipe.Sha256;
+        }
         string identityPath = Path.Combine(current.BenchmarkDirectory, StandaloneTensorIdentity.FileName);
-        if (File.Exists(identityPath) && await BenchmarkEvidenceService.HashBenchmarkArtifactAsync(path, ct) != evidence.ModelSha256)
+        if (verifiedRecipe == null && File.Exists(identityPath) &&
+            await BenchmarkEvidenceService.HashBenchmarkArtifactAsync(path, ct) != evidence.ModelSha256)
         {
             var original = JsonSerializer.Deserialize<StandaloneTensorIdentity>(await File.ReadAllTextAsync(identityPath, ct));
             if (original?.ArtifactSha256 != evidence.ModelSha256)
@@ -1740,7 +1789,7 @@ public class QuantizationService
         }
 
         await _benchmarker.VerifyStandaloneFinalistAsync(snapshot.Quant, path, current.BenchmarkDirectory,
-            GetBaseLogitsDirectory(), evidence, ct, equivalent);
+            GetBaseLogitsDirectory(), evidence, ct, equivalent, verifiedRecipe);
     }
 
     internal async Task<(ScratchArtifactLease Lease, ModelResourceFootprint Footprint)> BuildAuthoritativeRehearsalLeaseAsync(
@@ -2006,7 +2055,8 @@ public class QuantizationService
         string? metadataWorkingDirectory = null,
         CancellationToken ct = default,
         IReadOnlyDictionary<string, ProtectedTensor>? qualifiedTensors = null,
-        bool allowVerifiedTensorGraph = false)
+        bool allowVerifiedTensorGraph = false,
+        bool deferQualifiedSelectedBuild = false)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -2115,6 +2165,16 @@ public class QuantizationService
             {
                 var types = await NativeTensorPolicyPlanner.ResolveAsync(bin, inputFile, policy,
                     args.GetRange(0, nativeOptionCount), inputTensorMetadata.TensorTypes, ct);
+                if (deferQualifiedSelectedBuild && !Config.HasSourcePreservation)
+                {
+                    var recipe = await _tensorGraphBuilder.TryResolveAsync(inputTensorMetadata.Architecture, types,
+                        inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal), _quantThreadsPerProcess, ct);
+                    if (recipe != null)
+                    {
+                        var selected = await _tensorGraphBuilder.PrepareSelectedAsync(recipe, metadataDir, ct);
+                        return new QuantizationExecutionReport { SelectedGraph = selected, LogPath = quantizeLogPath };
+                    }
+                }
                 var graphResult = await _tensorGraphBuilder.TryBuildAsync(inputTensorMetadata.Architecture, types,
                     inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal),
                     _quantThreadsPerProcess, outputFile, metadataDir, ct, scratchWriterHeld: true);
@@ -3697,6 +3757,7 @@ public class QuantizationService
         public List<ConcreteTensorOverride> ResolvedOverrides { get; set; } = new();
         public ModelResourceFootprint? SourcePreservationFootprint { get; set; }
         public StandaloneTensorIdentity? StandaloneIdentity { get; set; }
+        public (SelectedTensorGraphLoad Load, TensorRecipeLayout Layout)? SelectedGraph { get; set; }
     }
 
     private sealed class RequestedTensorOverride

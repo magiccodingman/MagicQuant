@@ -16,6 +16,14 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         return (recipe, artifact);
     }
 
+    public async Task<(SelectedTensorGraphLoad Load, TensorRecipeLayout Layout)> PrepareSelectedAsync(
+        TensorRecipe recipe, string workingDirectory, CancellationToken ct)
+    {
+        var load = await SelectedTensorGraphLoad.PrepareAsync(store, recipe.Sha256, ct);
+        var layout = await new TensorRecipeExporter(python, store).MeasureLayoutAsync(recipe.Sha256, workingDirectory, ct);
+        return (load, layout);
+    }
+
     public async Task<TensorRecipe?> TryResolveAsync(string architecture,
         IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames, int threads,
         CancellationToken ct)

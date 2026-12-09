@@ -16,6 +16,10 @@ public static class CommandPreflight
             throw new InvalidOperationException("baselines.standard_baselines_mode must be all, selected, or none.");
         if (config.Source.PreferVerifiedTensorGraph && string.IsNullOrWhiteSpace(config.Source.TensorInventoryDirectory))
             throw new InvalidOperationException("source.prefer_verified_tensor_graph requires source.tensor_inventory_directory.");
+        if (config.Source.SelectedGraphQualificationPath is string graphQualification &&
+            (!config.Source.PreferVerifiedTensorGraph || !File.Exists(graphQualification) ||
+             config.Hardware.BenchmarkRocmDeviceUuid == null))
+            throw new InvalidOperationException("Selected graph qualification requires an existing receipt, tensor graphing and an explicit ROCm device UUID.");
         if (config.Source.FreezeTensorNames?.Any(string.IsNullOrWhiteSpace) == true)
             throw new InvalidOperationException("source.freeze_tensor_names requires non-empty exact GGUF tensor names.");
         if (config.Source.ExpectedFrozenTensorTypes is { Count: > 0 } expectedTypes &&

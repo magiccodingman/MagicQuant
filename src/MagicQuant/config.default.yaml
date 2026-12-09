@@ -65,6 +65,8 @@ source:
   tensor_inventory_directory:
   # Experimental. Use verified cached graph payloads for qualified candidates.
   prefer_verified_tensor_graph: false
+  # Optional exact paired selected/ordinary qualification receipt.
+  selected_graph_qualification_path:
   # Match encoded GGUF types. Matched payloads and companion scales are immutable.
   freeze_formats: []
   freeze_tensor_names: []
