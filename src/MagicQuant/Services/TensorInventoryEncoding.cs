@@ -1,0 +1,61 @@
+namespace MagicQuant.Services;
+
+internal sealed partial class TensorInventoryStore
+{
+    public void RegisterEncoding(TensorEncodingContract request, string outputSourceSha256, string outputTensorName)
+    {
+        var (identity, contract) = request.Identify();
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        using (var verify = Command(connection, transaction, """
+            SELECT i.sha, i.shape, o.ggml_type, o.shape
+            FROM tensor a JOIN payload i ON i.id = a.payload_id
+            JOIN tensor b ON b.source_sha = $out_source AND b.name = $out_name
+            JOIN payload o ON o.id = b.payload_id
+            WHERE a.source_sha = $source AND a.name = $name
+              AND EXISTS (SELECT 1 FROM location l WHERE l.source_sha = a.source_sha AND l.revision = $revision);
+            """, ("$out_source", outputSourceSha256), ("$out_name", outputTensorName),
+            ("$source", request.SourceSha256.ToLowerInvariant()), ("$name", request.TensorName),
+            ("$revision", request.SourceRevision)))
+        using (var row = verify.ExecuteReader())
+        {
+            if (!row.Read() || !string.Equals(row.GetString(0), request.SourcePayloadSha256, StringComparison.OrdinalIgnoreCase) ||
+                row.GetString(1) != row.GetString(3) ||
+                !string.Equals(row.GetString(2), request.TargetType, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Encoding source receipt or output tensor conflicts with the request.");
+        }
+        foreach (var dependency in request.Dependencies)
+        {
+            if (Convert.ToInt64(Scalar(connection, transaction, """
+                SELECT count(*) FROM tensor t JOIN payload p ON p.id = t.payload_id
+                WHERE t.source_sha = $source AND t.name = $name AND p.sha = $sha;
+                """, ("$source", request.SourceSha256.ToLowerInvariant()), ("$name", dependency.TensorName),
+                ("$sha", dependency.PayloadSha256.ToLowerInvariant()))) != 1)
+                throw new InvalidDataException($"Dependent tensor does not match the source receipt: {dependency.TensorName}");
+        }
+
+        Execute(connection, transaction, """
+            INSERT INTO encoding(request_sha, contract, output_source, output_name)
+            VALUES ($request, $contract, $source, $name) ON CONFLICT(request_sha) DO NOTHING;
+            """, ("$request", identity), ("$contract", contract), ("$source", outputSourceSha256), ("$name", outputTensorName));
+        if (Convert.ToInt64(Scalar(connection, transaction, """
+            SELECT count(*) FROM encoding e
+            JOIN tensor retained ON retained.source_sha = e.output_source AND retained.name = e.output_name
+            JOIN tensor candidate ON candidate.source_sha = $source AND candidate.name = $name
+            WHERE e.request_sha = $request AND e.contract = $contract AND retained.payload_id = candidate.payload_id;
+            """, ("$request", identity), ("$contract", contract), ("$source", outputSourceSha256), ("$name", outputTensorName))) != 1)
+            throw new InvalidDataException("An existing encoding contract produced different payload bytes.");
+        transaction.Commit();
+    }
+
+    public IReadOnlyList<TensorInventoryLocation> FindEncoding(TensorEncodingContract request)
+    {
+        var (identity, contract) = request.Identify();
+        using var connection = Open();
+        using var command = Command(connection, null, """
+            SELECT output_source, output_name FROM encoding WHERE request_sha = $identity AND contract = $contract;
+            """, ("$identity", identity), ("$contract", contract));
+        using var row = command.ExecuteReader();
+        return row.Read() ? Locate(row.GetString(0), row.GetString(1)) : [];
+    }
+}

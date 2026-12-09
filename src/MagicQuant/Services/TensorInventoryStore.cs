@@ -49,10 +49,10 @@ internal sealed record TensorInventoryLocation(
     }
 }
 
-internal sealed class TensorInventoryStore
+internal sealed partial class TensorInventoryStore
 {
     private const int ApplicationId = 0x4D515449;
-    private const int SchemaVersion = 1;
+    private const int SchemaVersion = 2;
     private readonly string _connectionString;
 
     public TensorInventoryStore(string databasePath)
@@ -103,13 +103,28 @@ internal sealed class TensorInventoryStore
                 );
                 CREATE INDEX tensor_payload ON tensor(payload_id);
                 PRAGMA application_id = {ApplicationId};
-                PRAGMA user_version = {SchemaVersion};
+                PRAGMA user_version = 1;
                 """);
             command.ExecuteNonQuery();
+            version = 1;
         }
-        else if (application != ApplicationId || version != SchemaVersion)
+        else if (application != ApplicationId || version is < 1 or > SchemaVersion)
         {
             throw new InvalidDataException("The file is not a supported MagicQuant tensor inventory.");
+        }
+        if (version == 1)
+        {
+            using var migration = Command(connection, transaction, $"""
+                CREATE TABLE encoding (
+                    request_sha TEXT NOT NULL PRIMARY KEY,
+                    contract TEXT NOT NULL,
+                    output_source TEXT NOT NULL,
+                    output_name TEXT NOT NULL,
+                    FOREIGN KEY (output_source, output_name) REFERENCES tensor(source_sha, name)
+                );
+                PRAGMA user_version = {SchemaVersion};
+                """);
+            migration.ExecuteNonQuery();
         }
         transaction.Commit();
     }

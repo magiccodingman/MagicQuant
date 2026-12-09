@@ -97,15 +97,94 @@ public sealed class TensorInventoryStoreTests
         Assert.Throws<InvalidDataException>(() => new TensorInventoryStore(fixture.Database));
     }
 
+    [Fact]
+    public void Version_one_migration_preserves_source_receipts()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Source("original.gguf");
+        new TensorInventoryStore(fixture.Database).RegisterSource(source, "local");
+        using (var db = new SqliteConnection($"Data Source={fixture.Database}"))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "DROP TABLE encoding; PRAGMA user_version = 1;";
+            command.ExecuteNonQuery();
+        }
+        var reopened = new TensorInventoryStore(fixture.Database);
+        Assert.Single(reopened.Locate(source.Sha256, "tensor"));
+        var request = Request(source);
+        reopened.RegisterEncoding(request, source.Sha256, "tensor");
+        Assert.Single(reopened.FindEncoding(request));
+    }
+
+    [Fact]
+    public void Encoder_and_imatrix_are_independent_identity_inputs()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Source("original.gguf");
+        var store = new TensorInventoryStore(fixture.Database);
+        store.RegisterSource(source, "local");
+        var request = Request(source);
+        store.RegisterEncoding(request, source.Sha256, "tensor");
+
+        Assert.Single(store.FindEncoding(request));
+        Assert.Empty(store.FindEncoding(request with { EncoderSha256 = new string('f', 64) }));
+        Assert.Empty(store.FindEncoding(request with { ImatrixSha256 = new string('a', 64) }));
+        Assert.Empty(store.FindEncoding(request with { OptionsSha256 = new string('b', 64) }));
+        Assert.Throws<InvalidDataException>(() =>
+            store.RegisterEncoding(request with { SourceRevision = "unregistered" }, source.Sha256, "tensor"));
+        Assert.Throws<InvalidDataException>(() =>
+            store.RegisterEncoding(request with { TargetType = "Q8_0" }, source.Sha256, "tensor"));
+    }
+
+    [Fact]
+    public void Same_request_with_different_bytes_is_rejected_and_original_retained()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Source("original.gguf");
+        var divergent = fixture.Source("different.gguf", [7, 8]);
+        var store = new TensorInventoryStore(fixture.Database);
+        store.RegisterSource(source, "local");
+        store.RegisterSource(divergent, "local");
+        var request = Request(source);
+        store.RegisterEncoding(request, source.Sha256, "tensor");
+        Assert.Throws<InvalidDataException>(() => store.RegisterEncoding(request, divergent.Sha256, "tensor"));
+        Assert.Equal(source.Sha256, Assert.Single(store.FindEncoding(request)).SourceSha256);
+    }
+
+    [Fact]
+    public void Coupled_dependencies_are_canonical_and_require_exact_payload_receipt()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Source("original.gguf");
+        var request = Request(source);
+        TensorEncodingDependency one = new("a", new string('a', 64));
+        TensorEncodingDependency two = new("z", new string('b', 64));
+        Assert.Equal((request with { Dependencies = [one, two] }).Identify(),
+                     (request with { Dependencies = [two, one] }).Identify());
+        Assert.Throws<ArgumentException>(() => (request with { Dependencies = [one, one] }).Identify());
+        var store = new TensorInventoryStore(fixture.Database);
+        store.RegisterSource(source, "local");
+        Assert.Throws<InvalidDataException>(() =>
+            store.RegisterEncoding(request with { Dependencies = [one] }, source.Sha256, "tensor"));
+        var exact = request with { Dependencies = [new("tensor", source.Tensors[0].Sha256)] };
+        store.RegisterEncoding(exact, source.Sha256, "tensor");
+        Assert.Single(store.FindEncoding(exact));
+    }
+
+    private static TensorEncodingContract Request(IndexedTensorSource source) =>
+        new(source.Sha256, "local", "tensor", source.Tensors[0].Sha256, "BF16",
+            new string('1', 64), new string('2', 64), null, []);
+
     private sealed class Fixture : IDisposable
     {
         private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("mq-tensor-db-");
         public string Database => Path.Combine(_directory.FullName, "inventory.db");
 
-        public IndexedTensorSource Source(string filename)
+        public IndexedTensorSource Source(string filename, byte[]? payload = null)
         {
             string path = Path.Combine(_directory.FullName, filename);
-            byte[] data = [71, 71, 85, 70, 5, 6];
+            byte[] data = [71, 71, 85, 70, .. payload ?? [5, 6]];
             File.WriteAllBytes(path, data);
             return new(path, data.Length, File.GetLastWriteTimeUtc(path), Hash(data), Hash(data[..4]),
                 [new("tensor", "BF16", "1", 4, 2, Hash(data[4..]))]);
