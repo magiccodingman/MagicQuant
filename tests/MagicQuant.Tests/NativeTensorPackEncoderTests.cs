@@ -7,6 +7,35 @@ namespace MagicQuant.Tests;
 public sealed class NativeTensorPackEncoderTests
 {
     [Fact]
+    public async Task Encoding_reuses_a_verified_alias_but_refuses_corruption_without_one()
+    {
+        var work = Directory.CreateTempSubdirectory("mq-pack-alias-");
+        try
+        {
+            string good = Path.Combine(work.FullName, "good.gguf");
+            string corrupt = Path.Combine(work.FullName, "corrupt.gguf");
+            byte[] tensor = [2, 3, 4];
+            await File.WriteAllBytesAsync(good, [1, .. tensor]);
+            await File.WriteAllBytesAsync(corrupt, [1, 4, 3, 2]);
+            var indexed = new IndexedTensor("weight", "Q8_0", "fixture", 1, tensor.Length,
+                Convert.ToHexStringLower(SHA256.HashData(tensor)));
+            TensorInventoryLocation Location(string path) =>
+                new(path, 4, File.GetLastWriteTimeUtc(path), "receipt", "revision", indexed);
+            var expected = Location(good);
+            var bad = Location(corrupt);
+            Assert.Equal(expected, await NativeTensorPackEncoder.FindVerifiedEncodingAsync([bad, expected], default));
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                NativeTensorPackEncoder.FindVerifiedEncodingAsync([bad], default));
+            File.Delete(corrupt);
+            Assert.Null(await NativeTensorPackEncoder.FindVerifiedEncodingAsync([bad], default));
+        }
+        finally
+        {
+            work.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Interrupted_publication_adopts_only_a_byte_identical_reproduction()
     {
         var work = Directory.CreateTempSubdirectory("mq-pack-recovery-");

@@ -34,13 +34,9 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
         try
         {
             using var processClaim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync($"encoding-contract:{key}", ct);
-            foreach (var known in store.FindEncoding(request))
-            {
-                if (!File.Exists(known.Path))
-                    continue;
-                await known.CopyVerifiedAsync(Stream.Null, ct);
-                return known;
-            }
+            var encodedLocation = await FindVerifiedEncodingAsync(store.FindEncoding(request), ct);
+            if (encodedLocation != null)
+                return encodedLocation;
 
             Directory.CreateDirectory(packDirectory);
             Directory.CreateDirectory(scratchDirectory);
@@ -87,6 +83,33 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
         {
             gate.Release();
         }
+    }
+
+    internal static async Task<TensorInventoryLocation?> FindVerifiedEncodingAsync(
+        IEnumerable<TensorInventoryLocation> locations, CancellationToken ct)
+    {
+        Exception? conflict = null;
+        foreach (var location in locations.DistinctBy(item => (item.Path, item.LastWriteUtc, item.Tensor.Offset)))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!File.Exists(location.Path))
+                continue;
+            try
+            {
+                await location.CopyVerifiedAsync(Stream.Null, ct);
+                return location;
+            }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+            catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException)
+            {
+                conflict ??= ex;
+            }
+        }
+
+        if (conflict != null)
+            throw new InvalidDataException("No retained copy of the encoding passed verification.", conflict);
+        return null;
     }
 
     internal static async Task<IndexedTensorSource> PublishVerifiedOutputAsync(

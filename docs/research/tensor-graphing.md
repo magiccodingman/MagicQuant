@@ -415,3 +415,10 @@ The ordinary scorer reported KLD 0.003094, consistent with the selected
 mean to the printed precision. The separate standalone receipt binds the
 verified graph recipe and the fresh ordinary evaluation. This target
 was exercised on request alongside the ordinary survivor workflow.
+
+Native encoding cache recovery checks registered aliases for an exact
+payload match. Missing copies can be reacquired or regenerated. A corrupt
+copy can be bypassed only when another registered location verifies
+against the same encoding receipt. If the observed copies disagree and
+none verifies, the cache refuses reuse and preserves the conflicting
+files for investigation.
