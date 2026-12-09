@@ -700,7 +700,10 @@ public class QuantizationService
                         reservationBytes: reservationBytes);
                     stageMilliseconds["scratch_fallback_queue_wait"] = lease.WaitMilliseconds;
                     benchmarkModelPath = lease.GgufPath;
+                    var fallbackClock = Stopwatch.StartNew();
                     await _cpuQuantLock.WaitAsync(ct);
+                    stageMilliseconds["cpu_fallback_queue_wait"] = fallbackClock.Elapsed.TotalMilliseconds;
+                    fallbackClock.Restart();
                     try
                     {
                         quantizationReport = await RunLlamaQuantizeAsync(inputPath, lease.GgufPath, quant,
@@ -709,6 +712,7 @@ public class QuantizationService
                     }
                     finally
                     {
+                        stageMilliseconds["quantization_fallback_with_preparation"] = fallbackClock.Elapsed.TotalMilliseconds;
                         _cpuQuantLock.Release();
                     }
                 }
@@ -807,6 +811,8 @@ public class QuantizationService
                     await BenchmarkEvidenceService.AtomicWriteAsync(lease.PrimaryLogPath + ".stages.json", new
                     {
                         SchemaVersion = 1, Model = modelName, LeaseId = lease.LeaseId,
+                        LeaseKind = lease.Kind.ToString(),
+                        PreparationLeaseId = planGraphBeforeConstruction ? preparationLease.LeaseId : (Guid?)null,
                         StageMilliseconds = stageMilliseconds
                     });
                 }
