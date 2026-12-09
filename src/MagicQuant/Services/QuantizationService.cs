@@ -5,6 +5,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using MagicQuant.Helpers;
+using MagicQuant.Models;
+using MagicQuant.Runtime;
 using MagicQuant.Models.Learning;
 using MagicQuant.Services.Learning;
 using MagicQuant.Services.Progress;
@@ -500,6 +502,8 @@ public class QuantizationService
         ct = runCancellation.Token;
         ct.ThrowIfCancellationRequested();
         string modelName = GenerateHybridName(quant);
+        using var trace = !PipelineTrace.Enabled ? null : PipelineTrace.Begin("candidate.evaluate",
+            TensorConfigIdentity.ToKey((TensorConfig)quant));
         string modelBenchDir = _paths.GetBenchmarkDir(modelName);
         string baseLogitsDir = GetBaseLogitsDirectory();
 
@@ -517,6 +521,7 @@ public class QuantizationService
                 allowIndependentGpuTopology: allowIndependentGpuTopology))
         {
             AnsiConsole.MarkupLine($"[grey]Reused existing benchmark artifacts:[/] {Markup.Escape(modelName)}");
+            trace?.SetOutcome(new { route = "benchmark-reuse" });
             return SampleProcessState.Skipped;
         }
 
@@ -689,6 +694,7 @@ public class QuantizationService
                             stageMilliseconds[stage.Key] = stage.Value;
                         await PersistQuantizationRunAsync(quant, imatrixDefinitionId: null, startedUtc,
                             completedUtc: DateTime.UtcNow, succeeded: true, outputModelPath: null, error: null, ct);
+                        trace?.SetOutcome(new { route = "selected" });
                         return SampleProcessState.Completed;
                     }
                 }
@@ -782,6 +788,7 @@ public class QuantizationService
                     error: null,
                     ct: ct);
 
+                trace?.SetOutcome(new { route = "ordinary", bytes = benchmarkResult.ModelSizeBytes });
                 return SampleProcessState.Completed;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

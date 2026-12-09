@@ -2,6 +2,7 @@ using MagicQuant.Commands;
 using MagicQuant.Configuration;
 using MagicQuant.Helpers;
 using MagicQuant.Models;
+using MagicQuant.Runtime;
 using MagicQuant.Services;
 using MQ.DB;
 using MQ.DB.Models;
@@ -44,6 +45,7 @@ ConsoleCancelEventHandler onCancel = (_, e) =>
 };
 Console.CancelKeyPress += onCancel;
 RunProvenanceService? provenance = null;
+PipelineTrace? trace = null;
 string completionStatus = "failed";
 string? completionError = null;
 
@@ -82,11 +84,15 @@ try
         AnsiConsole.WriteLine("Configuration and input paths are valid. No runtime setup was performed.");
         return;
     }
+    if (commandInput.Equals("pipeline", StringComparison.OrdinalIgnoreCase))
+        trace = PipelineTrace.Open(Environment.GetEnvironmentVariable("MAGICQUANT_TRACE_PATH"));
+    using var rootSpan = trace?.BeginRoot();
     MagicQuantYamlLoader.Apply(loaded);
     var loadedConfig = loaded.Settings;
     provenance = new RunProvenanceService(commandInput, args, loaded);
     var startupScratch = new ScratchStorageService();
-    await startupScratch.CleanupStaleScratchArtifactsAsync();
+    using (PipelineTrace.Begin("scratch.startup-cleanup"))
+        await startupScratch.CleanupStaleScratchArtifactsAsync();
 
     TensorWeightScheme.ValidateSmallestConfiguration();
     BaselineQuants.ValidateIntegrityOrThrow();
@@ -121,7 +127,8 @@ try
         await provenance.CaptureToolchainAsync();
     cancellation.Token.ThrowIfCancellationRequested();
     var commandInstance = commandInfo.Factory();
-    await commandInstance.Run(parsedArgs);
+    using (PipelineTrace.Begin("command.execute"))
+        await commandInstance.Run(parsedArgs);
     if (commandInput.Equals("initialize-llama-cpp", StringComparison.OrdinalIgnoreCase))
         await provenance.CaptureToolchainAsync();
     cancellation.Token.ThrowIfCancellationRequested();
@@ -142,6 +149,8 @@ catch (Exception ex)
 finally
 {
     Console.CancelKeyPress -= onCancel;
+    trace?.Complete(completionStatus);
+    trace?.Dispose();
     try { provenance?.Complete(completionStatus, completionError); }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
     {

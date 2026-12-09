@@ -27,6 +27,7 @@ public sealed class ProcessRunner : IProcessRunner
         start.UseShellExecute = false;
         start.CreateNoWindow = true;
         using var log = logPath == null ? null : new StreamWriter(new FileStream(logPath, FileMode.Create, FileAccess.Write, FileShare.Read)) { AutoFlush = true };
+        using var trace = PipelineTrace.Begin("native.process");
         using var process = new Process { StartInfo = start };
         if (!process.Start()) throw new InvalidOperationException($"Failed to start '{start.FileName}'.");
         var stdout = new StringBuilder();
@@ -67,6 +68,8 @@ public sealed class ProcessRunner : IProcessRunner
             await exited;
             await drains.WaitAsync(ct);
             ct.ThrowIfCancellationRequested();
+            trace?.SetOutcome(new { executable = Path.GetFileName(start.FileName), pid = process.Id,
+                exitCode = process.ExitCode, cpuMilliseconds = ReadCpuMilliseconds(process) });
             return new ProcessResult(process.ExitCode, stdout.ToString(), stderr.ToString());
         }
         catch
@@ -77,8 +80,16 @@ public sealed class ProcessRunner : IProcessRunner
                 catch (InvalidOperationException) { /* The child exited between the check and kill. */ }
             }
             await process.WaitForExitAsync(CancellationToken.None);
+            trace?.SetOutcome(new { executable = Path.GetFileName(start.FileName), pid = process.Id,
+                canceled = ct.IsCancellationRequested, cpuMilliseconds = ReadCpuMilliseconds(process) });
             try { await drains; } catch { /* Preserve the original cancellation/pipe failure. */ }
             throw;
         }
+    }
+    private static double? ReadCpuMilliseconds(Process process)
+    {
+        try { return process.TotalProcessorTime.TotalMilliseconds; }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception
+            or NotSupportedException) { return null; }
     }
 }
