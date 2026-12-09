@@ -55,6 +55,38 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         IReadOnlyList<string> options, int threads, CancellationToken ct) =>
         QualifiedGraphConstruction.IdentifyAsync(source.Sha256, policy, options, threads, ct);
 
+    internal async Task<TensorRecipe?> TryComposeCalibratedAsync(string architecture,
+        IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames,
+        string quantizer, string matrix, int threads, string workingDirectory, CancellationToken ct,
+        SemaphoreSlim? cpuPermit = null)
+    {
+        using var trace = PipelineTrace.Begin("graph.compose-calibrated");
+        if (!OperatingSystem.IsLinux() || architecture != "lfm3" ||
+            plannedTypes.Count != source.Tensors.Count ||
+            source.Tensors.Any(tensor => !plannedTypes.TryGetValue(tensor.Name, out string? target) ||
+                (target != tensor.Type && (protectedNames.Contains(tensor.Name) ||
+                    !CalibratedDenseEncodingScope.Supports(architecture, tensor, target)))))
+        {
+            trace?.SetOutcome(new { reason = "unsupported-calibrated-plan" });
+            return null;
+        }
+
+        string library = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(quantizer))!, "libggml-base.so");
+        if (!File.Exists(library))
+        {
+            trace?.SetOutcome(new { reason = "missing-native-encoder-library" });
+            return null;
+        }
+
+        var overrides = await new CalibratedDensePackEncoder(python, store).ResolveAsync(source, architecture,
+            plannedTypes, protectedNames, library, matrix,
+            await BenchmarkEvidenceService.ToolchainHashAtPathAsync(quantizer, ct, exactFileIdentity: true),
+            threads, Path.Combine(inventoryDirectory, "encoded-packs"), workingDirectory, ct, cpuPermit: cpuPermit);
+        var recipe = store.ComposeRecipe(source.Sha256, overrides, protectedNames);
+        trace?.SetOutcome(new { recipe = recipe.Sha256, encoded = overrides.Count });
+        return recipe;
+    }
+
     public async Task<(TensorRecipe Recipe, QualifiedGraphConstruction Proof, IReadOnlyDictionary<string, string>? PreferredDonors)?> TryResolveQualifiedAsync(IReadOnlyList<SelectedGraphQualification> qualifications,
         string executable, string policy, IReadOnlyList<string> options, IReadOnlyDictionary<string, string> sourceTypes,
         IReadOnlySet<string> protectedNames, System.Text.Json.JsonElement protectedOptions,
