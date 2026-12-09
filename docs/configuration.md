@@ -134,6 +134,10 @@ On Linux, `hardware.scratch_capacity_multiplier` sets the temporary candidate by
 `hardware.experimental_scratch_overlap` remains available for older or specialized paths that use the original single-root reservation model.
 
 `hardware.selected_donor_prefetch_mib` requests up to the given number of MiB of donor ranges before an eligible fresh selected score enters the GPU queue. It defaults to `0`. Linux applies this as a page-cache hint. Keep the same donor and numerical contracts when comparing prefetch settings.
+On Linux, `hardware.selected_gpu_concurrency_receipt_path` points to an optional JSON receipt for qualified independent selected evaluators on a single ROCm device. With no receipt, they remain exclusive. The receipt applies only after both ordinary controls pass and live evaluation matches the selected graph class. Conventional evaluation, hardware probes, and different classes retain exclusive device access.
+
+Use values established on the intended hardware for the receipt's `Version` (currently `1`), `ClassSha256`, `RocmDeviceUuid`, `PciAddress`, `Ngl`, `MaximumSlots`, `MaximumSerializedBytes`, `ReservationBytes` (per evaluator), and `SafetyMarginBytes`. The scheduler checks live dedicated VRAM and reserves headroom for every admitted child, including children still starting. This can underfill a device on purpose because the live VRAM reading can already include some of those reservations. Missing device telemetry or a mismatched receipt leaves the ordinary exclusive route available. A receipt is scoped to a single process and does not coordinate other applications. Each evaluator has its own model and context allocations.
+
 Within one Linux process, scratch roots on the same detected block
 disk share a writer slot. Separate partitions on the same disk share
 that slot as well. Distinct detected disks can write in parallel.
