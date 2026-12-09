@@ -137,6 +137,12 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
         var sources = recipe.Entries.ToDictionary(entry => entry.TensorName,
             entry => GetLocation(store.LocatePayload(entry), entry.TensorName).Path, StringComparer.Ordinal);
 
+        await RunWriterAsync(primary, recipe.DirectorySha256, sources, stage, workingDirectory, pack, measurement, ct);
+    }
+
+    internal async Task RunWriterAsync(string primary, string directorySha256, IReadOnlyDictionary<string, string> sources,
+        string stage, string workingDirectory, bool pack, string? measurement, CancellationToken ct)
+    {
         Directory.CreateDirectory(workingDirectory);
         string script = Path.Combine(workingDirectory, $"export-recipe-{Guid.NewGuid():N}.py");
         string request = Path.ChangeExtension(script, ".json");
@@ -147,7 +153,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
                 ?? throw new InvalidOperationException("The tensor graph exporter resource is missing.");
             await using (var file = new FileStream(script, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 await resource.CopyToAsync(file, ct);
-            await File.WriteAllTextAsync(request, JsonSerializer.Serialize(new { Primary = primary, recipe.DirectorySha256, Output = stage, Sources = sources, Pack = pack, Measurement = measurement }), ct);
+            await File.WriteAllTextAsync(request, JsonSerializer.Serialize(new { Primary = primary, DirectorySha256 = directorySha256, Output = stage, Sources = sources, Pack = pack, Measurement = measurement }), ct);
             await python.RunPythonScriptAsync(script, [request], ct: ct);
         }
         finally
