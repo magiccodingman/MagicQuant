@@ -313,9 +313,11 @@ to a JSON file containing a paired ordinary/selected receipt or an array of
 such receipts. Recipes and proven native invocations must be unique within a
 file. The
 candidate recipe, reference, corpus, coordinates, runtime libraries, settings
-and physical route must match. A built-in baseline with existing learned
-truth can use the same qualified route when it needs a fresh score.
-Initial and forced baseline learning use the ordinary artifact path.
+and physical route must match. A built-in baseline can learn its tensor
+map from a selected run when an exact native-construction receipt matches
+and selected scoring succeeds. Forced relearning uses the ordinary
+artifact path. A receipt without independently proven standalone
+construction is insufficient for learning.
 A qualification miss or failed selected load
 uses ordinary construction and evaluation. Source-protected or calibrated
 recipes outside the qualified route continue through ordinary construction.

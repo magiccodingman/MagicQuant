@@ -560,7 +560,7 @@ public class QuantizationService
                 : 0;
             bool planGraphBeforeConstruction = leaseKind == ScratchArtifactKind.QuantizedSample &&
                 _tensorGraphBuilder != null && Config.Current.Source.SelectedGraphQualificationPath != null &&
-                (!IsLearnableBaselineRun(quant) || (baselineLearnedTruthExists && !forceBaselineRelearn));
+                (!IsLearnableBaselineRun(quant) || !forceBaselineRelearn);
             await using var preparationLease = await _scratchStorage.AcquireAsync(
                 planGraphBeforeConstruction ? ScratchArtifactKind.MetadataRead : leaseKind, modelName, ct: ct,
                 reservationBytes: planGraphBeforeConstruction ? 0 : reservationBytes);
@@ -655,7 +655,6 @@ public class QuantizationService
                             ct: ct,
                             allowVerifiedTensorGraph: true,
                             deferQualifiedSelectedBuild: planGraphBeforeConstruction,
-                            baselineTruthAlreadyLearned: baselineLearnedTruthExists && !forceBaselineRelearn,
                             selectedGraphOnly: planGraphBeforeConstruction);
                     }
                 }
@@ -675,6 +674,17 @@ public class QuantizationService
                         quantizationReport.SourcePreservationFootprint);
                     if (selected != null)
                     {
+                        if (IsLearnableBaselineRun(quant) && !baselineLearnedTruthExists)
+                        {
+                            var verified = quantizationReport.SelectedBaselineRecipe
+                                ?? throw new InvalidDataException("Selected baseline has no verified tensor recipe.");
+                            var types = verified.Entries.ToDictionary(entry => entry.TensorName,
+                                entry => NormalizeQuantName(entry.Type), StringComparer.Ordinal);
+                            AnsiConsole.WriteLine($"Learning built-in baseline from qualified graph {verified.Sha256}.");
+                            await PersistVerifiedBaselineTruthAsync(quant, new Dictionary<string, string>(), types,
+                                types.Keys.ToList(), ct);
+                        }
+
                         foreach (var stage in selected.StageMilliseconds)
                             stageMilliseconds[stage.Key] = stage.Value;
                         await PersistQuantizationRunAsync(quant, imatrixDefinitionId: null, startedUtc,
@@ -2104,7 +2114,6 @@ public class QuantizationService
         IReadOnlyDictionary<string, ProtectedTensor>? qualifiedTensors = null,
         bool allowVerifiedTensorGraph = false,
         bool deferQualifiedSelectedBuild = false,
-        bool baselineTruthAlreadyLearned = false,
         bool selectedGraphOnly = false)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
@@ -2228,7 +2237,6 @@ public class QuantizationService
 
         if (deferQualifiedSelectedBuild && _tensorGraphBuilder != null &&
             Config.Current.Source.SelectedGraphQualificationPath is string qualificationPath &&
-            (!IsLearnableBaselineRun(quant) || baselineTruthAlreadyLearned) &&
             !quant.BaseQuant.IsExternalRepositoryBaseline &&
             temporaryCarrierOverrides == null && qualifiedTensors == null &&
             string.Equals(Path.GetFullPath(inputFile), _tensorGraphSourcePath, StringComparison.Ordinal))
@@ -2250,6 +2258,7 @@ public class QuantizationService
                     return new QuantizationExecutionReport
                     {
                         SelectedGraph = selected,
+                        SelectedBaselineRecipe = IsLearnableBaselineRun(quant) ? recipe : null,
                         LogPath = quantizeLogPath,
                         SourcePreservationFootprint = footprint
                     };
@@ -2745,7 +2754,6 @@ public class QuantizationService
             await ValidateExternalBaselineTensorParityOrThrow(nativeBasePath, quantizedModelPath);
         }
 
-        var tensorScheme = quant.BaseQuant.DefaultTensorScheme!;
         string logPath = report?.LogPath ?? (quantizedModelPath + ".quantize.log");
         var parsed = ParseQuantizeLogForTensorTypes(logPath);
         var ggufMetadata = await ReadTensorMetadataFromGgufAsync(quantizedModelPath, Path.GetDirectoryName(quantizedModelPath)!);
@@ -2759,6 +2767,13 @@ public class QuantizationService
                 $"QuantizedModelPath={quantizedModelPath}; LogPath={logPath}");
         }
 
+        await PersistVerifiedBaselineTruthAsync(quant, parsed, ggufTruth, ggufMetadata.TensorNames, ct);
+    }
+
+    private async Task PersistVerifiedBaselineTruthAsync(HybridQuant quant, Dictionary<string, string> parsed,
+        Dictionary<string, string> ggufTruth, IReadOnlyList<string> tensorNames, CancellationToken ct)
+    {
+        var tensorScheme = quant.BaseQuant.DefaultTensorScheme!;
         var verification = BuildTruthMapWithVerification(parsed, ggufTruth, quant.BaseQuant.Names[0]);
         var truth = verification.TruthByTensor;
         if (truth.Count == 0)
@@ -2859,6 +2874,7 @@ public class QuantizationService
             throw new InvalidOperationException(
                 $"Learning baseline '{quant.BaseQuant.Names[0]}' produced no persistable rows.");
 
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.LearnedBaselineTensorQuants
             .Where(x => x.ArchitectureFamilyId == architectureFamilyId &&
                         x.TensorGroupProfileId == tensorGroupProfileId &&
@@ -2868,13 +2884,14 @@ public class QuantizationService
 
         db.LearnedBaselineTensorQuants.AddRange(rows);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
 
         await WriteLearningDiagnosticArtifactAsync(
             baselineName: quant.BaseQuant.Names[0],
             schemeName: tensorScheme.Names[0],
             truthByTensor: truth,
             grouped: audit.GroupedByTensor,
-            allTensorNamesInModel: ggufMetadata.TensorNames,
+            allTensorNamesInModel: tensorNames.ToList(),
             ambiguous: audit.Ambiguous,
             unresolved: audit.IllegalUnresolved.Select(x => x.TensorName).ToList());
 
@@ -3883,6 +3900,7 @@ public class QuantizationService
         public StandaloneTensorIdentity? StandaloneIdentity { get; set; }
         public QualifiedGraphConstruction? ConstructionIdentity { get; set; }
         public (SelectedTensorGraphLoad Load, TensorRecipeLayout Layout)? SelectedGraph { get; set; }
+        public TensorRecipe? SelectedBaselineRecipe { get; set; }
     }
 
     private sealed class RequestedTensorOverride
