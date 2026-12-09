@@ -395,6 +395,11 @@ public class QuantizationPipeline : ICommand
 
         AnsiConsole.Write(new Rule("[yellow]Initial Isolation Startup Samples[/]") { Justification = Justify.Left });
 
+        PipelineTrace.Event("brrr.discovery-ready", new
+        {
+            boundary = "source-reference-hardware-and-compatibility-ready",
+            configuredAnchorBitRange = Config.Current.Discovery.AnchorBitRange,
+        });
         var isolationPlanner = new IsolationPlanningService();
         var initialPlan = isolationPlanner.BuildInitialPlan(Cache.UnusedTensorGroups);
 

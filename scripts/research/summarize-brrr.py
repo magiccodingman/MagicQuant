@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Report Brrr v1.0 metrics supported by opt-in pipeline traces."""
+import argparse
+from collections import Counter
+from importlib.machinery import SourceFileLoader
+import json
+from pathlib import Path
+
+profile = SourceFileLoader("pipeline_profile", str(Path(__file__).with_name(
+    "summarize-pipeline-trace.py"))).load_module()
+throughput = SourceFileLoader("throughput_profile", str(Path(__file__).with_name(
+    "summarize-throughput.py"))).load_module()
+
+
+def summarize(path, width):
+    summary = profile.summarize(path)
+    raw = [json.loads(line)["value"] for line in path.open(encoding="utf-8")]
+    frequency = next(row["frequency"] for row in raw if row["eventType"] == "run")
+    root = next(row for row in raw if row.get("name") == "pipeline" and row.get("parent") is None)
+
+    def seconds(tick):
+        return (tick - root["start"]) / frequency
+
+    def point(name):
+        return next((seconds(row["tick"]) for row in raw
+                     if row["eventType"] == "point" and row["name"] == name), None)
+
+    rows = summary["timeline"]
+    candidates = {row["id"]: row for row in rows if row["stage"] == "candidate.evaluate"}
+    ids = {row["id"]: row for row in rows}
+
+    def candidate_parent(row):
+        parent = row["parent"]
+        while parent in ids:
+            if parent in candidates:
+                return parent
+            parent = ids[parent]["parent"]
+        return None
+
+    scorer = {}
+    for row in rows:
+        outcome = row.get("outcome") or {}
+        if (row["stage"] == "native.process" and outcome.get("executable") == "llama-perplexity"
+                and outcome.get("exitCode") == 0 and (parent := candidate_parent(row)) is not None):
+            scorer.setdefault(parent, []).append((row["start_seconds"], row["end_seconds"]))
+
+    def window(start, end):
+        if start is None or end is None or end <= start:
+            return {"value": None, "reason": "Missing or empty observation boundary."}
+        types = Counter()
+        fresh_identities = set()
+        occupancy = []
+        for key, candidate in candidates.items():
+            route = (candidate.get("outcome") or {}).get("route")
+            if route in ("ordinary", "selected-fresh") and key in scorer:
+                occupancy.extend((max(a, start), min(b, end)) for a, b in scorer[key]
+                                 if a < end and b > start)
+            if not start < candidate["end_seconds"] <= end:
+                continue
+            if route in ("ordinary", "selected-fresh") and key in scorer:
+                identity = (candidate.get("outcome") or {}).get("recipe") or candidate["correlation"]
+                types["fresh_requests"] += 1
+                if identity is not None:
+                    fresh_identities.add(identity)
+            elif route in ("selected-reuse", "benchmark-reuse", "benchmark-reuse-after-scratch"):
+                types["reused_requests"] += 1
+            elif route == "failed":
+                types["failed_requests"] += 1
+            else:
+                types["requests_without_confirmed_fresh_score"] += 1
+        duration = end - start
+        return {
+            "start_seconds": start, "end_seconds": end, "duration_seconds": duration,
+            "fresh_requests": types["fresh_requests"],
+            "distinct_reported_candidate_identities": len(fresh_identities),
+            "reused_requests": types["reused_requests"], "failed_requests": types["failed_requests"],
+            "requests_without_confirmed_fresh_score": types["requests_without_confirmed_fresh_score"],
+            "BT_fresh_requests_per_hour": 3600 * types["fresh_requests"] / duration,
+            "evaluator_process_occupancy_proxy_percent": 100 * profile.union_length(occupancy) / duration,
+        }
+
+    ready = point("brrr.discovery-ready")
+    finalization = point("brrr.finalization-start")
+    complete = next((seconds(row["tick"]) for row in reversed(raw) if row["eventType"] == "status"), None)
+    last_score = max((row["end_seconds"] for row in candidates.values()), default=None)
+    return {
+        "standard_version": "1.0",
+        "boundaries": {"discovery_ready": ready, "last_discovery_result": last_score,
+                       "finalization_start": finalization, "invocation_end": complete},
+        "full_lifecycle": window(0, complete),
+        "bootstrap": window(0, ready),
+        "discovery": window(ready, last_score),
+        "finalization": window(finalization, complete),
+        "mature_discovery": {"value": None, "reason":
+            "A supplied, stable, high-hit interval requires independently evidenced eligible slot-time."},
+        "BDC": {"value": None, "reason": "Pipeline events do not bound native useful inference."},
+        "BFE": {"value": None, "reason": "Trace does not observe resource-feasible slot capacity and scientific eligibility continuously."},
+        "BS": {"value": None, "reason": "Ready events do not distinguish ineligible capacity from upstream starvation."},
+        "BSR": {"value": None, "reason": "Requires an independently matched empirical evaluator ceiling."},
+        "rolling": throughput.measured_windows(summary, width),
+        "limits": [
+            "Fresh requests need candidate completion and a successful scorer child.",
+            "Distinct reported identities are recipe hashes or candidate keys, not proven distinct scientific identities.",
+            "Repeat and failure counts cover observable candidate requests, not all lower-level evaluator retries.",
+            "Legacy traces may lack explicit readiness and finalization boundaries.",
+        ],
+    }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("trace", type=Path)
+    parser.add_argument("--window-seconds", type=float, default=30)
+    args = parser.parse_args()
+    if args.window_seconds <= 0:
+        parser.error("--window-seconds must be positive")
+    print(json.dumps(summarize(args.trace, args.window_seconds), indent=2))

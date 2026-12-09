@@ -100,6 +100,7 @@ public sealed class CombinationSurvivalPipelineService
             (TensorConfig)HybridQuant.CreatePureBaseline(BaselineQuants.GetNativeQuant()),
             ct);
 
+        PipelineTrace.Event("brrr.finalization-start", new { boundary = "discovery-selection-complete" });
         var finalSurvivors = selection.Survivors;
         if (StandaloneFinalistReconciliation.IsEnabled)
         {

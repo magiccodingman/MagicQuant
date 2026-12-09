@@ -44,6 +44,15 @@ Set `MAGICQUANT_TRACE_PATH` to a new file on the intended diagnostics volume. Th
 ```sh
 MAGICQUANT_TRACE_PATH=/data/diagnostics/discovery.jsonl magicquant pipeline --config config.local.yaml --strict-config
 python3 scripts/research/summarize-pipeline-trace.py /data/diagnostics/discovery.jsonl \
+
+Use `python3 scripts/research/summarize-brrr.py discovery.jsonl --window-seconds 30`
+for Brrr v1.0 throughput and rolling preparation reports. New traces mark
+discovery readiness and finalization directly. The report separates fresh
+requests from evidence reuse and reports scorer-process occupancy as a proxy.
+Native useful-inference intervals, eligible slot-time, and a matched evaluator
+ceiling require additional measurements. The report gives an N/A reason when
+the trace alone cannot establish a metric.
+
   --chrome-trace /data/diagnostics/discovery-timeline.json
 ```
 
