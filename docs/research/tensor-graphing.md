@@ -226,3 +226,9 @@ benchmark plan and revalidated the current qualification, recipe and durable
 observation. Standalone comparisons keep a separate cache path and still
 require their physical artifact identities. A selected score is never reused
 as an ordinary finalist measurement.
+
+Native tensor encoding uses a per-destination claim, so separate Linux
+processes can share a completed encoding receipt without competing to write
+the same pack. A pack found without an inventory receipt is reproduced in a
+fresh staging file. Only a byte-identical candidate can be adopted. A
+conflicting file remains available for diagnosis and is not overwritten.

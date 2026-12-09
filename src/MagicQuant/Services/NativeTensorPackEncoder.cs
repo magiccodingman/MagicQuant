@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Security.Cryptography;
 using MagicQuant.Helpers;
 using MagicQuant.Runtime;
 using MQ.DB;
@@ -30,6 +31,7 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
         await gate.WaitAsync(ct);
         try
         {
+            using var processClaim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync($"encoding:{destination}", ct);
             foreach (var known in store.FindEncoding(request))
             {
                 if (!File.Exists(known.Path))
@@ -45,9 +47,6 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
             string output = Path.Combine(Path.GetDirectoryName(destination)!, $".{Guid.NewGuid():N}.partial.gguf");
             try
             {
-                if (File.Exists(destination))
-                    throw new InvalidDataException("A tensor pack exists without a matching trusted encoding receipt.");
-
                 string partialSource = Path.Combine(work, "source.gguf");
                 var recipe = store.ComposeRecipe(source.Sha256, new Dictionary<string, string>(), new HashSet<string>());
                 await new TensorRecipeExporter(python, store).WriteUnretainedPackAsync(recipe.Sha256,
@@ -71,10 +70,10 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
                     (matrixPath is not null && matrixHash != await BenchmarkEvidenceService.HashFileAsync(matrixPath, ct)))
                     throw new InvalidDataException("Encoder or imatrix changed during the tensor encoding.");
                 ct.ThrowIfCancellationRequested();
-                File.Move(output, destination, overwrite: false);
-                store.RegisterSource(written with { Path = destination }, $"generated:{key}");
-                store.RegisterEncoding(request, written.Sha256, tensor.Name);
-                return store.Locate(written.Sha256, tensor.Name).Single();
+                var retained = await PublishVerifiedOutputAsync(written, destination, ct);
+                store.RegisterSource(retained, $"generated:{key}");
+                store.RegisterEncoding(request, retained.Sha256, tensor.Name);
+                return store.Locate(retained.Sha256, tensor.Name).First(location => location.Path == destination);
             }
             finally
             {
@@ -85,6 +84,33 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
         finally
         {
             gate.Release();
+        }
+    }
+
+    internal static async Task<IndexedTensorSource> PublishVerifiedOutputAsync(
+        IndexedTensorSource staged, string destination, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            File.Move(staged.Path, destination, overwrite: false);
+            return staged with { Path = destination };
+        }
+        catch (IOException) when (File.Exists(destination))
+        {
+            // A previous process may have published the pack before recording its
+            // inventory transaction. Only an independently reproduced match is adopted.
+            var stamp = new FileInfo(destination);
+            long length = stamp.Length;
+            var modified = stamp.LastWriteTimeUtc;
+            if (length != staged.Length)
+                throw new InvalidDataException("An unregistered tensor pack has a conflicting size.");
+            await using var file = File.OpenRead(destination);
+            string hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, ct));
+            stamp.Refresh();
+            if (!stamp.Exists || stamp.Length != length || stamp.LastWriteTimeUtc != modified || hash != staged.Sha256)
+                throw new InvalidDataException("An unregistered tensor pack conflicts with a fresh encoding.");
+            return staged with { Path = destination, LastWriteUtc = modified };
         }
     }
 

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using MagicQuant.Services;
 using Xunit;
 
@@ -5,6 +6,36 @@ namespace MagicQuant.Tests;
 
 public sealed class NativeTensorPackEncoderTests
 {
+    [Fact]
+    public async Task Interrupted_publication_adopts_only_a_byte_identical_reproduction()
+    {
+        var work = Directory.CreateTempSubdirectory("mq-pack-recovery-");
+        try
+        {
+            string destination = Path.Combine(work.FullName, "published.gguf");
+            string staging = Path.Combine(work.FullName, "reproduced.gguf");
+            byte[] contents = [1, 2, 3, 4];
+            await File.WriteAllBytesAsync(destination, contents);
+            await File.WriteAllBytesAsync(staging, contents);
+            var fresh = new IndexedTensorSource(staging, contents.Length, File.GetLastWriteTimeUtc(staging),
+                Convert.ToHexStringLower(SHA256.HashData(contents)), "header", []);
+
+            var recovered = await NativeTensorPackEncoder.PublishVerifiedOutputAsync(fresh, destination, default);
+            Assert.Equal(destination, recovered.Path);
+            Assert.Equal(contents, await File.ReadAllBytesAsync(destination));
+
+            byte[] conflict = [4, 3, 2, 1];
+            await File.WriteAllBytesAsync(destination, conflict);
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                NativeTensorPackEncoder.PublishVerifiedOutputAsync(fresh, destination, default));
+            Assert.Equal(conflict, await File.ReadAllBytesAsync(destination));
+        }
+        finally
+        {
+            work.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("BF16", "7680,2048", "Q8_0", true)]
     [InlineData("BF16", "7680,2048", "Q6_K", true)]

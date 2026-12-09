@@ -8,9 +8,11 @@ namespace MagicQuant.Services;
 /// <summary>A host-local Linux writer claim that the kernel releases when its process exits.</summary>
 internal static class ScratchDeviceWriterLease
 {
-    public static async Task<Socket?> AcquireAsync(string directory, CancellationToken ct)
+    public static Task<Socket?> AcquireAsync(string directory, CancellationToken ct) =>
+        AcquireScopedKeyAsync(ScratchDeviceIdentity.Resolve(directory), ct);
+
+    internal static async Task<Socket?> AcquireScopedKeyAsync(string key, CancellationToken ct)
     {
-        string key = ScratchDeviceIdentity.Resolve(directory);
         ct.ThrowIfCancellationRequested();
         Socket? claim;
         while (!TryAcquire(key, out claim))
