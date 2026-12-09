@@ -622,7 +622,11 @@ public static class BenchmarkEvidenceService
         if (saveLogits && (!native || quant.Tensors.Count > 0))
             throw new InvalidOperationException("Native reference logits must be generated from the unmodified native source.");
         int threadCount = recordedPolicy?.QuantizerThreadCount ?? (Cache.SysInfo?.ThreadCount ?? Environment.ProcessorCount);
-        int writerCapacity = recordedPolicy?.ScratchWriterCapacity ?? Math.Max(1, Cache.ScratchRoots?.Count ?? 0);
+        // Native logits read the authoritative GGUF directly. Candidate scratch
+        // roots never participate in this construction. Keep the historical
+        // single-writer value for compatible native receipts.
+        int writerCapacity = recordedPolicy?.ScratchWriterCapacity ??
+            (native && saveLogits ? 1 : Math.Max(1, Cache.ScratchRoots?.Count ?? 0));
         bool imatrixApplied = recordedPolicy != null && RecordedDiagnosticRead.Value
             ? recordedPolicy.ImatrixApplied
             : new ImatrixService().ShouldUseImatrixForQuant(quant);
