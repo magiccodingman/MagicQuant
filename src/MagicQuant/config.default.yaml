@@ -446,6 +446,8 @@ identity:
   allow_architecture_family_alias_override: false
 
 baselines:
+  # Try a pinned remote GGUF directory before downloading an external donor.
+  prefer_pinned_directory: false
   # ----------------------------------------------------------
   # standard_baselines_mode options
   # ----------------------------------------------------------

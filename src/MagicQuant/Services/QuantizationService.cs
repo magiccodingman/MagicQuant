@@ -508,7 +508,22 @@ public class QuantizationService
             return SampleProcessState.Skipped;
         }
 
-        string inputPath = await GetEffectiveInputModelPathAsync(
+        PinnedGgufDirectory? pinnedDirectory = null;
+        ExternalBaselineTensorParityResult? pinnedParity = null;
+        string? nativeInput = null;
+        if (pureExternalBaseline && (forceBaselineRelearn || !baselineLearnedTruthExists) &&
+            Config.Current.Baselines.PreferPinnedDirectory)
+        {
+            pinnedDirectory = await _huggingFaceBaselineService.TryReadPinnedDirectoryAsync(
+                quant.BaseQuant, _paths.GgufDir, ct);
+            if (pinnedDirectory != null)
+            {
+                nativeInput = await EnsureBaseModelFileAsync();
+                var nativeMetadata = await ReadTensorMetadataFromGgufAsync(nativeInput, _paths.GgufDir);
+                pinnedParity = ExternalBaselineTensorParity.ValidateOrThrow(nativeMetadata, pinnedDirectory.Metadata);
+            }
+        }
+        string inputPath = nativeInput ?? await GetEffectiveInputModelPathAsync(
             quant,
             forceBaselineRelearn,
             baselineLearnedTruthExists,
@@ -559,7 +574,20 @@ public class QuantizationService
                             logPath: lease.PrimaryLogPath,
                             metadataWorkingDirectory: lease.LeaseDirectory,
                             forceBaselineRelearn: forceBaselineRelearn,
-                            ct: ct);
+                            ct: ct,
+                            pinnedParity: pinnedParity);
+                        if (pinnedDirectory != null)
+                        {
+                            await BenchmarkEvidenceService.AtomicWriteAsync(lease.PrimaryLogPath + ".donor-directory.json",
+                                new
+                                {
+                                    Provenance = "pinned-provider-type-map",
+                                    pinnedDirectory.Source,
+                                    pinnedDirectory.BytesFetched,
+                                    pinnedDirectory.DirectorySha256,
+                                    pinnedDirectory.Metadata.TensorTypes,
+                                }, ct);
+                        }
                         benchmarkModelPath = preparedExternalBaseline.BenchmarkModelPath;
                         quantizationReport = preparedExternalBaseline.QuantizationReport;
                     }
@@ -727,9 +755,8 @@ public class QuantizationService
         if (!quant.BaseQuant.IsExternalRepositoryBaseline)
             return basePath;
 
-        // Pure external baselines are downloaded so MagicQuant can learn their tensor truth.
-        // Any continuation / isolation / hybrid that uses that external baseline must rebuild
-        // from the native base GGUF instead of requantizing the staged external GGUF.
+        // The conventional learning path downloads a pure external baseline.
+        // Continuations, isolation and hybrids always rebuild from the native GGUF.
         if (quant.Tensors.Count > 0)
             return basePath;
 
@@ -806,7 +833,8 @@ public class QuantizationService
         string logPath,
         string metadataWorkingDirectory,
         bool forceBaselineRelearn,
-        CancellationToken ct)
+        CancellationToken ct,
+        ExternalBaselineTensorParityResult? pinnedParity = null)
     {
         if (!quant.BaseQuant.IsExternalRepositoryBaseline)
             throw new InvalidOperationException(
@@ -844,15 +872,15 @@ public class QuantizationService
             return new PreparedExternalBaselineBuild
             {
                 BenchmarkModelPath = rebuiltOutputPath,
-                DownloadedExternalModelPath = downloadedExternalBaselinePath,
                 QuantizationReport = report,
                 HasPreparedLearningTruth = false
             };
         }
 
+        string truthOrigin = pinnedParity != null ? "pinned directory" : "downloaded artifact";
         AnsiConsole.MarkupLine(
-            $"[cyan]Learning external baseline truth from downloaded artifact:[/] {Markup.Escape(quant.BaseQuant.Names[0])}");
-        var parity = await ValidateExternalBaselineTensorParityOrThrow(nativeBasePath, downloadedExternalBaselinePath);
+            $"[cyan]Learning external baseline truth from {truthOrigin}:[/] {Markup.Escape(quant.BaseQuant.Names[0])}");
+        var parity = pinnedParity ?? await ValidateExternalBaselineTensorParityOrThrow(nativeBasePath, downloadedExternalBaselinePath);
 
         var ggufMetadata = parity.ExternalMetadata;
         var ggufTruth = ggufMetadata.TensorTypes
@@ -931,7 +959,7 @@ public class QuantizationService
             throw new InvalidOperationException(
                 $"External baseline '{quant.BaseQuant.Names[0]}' produced one or more empty normalized tensor scheme names.");
 
-        if (Config.Current.RequiresVerifiedComponentFootprints &&
+        if (pinnedParity == null && Config.Current.RequiresVerifiedComponentFootprints &&
             IsPathInsideExternalBaselineCacheRoot(downloadedExternalBaselinePath))
         {
             await TryCleanupExternalBaselineDownloadArtifactsAsync(downloadedExternalBaselinePath,
@@ -952,7 +980,6 @@ public class QuantizationService
         return new PreparedExternalBaselineBuild
         {
             BenchmarkModelPath = rebuiltOutputPath,
-            DownloadedExternalModelPath = downloadedExternalBaselinePath,
             TruthByTensor = truth,
             GroupedByTensor = audit.GroupedByTensor,
             AllTensorNamesInDownloadedArtifact = truth.Keys.ToList(),
@@ -3565,7 +3592,6 @@ public class QuantizationService
     {
         public string BenchmarkModelPath { get; set; } = string.Empty;
         public QuantizationExecutionReport? QuantizationReport { get; set; }
-        public string? DownloadedExternalModelPath { get; set; }
         public Dictionary<string, LearnedTensorTruth>? TruthByTensor { get; set; }
         public IReadOnlyDictionary<string, TensorGroupingResult>? GroupedByTensor { get; set; }
         public IReadOnlyCollection<string>? AllTensorNamesInDownloadedArtifact { get; set; }

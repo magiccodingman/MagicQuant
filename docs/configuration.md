@@ -267,3 +267,15 @@ For segmented GGUF calibration, also set `imatrix.required_existing_chunk_count`
 Enable `hardware.require_lazy_component_placement` with `benchmark_lazy_mode: on` on a runtime that reports lazy reads for exact frozen tensor names. The perplexity evaluator records verbose loader output and rejects a result if the named component is absent from the lazy-read report. The stricter requirement changes the numerical route's evidence identity. The report confirms the loader's policy for the tensor. Physical host residency, storage traffic and accelerator allocation require separate measurements.
 
 When component exclusion and required lazy placement are both enabled, provide an explicit benchmark GPU and offload cap. The ordinary benchmark scheduler caps its initial route at the smaller of the measured native and carrier offload depths, subject to that configured cap. It does not extrapolate from serialized artifact bytes in this mode. The evaluator can still use the existing lower-offload recovery path.
+
+### Selective external baseline type maps
+
+Set `baselines.prefer_pinned_directory: true` to try learning an
+unsplit Hugging Face GGUF type map from a pinned commit on Linux.
+The learned types pass through the existing donor parity and
+normalization checks. MagicQuant rebuilds from the authoritative
+local model and records the pinned provider object and directory
+digest beside the quantizer log. It does not import provider
+payloads through this setting. The normal full-download route
+remains available when the directory cannot be acquired, the
+revision is unpinned, or the artifact has multiple shards.

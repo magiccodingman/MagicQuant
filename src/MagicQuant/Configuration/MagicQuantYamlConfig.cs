@@ -455,6 +455,7 @@ public sealed class RuntimeLearningConfig
 
 public sealed class RuntimeBaselineConfig
 {
+    public bool PreferPinnedDirectory { get; set; }
     public string StandardBaselinesMode { get; set; } = "all";
     public List<string> EnabledStandardLearningBaselines { get; set; } = new();
     public List<string> EnabledStandardCombinationCarriers { get; set; } = new();

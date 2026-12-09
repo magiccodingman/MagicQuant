@@ -303,6 +303,33 @@ public sealed class HuggingFaceBaselineService
         return allocated;
     }
 
+    internal async Task<PinnedGgufDirectory?> TryReadPinnedDirectoryAsync(
+        BaselineQuants baseline, string workingDirectory, CancellationToken ct)
+    {
+        if (!Config.Current.Baselines.PreferPinnedDirectory || !OperatingSystem.IsLinux())
+            return null;
+        var spec = Config.GetResolvedCustomBaseline(baseline.CanonicalKey);
+        if (spec?.Revision is not { Length: 40 } revision || !revision.All(Uri.IsHexDigit) ||
+            ResolveSplitFileNames(spec.SourceFileName, revision).Count != 0)
+            return null;
+        try
+        {
+            using var metadata = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+            using var ranges = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true });
+            var remote = new HuggingFacePinnedRangeReader(metadata, ranges);
+            var pinned = await remote.ResolveProviderObjectAsync(spec.RepoId, revision, spec.SourceFileName, ct);
+            return await new HuggingFaceGgufDirectoryReader(remote, new GgufMetadataReader(_python))
+                .ReadAsync(pinned, workingDirectory, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested &&
+            ex is HttpRequestException or IOException or InvalidDataException or InvalidOperationException or ArgumentException or TaskCanceledException)
+        {
+            // Do not print HTTP exception messages which may include signed object URLs.
+            AnsiConsole.WriteLine($"Pinned directory unavailable ({ex.GetType().Name}). Using the conventional external download.");
+            return null;
+        }
+    }
+
     public async Task<string> DownloadBaselineAsync(BaselineQuants baseline, string destinationPath, bool forceRedownload = false, CancellationToken ct = default)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);

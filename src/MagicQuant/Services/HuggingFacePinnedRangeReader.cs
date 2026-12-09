@@ -14,12 +14,21 @@ internal sealed class HuggingFacePinnedRangeReader(HttpClient metadataClient, Ht
     public async Task<HuggingFacePinnedObject> ResolveAsync(string repository, string revision, string file,
         string objectSha256, long length, CancellationToken ct = default)
     {
-        if (revision is not { Length: 40 } || !revision.All(Uri.IsHexDigit))
-            throw new ArgumentException("Selective reading requires a pinned commit revision.", nameof(revision));
         if (objectSha256 is not { Length: 64 } || !objectSha256.All(Uri.IsHexDigit))
             throw new ArgumentException("Selective reading requires a pinned object SHA-256.", nameof(objectSha256));
         if (length <= 0)
             throw new ArgumentOutOfRangeException(nameof(length));
+        var pinned = await ResolveProviderObjectAsync(repository, revision, file, ct);
+        if (pinned.Length != length || !string.Equals(pinned.ObjectSha256, objectSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Hugging Face object identity differs from the expected receipt.");
+        return pinned;
+    }
+
+    internal async Task<HuggingFacePinnedObject> ResolveProviderObjectAsync(string repository, string revision,
+        string file, CancellationToken ct)
+    {
+        if (revision is not { Length: 40 } || !revision.All(Uri.IsHexDigit))
+            throw new ArgumentException("Selective reading requires a pinned commit revision.", nameof(revision));
         string[] parts = repository.Split('/');
         if (parts.Length != 2)
             throw new ArgumentException("A namespace and repository name are required.", nameof(repository));
@@ -27,14 +36,15 @@ internal sealed class HuggingFacePinnedRangeReader(HttpClient metadataClient, Ht
 
         using var request = new HttpRequestMessage(HttpMethod.Head, uri);
         using var response = await metadataClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        string? objectSha256 = SingleHeader(response, "x-linked-etag")?.Trim('"');
         if (response.RequestMessage?.RequestUri != uri ||
             (int)response.StatusCode is < 200 or >= 400 ||
             !string.Equals(SingleHeader(response, "x-repo-commit"), revision, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(SingleHeader(response, "x-linked-etag")?.Trim('"'), objectSha256, StringComparison.OrdinalIgnoreCase) ||
+            objectSha256 is not { Length: 64 } || !objectSha256.All(Uri.IsHexDigit) ||
             !long.TryParse(SingleHeader(response, "x-linked-size"), NumberStyles.None, CultureInfo.InvariantCulture, out long observedSize) ||
-            observedSize != length)
-            throw new InvalidDataException("Hugging Face did not confirm the requested pinned object's identity and size.");
-        return new(uri, revision.ToLowerInvariant(), length, objectSha256.ToLowerInvariant());
+            observedSize <= 0)
+            throw new InvalidDataException("Hugging Face did not confirm the pinned object's identity and size.");
+        return new(uri, revision.ToLowerInvariant(), observedSize, objectSha256.ToLowerInvariant());
     }
 
     public Task CopyVerifiedRangeAsync(HuggingFacePinnedObject source, long offset, long length,
