@@ -97,9 +97,16 @@ def evidence(trace):
         "native_pack_work_seconds": {k.removesuffix("Ns"): v / 1e9 for k, v in per_tensor_work_ns.items()},
         "native_candidate_overlap": trace["candidate_native_overlap"],
         "native_subprocesses_by_executable": trace["native_by_executable"],
+        "finalist_timings": {key: value for key, value in trace["stages"].items() if key.startswith("finalist.")},
         "trace_root_seconds": trace["observed_wall_seconds"],
         "trace_root_unattributed_seconds": trace["root_unattributed_seconds"],
     }
+
+
+def standalone_measurements(arm):
+    """Retain repeats and ignore only the random receipt directory names."""
+    return sorted((item["artifact"], item["serialized_bytes"], item["kld"], item["ppl"])
+                  for item in arm["standalone_general_comparisons"])
 
 
 def measured_frontier(directory):
@@ -150,14 +157,17 @@ def main():
         if label == "A":
             before = current
         if before:
+            comparison = runs.get("A", arm)
+            standalone = standalone_measurements(arm)
             arm["comparison_with_A"] = {
                 "missing": sorted(before.keys() - current.keys()),
                 "extra": sorted(current.keys() - before.keys()),
                 "differences": [name for name in sorted(before.keys() & current.keys()) if before[name] != current[name]],
-                "references_equal": arm["reference_receipts"] == runs.get("A", arm)["reference_receipts"],
-                "survivors_equal": arm["final_survivors"] == runs.get("A", arm)["final_survivors"],
+                "references_equal": arm["reference_receipts"] == comparison["reference_receipts"],
+                "survivors_equal": arm["final_survivors"] == comparison["final_survivors"],
+                "standalone_measurements_equal": bool(standalone) and standalone == standalone_measurements(comparison),
                 "measured_frontier_equal": arm["unspaced_measured_frontier"] is not None and
-                    arm["unspaced_measured_frontier"] == runs.get("A", arm)["unspaced_measured_frontier"],
+                    arm["unspaced_measured_frontier"] == comparison["unspaced_measured_frontier"],
             }
         runs[label] = arm
     print(json.dumps({"arms": runs, "limits": [
