@@ -17,23 +17,27 @@ def stamp(path):
     return entry.st_dev, entry.st_ino, entry.st_size, entry.st_mtime_ns, entry.st_ctime_ns
 
 
-def weights_for(matrix, name, width):
+def weights_for(matrix, name, width, experts=1):
     sums = matrix.get(name + ".in_sum2")
     counts = matrix.get(name + ".counts")
     if sums is None and counts is None:
         return None
-    if (sums is None or counts is None or sums.n_elements != width or counts.n_elements != 1
+    if (sums is None or counts is None or sums.n_elements != width * experts or counts.n_elements != experts
+            or (experts > 1 and (list(sums.shape) != [width, experts] or list(counts.shape) != [1, experts]))
             or sums.tensor_type != gguf.GGMLQuantizationType.F32
             or counts.tensor_type != gguf.GGMLQuantizationType.F32):
-        raise ValueError(f"Unsupported dense imatrix layout for {name}")
-    values = sums.data.reshape(-1)
-    count = float(counts.data.reshape(-1)[0])
-    if not np.isfinite(count) or count < 0 or count >= 2**63:
+        raise ValueError(f"Unsupported imatrix layout for {name}")
+    values = sums.data.reshape(experts, width)
+    counts_by_expert = counts.data.reshape(experts)
+    if (not np.isfinite(counts_by_expert).all() or (counts_by_expert < 0).any()
+            or (counts_by_expert.astype(np.float64) >= 2**63).any()):
         raise ValueError(f"Invalid activation count for {name}")
-    count = np.float32(np.floor(count + 0.5))
-    weights = np.ascontiguousarray(values / count if count > 0 else np.ones_like(values))
+    rounded = np.floor(counts_by_expert.astype(np.float64) + 0.5).astype(np.float32)
+    weights = np.ones_like(values)
+    present = rounded > 0
+    weights[present] = values[present] / rounded[present, None]
     if not np.isfinite(values).all() or not np.isfinite(weights).all():
-        raise ValueError(f"Nonfinite dense imatrix data for {name}")
+        raise ValueError(f"Nonfinite imatrix data for {name}")
     return weights
 
 
@@ -68,35 +72,50 @@ def main(request):
     initial = stamp(source_path), stamp(matrix_path), stamp(request["Library"])
     source = gguf.GGUFReader(source_path)
     matrix = gguf.GGUFReader(matrix_path)
-    if (source.byte_order != "I" or matrix.byte_order != "I"
-            or source.fields["general.architecture"].contents() != "lfm3"
+    architecture = request.get("Architecture", "lfm3")
+    if (architecture not in ("lfm3", "qwen4exp")
+            or source.byte_order != "I" or matrix.byte_order != "I"
+            or source.fields["general.architecture"].contents() != architecture
             or any(key.startswith("split.") for key in source.fields)
             or any(key.startswith("split.") for key in matrix.fields)):
-        raise ValueError("Unsplit little-endian LFM3 source and imatrix are required")
+        raise ValueError("Unsplit little-endian source and imatrix of the requested architecture are required")
     tensors = {tensor.name: tensor for tensor in source.tensors}
     matrix_tensors = {tensor.name: tensor for tensor in matrix.tensors}
     jobs = []
     timings = []
     trace = request.get("Timing")
     names = set()
-    writer = gguf.GGUFWriter(request["Output"], "lfm3")
+    writer = gguf.GGUFWriter(request["Output"], architecture)
     try:
         for entry in request["Tensors"]:
             name = entry["Name"]
             tensor = tensors[name]
             kind = gguf.GGMLQuantizationType[entry["Type"]]
-            if name in names or tensor.tensor_type != gguf.GGMLQuantizationType.BF16 or len(tensor.shape) != 2:
+            shape = tuple(map(int, tensor.shape))
+            if architecture == "lfm3":
+                supported = len(shape) == 2
+            else:
+                supported = (len(shape) == 3 and shape[2] == 256
+                             and kind.name in ("Q8_0", "Q6_K")
+                             and name.split(".")[0] == "blk"
+                             and len(name.split(".")) == 4
+                             and name.split(".")[1].isdigit()
+                             and name.split(".")[2:] in (
+                                 ["ffn_gate_exps", "weight"], ["ffn_up_exps", "weight"],
+                                 ["ffn_down_exps", "weight"]))
+            if not supported or name in names or tensor.tensor_type != gguf.GGMLQuantizationType.BF16:
                 raise ValueError(f"Invalid BF16 encoding request for {name}")
             names.add(name)
-            width, rows = map(int, tensor.shape)
-            byte_shape = gguf.quant_shape_to_byte_shape((rows, width), kind)
+            width, rows = shape[:2]
+            experts = shape[2] if len(shape) == 3 else 1
+            byte_shape = gguf.quant_shape_to_byte_shape(shape[::-1], kind)
             writer.add_tensor_info(name, byte_shape, np.dtype(np.uint8), int(np.prod(byte_shape)), kind)
-            jobs.append((entry, tensor, kind, width, rows, byte_shape))
+            jobs.append((entry, tensor, kind, width, rows, experts, byte_shape))
         # GGUF directory records include the tensor name plus fixed-width
         # shape/type/offset fields. Round each payload to writer alignment.
         alignment = writer.data_alignment
         payload_bytes = sum(((int(np.prod(shape)) + alignment - 1) // alignment) * alignment
-                            for _, _, _, _, _, shape in jobs)
+                            for *_, shape in jobs)
         directory_budget = 128 + alignment + sum(len(name.encode("utf-8")) + 48 for name in names)
         if shutil.disk_usage(os.path.dirname(request["Output"])).free < payload_bytes + directory_budget:
             raise OSError("Insufficient space for calibrated tensor pack")
@@ -106,25 +125,32 @@ def main(request):
         encode = quantizer(request["Library"])
         threads = request["Threads"]
         with ThreadPoolExecutor(max_workers=threads) as pool:
-            for entry, tensor, kind, width, rows, byte_shape in jobs:
+            for entry, tensor, kind, width, rows, experts, byte_shape in jobs:
                 start = time.monotonic_ns() if trace else 0
                 if hashlib.sha256(memoryview(tensor.data)).hexdigest() != entry["SourceSha256"]:
                     raise ValueError(f"Source payload changed for {tensor.name}")
                 verified = time.monotonic_ns() if trace else 0
-                values = np.ascontiguousarray(gguf.dequantize(tensor.data, tensor.tensor_type))
-                decoded = time.monotonic_ns() if trace else 0
-                weights = weights_for(matrix_tensors, tensor.name, width)
+                weights = weights_for(matrix_tensors, tensor.name, width, experts)
                 normalized = time.monotonic_ns() if trace else 0
                 payload = np.empty(byte_shape, dtype=np.uint8)
-                encode_rows(encode, pool, threads, kind, width, rows, values, weights, payload)
+                expert_payload = payload.reshape(experts, rows, -1)
+                source_rows = tensor.data.reshape(experts, rows, -1)
+                decode_ns = 0
+                for index, source_expert in enumerate(source_rows):
+                    decode_start = time.monotonic_ns() if trace else 0
+                    values = np.ascontiguousarray(gguf.dequantize(source_expert, tensor.tensor_type))
+                    if trace:
+                        decode_ns += time.monotonic_ns() - decode_start
+                    encode_rows(encode, pool, threads, kind, width, rows, values,
+                                weights[index] if weights is not None else None, expert_payload[index])
                 encoded = time.monotonic_ns() if trace else 0
                 writer.write_tensor_data(payload)
                 if trace:
                     timings.append({
                         "tensor": tensor.name, "type": kind.name, "sourceBytes": tensor.n_bytes,
                         "encodedBytes": payload.nbytes, "verifyNs": verified - start,
-                        "decodeNs": decoded - verified, "imatrixNs": normalized - decoded,
-                        "encodeNs": encoded - normalized, "writeNs": time.monotonic_ns() - encoded,
+                        "decodeNs": decode_ns, "imatrixNs": normalized - verified,
+                        "encodeNs": encoded - normalized - decode_ns, "writeNs": time.monotonic_ns() - encoded,
                     })
     finally:
         writer.close()
