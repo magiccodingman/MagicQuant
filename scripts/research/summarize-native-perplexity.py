@@ -10,6 +10,27 @@ TIMESTAMP = r"(?<![\d.])(\d+)\.(\d{2})\.(\d{3})\.(\d{3}) [IWE] "
 STAMP = re.compile(TIMESTAMP)
 SCORE = re.compile(r"(kl_divergence|perplexity):\s+([0-9.]+) seconds per pass")
 CHUNKS = re.compile(r"computing over (\d+) chunks, n_ctx=(\d+), batch_size=(\d+), n_seq=(\d+)")
+NATIVE_PROFILE = re.compile(
+    r"mq-eval-profile: mode=(stream|mapped) loop_wall_s=([\d.]+) decode_call_s=([\d.]+) "
+    r"logits_access_copy_s=([\d.]+) reference_read_s=([\d.]+) cpu_reduction_s=([\d.]+) "
+    r"reference_logical_bytes=(\d+)"
+)
+
+
+def timed_loop(match, end):
+    mode, wall, decode, logits, reference, reduction, size = match.groups()
+    wall, decode, logits, reference, reduction = map(float, (wall, decode, logits, reference, reduction))
+    return {
+        "reference_mode": mode,
+        "end_log_clock_seconds": end,
+        "loop_wall_seconds": wall,
+        "decode_call_seconds": decode,
+        "logits_access_copy_seconds": logits,
+        "reference_read_seconds": reference,
+        "cpu_reduction_seconds": reduction,
+        "reference_logical_bytes": int(size),
+        "unattributed_loop_seconds": wall - decode - logits - reference - reduction,
+    }
 
 
 def extract(path):
@@ -31,20 +52,30 @@ def extract(path):
                                pass_estimate_clock_seconds=stamp)
             if "Final estimate: PPL" in message:
                 metrics["final_ppl_clock_seconds"] = stamp
+            if timing := NATIVE_PROFILE.search(message):
+                metrics.setdefault("native_timed_loops", []).append(timed_loop(timing, stamp))
     return metrics
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
+    parser.add_argument("--log", action="append", type=Path, help="Explicit log path relative to root, repeatable.")
     args = parser.parse_args()
-    logs = sorted(set(args.root.rglob("perplexity_*.log")) | set(args.root.rglob("probe_ppl_capacity_*.log")))
+    if args.log:
+        logs = [args.root / path for path in args.log]
+    else:
+        logs = sorted(set(args.root.rglob("perplexity_*.log")) | set(args.root.rglob("probe_ppl_capacity_*.log")))
     evidence = {str(path.relative_to(args.root)): data for path in logs if (data := extract(path))}
     print(json.dumps({
         "logs_examined": len(logs),
         "logs_with_markers": len(evidence),
         "logs": evidence,
-        "limitations": "Times are relative to the native logger. Phase markers depend on runtime logging. Pass estimates are not complete inference wall time. No corpus, logits, or raw lines are emitted.",
+        "limitations": (
+            "Marker times are relative to the native logger. Loop durations use the instrumented runtime clock. "
+            "Decode-call time can include dispatch, execution and synchronization and cannot establish native BDC. "
+            "Logical reference bytes are not physical I/O. Phase markers depend on runtime logging."
+        ),
     }, indent=2))
 
 
