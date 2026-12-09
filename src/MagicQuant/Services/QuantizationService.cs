@@ -370,7 +370,7 @@ public class QuantizationService
 
     private static long GetScratchCapacityBudget(long authoritativeBytes) =>
         OperatingSystem.IsLinux() && authoritativeBytes > 0
-            ? checked((long)decimal.Ceiling(authoritativeBytes * Config.Current.Hardware.ScratchCapacityMultiplier))
+            ? ScratchCapacityReservations.BudgetForSource(authoritativeBytes, Config.Current.Hardware.ScratchCapacityMultiplier)
             : 0;
 
     private int CalculateBatchWorkerCount(int itemCount)

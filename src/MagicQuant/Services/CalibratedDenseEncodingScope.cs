@@ -26,6 +26,17 @@ internal static class CalibratedDenseEncodingScope
             source.Length % 2 == 0 && source.Length / 2 / width == rows && source.Length / 2 % width == 0;
     }
 
+    internal static long PayloadBytes(IndexedTensor source, string targetType)
+    {
+        var (elements, encoded) = targetType switch
+        {
+            "F32" => (1, 4), "Q8_0" => (32, 34), "Q3_K" => (256, 110),
+            "Q4_K" => (256, 144), "Q5_K" => (256, 176), "Q6_K" => (256, 210),
+            _ => throw new InvalidDataException("Unknown calibrated tensor block geometry."),
+        };
+        return checked(source.Length / 2 / elements * encoded);
+    }
+
     private static bool SupportsOperator(string name, string targetType)
     {
         if (name == "token_embd.weight")

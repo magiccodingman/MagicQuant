@@ -133,7 +133,6 @@ public sealed class ScratchStorageService
     private readonly string _quantLogDir;
     private readonly IReadOnlyList<string> _roots;
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> DeviceWriters = new();
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ScratchCapacityReservations> DeviceCapacity = new();
     private readonly SemaphoreSlim[] _rootLocks;
     private readonly string[] _deviceKeys;
     private readonly int _writerCapacity;
@@ -216,7 +215,7 @@ public sealed class ScratchStorageService
                         if (drive.TotalSize < reservationBytes)
                             continue;
                         canEverFit = true;
-                        var ledger = DeviceCapacity.GetOrAdd(_deviceKeys[index], key => new ScratchCapacityReservations(key));
+                        var ledger = ScratchCapacityReservations.ForDevice(_deviceKeys[index]);
                         if (ledger.TryReserve(reservationBytes, Math.Max(capacityBudgetBytes, reservationBytes),
                             ScratchDeviceIdentity.ResolveVolume(candidate), () => drive.AvailableFreeSpace, out byteReservation))
                         {

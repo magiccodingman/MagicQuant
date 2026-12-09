@@ -5,6 +5,36 @@ namespace MagicQuant.Services;
 /// <summary>Serializes byte admission for this process and excludes older disk writers across processes.</summary>
 internal sealed class ScratchCapacityReservations(string deviceKey)
 {
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ScratchCapacityReservations> Devices = new();
+
+    internal static ScratchCapacityReservations ForDevice(string key) =>
+        Devices.GetOrAdd(key, static device => new ScratchCapacityReservations(device));
+
+    internal static long BudgetForSource(long sourceBytes, decimal multiplier) =>
+        checked((long)decimal.Ceiling(sourceBytes * multiplier));
+
+    internal static async Task<Reservation> AcquireStagingAsync(
+        string stage, long estimate, long budget, CancellationToken ct)
+    {
+        string directory = Path.GetDirectoryName(Path.GetFullPath(stage))!;
+        var drive = new DriveInfo(directory);
+        if (estimate > drive.TotalSize)
+            throw new IOException("The estimated staging output cannot fit on its destination filesystem.");
+
+        var ledger = ForDevice(ScratchDeviceIdentity.Resolve(directory));
+        string volume = ScratchDeviceIdentity.ResolveVolume(directory);
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (ledger.TryReserve(estimate, Math.Max(estimate, budget), volume, () => drive.AvailableFreeSpace, out var reservation))
+            {
+                reservation!.TrackArtifact(stage);
+                return reservation;
+            }
+            await Task.Delay(100, ct);
+        }
+    }
+
     private readonly object _gate = new();
     private readonly List<Reservation> _active = [];
     private Socket? _deviceClaim;

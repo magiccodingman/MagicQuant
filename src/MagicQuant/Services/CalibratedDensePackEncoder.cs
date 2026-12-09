@@ -54,11 +54,23 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
         }
 
         Directory.CreateDirectory(packDirectory);
-        System.Net.Sockets.Socket? writerClaim;
-        using (PipelineTrace.Begin("queue.encoding-writer"))
-            writerClaim = await ScratchDeviceWriterLease.AcquireAsync(packDirectory, ct);
-        using var writer = writerClaim;
         string stage = Path.Combine(packDirectory, $".{Guid.NewGuid():N}.partial.gguf");
+        // The writer emits a minimal GGUF directory. Round each payload to
+        // its alignment and allow space for UTF-8 names and metadata.
+        long estimate = checked(65536 + missing.Sum(tensor =>
+        {
+            long payload = CalibratedDenseEncodingScope.PayloadBytes(tensor, types[tensor.Name]);
+            return checked((payload + 31) / 32 * 32 + 128 + System.Text.Encoding.UTF8.GetByteCount(tensor.Name));
+        }));
+        long diskBudget = ScratchCapacityReservations.BudgetForSource(source.Length,
+            Config.Current.Hardware.ScratchCapacityMultiplier);
+        ScratchCapacityReservations.Reservation stagedBytes;
+        using (var writerTrace = PipelineTrace.Begin("queue.encoding-writer"))
+        {
+            stagedBytes = await ScratchCapacityReservations.AcquireStagingAsync(stage, estimate, diskBudget, ct);
+            writerTrace?.SetOutcome(new { estimate, diskBudget, durableDestination = true });
+        }
+        using var capacityLease = stagedBytes;
         string work = Path.Combine(workingDirectory, $"dense-{Guid.NewGuid():N}");
         Directory.CreateDirectory(work);
         try
@@ -103,6 +115,8 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
                 !plan.TryGetValue(t.Name, out var original) || original.Shape != t.Shape || types[t.Name] != t.Type))
                 throw new InvalidDataException("The encoded pack does not match the admitted tensor plan.");
 
+            if (indexed.Length > estimate)
+                throw new InvalidDataException("The encoded pack exceeded its staging estimate.");
             foreach (var tensor in indexed.Tensors)
                 VerifyExpectedPayload(tensor, expectedPayloads);
 
