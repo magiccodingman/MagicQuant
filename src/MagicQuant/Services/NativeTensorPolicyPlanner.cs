@@ -1,0 +1,54 @@
+using System.Text.RegularExpressions;
+using MagicQuant.Runtime;
+
+namespace MagicQuant.Services;
+
+internal static partial class NativeTensorPolicyPlanner
+{
+    [GeneratedRegex(@"^\[\s*(?<ordinal>\d+)/\s*(?<total>\d+)\]\s+(?<name>.+?)\s+-\s+\[[^\]]+\],\s*type\s*=\s*(?<input>\w+),\s*size\s*=\s*\d+(?:\.\d+)? MiB(?:\s*->\s*\d+(?:\.\d+)? MiB\s*\((?<target>\w+)\))?\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex TensorRow();
+
+    [GeneratedRegex(@"^\[\s*\d+/\s*\d+\]", RegexOptions.CultureInvariant)]
+    private static partial Regex TensorRowPrefix();
+
+    public static async Task<IReadOnlyDictionary<string, string>> ResolveAsync(string executable,
+        string inputGguf, string policy, IReadOnlyList<string> nativeOptions,
+        IReadOnlyDictionary<string, string> sourceTypes, CancellationToken ct)
+    {
+        var start = new NativeCommand(executable, ["--dry-run", .. nativeOptions, inputGguf, policy]).CreateStartInfo();
+        var result = await new ProcessRunner().RunAsync(start, ct: ct);
+        if (!result.Success)
+            throw new InvalidOperationException($"Native quantization dry run failed with exit code {result.ExitCode}.\n{result.StdErr}");
+        return Parse(result.StdOut + "\n" + result.StdErr, sourceTypes);
+    }
+
+    internal static IReadOnlyDictionary<string, string> Parse(string log,
+        IReadOnlyDictionary<string, string> sourceTypes)
+    {
+        var types = new Dictionary<string, string>(StringComparer.Ordinal);
+        var ordinals = new HashSet<int>();
+        using var reader = new StringReader(log);
+        while (reader.ReadLine() is { } line)
+        {
+            line = line.TrimStart();
+            if (!TensorRowPrefix().IsMatch(line))
+                continue;
+            var row = TensorRow().Match(line);
+            if (!row.Success || !int.TryParse(row.Groups["ordinal"].Value, out int ordinal) ||
+                !int.TryParse(row.Groups["total"].Value, out int total) || total != sourceTypes.Count ||
+                ordinal < 1 || ordinal > total || !ordinals.Add(ordinal))
+                throw new InvalidDataException($"Unexpected tensor row in native quantization plan: {line}");
+
+            string name = row.Groups["name"].Value;
+            string input = row.Groups["input"].Value;
+            var target = row.Groups["target"];
+            if (!sourceTypes.TryGetValue(name, out var indexedType) ||
+                !string.Equals(input, indexedType, StringComparison.OrdinalIgnoreCase) ||
+                !types.TryAdd(name, (target.Success ? target.Value : input).ToUpperInvariant()))
+                throw new InvalidDataException($"Native plan tensor conflicts with input inventory: {name}");
+        }
+        if (types.Count == 0 || types.Count != sourceTypes.Count)
+            throw new InvalidDataException("Native quantizer did not emit a complete exact type plan.");
+        return types;
+    }
+}
