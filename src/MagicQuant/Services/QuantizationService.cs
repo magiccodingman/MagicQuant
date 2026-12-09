@@ -538,8 +538,11 @@ public class QuantizationService
         if (pureExternalBaseline && (forceBaselineRelearn || !baselineLearnedTruthExists) &&
             Config.Current.Baselines.PreferPinnedDirectory)
         {
+            using var providerTrace = PipelineTrace.Begin("baseline.provider-directory");
             pinnedDirectory = await _huggingFaceBaselineService.TryReadPinnedDirectoryAsync(
                 quant.BaseQuant, _paths.GgufDir, ct);
+            providerTrace?.SetOutcome(new { route = pinnedDirectory == null ? "ordinary" : "pinned-type-map",
+                fetchedBytes = pinnedDirectory?.BytesFetched, shardCount = pinnedDirectory?.Shards.Count });
             if (pinnedDirectory != null)
             {
                 nativeInput = await EnsureBaseModelFileAsync();
@@ -570,7 +573,10 @@ public class QuantizationService
                                     leaseKind == ScratchArtifactKind.QuantizedSample
                 ? checked(new FileInfo(inputPath).Length * 2)
                 : 0;
-            bool planGraphBeforeConstruction = leaseKind == ScratchArtifactKind.QuantizedSample &&
+            bool graphEligibleLease = leaseKind == ScratchArtifactKind.QuantizedSample ||
+                (leaseKind == ScratchArtifactKind.ExternalBaselineNormalizedSample &&
+                    Config.Current.Source.CalibratedDenseGraph && baselineLearnedTruthExists && !forceBaselineRelearn);
+            bool planGraphBeforeConstruction = graphEligibleLease &&
                 _tensorGraphBuilder != null && Config.Current.Source.SelectedGraphQualificationPath != null &&
                 (!IsLearnableBaselineRun(quant) || !forceBaselineRelearn);
             await using var preparationLease = await _scratchStorage.AcquireAsync(
@@ -595,6 +601,8 @@ public class QuantizationService
             {
                 QuantizationExecutionReport? quantizationReport = null;
                 PreparedExternalBaselineBuild? preparedExternalBaseline = null;
+                HybridQuant quantToExecute = quant;
+                IReadOnlyDictionary<string, string>? temporaryCarrierOverrides = null;
 
                 // This branch can only return a graph; it never calls the normal writer.
                 // Calibrated encoding takes the shared CPU permit after its disk claim.
@@ -641,34 +649,10 @@ public class QuantizationService
                     }
                     else
                     {
-                        var quantToExecute = quant.BaseQuant.IsExternalRepositoryBaseline
-                            ? CreateEquivalentStandardCarrierQuantForExternalRebuild(quant)
-                            : quant;
-
-                        IReadOnlyDictionary<string, string>? temporaryCarrierOverrides = null;
-
-                        if (quant.BaseQuant.IsExternalRepositoryBaseline)
-                        {
-                            temporaryCarrierOverrides = TryLoadAllLearnedTensorMappings(
-                                canonicalBaselineKey: quant.BaseQuant.CanonicalKey,
-                                preferredSourceScheme: quant.BaseQuant.DefaultTensorScheme,
-                                allowDominantFallback: true);
-
-                            if (temporaryCarrierOverrides.Count == 0)
-                            {
-                                throw new InvalidOperationException(
-                                    $"Missing blanket learned mapping for external/custom baseline '{quant.BaseQuant.Names[0]}'. " +
-                                    "External baseline hybrids require learned tensor mappings before sampling. " +
-                                    "Use targeted YAML relearn configuration to regenerate only the affected baseline/profile truth.");
-                            }
-                        }
-
-                        var effectiveInputPath = quant.BaseQuant.IsExternalRepositoryBaseline
-                            ? await EnsureBaseModelFileAsync()
-                            : inputPath;
+                        (quantToExecute, temporaryCarrierOverrides) = ResolveExportCarrier(quant);
 
                         quantizationReport = await RunLlamaQuantizeAsync(
-                            effectiveInputPath,
+                            inputPath,
                             lease.GgufPath,
                             quantToExecute,
                             temporaryCarrierOverrides: temporaryCarrierOverrides,
@@ -734,8 +718,8 @@ public class QuantizationService
                     try
                     {
                         quantizationReport = await TryReconstructQualifiedFallbackAsync(quantizationReport, lease, ct)
-                            ?? await RunLlamaQuantizeAsync(inputPath, lease.GgufPath, quant,
-                                logPath: lease.PrimaryLogPath, metadataWorkingDirectory: lease.LeaseDirectory, ct: ct,
+                            ?? await RunLlamaQuantizeAsync(inputPath, lease.GgufPath, quantToExecute,
+                                temporaryCarrierOverrides: temporaryCarrierOverrides, logPath: lease.PrimaryLogPath, metadataWorkingDirectory: lease.LeaseDirectory, ct: ct,
                                 allowVerifiedTensorGraph: quantizationReport?.SelectedGraph == null);
                     }
                     finally
@@ -1818,7 +1802,7 @@ public class QuantizationService
             {
                 throw new InvalidOperationException(
                     $"Missing blanket learned mapping for external/custom baseline '{quant.BaseQuant.Names[0]}'. " +
-                    "MagicQuant cannot export a hybrid from an external baseline until that baseline has been learned.");
+                    "An external hybrid requires a complete learned baseline map.");
             }
         }
 
@@ -2337,7 +2321,8 @@ public class QuantizationService
         if (deferQualifiedSelectedBuild && _tensorGraphBuilder != null &&
             Config.Current.Source.SelectedGraphQualificationPath is string qualificationPath &&
             !quant.BaseQuant.IsExternalRepositoryBaseline &&
-            temporaryCarrierOverrides == null && qualifiedTensors == null &&
+            (temporaryCarrierOverrides == null || Config.Current.Source.CalibratedDenseGraph) &&
+            qualifiedTensors == null &&
             string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal))
         {
             try
