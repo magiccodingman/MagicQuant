@@ -772,3 +772,29 @@ fails verification, MagicQuant retains the verified fresh output. A
 physical LFM3 test ran four-thread and five-thread Q8_0 encoders
 concurrently for the same dense tensor. Both contracts shared one pack,
 and the tensor payload matched the independent ordinary Q8_0 reference.
+
+## MQ-020B calibrated production discovery
+
+The ordinary `pipeline` command can opt into calibrated LFM3 dense
+encoding with `source.calibrated_dense_graph`. It resolves the actual
+native type plan, including explicit overrides, before checking supported
+BF16 row geometry, protected names, library identity and imatrix bytes.
+The encoder batches missing contracts and publishes indexed packs. Its
+coverage is defined by tested operator, geometry and format classes.
+Scoring has a separate gate that currently requires an exact paired
+construction and evaluation receipt. Byte-level encoder qualification
+alone does not establish selected-load numerical compatibility.
+
+Release selection uses independently measured ordinary standalones.
+Near-ties receive additional observations, and ordinary construction is
+available when graph preparation, placement or numerical validation
+declines. The production path preserves ordinary execution when graphing
+is disabled. Persistent Qwen4 score reuse remains disabled.
+
+The match used separate inventories and campaign databases on physical
+GPU 1, with identical General evaluation coordinates and imatrix. Arm A
+forced ordinary fresh scores. Arm B started with the paired proof
+inventory and no generated packs. Arm C inherited B's packs and forced
+fresh scores. Arm D inherited B's compatible score evidence as well as
+the packs. This is an ordered comparison on one workstation, with no
+attempt to evict the shared OS page cache between arms.
