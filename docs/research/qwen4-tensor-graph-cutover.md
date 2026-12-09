@@ -147,3 +147,14 @@ logits SHA-256 is
 It is a separate reference cohort from the batch-512 paired controls.
 This prepares bounded evidence and does not replace MQ-014 reference
 artifacts or qualify unrestricted ordinary-discovery settings.
+
+The retained mixed candidate was subsequently scored against these exact
+CLI-generated logits in `qwen4-cli-reference-pair.ERyU4e`. Two ordinary
+standalone passes and two selected-layout passes agreed exactly at all
+1,022 positions on physical GPU 1 with 18 layers offloaded. Mean KLD
+was 0.020699372984868687. The common positional trace SHA-256 was
+`f6d3c706eb41663452f9708c55f9d67739d31933ba43feaac3af2dc8c67d0d72`.
+The final result identifies the 79,801,831,744-byte standalone by SHA-256
+`fe1552125519ed065fa23742906cfe7ed0d88834f801d7f4f62511ebd8c1eadb`.
+This is a prepared-artifact scoring control against a production CLI
+reference, with full ordinary production discovery still pending.
