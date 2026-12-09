@@ -39,9 +39,34 @@ Do not rename its files or add a scope component on only one side of a writer/re
 
 ## Scratch and cleanup
 
-Configured `paths.scratch_roots` hold `.MagicQuant_tmp` directories for leased heavy writes; blank configuration uses the model-local fallback. The service enforces one heavy writer per root and uses artifact leases and stale-state checks. Separate directory names do not establish separate physical disks.
+Configured `paths.scratch_roots` hold `.MagicQuant_tmp` directories for owned
+leases. Blank configuration uses the model-local fallback. Linux heavy
+writers share one claim per resolved physical storage device across
+cooperating processes. Graph metadata planning can use a short-lived
+lease without a heavy writer claim. Startup cleanup distinguishes live
+owners from abandoned leases. See [hardware and storage best
+practices](best-practices.md#give-scratch-io-its-own-resources).
 
 External baseline downloads are durable and managed separately from transient quantization artifacts. Startup cleanup runs before commands and model-specific cleanup runs after model paths are initialized. Keep personal files outside both managed scratch and dedicated export directories.
+
+## Tensor inventory and donor packs
+
+With `source.tensor_inventory_directory` configured, the inventory is a
+separate SQLite database. It indexes the prepared source in place.
+Indexed locations can also refer to retained GGUFs and donor packs.
+Preserve the authority and any unique donor bytes alongside the database.
+An inventory backup captures identities and evidence, while these files
+carry the payloads needed to reconstruct a recipe.
+
+Use `magicquant backup-tensor-inventory` for a verified database snapshot.
+Use the [retention audit](research/tensor-graphing.md) to find recorded
+dependencies or check exact duplicate copies. Before removing a donor
+location, verify its alternate, check for active readers and retain any
+separately referenced release or rollback artifact. If an exact
+qualifying native encoding receipt exists, MagicQuant can regenerate a
+missing supported pack and match its payload hash before accepting it.
+See [tensor graph commands](commands.md) for the backup and recovery
+interfaces.
 
 ## Reproducibility
 
