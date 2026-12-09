@@ -407,3 +407,11 @@ paired controls. The target stage receipt records 0.099 seconds to
 acquire metadata scratch, 28.074 seconds for preparation, and 4.223
 seconds for selected scoring, with no GGUF writer fallback for this
 target. These are observed stage times from a single replay.
+
+Independent ordinary reconstruction of the requested target in the same
+relocated run produced the original artifact SHA-256
+`ca202fad38731860b97c7ac006bbf1934f1e9e9ec660b389fb97f78f8ba643f5`.
+The ordinary scorer reported KLD 0.003094, consistent with the selected
+mean to the printed precision. The separate standalone receipt binds the
+verified graph recipe and the fresh ordinary evaluation. This target
+was exercised on request alongside the ordinary survivor workflow.
