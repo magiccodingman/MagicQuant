@@ -21,24 +21,37 @@ def evidence(trace):
     rows = trace["timeline"]
     parents = {row["id"]: row for row in rows}
     phase_coverage = defaultdict(Counter)
+    batch_requests = defaultdict(Counter)
     encodings = defaultdict(Counter)
     per_tensor_work_ns = Counter()
     fallbacks = Counter()
     fallback_candidates = Counter()
     artifacts = Counter()
+    attested_recipes = Counter()
+    selected_descriptors = Counter()
     for row in rows:
         outcome = row["outcome"] or {}
         parent = parents.get(row["parent"])
         while parent is not None and parent["stage"] != "candidate.batch":
             parent = parents.get(parent["parent"])
         phase = "outside batch" if parent is None else ((parent["outcome"] or {}).get("phase") or "unnamed batch")
-        if row["stage"] == "candidate.evaluate":
+        if row["stage"] == "candidate.batch":
+            counts = batch_requests[outcome.get("phase") or "unnamed batch"]
+            for key in ("Requested", "Completed", "Skipped", "Failed"):
+                counts[key.lower()] += outcome.get(key, 0)
+        elif row["stage"] == "candidate.evaluate":
             phase_coverage[phase][outcome.get("route", "unrecorded")] += 1
             if outcome.get("route") == "ordinary":
                 fallback_candidates[outcome.get("reason") or "unrecorded"] += 1
                 artifacts[outcome.get("artifact") or "unrecorded"] += 1
         elif row["stage"] == "graph.resolve-construction" and "reason" in outcome:
             fallbacks[outcome["reason"]] += 1
+        elif row["stage"] == "graph.resolve-construction" and outcome.get("route") == "attested":
+            attested_recipes[outcome["recipe"]] += 1
+        elif row["stage"] == "graph.prepare-selected" and "ranges" in outcome:
+            selected_descriptors["prepared"] += 1
+            for key in ("ranges", "preferredRanges", "donorFiles"):
+                selected_descriptors[key] += outcome[key]
         elif row["stage"] == "encoding.calibrated-batch" and outcome:
             target = encodings[phase]
             target["batches"] += 1
@@ -52,12 +65,16 @@ def evidence(trace):
                         per_tensor_work_ns[field] += tensor.get(field, 0)
     return {
         "candidate_routes_by_phase": dict(phase_coverage),
+        "candidate_batch_requests_by_phase": dict(batch_requests),
+        "attested_recipe_resolutions": dict(attested_recipes),
+        "selected_descriptor_preparations": dict(selected_descriptors),
         "calibrated_encodings_by_phase": dict(encodings),
         "construction_declines": dict(fallbacks),
         "ordinary_candidate_reasons": dict(fallback_candidates),
         "ordinary_candidate_artifacts": dict(artifacts),
         "native_pack_work_seconds": {k.removesuffix("Ns"): v / 1e9 for k, v in per_tensor_work_ns.items()},
         "native_candidate_overlap": trace["candidate_native_overlap"],
+        "native_subprocesses_by_executable": trace["native_by_executable"],
         "trace_root_seconds": trace["observed_wall_seconds"],
         "trace_root_unattributed_seconds": trace["root_unattributed_seconds"],
     }
