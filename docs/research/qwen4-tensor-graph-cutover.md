@@ -99,3 +99,27 @@ It reused the verified first pair and ran the second pair independently.
 The panel uses the pinned qualification runtime and does not establish
 production CLI dispatch or readiness for other recipes, contexts, or
 MTP-enabled inference.
+
+## Additional revised-source qualification
+
+The follow-up panels held the revised source and protected tensor
+identities constant. Each panel compared two fresh ordinary and two fresh
+selected measurements and obtained exact positional agreement.
+
+| Recipe | Corpus | Offload | Evaluated positions | Mean KLD |
+| --- | --- | ---: | ---: | ---: |
+| Mixed expert map | General | 18/42 | 1,022 | 0.0207541132 |
+| Mixed expert map | General | 16/42 | 1,022 | 0.0207541132 |
+| Mixed expert map | Code | 18/42 | 1,022 | 0.0190229991 |
+| Three alternate Q8_0 expert tensors | General | 18/42 | 1,022 | 0.0205755187 |
+
+The two General placements used the same BF16 logits. Code used its own
+fresh BF16 reference. The alternate replaced three Q6_K tensors with
+Q8_0 at block 39. The other tensor entries were exact. Both production
+calibration file copies still matched their recorded SHA-256 after these
+panels. The [research record](tensor-graphing.md) holds route digests,
+trace receipts, timings and standalone reconstruction details.
+
+These bounded controls do not bridge old campaign rows into the revised
+cohort. Ordinary CLI scoring of a revised Qwen4 anchor and campaign
+cutover remain separate gates.
