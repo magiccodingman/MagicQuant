@@ -531,3 +531,10 @@ The lookup preserves preferred-source ordering and checks the candidate
 locations against the effective recipe's exact type, shape, length and
 payload identity. Each chosen donor still goes through its existing
 file and payload verification path.
+
+On the alternate Qwen4 recipe, all 30 changed tensor locations matched
+the earlier per-tensor query, including ordering. In six warm inventory
+iterations the median lookup time was 1.891 ms for the per-tensor loop
+and 0.354 ms for the batched query. This is metadata lookup time only,
+excluding donor reads and end-to-end scoring. Evidence is in
+`batched-donor-physical.2JNGyq`.
