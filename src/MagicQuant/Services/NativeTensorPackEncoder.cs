@@ -69,10 +69,7 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
                     (matrixPath is not null && matrixHash != await BenchmarkEvidenceService.HashGraphInputAsync(matrixPath, ct)))
                     throw new InvalidDataException("Encoder or imatrix changed during the tensor encoding.");
                 ct.ThrowIfCancellationRequested();
-                var retained = await PublishVerifiedOutputAsync(written, destination, ct);
-                store.RegisterSource(retained, $"generated:{key}");
-                store.RegisterEncoding(request, retained.Sha256, tensor.Name);
-                return store.Locate(retained.Sha256, tensor.Name).First(location => location.Path == destination);
+                return await RetainVerifiedOutputAsync(written, destination, request, ct);
             }
             finally
             {
@@ -111,6 +108,45 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
         if (conflict != null)
             throw new InvalidDataException("No retained copy of the encoding passed verification.", conflict);
         return null;
+    }
+
+    internal async Task<TensorInventoryLocation> RetainVerifiedOutputAsync(IndexedTensorSource staged,
+        string destination, TensorEncodingContract request, CancellationToken ct)
+    {
+        using var publication = await ScratchDeviceWriterLease.AcquireScopedKeyAsync($"encoding-artifact:{staged.Sha256}", ct);
+        var tensor = staged.Tensors.Single();
+        IndexedTensorSource? retained = null;
+        foreach (var location in store.Locate(staged.Sha256, tensor.Name)
+            .Where(location => location.Revision.StartsWith("generated:", StringComparison.Ordinal))
+            .DistinctBy(location => location.Path))
+        {
+            ct.ThrowIfCancellationRequested();
+            var file = new FileInfo(location.Path);
+            if (!file.Exists || file.Length != staged.Length || file.LastWriteTimeUtc != location.LastWriteUtc)
+                continue;
+
+            try
+            {
+                if (await BenchmarkEvidenceService.HashGraphInputAsync(file.FullName, ct) != staged.Sha256)
+                    continue;
+                file.Refresh();
+                if (!file.Exists || file.Length != staged.Length || file.LastWriteTimeUtc != location.LastWriteUtc)
+                    continue;
+                retained = staged with { Path = file.FullName, LastWriteUtc = file.LastWriteTimeUtc };
+                break;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // An unavailable alternate does not prevent publishing verified fresh bytes.
+            }
+        }
+
+        ct.ThrowIfCancellationRequested();
+        retained ??= await PublishVerifiedOutputAsync(staged, destination, ct);
+        string key = request.Identify().Sha256;
+        store.RegisterSource(retained, $"generated:{key}");
+        store.RegisterEncoding(request, retained.Sha256, tensor.Name);
+        return store.Locate(retained.Sha256, tensor.Name).First(location => location.Path == retained.Path);
     }
 
     internal static async Task<IndexedTensorSource> PublishVerifiedOutputAsync(

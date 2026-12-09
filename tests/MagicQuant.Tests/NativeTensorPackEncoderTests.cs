@@ -65,6 +65,50 @@ public sealed class NativeTensorPackEncoderTests
         }
     }
 
+    [Fact]
+    public async Task Distinct_encoding_contracts_share_one_exact_generated_pack()
+    {
+        var work = Directory.CreateTempSubdirectory("mq-encoded-content-");
+        try
+        {
+            async Task<IndexedTensorSource> Stage(string name, string type, byte[] bytes)
+            {
+                string path = Path.Combine(work.FullName, name);
+                await File.WriteAllBytesAsync(path, bytes);
+                return new(path, bytes.Length, File.GetLastWriteTimeUtc(path),
+                    Convert.ToHexStringLower(SHA256.HashData(bytes)),
+                    Convert.ToHexStringLower(SHA256.HashData(bytes[..1])),
+                    [new("weight", type, "32,1", 1, bytes.Length - 1,
+                        Convert.ToHexStringLower(SHA256.HashData(bytes[1..])))]);
+            }
+
+            var store = new TensorInventoryStore(Path.Combine(work.FullName, "inventory.sqlite"));
+            var native = await Stage("native.gguf", "BF16", [1, 8, 8]);
+            store.RegisterSource(native, "fixture-native");
+            var request = NativeTensorPackEncoder.CreateRequest(native, "fixture-native", native.Tensors.Single(),
+                "Q8_0", new string('b', 64), matrixSha256: null, threads: 1);
+            var alternative = NativeTensorPackEncoder.CreateRequest(native, "fixture-native", native.Tensors.Single(),
+                "Q8_0", new string('b', 64), matrixSha256: null, threads: 2);
+            var encoder = new NativeTensorPackEncoder(new MagicQuant.Helpers.PythonManager(work.FullName), store);
+            var first = await Stage("first.stage", "Q8_0", [1, 2, 3]);
+            var second = await Stage("second.stage", "Q8_0", [1, 2, 3]);
+            string firstDestination = Path.Combine(work.FullName, "first.gguf");
+            string secondDestination = Path.Combine(work.FullName, "second.gguf");
+
+            var firstLocation = await encoder.RetainVerifiedOutputAsync(first, firstDestination, request, default);
+            var secondLocation = await encoder.RetainVerifiedOutputAsync(second, secondDestination, alternative, default);
+
+            Assert.Equal(firstLocation.Path, secondLocation.Path);
+            Assert.False(File.Exists(secondDestination));
+            Assert.Equal(firstDestination, Assert.Single(store.FindEncoding(request).Select(item => item.Path).Distinct()));
+            Assert.Equal(firstDestination, Assert.Single(store.FindEncoding(alternative).Select(item => item.Path).Distinct()));
+        }
+        finally
+        {
+            work.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("BF16", "7680,2048", "Q8_0", true)]
     [InlineData("BF16", "7680,2048", "Q6_K", true)]

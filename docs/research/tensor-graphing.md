@@ -763,3 +763,12 @@ on GPU 1. This separate measured route reported 0.061826 KLD and
 16.665337 perplexity. It retained the same standalone digest and did
 not reuse the selected score from the 25-layer route. The bounded
 exercise stopped after the result and released GPU and scratch.
+
+Different native encoding contracts can produce identical generated pack
+files. A second publication claim keyed by the whole-file SHA-256 allows
+one verified durable pack to back both requests. Each request keeps its
+own options, toolchain and calibration identity. If an alternate file
+fails verification, MagicQuant retains the verified fresh output. A
+physical LFM3 test ran four-thread and five-thread Q8_0 encoders
+concurrently for the same dense tensor. Both contracts shared one pack,
+and the tensor payload matched the independent ordinary Q8_0 reference.
