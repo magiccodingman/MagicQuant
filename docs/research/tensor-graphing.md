@@ -732,3 +732,18 @@ the 3.23 GiB native size and found 25 of 25 layers on physical GPU 1.
 The native reference evaluation used that same size and layer count.
 The earlier zero-size plans are historical and are superseded by this
 physical probe.
+
+### Ordinary scoring from an exact graph reconstruction
+
+The production Q4_K_M replay used the managed runtime with lazy mode
+explicitly disabled. The live evaluation settings could not reuse the
+selected qualification. The construction attestation still matched, so
+MagicQuant reconstructed an exact standalone rather than invoking the
+native encoder for Q4. The scratch GGUF matched the full 1,099,628,064-byte
+qualified artifact with digest
+`aac15f62f512232cd22505c881e4bda5fc3f736e9cc0207485a3b0644bdf9c75`.
+Ordinary scoring on physical GPU 1 at 25 layers recorded 0.061757 KLD
+and 16.684766 perplexity. Benchmark evidence carried the standalone
+digest and no selected observation. A separate deliberately incorrect
+expected digest left neither a published nor a temporary GGUF. The
+targeted replay stopped after the measurement and released its scratch.
