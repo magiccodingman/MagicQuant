@@ -72,6 +72,7 @@ internal sealed class GgufMetadataReader
                     fingerprint_metadata = fingerprintMetadata,
                     read_protected_options = readProtectedOptions,
                     profile_metadata = trace != null,
+                    fast_tokenizer_directory = Config.Current.Source.FastTokenizerDirectory,
                     maximum_hash_read_mib_per_second = Config.Current.QualifiedRehearsal?.MaximumHashReadMibPerSecond,
                     direct_payload_reads = Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true,
                     source_fingerprint_directory = Config.Current.QualifiedRehearsal?.RetainAuthoritativeDigest == true &&
@@ -195,12 +196,78 @@ internal sealed class GgufMetadataReader
                                   stages[name] = now - stage_start
                                   stage_start = now
 
+                              def read_directory(gguf, path, accelerated):
+                                  if not accelerated:
+                                      return gguf.GGUFReader(path)
+                                  import struct
+                                  from gguf.gguf_reader import GGUFReader, GGUFValueType, ReaderField
+                                  GGUF_MAX_ARRAY_ELEMENTS = GGUF_MAX_STRING_LENGTH = 1024**3
+
+                                  class TokenizerDirectoryReader(GGUFReader):
+                                      optimized_keys = {
+                                          "tokenizer.ggml.tokens", "tokenizer.ggml.scores",
+                                          "tokenizer.ggml.token_type", "tokenizer.ggml.merges",
+                                      }
+
+                                      def _build_fields(self, offs, count):
+                                          endian = "<" if self.endianess.name == "LITTLE" else ">"
+                                          read_n = struct.Struct(endian + "Q").unpack_from
+                                          for _ in range(count):
+                                              start = offs
+                                              klen, kdata = self._get_str(offs)
+                                              offs += int(klen.nbytes + kdata.nbytes)
+                                              key = bytes(kdata).decode("utf-8")
+                                              if "\0" in key:
+                                                  raise ValueError("Metadata key contains NUL")
+                                              raw_type = self._get(offs, self.gguf_scalar_to_np[GGUFValueType.UINT32])
+                                              offs += int(raw_type.nbytes)
+                                              parts = [klen, kdata, raw_type]
+                                              if key in self.optimized_keys and int(raw_type[0]) == GGUFValueType.ARRAY:
+                                                  array_type, length = struct.unpack_from(endian + "IQ", self.data, offs)
+                                                  if length > GGUF_MAX_ARRAY_ELEMENTS:
+                                                      raise ValueError("Invalid tokenizer array length")
+                                                  physical = memoryview(self.data)
+                                                  parts.extend((physical[offs:offs+4], physical[offs+4:offs+12]))
+                                                  offs += 12
+                                                  scalar = self.gguf_scalar_to_np.get(array_type)
+                                                  if array_type == GGUFValueType.STRING:
+                                                      for _ in range(length):
+                                                          size, = read_n(self.data, offs)
+                                                          parts.append(physical[offs:offs+8])
+                                                          parts.append(physical[offs+8:offs+8+size])
+                                                          offs += 8 + size
+                                                          if size > GGUF_MAX_STRING_LENGTH or offs > self.data.nbytes:
+                                                              raise ValueError("Invalid tokenizer string extent")
+                                                  elif scalar is not None:
+                                                      width = scalar().dtype.itemsize
+                                                      end = offs + length * width
+                                                      if end > self.data.nbytes:
+                                                          raise ValueError("Invalid tokenizer scalar extent")
+                                                      parts.extend(physical[pos:pos+width] for pos in range(offs,end,width))
+                                                      offs = end
+                                                  else:
+                                                      raise ValueError("Unexpected tokenizer array element type")
+                                                  self._push_field(ReaderField(start, key, parts, [], [GGUFValueType.ARRAY]), skip_sum=True)
+                                                  continue
+                                              n, field_parts, indices, types = self._get_field_parts(offs, raw_type[0])
+                                              self._push_field(ReaderField(start, key, parts + field_parts,
+                                                                               [3 + i for i in indices], types), skip_sum=True)
+                                              offs += n
+                                          return offs
+
+                                  try:
+                                      return TokenizerDirectoryReader(path)
+                                  except (AttributeError, TypeError):
+                                      return gguf.GGUFReader(path)
+
                               try:
                                   import gguf
                                   finish_stage("import_seconds")
                                   source_stamp = (file_stamp(payload["gguf_path"])
                                                   if payload["source_fingerprint_directory"] else None)
-                                  reader = gguf.GGUFReader(payload["gguf_path"])
+                                  accelerated = payload.get("fast_tokenizer_directory", False)
+                                  initial_stamp = file_stamp(payload["gguf_path"]) if accelerated else None
+                                  reader = read_directory(gguf, payload["gguf_path"], accelerated)
                                   finish_stage("directory_seconds")
                                   tensor_names = [t.name for t in reader.tensors]
                                   tensor_types = {t.name: resolve_type_name(t) for t in reader.tensors}
@@ -311,6 +378,8 @@ internal sealed class GgufMetadataReader
                                           len(t.shape) >= 2 and t.name not in selected for t in reader.tensors
                                       )
                                   }
+                                  if accelerated and file_stamp(payload["gguf_path"]) != initial_stamp:
+                                      raise IOError("GGUF changed while reading its directory")
                               except Exception as e:
                                   result = {"Error": str(e), "TensorNames": [], "TensorTypes": {}}
 

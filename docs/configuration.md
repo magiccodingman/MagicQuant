@@ -154,6 +154,12 @@ Coordination across separate MagicQuant processes and exact accounting
 for multi-device storage stacks still require separate operational
 allocation.
 
+When repeated GGUF tokenizer metadata parsing dominates preparation, opt in
+with `source.fast_tokenizer_directory: true`. It preserves the existing metadata
+fingerprint and leaves tensor payload verification intact. It accelerates four
+tokenizer arrays by retaining their raw field boundaries, and checks file
+identity across the read. The default uses the standard GGUF reader.
+
 ## Discovery anchor and prepared GGUF source
 
 Leave both sections unset to keep the ordinary Q8_0 search and native-source evaluation. The anchor and source settings can be used independently. For a plain-language introduction to these controls, see [Understanding MagicQuant](understanding-magicquant.md#protect-the-parts-you-do-not-want-changed).

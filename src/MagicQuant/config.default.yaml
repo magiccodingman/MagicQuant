@@ -71,6 +71,7 @@ source:
   selected_graph_qualification_path:
   # Encode missing calibrated dense variants for an exactly attested graph recipe.
   calibrated_dense_graph: false
+  fast_tokenizer_directory: false
   # Match encoded GGUF types. Matched payloads and companion scales are immutable.
   freeze_formats: []
   freeze_tensor_names: []

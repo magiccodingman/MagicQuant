@@ -30,3 +30,19 @@ construction admission, verified exact recipe composition against
 authoritative BF16, protected component handling, and paired live
 evaluation and native finalist evidence. The existing LFM3 class
 does not establish these Qwen4 properties. MQ-014 remains paused.
+
+## Metadata parser qualification
+
+The opt-in tokenizer directory reader preserved complete metadata JSON and
+the original digest for both LFM3 and revised Qwen4 using installed and
+runtime-pinned gguf-py. Read duration in the ordered installed-reader
+comparison changed from 10.79 s to 4.15 s for LFM3 and from
+13.84 s to 4.83 s for Qwen4. The pinned comparison changed from 10.72 s
+to 4.27 s and 13.36 s to 5.27 s respectively. These are isolated reader
+observations on a shared machine, not pipeline speedup estimates.
+
+Both readers agreed on small little- and big-endian fixtures and rejected
+a malformed tokenizer extent and a truncated header. The accelerated
+reader also rejected a sparse reference fixture whose live stat identity
+changed during the read. It leaves payload verification and protected
+tensor selection intact.
