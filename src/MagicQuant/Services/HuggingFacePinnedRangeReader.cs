@@ -37,13 +37,23 @@ internal sealed class HuggingFacePinnedRangeReader(HttpClient metadataClient, Ht
         return new(uri, revision.ToLowerInvariant(), length, objectSha256.ToLowerInvariant());
     }
 
-    public async Task CopyVerifiedRangeAsync(HuggingFacePinnedObject source, long offset, long length,
+    public Task CopyVerifiedRangeAsync(HuggingFacePinnedObject source, long offset, long length,
         string expectedSha256, Stream staging, CancellationToken ct = default)
+    {
+        if (expectedSha256 is not { Length: 64 } || !expectedSha256.All(Uri.IsHexDigit))
+            throw new ArgumentException("A trusted SHA-256 is required for exact payload import.", nameof(expectedSha256));
+        return CopyRangeAsync(source, offset, length, expectedSha256, staging, ct);
+    }
+
+    // Directory bytes are pinned provider metadata; payload imports use the independently known digest.
+    internal Task CopyDirectoryIntervalAsync(HuggingFacePinnedObject source, long offset, long length,
+        Stream staging, CancellationToken ct) => CopyRangeAsync(source, offset, length, null, staging, ct);
+
+    private async Task CopyRangeAsync(HuggingFacePinnedObject source, long offset, long length,
+        string? expectedSha256, Stream staging, CancellationToken ct)
     {
         if (offset < 0 || offset >= source.Length || length <= 0 || length > source.Length - offset)
             throw new ArgumentOutOfRangeException(nameof(offset), "Range is outside the pinned object.");
-        if (expectedSha256 is not { Length: 64 } || !expectedSha256.All(Uri.IsHexDigit))
-            throw new ArgumentException("A trusted SHA-256 is required for exact payload import.", nameof(expectedSha256));
         if (source.Uri.Scheme != Uri.UriSchemeHttps || source.Uri.Host != "huggingface.co")
             throw new ArgumentException("A Hugging Face pinned source URL is required.", nameof(source));
 
@@ -76,7 +86,8 @@ internal sealed class HuggingFacePinnedRangeReader(HttpClient metadataClient, Ht
             }
             if (await content.ReadAsync(buffer.AsMemory(0, 1), ct) != 0)
                 throw new InvalidDataException("Range response exceeded the requested byte interval.");
-            if (!string.Equals(Convert.ToHexStringLower(hash.GetHashAndReset()), expectedSha256, StringComparison.OrdinalIgnoreCase))
+            if (expectedSha256 is not null &&
+                !string.Equals(Convert.ToHexStringLower(hash.GetHashAndReset()), expectedSha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Remote range bytes did not match the trusted payload SHA-256.");
         }
         finally
