@@ -130,6 +130,11 @@ Update with `dotnet tool update --global MagicQuant`. Pin a package version with
 
 Use the full pipeline when you want to learn a model's own trade-offs. Standard llama.cpp recipes are available as starting points; optional compatible external recipes (Unsloth is the maintainer's recommended starting point) broaden the search. [Commands](https://github.com/magiccodingman/MagicQuant/blob/main/docs/commands.md) · [External-provider example](https://github.com/magiccodingman/MagicQuant/blob/main/examples/pipeline-external.yaml).
 
+To measure a discovery run, enable [pipeline tracing](docs/commands.md#opt-in-pipeline-performance-tracing).
+The throughput report separates fresh evaluations from reused results and
+shows how much time evaluators spend loaded or running. Independent
+same-GPU evaluation requires a matching [device qualification receipt](docs/configuration.md).
+
 ### Clone an existing release onto compatible weights
 
 Reuse a published manifest rather than repeating full discovery. Configure the target model and run:
