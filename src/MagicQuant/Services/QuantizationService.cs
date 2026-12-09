@@ -2265,9 +2265,10 @@ public class QuantizationService
             args.AddRange(["--tensor-type", $"{ResolveTypeSelector(overrideItem)}={overrideItem.SchemeName}"]);
         }
 
+        string? imatrixPath = null;
         if (ShouldApplyImatrix(quant))
         {
-            string imatrixPath = _imatrixService.GetCanonicalImatrixPath();
+            imatrixPath = _imatrixService.GetCanonicalImatrixPath();
             if (!File.Exists(imatrixPath))
                 throw new InvalidOperationException(
                     $"Imatrix was marked active but canonical artifact is missing: {imatrixPath}");
@@ -2322,7 +2323,9 @@ public class QuantizationService
                 var qualified = await _tensorGraphBuilder.TryResolveQualifiedAsync(qualifications, bin, policy,
                     args.GetRange(0, nativeOptionCount), inputTensorMetadata.TensorTypes,
                     inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal),
-                    inputTensorMetadata.ProtectedOptions, _quantThreadsPerProcess, metadataDir, ct);
+                    inputTensorMetadata.ProtectedOptions, _quantThreadsPerProcess, metadataDir, ct,
+                    Config.Current.Source.CalibratedDenseGraph && inputTensorMetadata.Architecture == "lfm3"
+                        ? imatrixPath : null);
                 if (qualified is { } verified)
                 {
                     var (recipe, proof) = verified;

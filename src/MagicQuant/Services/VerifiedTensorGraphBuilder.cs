@@ -32,7 +32,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
     public async Task<(TensorRecipe Recipe, QualifiedGraphConstruction Proof)?> TryResolveQualifiedAsync(IReadOnlyList<SelectedGraphQualification> qualifications,
         string executable, string policy, IReadOnlyList<string> options, IReadOnlyDictionary<string, string> sourceTypes,
         IReadOnlySet<string> protectedNames, System.Text.Json.JsonElement protectedOptions,
-        int threads, string workingDirectory, CancellationToken ct)
+        int threads, string workingDirectory, CancellationToken ct, string? calibratedMatrix = null)
     {
         if (!qualifications.Any(item => item.Construction is { HasStandaloneProof: true }))
             return null;
@@ -49,7 +49,32 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         string primaryPath = TensorRecipeExporter.LocatePrimary(store, recipe);
         var verified = await VerifyQualifiedRecipeAsync(recipe, primary, primaryPath, proof, executable, policy, options,
             sourceTypes, protectedNames, protectedOptions, workingDirectory, ct);
-        return verified == null ? null : (verified, proof);
+        if (verified == null)
+            return null;
+
+        if (calibratedMatrix != null)
+        {
+            var expected = verified.Entries.ToDictionary(entry => entry.TensorName, StringComparer.Ordinal);
+            var effectiveTypes = expected.ToDictionary(pair => pair.Key, pair => pair.Value.Type, StringComparer.Ordinal);
+            // Admit only the independently qualified dense classes. All other exact
+            // recipes preserve their existing verified backing and scoring route.
+            if (source.Tensors.All(t => effectiveTypes[t.Name] == t.Type ||
+                (!protectedNames.Contains(t.Name) &&
+                 CalibratedDenseEncodingScope.Supports("lfm3", t, effectiveTypes[t.Name]))))
+            {
+                string library = Path.Combine(Path.GetDirectoryName(executable)!, "libggml-base.so");
+                if (File.Exists(library))
+                {
+                    await new CalibratedDensePackEncoder(python, store).ResolveAsync(source, "lfm3",
+                        effectiveTypes, protectedNames, library, calibratedMatrix,
+                        await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct, exactFileIdentity: true),
+                        threads, Path.Combine(inventoryDirectory, "encoded-packs"), workingDirectory, ct,
+                        expected.ToDictionary(pair => pair.Key, pair => pair.Value.PayloadSha256, StringComparer.Ordinal));
+                }
+            }
+        }
+
+        return (verified, proof);
     }
 
     internal async Task<string?> TryResolveRetainedProbeAsync(

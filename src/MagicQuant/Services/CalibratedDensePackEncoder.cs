@@ -9,7 +9,8 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
     internal async Task<IReadOnlyDictionary<string, string>> ResolveAsync(IndexedTensorSource source,
         string architecture, IReadOnlyDictionary<string, string> types, IReadOnlySet<string> protectedNames,
         string library, string matrix, string encoderIdentity, int threads, string packDirectory,
-        string workingDirectory, CancellationToken ct)
+        string workingDirectory, CancellationToken ct,
+        IReadOnlyDictionary<string, string>? expectedPayloads = null)
     {
         using var trace = PipelineTrace.Begin("encoding.calibrated-batch");
         if (!OperatingSystem.IsLinux() || threads < 1 || types.Count != source.Tensors.Count ||
@@ -38,7 +39,10 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
         {
             var known = await NativeTensorPackEncoder.FindVerifiedEncodingAsync(store.FindEncoding(contract), ct);
             if (known is not null)
+            {
+                VerifyExpectedPayload(known.Tensor, expectedPayloads);
                 resolved.Add(contract.TensorName, known.SourceSha256);
+            }
         }
         var missing = changed.Where(t => !resolved.ContainsKey(t.Name)).ToArray();
         if (missing.Length == 0)
@@ -48,6 +52,7 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
         }
 
         Directory.CreateDirectory(packDirectory);
+        using var writer = await ScratchDeviceWriterLease.AcquireAsync(packDirectory, ct);
         string stage = Path.Combine(packDirectory, $".{Guid.NewGuid():N}.partial.gguf");
         string work = Path.Combine(workingDirectory, $"dense-{Guid.NewGuid():N}");
         Directory.CreateDirectory(work);
@@ -79,6 +84,9 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
                 !plan.TryGetValue(t.Name, out var original) || original.Shape != t.Shape || types[t.Name] != t.Type))
                 throw new InvalidDataException("The encoded pack does not match the admitted tensor plan.");
 
+            foreach (var tensor in indexed.Tensors)
+                VerifyExpectedPayload(tensor, expectedPayloads);
+
             if (matrixSha != await BenchmarkEvidenceService.HashGraphInputAsync(matrix, ct) ||
                 librarySha != await BenchmarkEvidenceService.HashGraphInputAsync(library, ct))
                 throw new InvalidDataException("The calibrated encoder or imatrix changed during encoding.");
@@ -99,5 +107,11 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
             File.Delete(stage);
             Directory.Delete(work, recursive: true);
         }
+    }
+
+    private static void VerifyExpectedPayload(IndexedTensor tensor, IReadOnlyDictionary<string, string>? expected)
+    {
+        if (expected != null && (!expected.TryGetValue(tensor.Name, out string? hash) || hash != tensor.Sha256))
+            throw new InvalidDataException($"Calibrated encoding differs from the verified ordinary payload for '{tensor.Name}'.");
     }
 }

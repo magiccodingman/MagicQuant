@@ -3,6 +3,7 @@ import ctypes
 import hashlib
 import json
 import os
+import shutil
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
@@ -88,6 +89,14 @@ def main(request):
             byte_shape = gguf.quant_shape_to_byte_shape((rows, width), kind)
             writer.add_tensor_info(name, byte_shape, np.dtype(np.uint8), int(np.prod(byte_shape)), kind)
             jobs.append((entry, tensor, kind, width, rows, byte_shape))
+        # GGUF directory records include the tensor name plus fixed-width
+        # shape/type/offset fields. Round each payload to writer alignment.
+        alignment = writer.data_alignment
+        payload_bytes = sum(((int(np.prod(shape)) + alignment - 1) // alignment) * alignment
+                            for _, _, _, _, _, shape in jobs)
+        directory_budget = 128 + alignment + sum(len(name.encode("utf-8")) + 48 for name in names)
+        if shutil.disk_usage(os.path.dirname(request["Output"])).free < payload_bytes + directory_budget:
+            raise OSError("Insufficient space for calibrated tensor pack")
         writer.write_header_to_file()
         writer.write_kv_data_to_file()
         writer.write_ti_data_to_file()

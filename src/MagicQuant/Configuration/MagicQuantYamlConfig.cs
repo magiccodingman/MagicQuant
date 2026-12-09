@@ -75,6 +75,7 @@ public sealed class RuntimeSourceConfig
     public string? GgufPath { get; set; }
     public string? TensorInventoryDirectory { get; set; }
     public bool PreferVerifiedTensorGraph { get; set; }
+    public bool CalibratedDenseGraph { get; set; }
     public string? SelectedGraphQualificationPath { get; set; }
     public List<string> FreezeFormats { get; set; } = new();
     public List<string> FreezeTensorNames { get; set; } = new();
