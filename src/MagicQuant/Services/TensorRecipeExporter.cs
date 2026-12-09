@@ -9,11 +9,11 @@ internal sealed record TensorRecipeLayout(long SerializedBytes, long TensorPaylo
 internal sealed class TensorRecipeExporter(PythonManager python, TensorInventoryStore store)
 {
     public async Task<IndexedTensorSource> ExportAsync(string recipeSha256, string outputPath, string workingDirectory,
-        CancellationToken ct, bool scratchWriterHeld = false)
+        CancellationToken ct, bool scratchWriterHeld = false, string? expectedArtifactSha256 = null)
     {
         using var claim = scratchWriterHeld ? null : await ScratchDeviceWriterLease.AcquireAsync(
             Path.GetDirectoryName(Path.GetFullPath(outputPath))!, ct);
-        return await WriteAsync(ResolveRecipe(recipeSha256), outputPath, workingDirectory, pack: false, ct);
+        return await WriteAsync(ResolveRecipe(recipeSha256), outputPath, workingDirectory, pack: false, ct, expectedArtifactSha256);
     }
 
     public async Task<TensorRecipeLayout> MeasureLayoutAsync(string recipeSha256, string workingDirectory, CancellationToken ct)
@@ -106,7 +106,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
     }
 
     private async Task<IndexedTensorSource> WriteAsync(TensorRecipe recipe, string outputPath, string workingDirectory,
-        bool pack, CancellationToken ct)
+        bool pack, CancellationToken ct, string? expectedArtifactSha256 = null)
     {
         outputPath = Path.GetFullPath(outputPath);
         if (File.Exists(outputPath))
@@ -123,6 +123,8 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
                 fingerprintProtectedPayloads: false);
             var verified = await TensorInventorySourceReader.ReadAsync(stage, metadata, ct);
             VerifyPayloads(recipe, verified);
+            if (expectedArtifactSha256 != null && verified.Sha256 != expectedArtifactSha256)
+                throw new InvalidDataException("Graph reconstruction differs from the qualified standalone artifact.");
             ct.ThrowIfCancellationRequested();
             File.Move(stage, outputPath, overwrite: false);
             return verified with { Path = outputPath };

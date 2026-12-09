@@ -29,7 +29,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         IReadOnlyList<string> options, int threads, CancellationToken ct) =>
         QualifiedGraphConstruction.IdentifyAsync(source.Sha256, policy, options, threads, ct);
 
-    public async Task<TensorRecipe?> TryResolveQualifiedAsync(IReadOnlyList<SelectedGraphQualification> qualifications,
+    public async Task<(TensorRecipe Recipe, QualifiedGraphConstruction Proof)?> TryResolveQualifiedAsync(IReadOnlyList<SelectedGraphQualification> qualifications,
         string executable, string policy, IReadOnlyList<string> options, IReadOnlyDictionary<string, string> sourceTypes,
         IReadOnlySet<string> protectedNames, System.Text.Json.JsonElement protectedOptions,
         int threads, string workingDirectory, CancellationToken ct)
@@ -47,8 +47,9 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
             return null;
         var primary = new GgufMetadataReader(python);
         string primaryPath = TensorRecipeExporter.LocatePrimary(store, recipe);
-        return await VerifyQualifiedRecipeAsync(recipe, primary, primaryPath, proof, executable, policy, options,
+        var verified = await VerifyQualifiedRecipeAsync(recipe, primary, primaryPath, proof, executable, policy, options,
             sourceTypes, protectedNames, protectedOptions, workingDirectory, ct);
+        return verified == null ? null : (verified, proof);
     }
 
     internal async Task<string?> TryResolveRetainedProbeAsync(

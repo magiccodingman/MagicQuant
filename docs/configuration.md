@@ -318,9 +318,11 @@ map from a selected run when an exact native-construction receipt matches
 and selected scoring succeeds. Forced relearning uses the ordinary
 artifact path. A receipt without independently proven standalone
 construction is insufficient for learning.
-A qualification miss or failed selected load
-uses ordinary construction and evaluation. Source-protected or calibrated
-recipes outside the qualified route continue through ordinary construction.
+When the construction proof matches but selected evaluation is unavailable,
+MagicQuant can reconstruct the exact qualified standalone and score it with
+the ordinary loader. The complete serialized hash must match before the
+scratch GGUF becomes available to the benchmark. A missing construction
+proof or a reconstruction mismatch uses native quantization.
 
 Virtual projected bytes describe standalone GGUF serialization. They do not
 measure VRAM or physical model residency. Standalone qualification checks
