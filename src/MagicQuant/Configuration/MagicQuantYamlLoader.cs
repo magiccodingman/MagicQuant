@@ -42,6 +42,8 @@ public static class MagicQuantYamlLoader
         ConfigurationShapeValidator.Validate(config);
         ApplyCliOverrides(config, args);
         ConfigurationShapeValidator.Validate(config);
+        if (config.Hardware.ScratchCapacityMultiplier < 1m)
+            throw new InvalidOperationException("hardware.scratch_capacity_multiplier must be at least 1.0.");
         BaselineQuants.ValidateCandidateMaxBitRange(config.Discovery.CandidateMaxBitRange);
         BaselineQuants.ResolveDiscoveryAnchor(config.Discovery.AnchorBitRange, config.Discovery.AnchorBaseline, config.Flags.UseImatrix);
         if (string.Equals(config.Baselines.StandardBaselinesMode?.Trim(), "selected", StringComparison.OrdinalIgnoreCase))

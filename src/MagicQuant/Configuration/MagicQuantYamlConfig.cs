@@ -534,5 +534,6 @@ public sealed class RuntimeHardwareConfig
     public string? BenchmarkLazyMode { get; set; }
     public bool RequireLazyComponentPlacement { get; set; }
     public bool ExperimentalScratchOverlap { get; set; }
+    public decimal ScratchCapacityMultiplier { get; set; } = 1m;
     public Dictionary<int, double> GpuMemoryLimitsGb { get; set; } = new();
 }

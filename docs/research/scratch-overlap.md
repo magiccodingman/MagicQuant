@@ -62,3 +62,24 @@ the next same-disk writer checks current free space under the writer claim and
 does not subtract the earlier reservation again. The independent resident
 permit still bounds the number of temporary GGUFs waiting for or undergoing
 evaluation.
+
+## Capacity-based admission
+
+On Linux, ordinary candidate construction can admit multiple temporary
+artifacts against a shared budget for each detected physical device.
+Set `hardware.scratch_capacity_multiplier` to a decimal of at least
+`1.0`. The default budget is the authoritative standalone source size.
+The scheduler reserves the predicted peak until the artifact is cleaned
+up. Each filesystem is also checked independently for available blocks.
+Published artifacts remain charged to the device budget while their
+allocation is already reflected in the filesystem's free-space reading.
+
+The process holds the existing device claim while any capacity reservation
+is live. Writers in other processes or non-participating MagicQuant paths
+wait for that claim. External applications can still allocate blocks on
+the filesystem. Unpublished reservations are conservatively treated as
+outstanding in the filesystem check. A single oversized estimate can
+run on an otherwise unreserved device if its filesystem can fit it.
+Publication rejects an underestimated artifact and cleanup releases its
+reservation. Legacy leases without an estimate retain the prior writer
+rules.

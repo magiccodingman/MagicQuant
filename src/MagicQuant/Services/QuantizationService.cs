@@ -109,7 +109,11 @@ public class QuantizationService
         int threadCount = Cache.SysInfo?.ThreadCount ?? Environment.ProcessorCount;
 
         int scratchWriterCapacity = _scratchStorage.WriterCapacity;
-        var cpuPlan = QuantizationConcurrencyPlan.Create(threadCount, scratchWriterCapacity);
+        int budgetedWriterCapacity = OperatingSystem.IsLinux()
+            ? (int)Math.Min(threadCount, scratchWriterCapacity *
+                Math.Min(threadCount, decimal.Ceiling(Config.Current.Hardware.ScratchCapacityMultiplier)))
+            : scratchWriterCapacity;
+        var cpuPlan = QuantizationConcurrencyPlan.Create(threadCount, budgetedWriterCapacity);
         int reservedThreads = cpuPlan.ReservedThreads;
         int usableThreads = cpuPlan.UsableThreads;
         int naturalConcurrentQuantizations = cpuPlan.NaturalConcurrency;
@@ -333,6 +337,11 @@ public class QuantizationService
         return summary;
     }
 
+
+    private static long GetScratchCapacityBudget(long authoritativeBytes) =>
+        OperatingSystem.IsLinux() && authoritativeBytes > 0
+            ? checked((long)decimal.Ceiling(authoritativeBytes * Config.Current.Hardware.ScratchCapacityMultiplier))
+            : 0;
 
     private int CalculateBatchWorkerCount(int itemCount)
     {
@@ -573,6 +582,10 @@ public class QuantizationService
                                     leaseKind == ScratchArtifactKind.QuantizedSample
                 ? checked(new FileInfo(inputPath).Length * 2)
                 : 0;
+            long authoritativeBytes = new FileInfo(nativeInput ?? _paths.GetNativeBaseGgufPath()).Length;
+            long capacityBudget = GetScratchCapacityBudget(authoritativeBytes);
+            if (capacityBudget > 0)
+                reservationBytes = authoritativeBytes;
             bool graphEligibleLease = leaseKind == ScratchArtifactKind.QuantizedSample ||
                 (Config.Current.Source.CalibratedDenseGraph && !forceBaselineRelearn &&
                     ((leaseKind == ScratchArtifactKind.ExternalBaselineNormalizedSample && baselineLearnedTruthExists) ||
@@ -583,7 +596,8 @@ public class QuantizationService
                 (!IsLearnableBaselineRun(quant) || !forceBaselineRelearn);
             await using var preparationLease = await _scratchStorage.AcquireAsync(
                 planGraphBeforeConstruction ? ScratchArtifactKind.MetadataRead : leaseKind, modelName, ct: ct,
-                reservationBytes: planGraphBeforeConstruction ? 0 : reservationBytes);
+                reservationBytes: planGraphBeforeConstruction ? 0 : reservationBytes,
+                capacityBudgetBytes: planGraphBeforeConstruction ? 0 : capacityBudget);
             var lease = preparationLease;
             if (!forceBaselineRelearn && baselineLearnedTruthExists &&
                 await _benchmarker.TryReuseExistingBenchmarksAsync(quant, string.Empty, modelBenchDir,
@@ -726,8 +740,10 @@ public class QuantizationService
                         quantizationReport?.PreparedCalibratedRecipe != null ? "ordinary-graph-scoring" : "graph-construction-unavailable";
                     if (quantizationReport?.PreparedNativeMetadata == null)
                         await preparationLease.DisposeAsync();
+                    long plannedBytes = capacityBudget > 0 && quantizationReport?.SelectedGraph is { } layout
+                        ? layout.Layout.SerializedBytes : reservationBytes;
                     lease = await _scratchStorage.AcquireAsync(leaseKind, modelName, ct: ct,
-                        reservationBytes: reservationBytes);
+                        reservationBytes: plannedBytes, capacityBudgetBytes: capacityBudget);
                     stageMilliseconds["scratch_fallback_queue_wait"] = lease.WaitMilliseconds;
                     benchmarkModelPath = lease.GgufPath;
                     var fallbackClock = Stopwatch.StartNew();

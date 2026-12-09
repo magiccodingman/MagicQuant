@@ -45,6 +45,22 @@ internal static partial class ScratchDeviceIdentity
         }
     }
 
+    internal static string ResolveVolume(string existingDirectory)
+    {
+        nint resolved = RealPath(existingDirectory, 0);
+        try
+        {
+            return resolved != 0 && Marshal.PtrToStringUTF8(resolved) is { } path
+                ? ResolveMountDevice(path, File.ReadLines("/proc/self/mountinfo")) ?? "linux:unresolved"
+                : "linux:unresolved";
+        }
+        finally
+        {
+            if (resolved != 0)
+                Free(resolved);
+        }
+    }
+
     private static string ResolveBlockDevice(DirectoryInfo node)
     {
         // For one-to-one device-mapper stacks, trace the underlying disk.
