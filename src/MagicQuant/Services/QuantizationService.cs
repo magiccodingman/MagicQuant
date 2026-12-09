@@ -2039,6 +2039,15 @@ public class QuantizationService
         };
 
         string modelName = GenerateHybridName(pureProbe);
+        await using var preparation = Config.Current.Source.CalibratedDenseGraph && _tensorGraphBuilder != null &&
+            !baseline.IsExternalRepositoryBaseline
+            ? await _scratchStorage.AcquireAsync(ScratchArtifactKind.MetadataRead, modelName, ct: ct)
+            : null;
+        QuantizationExecutionReport? prepared = null;
+        if (preparation != null)
+            prepared = await RunLlamaQuantizeAsync(basePath, preparation.GgufPath, pureProbe,
+                logPath: preparation.PrimaryLogPath, metadataWorkingDirectory: preparation.LeaseDirectory,
+                ct: ct, selectedGraphOnly: true, allowCompositionScoring: false);
         var lease = await _scratchStorage.AcquireAsync(ScratchArtifactKind.PureQ8Probe, modelName, ct: ct);
 
         try
@@ -2047,13 +2056,17 @@ public class QuantizationService
             try
             {
                 AnsiConsole.MarkupLine($"[cyan]Building pure probe baseline:[/] {Markup.Escape(modelName)}");
-                await RunLlamaQuantizeAsync(
-                    basePath,
-                    lease.GgufPath,
-                    pureProbe,
-                    logPath: lease.PrimaryLogPath,
-                    metadataWorkingDirectory: lease.LeaseDirectory,
-                    ct: ct);
+                using var trace = PipelineTrace.Begin("hardware.probe-construction");
+                if (await TryReconstructQualifiedFallbackAsync(prepared, lease, ct) != null)
+                {
+                    trace?.SetOutcome(new { route = "graph-standalone" });
+                }
+                else
+                {
+                    await RunLlamaQuantizeAsync(basePath, lease.GgufPath, pureProbe, logPath: lease.PrimaryLogPath,
+                        metadataWorkingDirectory: lease.LeaseDirectory, ct: ct);
+                    trace?.SetOutcome(new { route = "native-standalone" });
+                }
             }
             finally
             {
@@ -2204,7 +2217,8 @@ public class QuantizationService
         bool allowVerifiedTensorGraph = false,
         bool deferQualifiedSelectedBuild = false,
         bool selectedGraphOnly = false,
-        bool retainedProbeOnly = false)
+        bool retainedProbeOnly = false,
+        bool allowCompositionScoring = true)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -2421,7 +2435,8 @@ public class QuantizationService
                         NativeInvocation = invocation,
                         ConstructionIdentity = invocation.BindSource(recipe.PrimarySourceSha256),
                     };
-                    if (nativeMetadata != null && Config.Current.Source.SelectedGraphClassQualificationPath is string classPath)
+                    if (allowCompositionScoring && nativeMetadata != null &&
+                        Config.Current.Source.SelectedGraphClassQualificationPath is string classPath)
                         await TryPrepareCompositionScoringAsync(report, recipe, donors, nativeMetadata, classPath, metadataDir, ct);
                     return report;
                 }
