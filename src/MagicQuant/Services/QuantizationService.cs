@@ -596,9 +596,15 @@ public class QuantizationService
                 QuantizationExecutionReport? quantizationReport = null;
                 PreparedExternalBaselineBuild? preparedExternalBaseline = null;
 
+                // This branch can only return a graph; it never calls the normal writer.
+                // Calibrated encoding takes the shared CPU permit after its disk claim.
+                bool holdsCpuPermit = !planGraphBeforeConstruction || !Config.Current.Source.CalibratedDenseGraph;
                 var quantizationClock = Stopwatch.StartNew();
-                using (PipelineTrace.Begin("queue.cpu-preparation"))
-                    await _cpuQuantLock.WaitAsync(ct);
+                if (holdsCpuPermit)
+                {
+                    using (PipelineTrace.Begin("queue.cpu-preparation"))
+                        await _cpuQuantLock.WaitAsync(ct);
+                }
                 stageMilliseconds["cpu_queue_wait"] = quantizationClock.Elapsed.TotalMilliseconds;
                 quantizationClock.Restart();
                 try
@@ -677,7 +683,8 @@ public class QuantizationService
                 finally
                 {
                     stageMilliseconds["quantization_with_preparation"] = quantizationClock.Elapsed.TotalMilliseconds;
-                    _cpuQuantLock.Release();
+                    if (holdsCpuPermit)
+                        _cpuQuantLock.Release();
                 }
 
                 if (quantizationReport?.SelectedGraph is { } graph)
@@ -2341,7 +2348,8 @@ public class QuantizationService
                     inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal),
                     inputTensorMetadata.ProtectedOptions, _quantThreadsPerProcess, metadataDir, ct,
                     Config.Current.Source.CalibratedDenseGraph && inputTensorMetadata.Architecture == "lfm3"
-                        ? imatrixPath : null);
+                        ? imatrixPath : null,
+                    _cpuQuantLock);
                 if (qualified is { } verified)
                 {
                     var (recipe, proof) = verified;

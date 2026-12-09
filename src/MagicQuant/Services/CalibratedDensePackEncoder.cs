@@ -10,7 +10,7 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
         string architecture, IReadOnlyDictionary<string, string> types, IReadOnlySet<string> protectedNames,
         string library, string matrix, string encoderIdentity, int threads, string packDirectory,
         string workingDirectory, CancellationToken ct,
-        IReadOnlyDictionary<string, string>? expectedPayloads = null)
+        IReadOnlyDictionary<string, string>? expectedPayloads = null, SemaphoreSlim? cpuPermit = null)
     {
         using var trace = PipelineTrace.Begin("encoding.calibrated-batch");
         if (!OperatingSystem.IsLinux() || threads < 1 || types.Count != source.Tensors.Count ||
@@ -52,7 +52,10 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
         }
 
         Directory.CreateDirectory(packDirectory);
-        using var writer = await ScratchDeviceWriterLease.AcquireAsync(packDirectory, ct);
+        System.Net.Sockets.Socket? writerClaim;
+        using (PipelineTrace.Begin("queue.encoding-writer"))
+            writerClaim = await ScratchDeviceWriterLease.AcquireAsync(packDirectory, ct);
+        using var writer = writerClaim;
         string stage = Path.Combine(packDirectory, $".{Guid.NewGuid():N}.partial.gguf");
         string work = Path.Combine(workingDirectory, $"dense-{Guid.NewGuid():N}");
         Directory.CreateDirectory(work);
@@ -77,7 +80,19 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
                 Timing = timing,
                 Tensors = missing.Select(t => new { t.Name, Type = types[t.Name], SourceSha256 = t.Sha256 })
             }), ct);
-            await python.RunPythonScriptAsync(script, [input], ct: ct);
+            if (cpuPermit != null)
+            {
+                using (PipelineTrace.Begin("queue.encoding-cpu"))
+                    await cpuPermit.WaitAsync(ct);
+            }
+            try
+            {
+                await python.RunPythonScriptAsync(script, [input], ct: ct);
+            }
+            finally
+            {
+                cpuPermit?.Release();
+            }
             var metadata = await new GgufMetadataReader(python).ReadAsync(stage, work, ct,
                 fingerprintProtectedPayloads: false);
             var indexed = await TensorInventorySourceReader.ReadAsync(stage, metadata, ct);

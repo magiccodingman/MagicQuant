@@ -39,7 +39,8 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
     public async Task<(TensorRecipe Recipe, QualifiedGraphConstruction Proof)?> TryResolveQualifiedAsync(IReadOnlyList<SelectedGraphQualification> qualifications,
         string executable, string policy, IReadOnlyList<string> options, IReadOnlyDictionary<string, string> sourceTypes,
         IReadOnlySet<string> protectedNames, System.Text.Json.JsonElement protectedOptions,
-        int threads, string workingDirectory, CancellationToken ct, string? calibratedMatrix = null)
+        int threads, string workingDirectory, CancellationToken ct, string? calibratedMatrix = null,
+        SemaphoreSlim? cpuPermit = null)
     {
         using var trace = PipelineTrace.Begin("graph.resolve-construction");
         if (!qualifications.Any(item => item.Construction is { HasStandaloneProof: true }))
@@ -96,7 +97,8 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
                         effectiveTypes, protectedNames, library, calibratedMatrix,
                         await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct, exactFileIdentity: true),
                         threads, Path.Combine(inventoryDirectory, "encoded-packs"), workingDirectory, ct,
-                        expected.ToDictionary(pair => pair.Key, pair => pair.Value.PayloadSha256, StringComparer.Ordinal));
+                        expected.ToDictionary(pair => pair.Key, pair => pair.Value.PayloadSha256, StringComparer.Ordinal),
+                        cpuPermit);
                 }
             }
         }
