@@ -38,6 +38,13 @@ def export(request):
     readers = {request["Primary"]: primary}
     maps = {request["Primary"]: {tensor.name: tensor for tensor in primary.tensors}}
     selected = request["Sources"]
+    indexed_lengths = request.get("IndexedLengths")
+    if indexed_lengths is not None and (
+        not request.get("Measurement")
+        or indexed_lengths.keys() != selected.keys()
+        or any(not isinstance(size, int) or size <= 0 for size in indexed_lengths.values())
+    ):
+        raise ValueError("Invalid indexed layout measurement")
     names = maps[request["Primary"]].keys()
     if not selected or not selected.keys() <= names or (not request["Pack"] and selected.keys() != names):
         raise ValueError("Recipe and primary tensor inventories differ")
@@ -83,7 +90,11 @@ def export(request):
             return (size + alignment - 1) // alignment * alignment
 
         header_bytes = padded(os.path.getsize(request["Output"]))
-        lengths = [int(chosen.n_bytes) for chosen in tensors]
+        # Directory fields for offsets and types have fixed width. The primary
+        # gives names, shapes, metadata and alignment, and inventory gives
+        # encoded lengths without opening the physical donor files.
+        lengths = ([indexed_lengths[chosen.name] for chosen in tensors]
+                   if indexed_lengths is not None else [int(chosen.n_bytes) for chosen in tensors])
         with open(request["Measurement"], "w", encoding="utf-8") as report:
             json.dump({"SerializedBytes": header_bytes + sum(map(padded, lengths)),
                        "TensorPayloadBytes": sum(lengths)}, report)

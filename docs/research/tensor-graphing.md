@@ -428,3 +428,12 @@ accepted donor must match its recorded GGUF directory and the recipe's
 exact tensor extent. The native execution receipt still names the chosen
 path, and the post-load verification rechecks it. A bad directory or
 payload cannot be substituted solely because its timestamp matches.
+
+Virtual layout measurement now uses the verified primary GGUF structure
+and indexed encoded tensor lengths. It does not open donor files or read
+their payloads to project serialized bytes. Donor integrity is checked
+separately before selected scoring and during standalone verification.
+CPU-only checks against existing standalones matched 1,782,750,752 bytes
+for LFM3 and 79,801,831,744 bytes for revised Qwen4. The measurements
+took 6.12 and 7.82 seconds respectively, including the Python header
+writer. Evidence is in `indexed-layout-verification.P1e4Qa`.
