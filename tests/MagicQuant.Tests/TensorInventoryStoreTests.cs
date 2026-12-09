@@ -368,6 +368,30 @@ public sealed class TensorInventoryStoreTests
     }
 
     [Fact]
+    public async Task Attested_native_size_prepares_selected_recipe_without_a_layout_subprocess()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Source("primary.gguf");
+        var donor = fixture.Source("attested-ordinary.gguf", [7, 8]);
+        var store = new TensorInventoryStore(fixture.Database);
+        store.RegisterSource(source, "primary");
+        store.RegisterSource(donor, "attested-ordinary");
+        var recipe = store.ComposeRecipe(source.Sha256,
+            new Dictionary<string, string> { ["tensor"] = donor.Sha256 }, new HashSet<string>());
+        string directory = Path.GetDirectoryName(source.Path)!;
+        var builder = new VerifiedTensorGraphBuilder(
+            new MagicQuant.Helpers.PythonManager(Path.Combine(directory, "no-runtime")), store, source, directory);
+        var construction = new QualifiedGraphConstruction(source.Sha256, new string('a', 64),
+            donor.Sha256, new string('b', 64));
+
+        var prepared = await builder.PrepareSelectedAsync(recipe, directory, default, construction);
+
+        Assert.Equal(donor.Length, prepared.Layout.SerializedBytes);
+        Assert.Equal(donor.Tensors.Single().Length, prepared.Layout.TensorPayloadBytes);
+        Assert.Equal(recipe.Sha256, prepared.Load.RecipeSha256);
+    }
+
+    [Fact]
     public async Task Selected_primary_requires_an_exact_file_even_if_payload_edit_preserves_mtime()
     {
         using var fixture = new Fixture();

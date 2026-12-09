@@ -6,6 +6,8 @@ namespace MagicQuant.Services;
 internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInventoryStore store, IndexedTensorSource source,
     string inventoryDirectory)
 {
+    private readonly GgufMetadataReader _primaryMetadata = new(python);
+
     public async Task<(TensorRecipe Recipe, IndexedTensorSource Artifact)?> TryBuildAsync(string architecture,
         IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames, int threads,
         string output, string workingDirectory, CancellationToken ct, bool scratchWriterHeld = false)
@@ -26,17 +28,25 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         using (PipelineTrace.Begin("graph.descriptor-lookup"))
             load = await SelectedTensorGraphLoad.PrepareAsync(store, recipe.Sha256, ct);
         TensorRecipeLayout layout;
+        bool usesAttestedSize = false;
         using (PipelineTrace.Begin("graph.serialized-layout"))
-            layout = await new TensorRecipeExporter(python, store).MeasureLayoutAsync(recipe.Sha256, workingDirectory, ct);
-        long graphLayoutBytes = layout.SerializedBytes;
-        if (construction is { HasStandaloneProof: true } proof &&
-            store.FindSourceLength(proof.StandaloneArtifactSha256!) is long nativeBytes)
         {
-            if (nativeBytes <= layout.TensorPayloadBytes)
-                throw new InvalidDataException("The attested standalone size is inconsistent with the recipe payloads.");
-            layout = layout with { SerializedBytes = nativeBytes };
+            if (construction is { HasStandaloneProof: true } proof &&
+                store.FindSourceLength(proof.StandaloneArtifactSha256!) is long nativeBytes)
+            {
+                long payloadBytes = recipe.Entries.Sum(entry => entry.Length);
+                if (payloadBytes <= 0 || nativeBytes <= payloadBytes)
+                    throw new InvalidDataException("The attested standalone size is inconsistent with the recipe payloads.");
+                layout = new TensorRecipeLayout(nativeBytes, payloadBytes);
+                usesAttestedSize = true;
+            }
+            else
+            {
+                layout = await new TensorRecipeExporter(python, store)
+                    .MeasureLayoutAsync(recipe.Sha256, workingDirectory, ct);
+            }
         }
-        trace?.SetOutcome(new { layout.TensorPayloadBytes, layout.SerializedBytes, graphLayoutBytes });
+        trace?.SetOutcome(new { layout.TensorPayloadBytes, layout.SerializedBytes, usesAttestedSize });
         return (load, layout);
     }
 
@@ -76,11 +86,10 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
             trace?.SetOutcome(new { reason = "missing-inventory-recipe", recipe = qualification.Selected.RecipeSha256 });
             return null;
         }
-        var primary = new GgufMetadataReader(python);
         string primaryPath = TensorRecipeExporter.LocatePrimary(store, recipe);
         TensorRecipe? verified;
         using (PipelineTrace.Begin("graph.verify-construction"))
-            verified = await VerifyQualifiedRecipeAsync(recipe, primary, primaryPath, proof, executable, policy, options,
+            verified = await VerifyQualifiedRecipeAsync(recipe, primaryPath, proof, executable, policy, options,
                 sourceTypes, protectedNames, protectedOptions, workingDirectory, ct);
         if (verified == null)
         {
@@ -143,14 +152,14 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         return null;
     }
 
-    private async Task<TensorRecipe?> VerifyQualifiedRecipeAsync(TensorRecipe recipe, GgufMetadataReader reader,
-        string primaryPath, QualifiedGraphConstruction proof, string executable, string policy,
+    private async Task<TensorRecipe?> VerifyQualifiedRecipeAsync(TensorRecipe recipe, string primaryPath, QualifiedGraphConstruction proof, string executable, string policy,
         IReadOnlyList<string> options, IReadOnlyDictionary<string, string> sourceTypes,
         IReadOnlySet<string> protectedNames, System.Text.Json.JsonElement protectedOptions,
         string workingDirectory, CancellationToken ct)
     {
-        var metadata = await reader.ReadAsync(primaryPath, workingDirectory, ct, protectedNames: protectedNames,
-            fingerprintProtectedPayloads: false, fingerprintMetadata: true, readProtectedOptions: true);
+        var metadata = await _primaryMetadata.ReadAsync(primaryPath, workingDirectory, ct, protectedNames: protectedNames,
+            fingerprintProtectedPayloads: false, fingerprintMetadata: true, readProtectedOptions: true,
+            reuseUnchangedDirectory: true);
         if (metadata.MetadataSha256 != proof.CarrierMetadataSha256 ||
             !System.Text.Json.JsonElement.DeepEquals(protectedOptions, metadata.ProtectedOptions))
             return null;
