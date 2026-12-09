@@ -130,6 +130,12 @@ Exports cannot contain the source model/runtime root or overlap protected model 
 Ctrl+C requests cooperative cancellation, stops active native work, and returns status 130. A second Ctrl+C requests immediate OS termination. Process/lease cleanup is cooperative; forced termination or power loss can still require stale-artifact cleanup on the next run.
 
 `hardware.experimental_scratch_overlap` defaults to `false`. When enabled with one effective scratch root, ordinary quantization samples can release the writer after llama.cpp exits and the closed output passes a GGUF header and size check. At most two ordinary sample leases may coexist, each with a free-space reservation based on twice the source GGUF size. The owner retains its unique scratch file through evaluation and persistence. Additional roots and external baseline builds use the existing scheduling path. Use a dedicated scratch root per concurrent MagicQuant process.
+Within one Linux process, scratch roots on the same detected block
+disk share a writer slot. Separate partitions on the same disk share
+that slot as well. Distinct detected disks can write in parallel.
+Coordination across separate MagicQuant processes and exact accounting
+for multi-device storage stacks still require separate operational
+allocation.
 
 ## Discovery anchor and prepared GGUF source
 

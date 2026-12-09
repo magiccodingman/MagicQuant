@@ -129,7 +129,9 @@ public sealed class ScratchStorageService
     private readonly string _modelNamespace;
     private readonly string _quantLogDir;
     private readonly IReadOnlyList<string> _roots;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> DeviceWriters = new();
     private readonly SemaphoreSlim[] _rootLocks;
+    private readonly int _writerCapacity;
     private readonly SemaphoreSlim _availableRoots;
     private readonly SemaphoreSlim _overlapResidents = new(2, 2);
     private readonly object _reservationLock = new();
@@ -137,6 +139,11 @@ public sealed class ScratchStorageService
     private int _cursor = -1;
 
     public ScratchStorageService(ModelArtifactPathService? paths = null)
+        : this(paths, ScratchDeviceIdentity.Resolve)
+    {
+    }
+
+    internal ScratchStorageService(ModelArtifactPathService? paths, Func<string, string> resolveDevice)
     {
         _paths = paths;
         _modelNamespace = paths?.ScratchModelNamespace ?? "global";
@@ -151,11 +158,13 @@ public sealed class ScratchStorageService
             ? [fallbackRoot]
             : configured.Select(x => Path.GetFullPath(x)).ToList();
 
-        _rootLocks = _roots.Select(_ => new SemaphoreSlim(1, 1)).ToArray();
-        _availableRoots = new SemaphoreSlim(_roots.Count, _roots.Count);
+        string[] deviceKeys = _roots.Select(resolveDevice).ToArray();
+        _rootLocks = deviceKeys.Select(id => DeviceWriters.GetOrAdd(id, _ => new SemaphoreSlim(1, 1))).ToArray();
+        _writerCapacity = deviceKeys.Distinct(StringComparer.Ordinal).Count();
+        _availableRoots = new SemaphoreSlim(_writerCapacity, _writerCapacity);
     }
 
-    public int WriterCapacity => _roots.Count;
+    public int WriterCapacity => _writerCapacity;
     public IReadOnlyList<string> ConfiguredScratchRoots => _roots;
 
     public async Task<ScratchArtifactLease> AcquireAsync(
@@ -177,6 +186,12 @@ public sealed class ScratchStorageService
         {
             await _availableRoots.WaitAsync(ct);
             writerPermit = true;
+            if (_writerCapacity == 1)
+            {
+                int next = (int)((uint)Interlocked.Increment(ref _cursor) % (uint)_roots.Count);
+                await _rootLocks[next].WaitAsync(ct);
+                rootIndex = next;
+            }
             while (rootIndex < 0)
             {
                 int start = (Interlocked.Increment(ref _cursor) % _roots.Count + _roots.Count) % _roots.Count;
