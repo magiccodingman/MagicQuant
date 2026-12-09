@@ -334,3 +334,11 @@ requested hybrid was independently verified even though it was outside
 that replay's release set. The experiment therefore covers production
 selected scoring, restart reuse, and standalone equivalence. It does not
 demonstrate promotion of a selected candidate into a release.
+
+A qualification set can hold separate paired numerical receipts for one
+effective recipe across runtime settings or offload depths. Those receipts
+must agree on the construction proof. The benchmark selects a receipt
+using the live reference, corpus, coordinates, executable, settings and
+offload plan, then verifies observed placement against that receipt.
+Reuse loads the exact recorded contract. Ambiguous placement expectations
+for otherwise identical inputs cause ordinary fallback.

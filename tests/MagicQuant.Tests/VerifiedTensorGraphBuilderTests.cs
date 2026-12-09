@@ -33,7 +33,19 @@ public sealed class VerifiedTensorGraphBuilderTests
             await File.WriteAllTextAsync(path, System.Text.Json.JsonSerializer.Serialize(new[]
                 { first, second with { Construction = first.Construction } }));
             await Assert.ThrowsAsync<InvalidDataException>(() => SelectedGraphQualification.ReadSetAsync(path, default));
-            await File.WriteAllTextAsync(path, System.Text.Json.JsonSerializer.Serialize(new[] { first, first }));
+            var anotherDepth = first with
+            {
+                Selected = first.Selected with { ActualOffloadLayers = 20 },
+                Ordinary = first.Ordinary with { ActualOffloadLayers = 20 }
+            };
+            await File.WriteAllTextAsync(path, System.Text.Json.JsonSerializer.Serialize(new[] { first, anotherDepth }));
+            Assert.Equal(new[] { first, anotherDepth }, await SelectedGraphQualification.ReadSetAsync(path, default));
+
+            var conflictingPlacement = first with
+            {
+                Selected = first.Selected with { ExecutionPlacement = "GPU:other" }
+            };
+            await File.WriteAllTextAsync(path, System.Text.Json.JsonSerializer.Serialize(new[] { first, conflictingPlacement }));
             await Assert.ThrowsAsync<InvalidDataException>(() => SelectedGraphQualification.ReadSetAsync(path, default));
         }
         finally

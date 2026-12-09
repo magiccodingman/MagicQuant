@@ -482,7 +482,7 @@ public static class BenchmarkEvidenceService
                     return null;
                 var store = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
                 var qualifications = await SelectedGraphQualification.ReadSetAsync(qualificationPath, ct);
-                var qualification = qualifications.SingleOrDefault(item => item.Selected.RecipeSha256 == receipt.Contract.RecipeSha256);
+                var qualification = qualifications.SingleOrDefault(item => item.Selected == receipt.Contract);
                 if (qualification == null || qualification.Construction != receipt.Construction)
                     return null;
                 qualification.Verify(store, receipt.Contract);

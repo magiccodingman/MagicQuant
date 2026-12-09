@@ -36,7 +36,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         if (!qualifications.Any(item => item.Construction is { HasStandaloneProof: true }))
             return null;
         var construction = await IdentifyConstructionAsync(policy, options, threads, ct);
-        var qualification = qualifications.SingleOrDefault(item =>
+        var qualification = qualifications.FirstOrDefault(item =>
             item.Construction is { HasStandaloneProof: true } candidate && candidate.MatchesInvocation(construction));
         if (qualification?.Construction is not { } proof)
             return null;

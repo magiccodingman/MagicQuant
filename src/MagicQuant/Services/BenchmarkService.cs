@@ -1747,8 +1747,7 @@ public class BenchmarkService
         try
         {
             var qualifications = await SelectedGraphQualification.ReadSetAsync(qualificationPath, ct);
-            var qualification = qualifications.SingleOrDefault(item => item.Selected.RecipeSha256 == load.RecipeSha256);
-            if (qualification == null)
+            if (!qualifications.Any(item => item.Selected.RecipeSha256 == load.RecipeSha256))
                 return null;
 
             const string domain = "general";
@@ -1776,7 +1775,12 @@ public class BenchmarkService
                 await GraphReferenceCoordinates.ReadAsync(reference, null, ct),
                 await BenchmarkEvidenceService.HashFileAsync(_bins.Ppl, ct),
                 SelectedTensorGraphBenchmark.IdentifySettings(cmd, environment),
-                qualification.Selected.ExecutionPlacement, ngl, evidence.EvaluatorHash);
+                string.Empty, ngl, evidence.EvaluatorHash);
+            var qualification = qualifications.SingleOrDefault(item =>
+                SelectedGraphQualification.WithoutPlacement(item.Selected) == contract);
+            if (qualification == null)
+                return null;
+            contract = qualification.Selected;
             qualification.Verify(store, contract);
 
             string attemptDirectory = Path.Combine(attempts, contract.Identify().Sha256);

@@ -19,13 +19,18 @@ internal sealed record SelectedGraphQualification(int SchemaVersion, TensorGraph
             throw new InvalidDataException("Unknown selected graph qualification format.");
 
         var receipts = entries.Select(entry => entry!).ToArray();
-        if (receipts.Select(receipt => receipt.Selected.RecipeSha256).Distinct(StringComparer.Ordinal).Count() != receipts.Length ||
+        if (receipts.GroupBy(receipt => WithoutPlacement(receipt.Selected)).Any(group => group.Count() > 1) ||
+            receipts.GroupBy(receipt => receipt.Selected.RecipeSha256, StringComparer.Ordinal)
+                .Any(group => group.Select(receipt => receipt.Construction).Distinct().Count() > 1) ||
             receipts.Where(receipt => receipt.Construction is { HasStandaloneProof: true })
                 .GroupBy(receipt => (receipt.Construction!.NativeSourceSha256, receipt.Construction.NativeInvocationSha256))
-                .Any(group => group.Count() > 1))
-            throw new InvalidDataException("Selected graph qualifications must identify unambiguous recipes and native invocations.");
+                .Any(group => group.Select(receipt => receipt.Selected.RecipeSha256).Distinct().Count() > 1))
+            throw new InvalidDataException("Selected graph qualifications must identify unambiguous evaluation routes and native invocations.");
         return receipts;
     }
+
+    internal static TensorGraphEvaluationContract WithoutPlacement(TensorGraphEvaluationContract contract) =>
+        contract with { ExecutionPlacement = string.Empty };
 
     public void Verify(TensorInventoryStore store, TensorGraphEvaluationContract actual)
     {
