@@ -11,13 +11,25 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
 {
     public async Task<IndexedTensorSource> ExportAsync(string recipeSha256, string outputPath, string workingDirectory,
         CancellationToken ct, bool scratchWriterHeld = false, string? expectedArtifactSha256 = null,
-        NativeTensorMetadata? nativeMetadata = null)
+        NativeTensorMetadata? nativeMetadata = null) =>
+        (await ExportCoreAsync(recipeSha256, outputPath, workingDirectory, ct, scratchWriterHeld,
+            expectedArtifactSha256, nativeMetadata, fingerprintMetadata: false)).Artifact;
+
+    internal Task<(IndexedTensorSource Artifact, GgufTensorReadResult Metadata)> ExportWithMetadataAsync(
+        string recipeSha256, string outputPath, string workingDirectory, CancellationToken ct,
+        bool scratchWriterHeld, string? expectedArtifactSha256, NativeTensorMetadata? nativeMetadata) =>
+        ExportCoreAsync(recipeSha256, outputPath, workingDirectory, ct, scratchWriterHeld,
+            expectedArtifactSha256, nativeMetadata, fingerprintMetadata: true);
+
+    private async Task<(IndexedTensorSource Artifact, GgufTensorReadResult Metadata)> ExportCoreAsync(
+        string recipeSha256, string outputPath, string workingDirectory, CancellationToken ct, bool scratchWriterHeld,
+        string? expectedArtifactSha256, NativeTensorMetadata? nativeMetadata, bool fingerprintMetadata)
     {
         using var trace = MagicQuant.Runtime.PipelineTrace.Begin("graph.standalone-export");
         using var claim = scratchWriterHeld ? null : await ScratchDeviceWriterLease.AcquireAsync(
             Path.GetDirectoryName(Path.GetFullPath(outputPath))!, ct);
         return await WriteAsync(ResolveRecipe(recipeSha256), outputPath, workingDirectory, pack: false, ct,
-            expectedArtifactSha256, nativeMetadata);
+            expectedArtifactSha256, nativeMetadata, fingerprintMetadata);
     }
 
     public async Task<TensorRecipeLayout> MeasureLayoutAsync(string recipeSha256, string workingDirectory, CancellationToken ct)
@@ -69,7 +81,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
         {
             try
             {
-                written = await WriteAsync(pack, output, workingDirectory, pack: true, ct);
+                written = (await WriteAsync(pack, output, workingDirectory, pack: true, ct)).Artifact;
             }
             catch (IOException) when (File.Exists(output))
             {
@@ -85,9 +97,9 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
         return written;
     }
 
-    internal Task<IndexedTensorSource> WriteUnretainedPackAsync(string recipeSha256, IReadOnlySet<string> tensorNames,
+    internal async Task<IndexedTensorSource> WriteUnretainedPackAsync(string recipeSha256, IReadOnlySet<string> tensorNames,
         string output, string workingDirectory, CancellationToken ct) =>
-        WriteAsync(SelectPack(ResolveRecipe(recipeSha256), tensorNames), output, workingDirectory, pack: true, ct);
+        (await WriteAsync(SelectPack(ResolveRecipe(recipeSha256), tensorNames), output, workingDirectory, pack: true, ct)).Artifact;
 
     private static TensorRecipe SelectPack(TensorRecipe recipe, IReadOnlySet<string> names)
     {
@@ -110,8 +122,9 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
         return indexed;
     }
 
-    private async Task<IndexedTensorSource> WriteAsync(TensorRecipe recipe, string outputPath, string workingDirectory,
-        bool pack, CancellationToken ct, string? expectedArtifactSha256 = null, NativeTensorMetadata? nativeMetadata = null)
+    private async Task<(IndexedTensorSource Artifact, GgufTensorReadResult Metadata)> WriteAsync(TensorRecipe recipe,
+        string outputPath, string workingDirectory, bool pack, CancellationToken ct, string? expectedArtifactSha256 = null,
+        NativeTensorMetadata? nativeMetadata = null, bool fingerprintMetadata = false)
     {
         outputPath = Path.GetFullPath(outputPath);
         if (File.Exists(outputPath))
@@ -125,14 +138,14 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
         {
             await RunWriterAsync(recipe, stage, workingDirectory, pack, measurement: null, ct, nativeMetadata);
             var metadata = await new GgufMetadataReader(python).ReadAsync(stage, workingDirectory, ct,
-                fingerprintProtectedPayloads: false);
+                fingerprintProtectedPayloads: false, fingerprintMetadata: fingerprintMetadata);
             var verified = await TensorInventorySourceReader.ReadAsync(stage, metadata, ct);
             VerifyPayloads(recipe, verified);
             if (expectedArtifactSha256 != null && verified.Sha256 != expectedArtifactSha256)
                 throw new InvalidDataException("Graph reconstruction differs from the qualified standalone artifact.");
             ct.ThrowIfCancellationRequested();
             File.Move(stage, outputPath, overwrite: false);
-            return verified with { Path = outputPath };
+            return (verified with { Path = outputPath }, metadata);
         }
         finally
         {

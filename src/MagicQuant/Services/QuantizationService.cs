@@ -4066,10 +4066,11 @@ public class QuantizationService
             return null;
 
         IndexedTensorSource artifact;
+        GgufTensorReadResult metadata;
         try
         {
-            artifact = await new TensorRecipeExporter(_python, _tensorInventory)
-                .ExportAsync(recipeSha, lease.GgufPath, lease.LeaseDirectory, ct,
+            (artifact, metadata) = await new TensorRecipeExporter(_python, _tensorInventory)
+                .ExportWithMetadataAsync(recipeSha, lease.GgufPath, lease.LeaseDirectory, ct,
                     scratchWriterHeld: true, expectedArtifactSha256: expected, nativeMetadata: prepared.PreparedNativeMetadata);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
@@ -4078,8 +4079,6 @@ public class QuantizationService
             return null;
         }
 
-        var metadata = await _ggufMetadataReader.ReadAsync(lease.GgufPath, lease.LeaseDirectory, ct,
-            fingerprintProtectedPayloads: false, fingerprintMetadata: true);
         var footprint = prepared.PreparedSourceMetadata is { } sourceMetadata
             ? await VerifyProtectedOutputAsync(sourceMetadata, lease.GgufPath, lease.LeaseDirectory, lease.PrimaryLogPath, ct)
             : prepared.SourcePreservationFootprint;
