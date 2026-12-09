@@ -832,3 +832,16 @@ on GPU 1. Both logged lazy BF16 Engram placement. The indexed Engram and
 checked PLE convolution payloads matched the authoritative source. This
 qualifies the tested fresh route under those settings. Readiness to resume
 MQ-014 and persistent selected Qwen4 rankings remain outside this result.
+
+Two independent ordinary/selected pairs for each LFM3 baseline used the
+campaign imatrix, the intact BF16 primary, generated packs and physical
+GPU 1 with 25 of 25 layers offloaded. The Q8_0 and Q4_K_M variants each
+matched all tensor payloads and all 15,345 scored positions of their own
+ordinary controls. A separate Q8_0 variant changed only
+`blk.18.attn_q.weight` to Q6_K. The other 286 tensor payloads matched the
+ordinary Q8_0 control. Two ordinary and two selected runs matched all
+15,345 positions for that new construction. The Q6_K tensor occupied
+3,440,640 bytes versus 4,456,448 in Q8_0. This verifies that the encoder
+and fresh loader can construct and score an actual new map with the
+campaign imatrix. Each qualification remains scoped to the recorded
+payloads, reference coordinates, evaluator and placement.
