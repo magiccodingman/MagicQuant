@@ -13,6 +13,7 @@ internal static class CalibratedDenseEncodingScope
 
         int blockSize = targetType switch
         {
+            "F32" => 1,
             "Q8_0" => 32,
             "Q3_K" or "Q4_K" or "Q5_K" or "Q6_K" => 256,
             _ => 0
@@ -28,7 +29,7 @@ internal static class CalibratedDenseEncodingScope
     private static bool SupportsOperator(string name, string targetType)
     {
         if (name == "token_embd.weight")
-            return targetType is "Q8_0" or "Q6_K";
+            return targetType is "Q8_0" or "Q6_K" or "Q5_K";
 
         if (!name.StartsWith("blk.", StringComparison.Ordinal))
             return false;
@@ -37,6 +38,8 @@ internal static class CalibratedDenseEncodingScope
         if (separator < 1 || !int.TryParse(suffix[..separator], NumberStyles.None,
                 CultureInfo.InvariantCulture, out _))
             return false;
+        if (targetType == "F32")
+            return suffix[(separator + 1)..] == "attn_gate.weight";
 
         return suffix[(separator + 1)..] switch
         {
