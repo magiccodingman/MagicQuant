@@ -2,6 +2,13 @@ namespace MagicQuant.Services;
 
 internal static class HostEvaluatorBudget
 {
+    internal static long LimitPrefetchBytes(long configuredBytes, ulong reservedBytes, ulong? availableBytes)
+    {
+        if (configuredBytes <= 0 || availableBytes is not ulong available || available <= reservedBytes)
+            return 0;
+        return (long)Math.Min((ulong)configuredBytes, available - reservedBytes);
+    }
+
     internal static ulong? ReadLinuxAvailableBytes(int pressureTargetPercent)
     {
         try

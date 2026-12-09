@@ -1908,11 +1908,10 @@ public class BenchmarkService
                     // A queued, host-budgeted request must not issue speculative
                     // donor I/O before its slot is admitted. Leave the reserved
                     // evaluator headroom intact when pressure changes.
-                    if (admission is { ReservedHostBytes: > 0 } &&
-                        admission.ReadAvailableHostBytes?.Invoke() is ulong available &&
-                        available > admission.ReservedHostBytes)
+                    if (prefetchBytes > 0 && admission is { ReservedHostBytes: > 0 })
                     {
-                        long admittedPrefetch = (long)Math.Min((ulong)prefetchBytes, available - admission.ReservedHostBytes);
+                        long admittedPrefetch = HostEvaluatorBudget.LimitPrefetchBytes(prefetchBytes,
+                            admission.ReservedHostBytes, admission.ReadAvailableHostBytes?.Invoke());
                         load.AdviseDonorPrefetch(admittedPrefetch, ct);
                     }
                     observation = await new SelectedTensorGraphBenchmark(new ProcessRunner()).MeasureAsync(

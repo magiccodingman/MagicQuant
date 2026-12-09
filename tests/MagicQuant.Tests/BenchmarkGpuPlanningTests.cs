@@ -296,6 +296,17 @@ public class BenchmarkGpuPlanningTests
     }
 
     [Fact]
+    public void Host_prefetch_respects_live_headroom_and_the_configured_limit()
+    {
+        Assert.Equal(20, HostEvaluatorBudget.LimitPrefetchBytes(20, 60, 100));
+        Assert.Equal(10, HostEvaluatorBudget.LimitPrefetchBytes(20, 60, 70));
+        Assert.Equal(0, HostEvaluatorBudget.LimitPrefetchBytes(20, 60, 60));
+        Assert.Equal(0, HostEvaluatorBudget.LimitPrefetchBytes(20, 60, 59));
+        Assert.Equal(0, HostEvaluatorBudget.LimitPrefetchBytes(20, 60, null));
+        Assert.Equal(0, HostEvaluatorBudget.LimitPrefetchBytes(0, 60, 100));
+    }
+
+    [Fact]
     public async Task Concurrent_admission_rechecks_host_fit_after_active_reservations()
     {
         var scheduler = new GpuResourceScheduler();
