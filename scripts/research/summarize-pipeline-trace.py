@@ -164,23 +164,56 @@ def summarize_resources(path, clock_ticks, page_size):
     previous = {}
     deltas = Counter()
     peak_rss = 0
+    peak_pss = None
+    peak_threads = 0
     for sample in samples:
-        peak_rss = max(peak_rss, sum(row["rss_pages"] for row in sample["processes"]) * page_size)
+        processes = sample["processes"]
+        peak_rss = max(peak_rss, sum(row["rss_pages"] for row in processes) * page_size)
+        peak_threads = max(peak_threads, sum(row.get("threads", 0) for row in processes))
+        if processes and all("Pss_kib" in row for row in processes):
+            peak_pss = max(peak_pss or 0, sum(row["Pss_kib"] for row in processes) * 1024)
         for row in sample["processes"]:
             identity = row["pid"], row["start_ticks"]
             if identity in previous:
-                for field in ("cpu_ticks", "storage_read_bytes", "storage_write_bytes", "minor_faults", "major_faults"):
+                for field in ("cpu_ticks", "storage_read_bytes", "storage_write_bytes", "logical_read_bytes",
+                              "logical_write_bytes", "minor_faults", "major_faults"):
                     if field in row and field in previous[identity]:
                         deltas[field] += max(0, row[field] - previous[identity][field])
             previous[identity] = row
     busy = [s["device_busy_percent"] for s in samples if s["device_busy_percent"] is not None]
     vram = [s["device_vram_used_bytes"] for s in samples if s["device_vram_used_bytes"] is not None]
+    def delta(first, last):
+        return {key: last[key] - value for key, value in first.items()
+                if key in last and last[key] >= value}
+
+    disks = {}
+    pressure = {}
+    host_pages = {}
+    if len(samples) >= 2:
+        first, last = samples[0], samples[-1]
+        span = (last["monotonic_ns"] - first["monotonic_ns"]) / 1e9
+        for name, begin in first.get("disk", {}).items():
+            if name not in last.get("disk", {}) or span <= 0:
+                continue
+            counters = delta(begin, last["disk"][name])
+            counters.pop("in_flight", None)
+            disks[name] = {"counters": counters,
+                           "read_MiB_s": counters["sectors_read"] * 512 / 1048576 / span,
+                           "write_MiB_s": counters["sectors_written"] * 512 / 1048576 / span}
+        for name, modes in first.get("pressure_total_us", {}).items():
+            pressure[name] = delta(modes, last.get("pressure_total_us", {}).get(name, {}))
+        host_pages = delta(first.get("host_pages", {}), last.get("host_pages", {}))
     return {
         "sample_count": len(samples),
         "sampled_process_count": len(previous),
         "sampled_cpu_seconds_lower_bound": deltas.pop("cpu_ticks", 0) / clock_ticks,
         "sampled_counter_deltas_lower_bound": dict(deltas),
         "peak_sampled_tree_rss_sum_bytes": peak_rss,
+        "peak_sampled_tree_pss_bytes": peak_pss,
+        "peak_sampled_tree_threads": peak_threads or None,
+        "device_wide_disks": disks,
+        "host_pressure_delta_us": pressure,
+        "host_vm_counter_deltas": host_pages,
         "gpu_zero_busy_samples": busy.count(0),
         "gpu_busy_samples": len(busy),
         "gpu_busy_percent_sample_mean": sum(busy) / len(busy) if busy else None,
