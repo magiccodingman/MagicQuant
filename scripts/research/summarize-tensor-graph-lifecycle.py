@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Summarize matched MagicQuant CLI lifecycle captures without reading GGUF payloads."""
+
+import argparse
+import json
+import re
+from collections import defaultdict
+from pathlib import Path
+from statistics import median
+
+
+def elapsed_seconds(line):
+    seconds = 0.0
+    for field in line.rsplit(": ", 1)[1].split(":"):
+        seconds = 60 * seconds + float(field)
+    return seconds
+
+
+def summarize(directory):
+    rows = []
+    telemetry = directory / "telemetry.tsv"
+    if telemetry.exists():
+        for line in telemetry.read_text().splitlines():
+            columns = line.split("\t")
+            if len(columns) != 5 or len(columns[4].split()) < 7:
+                continue  # The writer may be between fields when a run is still active.
+            timestamp, busy, vram, scratch, disk = columns
+            stats = disk.split()
+            rows.append((float(timestamp), int(busy), int(vram), int(scratch), int(stats[2]), int(stats[6])))
+
+    benchmark_root = directory / "model/MagicQuant/Benchmarks"
+    measured = []
+    for path in sorted(benchmark_root.rglob("bench_metrics.json")):
+        metrics = json.loads(path.read_text())
+        general = metrics.get("Perplexity", {}).get("general", {})
+        if general.get("Kld") is not None:
+            measured.append({"artifact": path.parent.name, "kld": general["Kld"],
+                             "ppl": general.get("Ppl"), "serialized_bytes": metrics.get("ModelSizeBytes")})
+
+    stages = defaultdict(list)
+    stage_files = sorted((directory / "model/MagicQuant/Logs/Quantization").glob("*.stages.json"))
+    for path in stage_files:
+        receipt = json.loads(path.read_text())
+        for name, milliseconds in receipt["StageMilliseconds"].items():
+            stages[name].append(milliseconds / 1000)
+
+    run_time = {}
+    time_file = directory / "lifecycle.time"
+    if time_file.exists():
+        for line in time_file.read_text().splitlines():
+            if "Elapsed (wall clock)" in line:
+                run_time["wall_seconds"] = elapsed_seconds(line)
+            elif "Maximum resident set size" in line:
+                run_time["max_single_process_rss_kib"] = int(line.rsplit(": ", 1)[1])
+
+    status_file = directory / "exit-code"
+    status = int(status_file.read_text()) if status_file.exists() else None
+    pipeline = directory / "pipeline.log"
+    requests = len(re.findall(r"Physical quantization request \d+/\d+", pipeline.read_text())) if pipeline.exists() else 0
+    survivor_path = directory / "output/magicquant-manifest/magicquant.final-survivors.json"
+
+    return {
+        "status": "running or incomplete" if status is None else ("success" if status == 0 else "failed"),
+        "exit_code": status,
+        **run_time,
+        "physical_quantization_requests_logged": requests,
+        "general_comparison_count": len(measured),
+        "general_comparisons_per_hour": len(measured) * 3600 / run_time["wall_seconds"]
+        if status == 0 and run_time.get("wall_seconds", 0) > 0 else None,
+        "general_comparisons": measured,
+        "stage_seconds": {name: {"observations": len(values), "median": median(values)}
+                          for name, values in sorted(stages.items())},
+        "sample_count": len(rows),
+        "sample_span_seconds": rows[-1][0] - rows[0][0] if rows else None,
+        "peak_sampled_gpu_vram_bytes": max((row[2] for row in rows), default=None),
+        "peak_sampled_scratch_apparent_bytes": max((row[3] for row in rows), default=None),
+        "gpu_busy_samples_below_5_percent": sum(row[1] < 5 for row in rows),
+        "device_read_bytes_during_sample_span": 512 * (rows[-1][4] - rows[0][4]) if rows else None,
+        "device_write_bytes_during_sample_span": 512 * (rows[-1][5] - rows[0][5]) if rows else None,
+        "final_survivors": json.loads(survivor_path.read_text()) if survivor_path.exists() else None,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("run_root", type=Path)
+    args = parser.parse_args()
+    report = {
+        "scope": "Sequential runs. Device I/O includes unrelated activity. GPU, scratch, and device values are sampled.",
+        "runs": {mode: summarize(args.run_root / mode) for mode in ("conventional", "graph-overlap")},
+    }
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()

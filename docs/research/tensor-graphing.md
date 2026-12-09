@@ -232,3 +232,18 @@ processes can share a completed encoding receipt without competing to write
 the same pack. A pack found without an inventory receipt is reproduced in a
 fresh staging file. Only a byte-identical candidate can be adopted. A
 conflicting file remains available for diagnosis and is not overwritten.
+
+## Reproduce the lifecycle aggregation
+
+Pass the directory containing the `conventional` and `graph-overlap` runs to:
+
+```bash
+python3 scripts/research/summarize-tensor-graph-lifecycle.py /path/to/lfm3-lifecycle-comparison
+```
+
+The report uses retained stage receipts, benchmark metrics, final survivors,
+wall-clock timings and the sampler's device counters. A running arm is marked
+incomplete. Throughput uses retained General comparisons and full pipeline wall
+time from successful runs. Scratch size is sampled, device I/O includes other
+workstation activity, and peak RSS is a single-process maximum. Interpret the
+sequential arms in light of cache state and the provider acquisition path.
