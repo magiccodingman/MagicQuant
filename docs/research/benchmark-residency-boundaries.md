@@ -153,3 +153,33 @@ the existing exclusive workstation leases. An initial harness
 attempt failed when the native log included non-UTF-8 bytes. Its
 positional output still matched the control. The completed panel
 checks the binary log for its ASCII placement markers.
+
+### Distinct-map independent allocation control
+
+The same alternating serial/concurrent panel was repeated with the
+retained LFM3 native Q8_0 and discovered hybrid MQ-Q4_K_M_1 outputs.
+The names reflect their recipe families. The exact files differ in
+one of 287 tensor assignments. A pinned GGUF reader and whole-payload
+hash comparison found 286 same-name, same-layout and byte-identical
+tensors totaling 1,559,463,168 bytes, out of 3,612,494,336 encoded
+bytes across both maps. This is a serialized payload overlap measure.
+Any device-sharing plan must additionally check actual placement and
+derived backend layout.
+
+| GPU placement | Evaluators at once | Mean wall time for two requests, s | Peak sampled device bytes |
+| --- | ---: | ---: | ---: |
+| 8/25 | 1 | 17.03 | 1,482,629,120 |
+| 8/25 | 2 | 9.42 | 2,844,053,504 |
+| 25/25 | 1 | 16.63 | 2,533,306,368 |
+| 25/25 | 2 | 8.92 | 4,944,572,416 |
+
+All 16 successful invocations matched their corresponding
+map and placement controls byte-for-byte across 2,046 positions.
+The two maps produced distinct hashes within each placement.
+Independent concurrent execution improved aggregate throughput by
+1.81 and 1.86 respectively. Device allocation remained close to
+the sum of independent model and context allocations, despite the
+large serialized overlap. These results establish the independent
+allocation comparison for a future cross-map sharing prototype.
+They do not establish transfer or allocation savings for that prototype
+or predict near-capacity performance.
