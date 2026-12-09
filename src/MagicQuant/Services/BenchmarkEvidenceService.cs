@@ -57,10 +57,27 @@ public static class BenchmarkEvidenceService
     internal static Task<string> HashBenchmarkArtifactAsync(string path, CancellationToken ct) =>
         HashFileWithStampAsync(path, null, ct, benchmarkArtifact: true);
 
-    internal static Task<string> HashConfiguredAuthoritativeSourceAsync(string path, CancellationToken ct) =>
-        Config.Current.QualifiedRehearsal?.RetainAuthoritativeDigest == true && Cache.OutputDirectory is string output
-            ? HashAuthoritativeWithReceiptAsync(path, Path.Combine(output, AuthoritativeDigestReceiptFileName), ct)
-            : HashFileAsync(path, ct);
+    internal static async Task<string> HashConfiguredAuthoritativeSourceAsync(string path, CancellationToken ct)
+    {
+        if (Config.Current.QualifiedRehearsal?.RetainAuthoritativeDigest == true && Cache.OutputDirectory is string output)
+            return await HashAuthoritativeWithReceiptAsync(path, Path.Combine(output, AuthoritativeDigestReceiptFileName), ct);
+
+        if (Config.Current.Source.TensorInventoryDirectory is not string directory)
+            return await HashFileAsync(path, ct);
+
+        path = Path.GetFullPath(path);
+        string database = Path.Combine(directory, "tensor-inventory.sqlite");
+        if (File.Exists(database) && await ReadLinuxFileStampAsync(path, ct) is { } stamp)
+        {
+            var store = new TensorInventoryStore(database);
+            if (store.ReadVerifiedSource(path, stamp) is { } source &&
+                await TensorInventorySourceReader.HashPrefixAsync(path, source.Tensors[0].Offset, ct) == source.DirectorySha256 &&
+                await ReadLinuxFileStampAsync(path, ct) == stamp)
+                return source.Sha256;
+        }
+
+        return await HashGraphInputAsync(path, ct);
+    }
 
     private static async Task<string> HashFileWithStampAsync(string path, string? identityStamp, CancellationToken ct, bool benchmarkArtifact = false, bool requireFreshIdentity = false)
     {
