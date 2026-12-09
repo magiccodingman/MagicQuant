@@ -138,6 +138,15 @@ On Linux, `hardware.selected_gpu_concurrency_receipt_path` points to an optional
 
 Use values established on the intended hardware for the receipt's `Version` (currently `1`), `ClassSha256`, `RocmDeviceUuid`, `PciAddress`, `Ngl`, `MaximumSlots`, `MaximumSerializedBytes`, `ReservationBytes` (per evaluator), and `SafetyMarginBytes`. The scheduler checks live dedicated VRAM and reserves headroom for every admitted child, including children still starting. This can underfill a device on purpose because the live VRAM reading can already include some of those reservations. Missing device telemetry or a mismatched receipt leaves the ordinary exclusive route available. A receipt is scoped to a single process and does not coordinate other applications. Each evaluator has its own model and context allocations.
 
+A same-device receipt can also include measured per-evaluator `HostReservationBytes`.
+When present, admission rechecks Linux `MemAvailable` after reserving system
+headroom from `MemTotal`. Configure `hardware.selected_host_pressure_target_percent`
+to set the target (90 by default for a host-qualified receipt). Setting a target
+requires a host-qualified receipt for concurrent admission. Missing host
+telemetry or incompatible receipts keep ordinary evaluations exclusive.
+This check applies to new shared admissions and does not set a cgroup quota,
+terminate running evaluations, or reclaim system cache.
+
 Within one Linux process, scratch roots on the same detected block
 disk share a writer slot. Separate partitions on the same disk share
 that slot as well. Distinct detected disks can write in parallel.

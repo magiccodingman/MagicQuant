@@ -6,10 +6,10 @@ namespace MagicQuant.Services;
 /// <summary>Opt-in physical qualification envelope for independent selected evaluators.</summary>
 internal sealed record SelectedGpuConcurrencyReceipt(
     int Version, string ClassSha256, string RocmDeviceUuid, string PciAddress, int Ngl,
-    int MaximumSlots, ulong MaximumSerializedBytes, ulong ReservationBytes, ulong SafetyMarginBytes)
+    int MaximumSlots, ulong MaximumSerializedBytes, ulong ReservationBytes, ulong SafetyMarginBytes, ulong HostReservationBytes = 0)
 {
     public static SameDeviceGpuAdmission? TryCreateAdmission(string? path, string classSha256,
-        string uuid, int ngl, ulong serializedBytes)
+        string uuid, int ngl, ulong serializedBytes, int? hostPressureTargetPercent = null)
     {
         if (path == null || !OperatingSystem.IsLinux())
             return null;
@@ -44,7 +44,12 @@ internal sealed record SelectedGpuConcurrencyReceipt(
                 }
             }
 
-            return new SameDeviceGpuAdmission(classSha256, receipt.MaximumSlots, receipt.ReservationBytes, Available);
+            if (hostPressureTargetPercent.HasValue && receipt.HostReservationBytes == 0)
+                return null;
+
+            return new SameDeviceGpuAdmission(classSha256, receipt.MaximumSlots, receipt.ReservationBytes, Available,
+                receipt.HostReservationBytes, receipt.HostReservationBytes > 0
+                    ? () => HostEvaluatorBudget.ReadLinuxAvailableBytes(hostPressureTargetPercent ?? 90) : null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {

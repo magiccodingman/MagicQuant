@@ -285,6 +285,33 @@ public class BenchmarkGpuPlanningTests
         Assert.Equal([44, 57], loadedIndependent!.Slots.Select(x => x.Q8StableNgl).ToArray());
     }
 
+    [Fact]
+    public void Host_budget_uses_reclaimable_availability_and_keeps_system_headroom()
+    {
+        string[] sample = ["MemTotal: 10000 kB", "MemFree: 100 kB", "MemAvailable: 4000 kB"];
+        Assert.Equal(3000UL * 1024, HostEvaluatorBudget.AvailableBytes(sample, 90));
+        Assert.Equal(0UL, HostEvaluatorBudget.AvailableBytes(sample, 50));
+        Assert.Null(HostEvaluatorBudget.AvailableBytes(sample.Take(2), 90));
+        Assert.Null(HostEvaluatorBudget.AvailableBytes(sample, 100));
+    }
+
+    [Fact]
+    public async Task Concurrent_admission_rechecks_host_fit_after_active_reservations()
+    {
+        var scheduler = new GpuResourceScheduler();
+        var slot = Slot(1, 25);
+        ulong? hostAvailable = 90;
+        var admission = new SameDeviceGpuAdmission("host-fit", 3, 20, () => 100, 40, () => hostAvailable);
+        await using var first = await scheduler.AcquireAsync([slot], admission: admission);
+        hostAvailable = 75;
+        var pending = scheduler.AcquireAsync([slot], admission: admission).AsTask();
+        Assert.False(pending.IsCompleted);
+        await first.DisposeAsync();
+        await using var next = await pending.WaitAsync(TimeSpan.FromSeconds(2));
+        hostAvailable = 100;
+        await using var third = await scheduler.AcquireAsync([slot], admission: admission);
+    }
+
     private static BenchmarkSlot Slot(
         int device,
         int stableNgl,

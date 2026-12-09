@@ -537,5 +537,6 @@ public sealed class RuntimeHardwareConfig
     public decimal ScratchCapacityMultiplier { get; set; } = 1m;
     public int SelectedDonorPrefetchMib { get; set; }
     public string? SelectedGpuConcurrencyReceiptPath { get; set; }
+    public int? SelectedHostPressureTargetPercent { get; set; }
     public Dictionary<int, double> GpuMemoryLimitsGb { get; set; } = new();
 }

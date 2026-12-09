@@ -1893,7 +1893,8 @@ public class BenchmarkService
                 {
                     admission = SelectedGpuConcurrencyReceipt.TryCreateAdmission(
                         Config.Current.Hardware.SelectedGpuConcurrencyReceiptPath, composition.ClassSha256,
-                        environment["ROCR_VISIBLE_DEVICES"], ngl, modelBytes);
+                        environment["ROCR_VISIBLE_DEVICES"], ngl, modelBytes,
+                        Config.Current.Hardware.SelectedHostPressureTargetPercent);
                     if (admission != null)
                         Volatile.Write(ref _selectedPreparationAdmission, admission);
                 }

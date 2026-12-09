@@ -345,7 +345,7 @@ internal static class BenchmarkGpuPlanner
 }
 
 internal sealed record SameDeviceGpuAdmission(string Cohort, int MaximumSlots, ulong ReservedBytes,
-    Func<ulong?> ReadAvailableBytes);
+    Func<ulong?> ReadAvailableBytes, ulong ReservedHostBytes = 0, Func<ulong?>? ReadAvailableHostBytes = null);
 
 internal sealed class GpuResourceScheduler
 {
@@ -440,7 +440,8 @@ internal sealed class GpuResourceScheduler
             SameDeviceGpuAdmission? reservation = admission;
             // On an empty device, missing live memory evidence keeps the normal exclusive route.
             if (free && admission != null &&
-                (admission.ReadAvailableBytes() is not ulong live || live < admission.ReservedBytes))
+                (admission.ReadAvailableBytes() is not ulong live || live < admission.ReservedBytes ||
+                 !HasHostCapacity([], admission)))
                 reservation = null;
 
             foreach (int key in keys)
@@ -463,6 +464,9 @@ internal sealed class GpuResourceScheduler
             request.ReadAvailableBytes() is not ulong free || request.ReservedBytes > free)
             return false;
 
+        if (!HasHostCapacity(occupants, request))
+            return false;
+
         // The live sample may already charge part of an active process'
         // footprint. Conservatively keep each unresolved full reservation.
         ulong remaining = free - request.ReservedBytes;
@@ -471,6 +475,26 @@ internal sealed class GpuResourceScheduler
             if (occupant!.ReservedBytes > remaining)
                 return false;
             remaining -= occupant.ReservedBytes;
+        }
+        return true;
+    }
+
+    private static bool HasHostCapacity(List<SameDeviceGpuAdmission?> occupants, SameDeviceGpuAdmission request)
+    {
+        bool requiresHostEvidence = request.ReservedHostBytes > 0 ||
+            occupants.Any(occupant => occupant is { ReservedHostBytes: > 0 });
+        if (!requiresHostEvidence)
+            return true;
+        if (request.ReservedHostBytes == 0 || request.ReadAvailableHostBytes?.Invoke() is not ulong available ||
+            request.ReservedHostBytes > available)
+            return false;
+
+        ulong remaining = available - request.ReservedHostBytes;
+        foreach (var occupant in occupants)
+        {
+            if (occupant is not { ReservedHostBytes: > 0 } || occupant.ReservedHostBytes > remaining)
+                return false;
+            remaining -= occupant.ReservedHostBytes;
         }
         return true;
     }

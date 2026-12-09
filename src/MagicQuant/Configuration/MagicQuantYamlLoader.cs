@@ -44,6 +44,8 @@ public static class MagicQuantYamlLoader
         ConfigurationShapeValidator.Validate(config);
         if (config.Hardware.ScratchCapacityMultiplier < 1m)
             throw new InvalidOperationException("hardware.scratch_capacity_multiplier must be at least 1.0.");
+        if (config.Hardware.SelectedHostPressureTargetPercent is < 1 or > 99)
+            throw new InvalidDataException("hardware.selected_host_pressure_target_percent must be 1–99.");
         if (config.Hardware.SelectedDonorPrefetchMib < 0)
             throw new InvalidOperationException("hardware.selected_donor_prefetch_mib must be nonnegative.");
         BaselineQuants.ValidateCandidateMaxBitRange(config.Discovery.CandidateMaxBitRange);
