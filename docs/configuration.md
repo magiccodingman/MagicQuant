@@ -324,9 +324,11 @@ the active imatrix. The native policy supplies the tensor type plan. The
 encoder validates the supported operator, geometry and format classes,
 and encodes only missing variants. For ordinary scoring, MagicQuant can
 assemble the recipe as a standalone GGUF and verify every tensor payload
-before use. Fresh selected evaluation still requires a matching paired
-receipt, including its independently attested payloads. Unsupported
-construction plans use the native quantizer. The default remains disabled.
+before use. The same graph recipe can supply a final standalone export.
+Fresh selected evaluation requires either an exact paired recipe receipt
+or a qualified composition class, with independently attested payloads.
+Unsupported construction plans use the native quantizer. Calibrated dense
+graphing is opt-in.
 
 The experimental `source.selected_graph_class_qualification_path` accepts a
 versioned LFM3 composition manifest of independent paired witnesses. A
