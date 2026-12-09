@@ -2,13 +2,14 @@ using MagicQuant.Helpers;
 
 namespace MagicQuant.Services;
 
-internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInventoryStore store, IndexedTensorSource source)
+internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInventoryStore store, IndexedTensorSource source,
+    string inventoryDirectory)
 {
     public async Task<(TensorRecipe Recipe, IndexedTensorSource Artifact)?> TryBuildAsync(string architecture,
         IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames, int threads,
         string output, string workingDirectory, CancellationToken ct, bool scratchWriterHeld = false)
     {
-        var recipe = await TryResolveAsync(architecture, plannedTypes, protectedNames, threads, ct);
+        var recipe = await TryResolveAsync(architecture, plannedTypes, protectedNames, threads, workingDirectory, ct);
         if (recipe == null)
             return null;
         var artifact = await new TensorRecipeExporter(python, store)
@@ -85,7 +86,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
 
     public async Task<TensorRecipe?> TryResolveAsync(string architecture,
         IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames, int threads,
-        CancellationToken ct)
+        string workingDirectory, CancellationToken ct)
     {
         var changed = EligibleChanges(architecture, source.Tensors, plannedTypes, protectedNames);
         if (changed == null)
@@ -98,9 +99,17 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         {
             var request = NativeTensorPackEncoder.CreateRequest(source, revision, tensor, plannedTypes[tensor.Name],
                 toolchain, matrixSha256: null, threads);
-            var encoding = store.FindEncoding(request).FirstOrDefault(candidate => File.Exists(candidate.Path));
+            var known = store.FindEncoding(request);
+            var encoding = known.FirstOrDefault(candidate => File.Exists(candidate.Path));
             if (encoding == null)
-                return null;
+            {
+                if (known.Count == 0)
+                    return null;
+                encoding = await new NativeTensorPackEncoder(python, store).EncodeDenseAsync(source, revision,
+                    tensor.Name, plannedTypes[tensor.Name], matrixPath: null, threads,
+                    Path.Combine(inventoryDirectory, "encoded-packs"), workingDirectory, ct,
+                    expectedPayloadSha256: known[0].Tensor.Sha256);
+            }
             overrides.Add(tensor.Name, encoding.SourceSha256);
         }
 

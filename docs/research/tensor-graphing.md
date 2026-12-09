@@ -487,3 +487,11 @@ reports no directly reclaimable blocks for hard links. Reports are
 time-of-check evidence. Keepers, ownership, active readers and external
 references must be reconciled before deletion. The script does not
 unlink files or change inventory rows.
+
+For the qualified uncalibrated dense LFM3 path, discovery can regenerate
+a missing encoded pack when the inventory already binds the exact native
+encoding contract to a verified payload digest. It re-encodes only the
+missing tensor and verifies that digest before publishing the new copy.
+An unknown contract or a conflicting regeneration takes the ordinary
+path. This does not enable fresh partial encoding for unqualified
+architectures, tensor geometries or imatrix policies.

@@ -143,7 +143,7 @@ public class QuantizationPipeline : ICommand
                 Path.Combine(inventoryDirectory, "index-work"), MagicQuant.Runtime.RunCancellation.Token);
             AnsiConsole.WriteLine($"Tensor inventory registered {sourceReceipt.Tensors.Count:N0} authoritative tensors ({sourceReceipt.Sha256}).");
             if (Config.Current.Source.PreferVerifiedTensorGraph)
-                quantizationService.ConfigureTensorGraph(inventory, sourceReceipt);
+                quantizationService.ConfigureTensorGraph(inventory, sourceReceipt, inventoryDirectory);
         }
         IReadOnlyCollection<string> frozenNames = [];
         ModelResourceFootprint? nativeSourceFootprint = null;

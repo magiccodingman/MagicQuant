@@ -14,7 +14,7 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
 
     public async Task<TensorInventoryLocation> EncodeDenseAsync(IndexedTensorSource source, string revision,
         string tensorName, string targetType, string? matrixPath, int threads, string packDirectory,
-        string scratchDirectory, CancellationToken ct)
+        string scratchDirectory, CancellationToken ct, string? expectedPayloadSha256 = null)
     {
         var tensor = source.Tensors.Single(t => t.Name == tensorName);
         string type = targetType.ToUpperInvariant();
@@ -62,7 +62,8 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
                 var metadata = await reader.ReadAsync(output, work, ct, fingerprintProtectedPayloads: false);
                 var written = await TensorInventorySourceReader.ReadAsync(output, metadata, ct);
                 var encoded = written.Tensors.Single();
-                if (encoded.Name != tensor.Name || encoded.Type != type || encoded.Shape != tensor.Shape)
+                if (encoded.Name != tensor.Name || encoded.Type != type || encoded.Shape != tensor.Shape ||
+                    (expectedPayloadSha256 != null && encoded.Sha256 != expectedPayloadSha256))
                     throw new InvalidDataException("Native encoding changed the selected tensor contract.");
                 if (encoderHash != await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct, exactFileIdentity: true) ||
                     (matrixPath is not null && matrixHash != await BenchmarkEvidenceService.HashGraphInputAsync(matrixPath, ct)))

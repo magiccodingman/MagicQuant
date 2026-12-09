@@ -55,10 +55,10 @@ public class QuantizationService
     private string? _tensorGraphSourcePath;
     private string? _tensorGraphSourceSha256;
 
-    internal void ConfigureTensorGraph(TensorInventoryStore store, IndexedTensorSource source)
+    internal void ConfigureTensorGraph(TensorInventoryStore store, IndexedTensorSource source, string inventoryDirectory)
     {
         _tensorInventory = store;
-        _tensorGraphBuilder = new VerifiedTensorGraphBuilder(_python, store, source);
+        _tensorGraphBuilder = new VerifiedTensorGraphBuilder(_python, store, source, inventoryDirectory);
         _tensorGraphSourcePath = source.Path;
         _tensorGraphSourceSha256 = source.Sha256;
     }
@@ -2283,7 +2283,7 @@ public class QuantizationService
                 if (deferQualifiedSelectedBuild && !Config.HasSourcePreservation)
                 {
                     var recipe = await _tensorGraphBuilder.TryResolveAsync(inputTensorMetadata.Architecture, types,
-                        inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal), _quantThreadsPerProcess, ct);
+                        inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal), _quantThreadsPerProcess, metadataDir, ct);
                     if (recipe != null)
                     {
                         var selected = await _tensorGraphBuilder.PrepareSelectedAsync(recipe, metadataDir, ct);
