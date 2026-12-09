@@ -845,3 +845,13 @@ ordinary Q8_0 control. Two ordinary and two selected runs matched all
 and fresh loader can construct and score an actual new map with the
 campaign imatrix. Each qualification remains scoped to the recorded
 payloads, reference coordinates, evaluator and placement.
+
+In the follow-up ordinary discovery run, both production-imatrix baselines
+encoded 154 missing tensors per baseline from the intact BF16 source.
+The loader used each generated range for fresh scoring, and the pipeline
+persisted both 287-row baseline maps. The two pack binding transactions
+took 60 ms and 19 ms. The frozen cold run spent about 8.83 seconds across
+308 separate binding transactions. The later implementation commits a
+pack's validated bindings together and uses the exact indexed standalone
+length where available. These measurements describe preparation stages
+under different cache conditions.
