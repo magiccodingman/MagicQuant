@@ -12,7 +12,8 @@ internal sealed class SelectedTensorGraphLoad
     private readonly TensorInventoryLocation _primaryLocation;
     private readonly string? _primaryStamp;
 
-    private sealed record BackingDirectory(TensorInventoryLocation Location, long Length, string Sha256);
+    private sealed record BackingDirectory(TensorInventoryLocation Location, long Length, string Sha256,
+        string? VerifiedFileStamp = null);
 
     private readonly IReadOnlyList<BackingDirectory> _directories;
 
@@ -89,15 +90,20 @@ internal sealed class SelectedTensorGraphLoad
                 if (!directories.TryGetValue(location.Path, out var directory))
                 {
                     var identity = store.GetDirectoryIdentity(location.SourceSha256);
-                    directory = new(location, identity.Length, identity.Sha256);
+                    string? stamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(location.Path, ct);
+                    if (stamp != null && !store.IsVerifiedLocation(location.Path, stamp, location.SourceSha256))
+                        stamp = null;
+                    directory = new(location, identity.Length, identity.Sha256, stamp);
                     await VerifyDirectoryAsync(directory, ct);
+                    await VerifyBackingStampAsync(directory, ct);
                 }
                 else if (directory.Location.SourceSha256 != location.SourceSha256)
                 {
                     continue;
                 }
 
-                await location.CopyVerifiedAsync(Stream.Null, ct);
+                if (directory.VerifiedFileStamp == null)
+                    await location.CopyVerifiedAsync(Stream.Null, ct);
                 directories.TryAdd(location.Path, directory);
                 return location;
             }
@@ -136,6 +142,8 @@ internal sealed class SelectedTensorGraphLoad
                 await writer.WriteLineAsync(line.AsMemory(), ct);
 
         await VerifyPrimaryIdentityAsync(ct);
+        foreach (var directory in _directories)
+            await VerifyBackingStampAsync(directory, ct);
         var start = new NativeCommand(command.Executable, args).CreateStartInfo(environment);
         ClearSelectedEnvironment(start);
         if (environment.TryGetValue("ROCR_VISIBLE_DEVICES", out var uuid) && uuid.StartsWith("GPU-", StringComparison.Ordinal))
@@ -160,15 +168,29 @@ internal sealed class SelectedTensorGraphLoad
     internal async Task VerifyBackingAsync(CancellationToken ct)
     {
         await VerifyPrimaryIdentityAsync(ct);
+        var stamped = new HashSet<string>(StringComparer.Ordinal);
         foreach (var directory in _directories)
+        {
             await VerifyDirectoryAsync(directory, ct);
+            await VerifyBackingStampAsync(directory, ct);
+            if (directory.VerifiedFileStamp != null)
+                stamped.Add(directory.Location.Path);
+        }
         foreach (var range in _ranges)
-            await range.Location.CopyVerifiedAsync(Stream.Null, ct);
+            if (!stamped.Contains(range.Location.Path))
+                await range.Location.CopyVerifiedAsync(Stream.Null, ct);
+    }
+
+    private static async Task VerifyBackingStampAsync(BackingDirectory directory, CancellationToken ct)
+    {
+        if (directory.VerifiedFileStamp != null &&
+            await BenchmarkEvidenceService.ReadLinuxFileStampAsync(directory.Location.Path, ct) != directory.VerifiedFileStamp)
+            throw new InvalidDataException("A verified selected graph backing changed after preparation.");
     }
 
     private static async Task VerifyDirectoryAsync(BackingDirectory directory, CancellationToken ct)
     {
-        var (location, extent, sha256) = directory;
+        var (location, extent, sha256, _) = directory;
         if (!IsLive(location) || await TensorInventorySourceReader.HashPrefixAsync(location.Path, extent, ct) != sha256 ||
             !IsLive(location))
             throw new InvalidDataException("Selected graph backing directory changed after indexing.");

@@ -393,6 +393,33 @@ public sealed class TensorInventoryStoreTests
     }
 
     [Fact]
+    public async Task Selected_receipt_rejects_payload_edit_to_a_stamped_donor_even_if_mtime_is_restored()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var fixture = new Fixture();
+        var source = fixture.Source("primary.gguf");
+        var donor = fixture.Source("donor.gguf", [7, 8]);
+        var store = new TensorInventoryStore(fixture.Database);
+        string stamp = Assert.IsType<string>(await BenchmarkEvidenceService.ReadLinuxFileStampAsync(donor.Path, default));
+        store.RegisterSource(source, "primary");
+        store.RegisterSource(donor, "attested-pack", stamp);
+        var recipe = store.ComposeRecipe(source.Sha256,
+            new Dictionary<string, string> { ["tensor"] = donor.Sha256 }, new HashSet<string>());
+        var load = await SelectedTensorGraphLoad.PrepareAsync(store, recipe.Sha256, default);
+        await load.VerifyBackingAsync(default);
+
+        await File.WriteAllBytesAsync(donor.Path, [71, 71, 85, 70, 1, 2]);
+        File.SetLastWriteTimeUtc(donor.Path, donor.LastWriteUtc);
+
+        var command = new MagicQuant.Runtime.NativeCommand(source.Path, ["-m", source.Path, "--kl-divergence"]);
+        string selection = Path.Combine(Path.GetDirectoryName(source.Path)!, "selection.tsv");
+        await Assert.ThrowsAsync<InvalidDataException>(() => load.BindAsync(command, source.Sha256, selection,
+            new Dictionary<string, string>(), default));
+        await Assert.ThrowsAsync<InvalidDataException>(() => load.VerifyBackingAsync(default));
+    }
+
+    [Fact]
     public async Task Selected_receipt_rejects_changed_donor_directory_even_with_unchanged_payload_and_stamp()
     {
         using var fixture = new Fixture();
