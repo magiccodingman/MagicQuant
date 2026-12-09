@@ -6,6 +6,26 @@ namespace MagicQuant.Tests;
 public sealed class ModelResourceFootprintTests
 {
     [Fact]
+    public void Virtual_recipe_accounts_for_standalone_padding_and_exactly_preserved_component()
+    {
+        var table = new ProtectedTensor("BF16", "40", 80, new string('a', 64));
+        var recipe = new TensorRecipe("recipe", "source", "directory",
+            [new("table", "source", table.Scheme, table.Shape, table.ByteCount, table.Sha256),
+             new("trunk", "pack", "Q8_0", "32", 34, new string('b', 64))]);
+        var layout = new TensorRecipeLayout(224, 114);
+        var excluded = new Dictionary<string, ProtectedTensor> { ["table"] = table };
+
+        var footprint = ModelResourceFootprint.MeasureRecipe(layout, recipe, excluded);
+
+        Assert.Equal(224, footprint.SerializedBytes);
+        Assert.Equal(144, footprint.OptimizationBytes);
+        Assert.Equal(34, footprint.NonComponentTensorPayloadBytes);
+        Assert.Equal(110, footprint.SerializedOverheadBytes);
+        excluded["table"] = table with { Sha256 = new string('c', 64) };
+        Assert.Throws<InvalidDataException>(() => ModelResourceFootprint.MeasureRecipe(layout, recipe, excluded));
+    }
+
+    [Fact]
     public void Anomaly_smoke_uses_verified_component_excluded_denominator()
     {
         Assert.Equal(1d, AnomalyWorkflowService.PredictedSavingsPercent(1, 100, 0));

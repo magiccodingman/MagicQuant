@@ -1,6 +1,7 @@
 """Write an exact standalone GGUF from a MagicQuant inventory recipe."""
 import hashlib
 import json
+import os
 import sys
 
 import gguf
@@ -68,13 +69,25 @@ def export(request):
         writer.write_header_to_file()
         writer.write_kv_data_to_file()
         writer.write_ti_data_to_file()
-        for chosen in tensors:
-            writer.write_tensor_data(chosen.data)
+        if not request.get("Measurement"):
+            for chosen in tensors:
+                writer.write_tensor_data(chosen.data)
     finally:
         writer.close()
 
     verify_directory(request["Primary"], primary, request["DirectorySha256"])
-    if metadata(gguf.GGUFReader(request["Output"])) != metadata(primary):
+    if request.get("Measurement"):
+        alignment = writer.data_alignment
+
+        def padded(size):
+            return (size + alignment - 1) // alignment * alignment
+
+        header_bytes = padded(os.path.getsize(request["Output"]))
+        lengths = [int(chosen.n_bytes) for chosen in tensors]
+        with open(request["Measurement"], "w", encoding="utf-8") as report:
+            json.dump({"SerializedBytes": header_bytes + sum(map(padded, lengths)),
+                       "TensorPayloadBytes": sum(lengths)}, report)
+    elif metadata(gguf.GGUFReader(request["Output"])) != metadata(primary):
         raise ValueError("Serialized metadata differs from the primary model")
 
 

@@ -42,6 +42,28 @@ internal sealed record ModelResourceFootprint
         return FromInventory(serializedBytes, metadata, excludedBytes);
     }
 
+    internal static ModelResourceFootprint MeasureRecipe(TensorRecipeLayout layout, TensorRecipe recipe,
+        IReadOnlyDictionary<string, ProtectedTensor> excludedTensors)
+    {
+        var entries = recipe.Entries.ToDictionary(entry => entry.TensorName, StringComparer.Ordinal);
+        if (entries.Values.Any(entry => entry.Length <= 0) ||
+            layout.TensorPayloadBytes != entries.Values.Sum(entry => entry.Length) ||
+            layout.SerializedBytes <= layout.TensorPayloadBytes)
+            throw new InvalidDataException("Invalid serialized recipe layout.");
+
+        long excludedBytes = 0;
+        foreach (var (name, expected) in excludedTensors)
+        {
+            if (!entries.TryGetValue(name, out var entry) || entry.Length != expected.ByteCount ||
+                entry.Type != expected.Scheme || entry.Shape != expected.Shape ||
+                !string.Equals(entry.PayloadSha256, expected.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"Recipe does not preserve excluded tensor '{name}'.");
+            excludedBytes = checked(excludedBytes + entry.Length);
+        }
+
+        return new ModelResourceFootprint(layout.SerializedBytes, excludedBytes, layout.TensorPayloadBytes);
+    }
+
     internal static ModelResourceFootprint MeasureAuthoritativeComponent(
         long serializedBytes, GgufTensorReadResult source, IReadOnlyCollection<string> exactNames)
     {

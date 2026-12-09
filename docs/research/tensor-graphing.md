@@ -36,3 +36,18 @@ integration requires dispatch, ordinary fallback and measured selection under
 the production benchmark contract. LFM3 evidence does not qualify Qwen4 or
 quantized tensors with different geometry, calibration or multi-tensor
 dependencies.
+
+## Layout and resource accounting before assembly
+
+A resolved recipe can be measured without writing tensor payloads. The standalone
+writer emits only its header and directory, computes alignment padding from the
+chosen encodings, then removes the temporary directory artifact. On the same
+287-tensor LFM3 candidate, the projected standalone size was 3,451,880,800 bytes,
+exactly matching the retained export. Encoded tensor payloads accounted for
+3,443,633,408 bytes. The other 8,247,392 bytes were serialization overhead.
+The measurement used no GPU and no additional full GGUF.
+
+Recipe resource accounting checks the exact type, shape, payload length and
+digest before excluding any fixed component. The resulting optimization bytes
+describe the projected serialized recipe. Runtime memory still requires a
+separate placement measurement.

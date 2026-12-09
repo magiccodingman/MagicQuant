@@ -4,11 +4,37 @@ using MagicQuant.Helpers;
 
 namespace MagicQuant.Services;
 
+internal sealed record TensorRecipeLayout(long SerializedBytes, long TensorPayloadBytes);
+
 internal sealed class TensorRecipeExporter(PythonManager python, TensorInventoryStore store)
 {
     public Task<IndexedTensorSource> ExportAsync(string recipeSha256, string outputPath, string workingDirectory,
         CancellationToken ct) =>
         WriteAsync(ResolveRecipe(recipeSha256), outputPath, workingDirectory, pack: false, ct);
+
+    public async Task<TensorRecipeLayout> MeasureLayoutAsync(string recipeSha256, string workingDirectory, CancellationToken ct)
+    {
+        var recipe = ResolveRecipe(recipeSha256);
+        Directory.CreateDirectory(workingDirectory);
+        string prefix = Path.Combine(workingDirectory, $"recipe-layout-{Guid.NewGuid():N}");
+        string header = prefix + ".gguf";
+        string measurement = prefix + ".json";
+        try
+        {
+            await RunWriterAsync(recipe, header, workingDirectory, pack: false, measurement, ct);
+            await using var report = File.OpenRead(measurement);
+            var layout = await JsonSerializer.DeserializeAsync<TensorRecipeLayout>(report, cancellationToken: ct);
+            if (layout == null || layout.TensorPayloadBytes != recipe.Entries.Sum(entry => entry.Length) ||
+                layout.SerializedBytes <= layout.TensorPayloadBytes)
+                throw new InvalidDataException("Serialized layout is inconsistent with the recipe inventory.");
+            return layout;
+        }
+        finally
+        {
+            File.Delete(header);
+            File.Delete(measurement);
+        }
+    }
 
     public async Task<IndexedTensorSource> RetainPackAsync(string recipeSha256, IReadOnlySet<string> tensorNames,
         string packDirectory, string workingDirectory, CancellationToken ct)
@@ -78,27 +104,13 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
         if (File.Exists(outputPath))
             throw new IOException($"Output GGUF already exists: {outputPath}");
 
-        var primary = GetLocation(store.Locate(recipe.PrimarySourceSha256, recipe.Entries[0].TensorName),
-            recipe.Entries[0].TensorName).Path;
-        var sources = recipe.Entries.ToDictionary(entry => entry.TensorName,
-            entry => GetLocation(store.LocatePayload(entry), entry.TensorName).Path, StringComparer.Ordinal);
-
-        Directory.CreateDirectory(workingDirectory);
         string outputDirectory = Path.GetDirectoryName(outputPath)!;
         if (!Directory.Exists(outputDirectory))
             throw new DirectoryNotFoundException($"Export output directory does not exist: {outputDirectory}");
         string stage = Path.Combine(outputDirectory, $".{Guid.NewGuid():N}.partial.gguf");
-        string script = Path.Combine(workingDirectory, $"export-recipe-{Guid.NewGuid():N}.py");
-        string request = Path.ChangeExtension(script, ".json");
         try
         {
-            var assembly = Assembly.GetExecutingAssembly();
-            using var resource = assembly.GetManifestResourceStream("MagicQuant.TensorGraph.export_recipe.py")
-                ?? throw new InvalidOperationException("The tensor graph exporter resource is missing.");
-            await using (var file = new FileStream(script, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                await resource.CopyToAsync(file, ct);
-            await File.WriteAllTextAsync(request, JsonSerializer.Serialize(new { Primary = primary, recipe.DirectorySha256, Output = stage, Sources = sources, Pack = pack }), ct);
-            await python.RunPythonScriptAsync(script, [request], ct: ct);
+            await RunWriterAsync(recipe, stage, workingDirectory, pack, measurement: null, ct);
             var metadata = await new GgufMetadataReader(python).ReadAsync(stage, workingDirectory, ct,
                 fingerprintProtectedPayloads: false);
             var verified = await TensorInventorySourceReader.ReadAsync(stage, metadata, ct);
@@ -110,6 +122,32 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
         finally
         {
             File.Delete(stage);
+        }
+    }
+
+    private async Task RunWriterAsync(TensorRecipe recipe, string stage, string workingDirectory,
+        bool pack, string? measurement, CancellationToken ct)
+    {
+        var primary = GetLocation(store.Locate(recipe.PrimarySourceSha256, recipe.Entries[0].TensorName),
+            recipe.Entries[0].TensorName).Path;
+        var sources = recipe.Entries.ToDictionary(entry => entry.TensorName,
+            entry => GetLocation(store.LocatePayload(entry), entry.TensorName).Path, StringComparer.Ordinal);
+
+        Directory.CreateDirectory(workingDirectory);
+        string script = Path.Combine(workingDirectory, $"export-recipe-{Guid.NewGuid():N}.py");
+        string request = Path.ChangeExtension(script, ".json");
+        try
+        {
+            var assembly = Assembly.GetExecutingAssembly();
+            using var resource = assembly.GetManifestResourceStream("MagicQuant.TensorGraph.export_recipe.py")
+                ?? throw new InvalidOperationException("The tensor graph exporter resource is missing.");
+            await using (var file = new FileStream(script, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                await resource.CopyToAsync(file, ct);
+            await File.WriteAllTextAsync(request, JsonSerializer.Serialize(new { Primary = primary, recipe.DirectorySha256, Output = stage, Sources = sources, Pack = pack, Measurement = measurement }), ct);
+            await python.RunPythonScriptAsync(script, [request], ct: ct);
+        }
+        finally
+        {
             File.Delete(request);
             File.Delete(script);
         }

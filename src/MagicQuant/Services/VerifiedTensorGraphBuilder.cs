@@ -8,6 +8,18 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames, int threads,
         string output, string workingDirectory, CancellationToken ct)
     {
+        var recipe = await TryResolveAsync(architecture, plannedTypes, protectedNames, threads, ct);
+        if (recipe == null)
+            return null;
+        var artifact = await new TensorRecipeExporter(python, store)
+            .ExportAsync(recipe.Sha256, output, workingDirectory, ct);
+        return (recipe, artifact);
+    }
+
+    public async Task<TensorRecipe?> TryResolveAsync(string architecture,
+        IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames, int threads,
+        CancellationToken ct)
+    {
         var changed = EligibleChanges(architecture, source.Tensors, plannedTypes, protectedNames);
         if (changed == null)
             return null;
@@ -25,10 +37,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
             overrides.Add(tensor.Name, encoding.SourceSha256);
         }
 
-        var recipe = store.ComposeRecipe(source.Sha256, overrides, protectedNames);
-        var artifact = await new TensorRecipeExporter(python, store)
-            .ExportAsync(recipe.Sha256, output, workingDirectory, ct);
-        return (recipe, artifact);
+        return store.ComposeRecipe(source.Sha256, overrides, protectedNames);
     }
 
     internal static IReadOnlyList<IndexedTensor>? EligibleChanges(string architecture, IReadOnlyList<IndexedTensor> tensors,
