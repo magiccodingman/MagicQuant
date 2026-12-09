@@ -181,8 +181,10 @@ I build and maintain MagicQuant on the side, for free. Developing it and experim
 MagicQuant can index a prepared GGUF in place and track exact tensor payloads
 across recipes. Pinned external directories can supply compatible provider
 assignments with a small range fetch. The fresh selected-load route is
-opt-in and requires an exact paired qualification. Release candidates still
-receive standalone reconstruction and verification. See the [configuration
+opt-in and requires an exact paired qualification. Eligible candidates can
+score without a temporary standalone GGUF. Other candidates use ordinary
+construction, and release candidates receive independent standalone
+reconstruction and verification. See the [configuration
 guide](docs/configuration.md#tensor-graphing) and [qualification
 record](docs/research/tensor-graphing.md).
 

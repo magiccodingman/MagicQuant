@@ -1,8 +1,10 @@
 # Tensor graph selected-load qualification
 
+## Initial dense witness
+
 A fresh selected process may score a candidate without serializing another
 standalone GGUF. Its recipe names the exact authoritative primary and every
-effective tensor payload. The selected loader currently qualifies one dense
+effective tensor payload. The initial selected-loader study qualified one dense
 LFM3-1.7B BF16-to-Q8_0 override, `blk.0.ffn_down.weight`, without an imatrix.
 A separate standalone artifact provides the numerical control.
 
@@ -31,9 +33,8 @@ under a separate route-specific identity. The physical harness used a pinned
 runtime and controlled environment. Qualification of runtime dependencies and
 environment inheritance is still required before cross-host evidence reuse.
 
-The ordinary discovery scheduler still uses standalone benchmarking. Scheduler
-integration requires dispatch, ordinary fallback and measured selection under
-the production benchmark contract. LFM3 evidence does not qualify Qwen4 or
+At this checkpoint the discovery scheduler used standalone benchmarking.
+Later sections document opt-in production dispatch and ordinary fallback. LFM3 evidence does not qualify Qwen4 or
 quantized tensors with different geometry, calibration or multi-tensor
 dependencies.
 

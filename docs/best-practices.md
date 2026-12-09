@@ -6,7 +6,7 @@ Use a complete local source model that the selected llama.cpp converter supports
 
 ## Give scratch IO its own resources
 
-Large intermediate GGUFs make storage throughput a potential bottleneck. Prefer fast local SSD/NVMe scratch storage; separate physical disks can allow independent heavy writers. MagicQuant permits one heavy writer per configured scratch root, so two directories on the same disk do not create independent bandwidth and can increase contention.
+Large intermediate GGUFs make storage throughput a potential bottleneck. Prefer fast local SSD/NVMe scratch storage; separate physical disks can allow independent heavy writers. On Linux, MagicQuant serializes full-model scratch writers by physical device across cooperating processes. Multiple roots on the same disk share the same writer claim. Qualified graph planning uses a metadata-only lease and can proceed while a full-model writer is active.
 
 ```yaml
 paths:
