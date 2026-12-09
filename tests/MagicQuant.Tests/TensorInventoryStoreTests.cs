@@ -10,6 +10,18 @@ namespace MagicQuant.Tests;
 public sealed class TensorInventoryStoreTests
 {
     [Fact]
+    public void Source_length_survives_loss_of_the_live_artifact()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Source("ordinary.gguf");
+        var store = new TensorInventoryStore(fixture.Database);
+        Assert.Null(store.FindSourceLength(source.Sha256));
+        store.RegisterSource(source, "attested ordinary control");
+        File.Delete(source.Path);
+        Assert.Equal(source.Length, store.FindSourceLength(source.Sha256));
+    }
+
+    [Fact]
     public void Backup_preserves_legacy_schema_and_refuses_overwriting()
     {
         using var fixture = new Fixture();

@@ -19,7 +19,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
     }
 
     public async Task<(SelectedTensorGraphLoad Load, TensorRecipeLayout Layout)> PrepareSelectedAsync(
-        TensorRecipe recipe, string workingDirectory, CancellationToken ct)
+        TensorRecipe recipe, string workingDirectory, CancellationToken ct, QualifiedGraphConstruction? construction = null)
     {
         using var trace = PipelineTrace.Begin("graph.prepare-selected", recipe.Sha256);
         SelectedTensorGraphLoad load;
@@ -28,7 +28,15 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         TensorRecipeLayout layout;
         using (PipelineTrace.Begin("graph.serialized-layout"))
             layout = await new TensorRecipeExporter(python, store).MeasureLayoutAsync(recipe.Sha256, workingDirectory, ct);
-        trace?.SetOutcome(new { layout.TensorPayloadBytes, layout.SerializedBytes });
+        long graphLayoutBytes = layout.SerializedBytes;
+        if (construction is { HasStandaloneProof: true } proof &&
+            store.FindSourceLength(proof.StandaloneArtifactSha256!) is long nativeBytes)
+        {
+            if (nativeBytes <= layout.TensorPayloadBytes)
+                throw new InvalidDataException("The attested standalone size is inconsistent with the recipe payloads.");
+            layout = layout with { SerializedBytes = nativeBytes };
+        }
+        trace?.SetOutcome(new { layout.TensorPayloadBytes, layout.SerializedBytes, graphLayoutBytes });
         return (load, layout);
     }
 

@@ -2353,7 +2353,7 @@ public class QuantizationService
                 if (qualified is { } verified)
                 {
                     var (recipe, proof) = verified;
-                    var selected = await _tensorGraphBuilder.PrepareSelectedAsync(recipe, metadataDir, ct);
+                    var selected = await _tensorGraphBuilder.PrepareSelectedAsync(recipe, metadataDir, ct, proof);
                     var exactNames = Config.ExactSourceComponentTensorNames;
                     var footprint = exactNames.Length == 0 ? null : ModelResourceFootprint.MeasureRecipe(
                         selected.Layout, recipe,

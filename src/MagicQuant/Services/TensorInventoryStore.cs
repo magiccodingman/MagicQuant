@@ -296,6 +296,13 @@ internal sealed partial class TensorInventoryStore
         return new(path, byteCount, writeTime, sha, directoryHash, tensors);
     }
 
+    internal long? FindSourceLength(string sha256)
+    {
+        using var connection = Open();
+        var value = Scalar(connection, null, "SELECT byte_count FROM source WHERE sha = $sha;", ("$sha", sha256));
+        return value is long length ? length : null;
+    }
+
     internal (long Length, string Sha256) GetDirectoryIdentity(string sourceSha256)
     {
         using var connection = Open();
