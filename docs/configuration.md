@@ -290,3 +290,32 @@ remains available when the directory cannot be acquired, the
 revision is unpinned, or the shard declarations are inconsistent.
 For split donors, each shard has its own pinned receipt and offsets.
 Only the combined tensor type and shape map participates in learning.
+
+## Tensor Graphing
+
+Set `source.tensor_inventory_directory` to a persistent directory on the
+intended storage volume. MagicQuant indexes the native GGUF in place. On
+Linux it can reopen an unchanged indexed file after checking its file stamp
+and directory digest. The first scan reads all tensor payloads. The SQLite
+inventory and its registered tensor packs are reusable state.
+
+`baselines.prefer_pinned_directory: true` attempts a header-range read for
+commit-pinned external providers. It learns the provider's original tensor
+assignments and then reconstructs the normalized local artifact according to
+the active calibration and preservation policy. An unsupported provider
+range response uses the conventional download path. An exact remote tensor
+pack carries separate object, interval and payload proof and requires a
+trusted payload digest.
+
+`source.prefer_verified_tensor_graph: true` permits qualified graph
+reconstruction for eligible recipes. Set `source.selected_graph_qualification_path`
+to a paired ordinary/selected receipt to allow fresh selected scoring. The
+candidate recipe, reference, corpus, coordinates, runtime libraries, settings
+and physical route must match. A qualification miss or failed selected load
+uses ordinary construction and evaluation. Source-protected or calibrated
+recipes outside the qualified route continue through ordinary construction.
+
+Virtual projected bytes describe standalone GGUF serialization. They do not
+measure VRAM or physical model residency. Standalone qualification checks
+both effective payloads and metadata, performs a fresh ordinary evaluation
+and records final reconciliation separately from earlier discovery evidence.

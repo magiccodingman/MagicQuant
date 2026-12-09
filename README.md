@@ -176,6 +176,16 @@ Some architectures store a large component separately from the GPU weights. Qwen
 
 I build and maintain MagicQuant on the side, for free. Developing it and experimenting with quantizations has put a frankly ridiculous amount of terabytes written (TBW) on my drives! My Hugging Face storage is also creeping toward its cap, so there will eventually be more storage to fund. If this project helps you, [supporting the work](https://sayou.biz/support) helps with those costs. Anything helps and is always appreciated. ❤️
 
+## Tensor Graphing
+
+MagicQuant can index a prepared GGUF in place and track exact tensor payloads
+across recipes. Pinned external directories can supply compatible provider
+assignments with a small range fetch. The fresh selected-load route is
+opt-in and requires an exact paired qualification. Release candidates still
+receive standalone reconstruction and verification. See the [configuration
+guide](docs/configuration.md#tensor-graphing) and [qualification
+record](docs/research/tensor-graphing.md).
+
 ## License
 
 MagicQuant is open source under **GNU AGPL version 3 only** (`AGPL-3.0-only`). Commercial use is permitted subject to its terms; distribution and remote interaction with modified versions carry source-availability obligations. See the [license](https://github.com/magiccodingman/MagicQuant/blob/main/LICENSE).
