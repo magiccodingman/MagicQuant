@@ -55,7 +55,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         IReadOnlyList<string> options, int threads, CancellationToken ct) =>
         QualifiedGraphConstruction.IdentifyAsync(source.Sha256, policy, options, threads, ct);
 
-    internal async Task<TensorRecipe?> TryComposeCalibratedAsync(string architecture,
+    internal async Task<(TensorRecipe Recipe, IReadOnlyDictionary<string, string> Donors)?> TryComposeCalibratedAsync(string architecture,
         IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames,
         string quantizer, string matrix, int threads, string workingDirectory, CancellationToken ct,
         SemaphoreSlim? cpuPermit = null)
@@ -84,7 +84,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
             threads, Path.Combine(inventoryDirectory, "encoded-packs"), workingDirectory, ct, cpuPermit: cpuPermit);
         var recipe = store.ComposeRecipe(source.Sha256, overrides, protectedNames);
         trace?.SetOutcome(new { recipe = recipe.Sha256, encoded = overrides.Count });
-        return recipe;
+        return (recipe, overrides);
     }
 
     public async Task<(TensorRecipe Recipe, QualifiedGraphConstruction Proof, IReadOnlyDictionary<string, string>? PreferredDonors)?> TryResolveQualifiedAsync(IReadOnlyList<SelectedGraphQualification> qualifications,

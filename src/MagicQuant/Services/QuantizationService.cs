@@ -2403,11 +2403,12 @@ public class QuantizationService
                 var nativeOptions = args.GetRange(0, nativeOptionCount);
                 var (types, nativeMetadata) = await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, inputFile, policy,
                     nativeOptions, inputTensorMetadata.TensorTypes, metadataDir, ct);
-                var recipe = await _tensorGraphBuilder.TryComposeCalibratedAsync(inputTensorMetadata.Architecture,
+                var composed = await _tensorGraphBuilder.TryComposeCalibratedAsync(inputTensorMetadata.Architecture,
                     types, inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal), bin, imatrixPath,
                     _quantThreadsPerProcess, metadataDir, ct, _cpuQuantLock);
-                if (recipe != null)
+                if (composed is { } result)
                 {
+                    var (recipe, donors) = result;
                     var invocation = await QualifiedGraphConstruction.DescribeAsync(policy, nativeOptions,
                         _quantThreadsPerProcess, ct);
                     var report = new QuantizationExecutionReport
@@ -2421,7 +2422,7 @@ public class QuantizationService
                         ConstructionIdentity = invocation.BindSource(recipe.PrimarySourceSha256),
                     };
                     if (nativeMetadata != null && Config.Current.Source.SelectedGraphClassQualificationPath is string classPath)
-                        await TryPrepareCompositionScoringAsync(report, recipe, nativeMetadata, classPath, metadataDir, ct);
+                        await TryPrepareCompositionScoringAsync(report, recipe, donors, nativeMetadata, classPath, metadataDir, ct);
                     return report;
                 }
             }
@@ -4105,7 +4106,8 @@ public class QuantizationService
     }
 
     private async Task TryPrepareCompositionScoringAsync(QuantizationExecutionReport report, TensorRecipe recipe,
-        NativeTensorMetadata nativeMetadata, string classPath, string workingDirectory, CancellationToken ct)
+        IReadOnlyDictionary<string, string> donors, NativeTensorMetadata nativeMetadata, string classPath,
+        string workingDirectory, CancellationToken ct)
     {
         // Declining selected scoring must leave the already prepared recipe available to the ordinary loader.
         try
@@ -4115,7 +4117,7 @@ public class QuantizationService
                 !manifest.Qualify(_tensorInventory!).CoversRecipe(recipe))
                 return;
             var selected = await _tensorGraphBuilder!.PrepareSelectedAsync(recipe, workingDirectory, ct,
-                nativeMetadata: nativeMetadata);
+                preferredDonors: donors, nativeMetadata: nativeMetadata);
             var header = await _ggufMetadataReader.ReadAsync(nativeMetadata.Path, workingDirectory, ct,
                 fingerprintProtectedPayloads: false, fingerprintMetadata: true);
             if (header.MetadataSha256 == null ||
