@@ -308,8 +308,15 @@ public static class BenchmarkEvidenceService
 
     /// <summary>Subset domains may reuse a completed superset; an output digest is checked whenever
     /// the output exists. Missing identity, changed budget or changed contents always miss.</summary>
-    public static bool IsCompatible(BenchmarkEvidenceManifest? stored, BenchmarkEvidenceManifest expected)
+    public static bool IsCompatible(BenchmarkEvidenceManifest? stored, BenchmarkEvidenceManifest expected) =>
+        IsCompatible(stored, expected, equivalentArtifacts: null);
+
+    internal static bool IsCompatible(BenchmarkEvidenceManifest? stored, BenchmarkEvidenceManifest expected,
+        (StandaloneTensorIdentity Original, StandaloneTensorIdentity Rebuilt)? equivalentArtifacts)
     {
+        bool sameArtifact = stored?.ModelSha256 == expected.ModelSha256 || string.IsNullOrEmpty(expected.ModelSha256) ||
+            equivalentArtifacts is { } pair && pair.Original.ArtifactSha256 == stored?.ModelSha256 &&
+            pair.Rebuilt.ArtifactSha256 == expected.ModelSha256 && pair.Original.HasSameEffectiveContent(pair.Rebuilt);
         if (stored == null || stored.Domains == null || stored.Domains.Values.Any(x => x == null) || stored.SchemaVersion != SchemaVersion ||
             !IsSha256(stored.ModelSha256) || !IsSha256(stored.RecipeHash) ||
             stored.IdentityHash != ComputeIdentityHash(stored) ||
@@ -322,7 +329,7 @@ public static class BenchmarkEvidenceService
             stored.SaveLogits != expected.SaveLogits ||
             stored.CompareLogits != expected.CompareLogits ||
             stored.AllowIndependentGpuTopology != expected.AllowIndependentGpuTopology ||
-            (!string.IsNullOrEmpty(expected.ModelSha256) && stored.ModelSha256 != expected.ModelSha256))
+            !sameArtifact)
             return false;
         return expected.Domains.All(x => stored.Domains.TryGetValue(x.Key, out var actual) &&
             actual.CorpusSha256 == x.Value.CorpusSha256 &&

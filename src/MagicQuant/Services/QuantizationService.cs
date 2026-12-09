@@ -676,6 +676,14 @@ public class QuantizationService
                         Path.Combine(modelBenchDir, SourcePreservationResourceReceipt.FileName), resourceReceipt, ct);
                 }
 
+                if (quantizationReport?.StandaloneIdentity is { } graphIdentity)
+                {
+                    if (benchmarkResult.Evidence?.ModelSha256 != graphIdentity.ArtifactSha256)
+                        throw new InvalidDataException("Measured GGUF differs from the finalized graph reconstruction.");
+                    await BenchmarkEvidenceService.AtomicWriteAsync(
+                        Path.Combine(modelBenchDir, StandaloneTensorIdentity.FileName), graphIdentity, ct);
+                }
+
                 stageMilliseconds["benchmark_with_identity_and_persistence"] = benchmarkClock.Elapsed.TotalMilliseconds;
                 foreach (var item in benchmarkResult.StageMilliseconds)
                     stageMilliseconds[item.Key] = item.Value;
@@ -1717,8 +1725,22 @@ public class QuantizationService
     {
         var current = await BenchmarkEvidenceService.ReadCurrentAsync(snapshot.Quant, snapshot.EvidenceIdentityHash, ct)
             ?? throw new InvalidDataException("Finalist has no compatible benchmark evidence to verify.");
+        var evidence = current.Result.Evidence!;
+        (StandaloneTensorIdentity, StandaloneTensorIdentity)? equivalent = null;
+        string identityPath = Path.Combine(current.BenchmarkDirectory, StandaloneTensorIdentity.FileName);
+        if (File.Exists(identityPath) && await BenchmarkEvidenceService.HashBenchmarkArtifactAsync(path, ct) != evidence.ModelSha256)
+        {
+            var original = JsonSerializer.Deserialize<StandaloneTensorIdentity>(await File.ReadAllTextAsync(identityPath, ct));
+            if (original?.ArtifactSha256 != evidence.ModelSha256)
+                throw new InvalidDataException("The graph tensor receipt belongs to a different measurement.");
+            var metadata = await _ggufMetadataReader.ReadAsync(path, current.BenchmarkDirectory, ct,
+                fingerprintProtectedPayloads: false, fingerprintMetadata: true);
+            var index = await TensorInventorySourceReader.ReadAsync(path, metadata, ct);
+            equivalent = (original, StandaloneTensorIdentity.Create(index, metadata));
+        }
+
         await _benchmarker.VerifyStandaloneFinalistAsync(snapshot.Quant, path, current.BenchmarkDirectory,
-            GetBaseLogitsDirectory(), current.Result.Evidence!, ct);
+            GetBaseLogitsDirectory(), evidence, ct, equivalent);
     }
 
     internal async Task<(ScratchArtifactLease Lease, ModelResourceFootprint Footprint)> BuildAuthoritativeRehearsalLeaseAsync(
@@ -2102,11 +2124,14 @@ public class QuantizationService
                         quantizeLogPath, ct);
                     await BenchmarkEvidenceService.AtomicWriteAsync(quantizeLogPath + ".tensor-graph.json",
                         new { Recipe = graph.Recipe.Sha256, Artifact = graph.Artifact.Sha256, Route = "standalone" }, ct);
+                    var metadata = await _ggufMetadataReader.ReadAsync(outputFile, metadataDir, ct,
+                        fingerprintProtectedPayloads: false, fingerprintMetadata: true);
                     return new QuantizationExecutionReport
                     {
                         LogPath = quantizeLogPath,
                         ResolvedOverrides = concreteOverrides,
                         SourcePreservationFootprint = footprint,
+                        StandaloneIdentity = StandaloneTensorIdentity.Create(graph.Artifact, metadata),
                     };
                 }
             }
@@ -3671,6 +3696,7 @@ public class QuantizationService
         public string LogPath { get; set; } = string.Empty;
         public List<ConcreteTensorOverride> ResolvedOverrides { get; set; } = new();
         public ModelResourceFootprint? SourcePreservationFootprint { get; set; }
+        public StandaloneTensorIdentity? StandaloneIdentity { get; set; }
     }
 
     private sealed class RequestedTensorOverride

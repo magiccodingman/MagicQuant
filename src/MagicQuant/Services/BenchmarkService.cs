@@ -1716,7 +1716,7 @@ public class BenchmarkService
 
     internal async Task<BenchmarkResult> VerifyStandaloneFinalistAsync(HybridQuant quant,
         string modelPath, string originalBenchDir, string logitsDir, BenchmarkEvidenceManifest original,
-        CancellationToken ct)
+        CancellationToken ct, (StandaloneTensorIdentity Original, StandaloneTensorIdentity Rebuilt)? equivalentArtifacts = null)
     {
         ct.ThrowIfCancellationRequested();
         string directory = Path.Combine(originalBenchDir, "standalone-verification", Guid.NewGuid().ToString("N"));
@@ -1726,7 +1726,7 @@ public class BenchmarkService
             domain => BenchmarkEvidenceService.ResolveCorpusPath(originalBenchDir, domain), StringComparer.Ordinal);
         var evidence = await PrepareBenchmarkEvidenceAsync(quant, modelPath, directory, logitsDir, domains,
             original.TokenTarget, saveLogits: false, original.AllowIndependentGpuTopology, corpora);
-        if (!BenchmarkEvidenceService.IsCompatible(original, evidence))
+        if (!BenchmarkEvidenceService.IsCompatible(original, evidence, equivalentArtifacts))
             throw new InvalidDataException("The standalone finalist does not match its measured artifact and benchmark inputs.");
 
         var result = await RunAllBenchmarksTransientAsync(quant, modelPath, directory, original.TokenTarget,
@@ -1734,7 +1734,13 @@ public class BenchmarkService
             evidence, forceRebenchmark: true, corpora);
         ct.ThrowIfCancellationRequested();
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, "standalone-verification.json"),
-            new { OriginalEvidence = original.IdentityHash, StandaloneEvidence = evidence.IdentityHash, Route = "fresh-ordinary" }, ct);
+            new
+            {
+                OriginalEvidence = original.IdentityHash,
+                StandaloneEvidence = evidence.IdentityHash,
+                Route = "fresh-ordinary",
+                TensorEquivalence = equivalentArtifacts is { } pair ? pair.Rebuilt : null,
+            }, ct);
         return result;
     }
 

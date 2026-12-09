@@ -62,8 +62,14 @@ environment. It first requires an exact artifact digest match and keeps the
 fresh score and its logs beside the original benchmark, without overwriting
 discovery evidence. A failed verification rejects the export.
 
-This gate currently covers byte-identical standalone reconstruction. Selected
-graph score integration still needs a verified effective-recipe equivalence
-check for eligible GGUFs with different serialized headers. The current
-verification does not yet recompute the final frontier from fresh scores or
-adjudicate decision-sensitive near ties.
+When file bytes differ, a retained graph construction receipt can prove the
+same content. It binds the measured file digest to every tensor name, shape,
+type, byte count and payload digest, plus a canonical fingerprint of all GGUF
+metadata. Header field order and physical tensor offsets can differ. Changes
+to a metadata value or tensor payload fail verification. The independent
+measurement keeps its actual rebuilt file digest. Ordinary reuse still uses
+the original artifact identity rules.
+
+The current verification does not yet recompute the final frontier from fresh
+scores or adjudicate decision-sensitive near ties. Selected score dispatch
+also remains separate from the ordinary production scheduler.

@@ -4,6 +4,7 @@ internal sealed class GgufTensorReadResult
 {
     public string? Error { get; set; }
     public string? Architecture { get; set; }
+    public string? MetadataSha256 { get; set; }
     public int? BlockCount { get; set; }
     public int? NextnPredictLayers { get; set; }
     public int? SplitIndex { get; set; }

@@ -20,7 +20,8 @@ internal sealed class GgufMetadataReader
         IReadOnlyCollection<string>? freezeFormats = null,
         IReadOnlyCollection<string>? protectedNames = null,
         bool fingerprintProtectedPayloads = true,
-        IReadOnlyCollection<string>? freezeTensorNames = null)
+        IReadOnlyCollection<string>? freezeTensorNames = null,
+        bool fingerprintMetadata = false)
     {
         if (string.IsNullOrWhiteSpace(ggufPath) || !File.Exists(ggufPath))
             throw new FileNotFoundException("GGUF metadata source was not found.", ggufPath);
@@ -44,6 +45,7 @@ internal sealed class GgufMetadataReader
                     freeze_tensor_names = freezeTensorNames,
                     protected_names = protectedNames,
                     fingerprint_payloads = fingerprintProtectedPayloads,
+                    fingerprint_metadata = fingerprintMetadata,
                     maximum_hash_read_mib_per_second = Config.Current.QualifiedRehearsal?.MaximumHashReadMibPerSecond,
                     direct_payload_reads = Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true,
                     source_fingerprint_directory = Config.Current.QualifiedRehearsal?.RetainAuthoritativeDigest == true &&
@@ -235,8 +237,21 @@ internal sealed class GgufMetadataReader
                                       value = read_scalar(key)
                                       return int(value) if value is not None else None
 
+                                  metadata_sha = None
+                                  if payload["fingerprint_metadata"]:
+                                      digest = hashlib.sha256(b"magicquant-gguf-metadata-v1")
+                                      for key, field in sorted(reader.fields.items()):
+                                          if key.startswith("GGUF."):
+                                              continue
+                                          digest.update(len(field.parts).to_bytes(8, "little"))
+                                          for part in field.parts:
+                                              raw = part.tobytes()
+                                              digest.update(len(raw).to_bytes(8, "little"))
+                                              digest.update(raw)
+                                      metadata_sha = digest.hexdigest()
                                   result = {
                                       "Architecture": architecture_key,
+                                      "MetadataSha256": metadata_sha,
                                       "SplitIndex": optional_integer("split.no"),
                                       "SplitCount": optional_integer("split.count"),
                                       "SplitTensorCount": optional_integer("split.tensors.count"),
