@@ -1,0 +1,21 @@
+# Pipeline performance acceptance
+
+MQ-020A studied the ordinary LFM3-1.7B pipeline on physical GPU 1 with World 7 scratch and one full-model writer on the device. All measured arms used the same prepared BF16 source, LFM3 imatrix, corpus definitions, candidate budget, and external recipe revision. The graph arms enabled an inventory, pinned external directory learning, and experimental scratch overlap. The paired warm arms restored the same completed snapshot before each run.
+
+| Arm | Elapsed | Logged physical requests | Unique saved General comparisons |
+| --- | ---: | ---: | ---: |
+| Conventional | 571.43 s | 21 | 18 |
+| Cold graph before persistence correction | 369.99 s | 22 | 18 |
+| Corrected cold graph | 424.01 s | 22 | 18 |
+| Warm graph, tracing off | 73.24 s | 2 | 18 |
+| Warm graph, tracing on | 74.54 s | 2 | 18 |
+
+All arms matched the General comparison data, three reference receipts and final survivor metrics. The initial cold run recorded one SQLite uniqueness failure while overlapping candidate preparations. Its zero exit status does not establish successful execution of every candidate. The corrected run completed 19 ordinary evaluation requests with 18 unique saved General comparisons and zero candidate failures. The ordinary scorer independently evaluated the local rebuilt finalists. A targeted regression verified concurrent benchmark placeholder creation under separate SQLite connections. The transaction ends before GPU admission.
+
+The corrected cold graph run overlapped candidate quantizer and scorer subprocesses for 20.83 seconds. Directly observed median directory read time in the earlier cold graph run was 6.418 seconds for 15 misses and 1.600 milliseconds for 21 hits. Native subprocess work remained the largest directly instrumented interval category. The shorter aggregate graph lifecycle does not establish a reduction in physical requests. The paired warm replay measured one 1.30 second trace-on difference, with matched outputs and a fixed arm order.
+
+The matched production run did not demonstrate partial encoding or fresh selected scoring. Existing exact qualification restrictions remain in force. Independent Qwen3.5 replay matched the prior standalone payload and exact 1,022-position trace digests across fresh ordinary and selected runs. Qwen4 controls retain their prior route-specific scope. Those evaluation receipts do not attest equivalence for additional native constructions. No broader recipe or persistent Qwen4 ranking is qualified.
+
+See the [profiling instructions](../commands.md#opt-in-pipeline-performance-tracing) for capture and interpretation. The MQ-020A review packet preserves each run configuration, exact base commit, toolchain identities, raw trace, numeric native log extract, resource sample, measured lifecycle comparison, and survivor manifests. The timeline represents elapsed intervals and does not infer dependency edges that were absent from the trace. Direct command and candidate work still needs finer attribution, including native transfer, synchronization, and reduction phases. GPU counters are device-wide, and sampled process I/O omits unsampled intervals.
+
+Both Qwen4 production imatrix copies retained their reported SHA-256. The [Qwen4 cutover plan](qwen4-tensor-graph-cutover.md) remains separate from this acceptance record.
