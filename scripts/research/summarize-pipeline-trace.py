@@ -65,12 +65,23 @@ def summarize(path):
             raise ValueError("A child span is inconsistent with its parent.")
     grouped = defaultdict(list)
     route_counts = Counter()
+    native_by_executable = defaultdict(list)
+    candidate_batches = []
+    outcome_counts = defaultdict(Counter)
     for span in spans.values():
         duration = span["end"] - span["start"]
         child_union = union_length((child["start"], child["end"]) for child in children[span["id"]])
         grouped[span["name"]].append((span, duration / frequency, (duration - child_union) / frequency))
         if span["name"] == "candidate.evaluate":
             route_counts[(span["outcome"] or {}).get("route", "unrecorded")] += 1
+        outcome = span["outcome"] or {}
+        if span["name"] == "native.process":
+            native_by_executable[outcome.get("executable") or "unrecorded"].append(duration / frequency)
+        if span["name"] == "candidate.batch" and outcome:
+            candidate_batches.append(outcome)
+        for field in ("cacheHit", "route", "reason"):
+            if field in outcome and isinstance(outcome[field], (str, bool)):
+                outcome_counts[span["name"]][f"{field}={outcome[field]}"] += 1
     stages = {}
     for name, rows in grouped.items():
         durations = [row[1] for row in rows]
@@ -90,6 +101,14 @@ def summarize(path):
         "observed_wall_seconds": (root["end"] - root["start"]) / frequency,
         "root_unattributed_seconds": grouped[root["name"]][0][2],
         "candidate_routes": dict(route_counts),
+        "candidate_batches": candidate_batches,
+        "stage_outcome_counts": dict(outcome_counts),
+        "native_by_executable": {
+            name: {"count": len(durations), "work_seconds": sum(durations),
+                   "p50_seconds": percentile(durations, .50), "p95_seconds": percentile(durations, .95),
+                   "max_seconds": max(durations)}
+            for name, durations in native_by_executable.items()
+        },
         "stages": stages,
         "timeline": [
             {"id": item["id"], "parent": item["parent"], "stage": item["name"],
