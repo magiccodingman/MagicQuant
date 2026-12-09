@@ -422,3 +422,9 @@ copy can be bypassed only when another registered location verifies
 against the same encoding receipt. If the observed copies disagree and
 none verifies, the cache refuses reuse and preserves the conflicting
 files for investigation.
+
+Selected donor resolution also checks alternate indexed locations. Each
+accepted donor must match its recorded GGUF directory and the recipe's
+exact tensor extent. The native execution receipt still names the chosen
+path, and the post-load verification rechecks it. A bad directory or
+payload cannot be substituted solely because its timestamp matches.

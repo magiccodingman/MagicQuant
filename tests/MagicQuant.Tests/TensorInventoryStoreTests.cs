@@ -370,6 +370,27 @@ public sealed class TensorInventoryStoreTests
     }
 
     [Fact]
+    public async Task Selected_receipt_recovers_from_a_corrupt_donor_with_a_verified_alias()
+    {
+        using var fixture = new Fixture();
+        var primary = fixture.Source("primary.gguf");
+        var corrupt = fixture.Source("a-donor.gguf", [7, 8]);
+        var alternate = fixture.Source("b-donor.gguf", [7, 8]);
+        var store = new TensorInventoryStore(fixture.Database);
+        store.RegisterSource(primary, "primary");
+        store.RegisterSource(corrupt, "donor");
+        store.RegisterSource(alternate, "alias");
+        var recipe = store.ComposeRecipe(primary.Sha256,
+            new Dictionary<string, string> { ["tensor"] = corrupt.Sha256 }, new HashSet<string>());
+        await File.WriteAllBytesAsync(corrupt.Path, [72, 71, 85, 70, 7, 8]);
+        File.SetLastWriteTimeUtc(corrupt.Path, corrupt.LastWriteUtc);
+
+        var load = await SelectedTensorGraphLoad.PrepareAsync(store, recipe.Sha256, default);
+        load.VerifySuccessfulLoaderLog($"I llama_model_loader: tensor 'tensor' overridden by {alternate.Path}");
+        await load.VerifyBackingAsync(default);
+    }
+
+    [Fact]
     public async Task Selected_observation_reuse_requires_an_exact_log_and_excludes_intentional_repeats()
     {
         using var fixture = new Fixture();

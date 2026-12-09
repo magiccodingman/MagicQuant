@@ -40,6 +40,11 @@ internal sealed class SelectedTensorGraphLoad
         var primaryDirectory = store.GetDirectoryIdentity(primary.SourceSha256);
         if (primaryDirectory.Sha256 != recipe.DirectorySha256)
             throw new InvalidDataException("Selected graph primary directory does not match the recipe.");
+        var directories = new Dictionary<string, BackingDirectory>(StringComparer.Ordinal)
+        {
+            [primary.Path] = new(primary, primaryDirectory.Length, primaryDirectory.Sha256)
+        };
+        await VerifyDirectoryAsync(directories[primary.Path], ct);
         var ranges = new List<SelectedTensorRange>();
         foreach (var tensor in recipe.Entries)
         {
@@ -47,21 +52,11 @@ internal sealed class SelectedTensorGraphLoad
                 continue;
             if (tensor.TensorName.IndexOfAny(['\t', '\r', '\n', '\'']) >= 0)
                 throw new InvalidDataException("Tensor name cannot be represented in a selected loader receipt.");
-            var backing = store.LocatePayload(tensor).FirstOrDefault(IsLive)
-                ?? throw new InvalidDataException($"Missing selected payload for {tensor.TensorName}.");
+            var backing = await FindVerifiedDonorAsync(store, tensor, directories, ct);
             ranges.Add(new(tensor.TensorName, backing));
         }
         if (ranges.Count == 0)
             throw new InvalidDataException("A selected graph load needs at least one donor tensor.");
-        var directories = ranges.Select(range => range.Location).Prepend(primary)
-            .DistinctBy(location => location.Path, StringComparer.Ordinal).Select(location =>
-            {
-                var directory = store.GetDirectoryIdentity(location.SourceSha256);
-                return new BackingDirectory(location, directory.Length, directory.Sha256);
-            }).ToArray();
-        if (ranges.Any(range => !directories.Any(directory => directory.Location.Path == range.Location.Path &&
-                directory.Location.SourceSha256 == range.Location.SourceSha256)))
-            throw new InvalidDataException("Selected graph references conflicting content at one backing path.");
         string? primaryStamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(primary.Path, ct);
         if (primaryStamp == null || !store.IsVerifiedLocation(primary.Path, primaryStamp, primary.SourceSha256))
         {
@@ -73,9 +68,44 @@ internal sealed class SelectedTensorGraphLoad
                 store.RecordVerifiedLocation(primary, primaryStamp);
             }
         }
-        var load = new SelectedTensorGraphLoad(recipeSha256, primary, primaryStamp, ranges, directories);
-        await load.VerifyBackingAsync(ct);
-        return load;
+        return new SelectedTensorGraphLoad(recipeSha256, primary, primaryStamp, ranges, directories.Values.ToArray());
+    }
+
+    private static async Task<TensorInventoryLocation> FindVerifiedDonorAsync(TensorInventoryStore store,
+        TensorRecipeEntry entry, Dictionary<string, BackingDirectory> directories, CancellationToken ct)
+    {
+        Exception? rejected = null;
+        foreach (var location in store.LocatePayload(entry)
+            .DistinctBy(item => (item.Path, item.SourceSha256, item.LastWriteUtc)))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!IsLive(location))
+                continue;
+            try
+            {
+                if (!directories.TryGetValue(location.Path, out var directory))
+                {
+                    var identity = store.GetDirectoryIdentity(location.SourceSha256);
+                    directory = new(location, identity.Length, identity.Sha256);
+                    await VerifyDirectoryAsync(directory, ct);
+                }
+                else if (directory.Location.SourceSha256 != location.SourceSha256)
+                {
+                    continue;
+                }
+
+                await location.CopyVerifiedAsync(Stream.Null, ct);
+                directories.TryAdd(location.Path, directory);
+                return location;
+            }
+            catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or
+                FileNotFoundException or DirectoryNotFoundException)
+            {
+                rejected ??= ex;
+            }
+        }
+
+        throw new InvalidDataException($"No selected payload passed verification for {entry.TensorName}.", rejected);
     }
 
     public async Task<ProcessStartInfo> BindAsync(NativeCommand command, string executableSha256,
@@ -127,14 +157,18 @@ internal sealed class SelectedTensorGraphLoad
     internal async Task VerifyBackingAsync(CancellationToken ct)
     {
         await VerifyPrimaryIdentityAsync(ct);
-        foreach (var (location, extent, sha256) in _directories)
-        {
-            if (!IsLive(location) || await TensorInventorySourceReader.HashPrefixAsync(location.Path, extent, ct) != sha256 ||
-                !IsLive(location))
-                throw new InvalidDataException("Selected graph backing directory changed after indexing.");
-        }
+        foreach (var directory in _directories)
+            await VerifyDirectoryAsync(directory, ct);
         foreach (var range in _ranges)
             await range.Location.CopyVerifiedAsync(Stream.Null, ct);
+    }
+
+    private static async Task VerifyDirectoryAsync(BackingDirectory directory, CancellationToken ct)
+    {
+        var (location, extent, sha256) = directory;
+        if (!IsLive(location) || await TensorInventorySourceReader.HashPrefixAsync(location.Path, extent, ct) != sha256 ||
+            !IsLive(location))
+            throw new InvalidDataException("Selected graph backing directory changed after indexing.");
     }
 
     private async Task VerifyPrimaryIdentityAsync(CancellationToken ct)
