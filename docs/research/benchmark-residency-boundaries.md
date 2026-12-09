@@ -110,3 +110,16 @@ on the traced arm and `MQ_EVAL_POSITION_RECORD` in both. Preserve
 the runtime and reference identities, actual layer receipts, original
 CSV and timers, and exact byte comparisons. No additional copy of the
 candidate model is needed to retain these measurements.
+
+### Host-budgeted donor advice
+
+For an evaluator with a qualified host-memory reservation, donor
+prefetch advice runs after GPU admission and rechecks host headroom.
+It caps speculative advice at the configured prefetch limit and the
+currently available bytes beyond that evaluator's reservation. If no
+headroom can be observed, it skips the advice. Queued requests on
+this path no longer issue eager donor I/O while waiting for GPU
+admission. The existing unbudgeted route retains its earlier advice
+point. This policy concerns advisory file readahead; it does not
+establish resident or pinned bytes and does not evict process-external
+cache. Its physical throughput impact remains to be measured.

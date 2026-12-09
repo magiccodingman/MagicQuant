@@ -1885,7 +1885,6 @@ public class BenchmarkService
             }
             else
             {
-                load.AdviseDonorPrefetch(Config.Current.Hardware.SelectedDonorPrefetchMib * 1024L * 1024L, ct);
                 SameDeviceGpuAdmission? admission = null;
                 if (composition != null &&
                     _verifiedClassSamples.ContainsKey((composition.ClassSha256, true)) &&
@@ -1898,12 +1897,27 @@ public class BenchmarkService
                     if (admission != null)
                         Volatile.Write(ref _selectedPreparationAdmission, admission);
                 }
+                long prefetchBytes = Config.Current.Hardware.SelectedDonorPrefetchMib * 1024L * 1024L;
+                if (admission is not { ReservedHostBytes: > 0 })
+                    load.AdviseDonorPrefetch(prefetchBytes, ct);
                 GpuResourceScheduler.GpuResourceLease lease;
                 using (PipelineTrace.Begin("queue.selected-gpu"))
                     lease = await _resourceScheduler.AcquireAsync([slot], ct, admission);
                 await using (lease)
+                {
+                    // A queued, host-budgeted request must not issue speculative
+                    // donor I/O before its slot is admitted. Leave the reserved
+                    // evaluator headroom intact when pressure changes.
+                    if (admission is { ReservedHostBytes: > 0 } &&
+                        admission.ReadAvailableHostBytes?.Invoke() is ulong available &&
+                        available > admission.ReservedHostBytes)
+                    {
+                        long admittedPrefetch = (long)Math.Min((ulong)prefetchBytes, available - admission.ReservedHostBytes);
+                        load.AdviseDonorPrefetch(admittedPrefetch, ct);
+                    }
                     observation = await new SelectedTensorGraphBenchmark(new ProcessRunner()).MeasureAsync(
                         load, cmd, contract, attemptDirectory, environment, intentionalRepeat: forceFresh, ct);
+                }
             }
 
             string logPath = Path.Combine(attemptDirectory, observation.ObservationId.ToString("N") + ".log");
