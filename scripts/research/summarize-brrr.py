@@ -89,6 +89,11 @@ def summarize(path, width, runway_path=None):
     def tensor_window(start, end):
         found = [row for row in snapshots if start <= seconds(row["tick"]) < end]
         outcomes = [row["outcome"] for row in found]
+        request_delays = []
+        for row in found:
+            request = candidates.get(candidate_parent(row))
+            if request is not None:
+                request_delays.append(seconds(row["tick"]) - request["start_seconds"])
         required = sum(o["requiredLogicalBytes"] for o in outcomes)
         ready_bytes = sum(o["unchangedSourceBytes"] + o["readyEncodedBytes"] for o in outcomes)
         resolved_demands = [demand.get(row["parent"], {"logicalEncodingBytes": 0})
@@ -97,6 +102,13 @@ def summarize(path, width, runway_path=None):
         missing = sum(o["logicalEncodingBytes"] for o in resolved_demands)
         return {
             "first_contract_lookup_snapshots": len(found),
+            "candidate_request_to_first_lookup_seconds": {
+                "observations": len(request_delays),
+                "unlinked_snapshots": len(found) - len(request_delays),
+                "p50": statistics.median(request_delays) if request_delays else None,
+                "p95": profile.percentile(request_delays, .95) if request_delays else None,
+                "max": max(request_delays, default=None),
+            },
             "required_logical_bytes": required,
             "ready_logical_bytes": ready_bytes,
             "first_lookup_ready_byte_percent": 100*ready_bytes/required if required else None,
