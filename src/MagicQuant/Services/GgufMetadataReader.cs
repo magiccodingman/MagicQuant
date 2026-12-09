@@ -312,6 +312,19 @@ internal sealed class GgufMetadataReader
         }
     }
 
+    internal static void BindIndexedProtectedPayloads(GgufTensorReadResult metadata, IndexedTensorSource source)
+    {
+        var indexed = source.Tensors.ToDictionary(tensor => tensor.Name, StringComparer.Ordinal);
+        foreach (var (name, protectedTensor) in metadata.ProtectedTensors.ToArray())
+        {
+            if (!indexed.TryGetValue(name, out var payload) || payload.Type != protectedTensor.Scheme ||
+                payload.Shape != protectedTensor.Shape || payload.Length != protectedTensor.ByteCount ||
+                !metadata.TensorPayloadOffsets.TryGetValue(name, out long offset) || offset != payload.Offset)
+                throw new InvalidDataException($"Protected tensor '{name}' differs from the verified inventory directory.");
+            metadata.ProtectedTensors[name] = protectedTensor with { Sha256 = payload.Sha256 };
+        }
+    }
+
     private static void TryDelete(string path)
     {
         try

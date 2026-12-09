@@ -253,3 +253,10 @@ claim. Exact compatible observations can be rebound to another discovery
 request from the inventory's `selected-evaluations` directory. The log must
 still match its recorded digest, and deliberate qualification repeats do not
 satisfy this reuse path. Reuse is reported separately from physical runs.
+
+Before constructing a candidate from an indexed authoritative source on
+Linux, MagicQuant checks the current file stamp and directory digest, then
+binds protected tensor fingerprints from the verified inventory. The
+protected tensor type, shape, length and offset must agree with the parsed
+directory. This removes the repeated source-side payload read for BF16
+Engram. Standalone output verification still checks the actual output payload.

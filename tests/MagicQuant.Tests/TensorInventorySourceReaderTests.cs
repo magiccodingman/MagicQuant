@@ -7,6 +7,26 @@ namespace MagicQuant.Tests;
 public sealed class TensorInventorySourceReaderTests
 {
     [Fact]
+    public void Indexed_protected_binding_checks_geometry_and_payload_offsets()
+    {
+        const string name = "per_layer_token_embd.weight";
+        string digest = new('a', 64);
+        var source = new IndexedTensorSource("indexed.gguf", 256, DateTime.UnixEpoch, digest, digest,
+            [new(name, "BF16", "8,8", 128, 128, digest)]);
+        var metadata = new GgufTensorReadResult
+        {
+            ProtectedTensors = new() { [name] = new("BF16", "8,8", 128, "") },
+            TensorPayloadOffsets = new() { [name] = 128 },
+        };
+
+        GgufMetadataReader.BindIndexedProtectedPayloads(metadata, source);
+        Assert.Equal(digest, metadata.ProtectedTensors[name].Sha256);
+
+        metadata.TensorPayloadOffsets[name] = 120;
+        Assert.Throws<InvalidDataException>(() => GgufMetadataReader.BindIndexedProtectedPayloads(metadata, source));
+    }
+
+    [Fact]
     public async Task Indexes_payloads_in_file_order_without_copying_padding_into_payload_hashes()
     {
         byte[] bytes = [71, 71, 85, 70, 5, 6, 0, 8, 9, 0];

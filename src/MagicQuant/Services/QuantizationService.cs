@@ -53,12 +53,14 @@ public class QuantizationService
     private VerifiedTensorGraphBuilder? _tensorGraphBuilder;
     private TensorInventoryStore? _tensorInventory;
     private string? _tensorGraphSourcePath;
+    private string? _tensorGraphSourceSha256;
 
     internal void ConfigureTensorGraph(TensorInventoryStore store, IndexedTensorSource source)
     {
         _tensorInventory = store;
         _tensorGraphBuilder = new VerifiedTensorGraphBuilder(_python, store, source);
         _tensorGraphSourcePath = source.Path;
+        _tensorGraphSourceSha256 = source.Sha256;
     }
     private readonly SemaphoreSlim _cpuQuantLock;
     private readonly int _quantThreadsPerProcess;
@@ -2110,8 +2112,30 @@ public class QuantizationService
         Directory.CreateDirectory(Path.GetDirectoryName(outputFile)!);
 
         string metadataDir = metadataWorkingDirectory ?? Path.GetDirectoryName(outputFile)!;
+        string? inventoryStamp = null;
+        IndexedTensorSource? indexedInput = null;
+        if (Config.HasSourcePreservation && _tensorInventory != null &&
+            string.Equals(Path.GetFullPath(inputFile), _tensorGraphSourcePath, StringComparison.Ordinal))
+        {
+            inventoryStamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(inputFile, ct);
+            if (inventoryStamp != null)
+            {
+                indexedInput = _tensorInventory.ReadVerifiedSource(Path.GetFullPath(inputFile), inventoryStamp);
+                if (indexedInput == null || indexedInput.Sha256 != _tensorGraphSourceSha256)
+                    throw new InvalidDataException("Authoritative source changed after tensor inventory registration.");
+            }
+        }
+
         var inputTensorMetadata = await _ggufMetadataReader.ReadAsync(inputFile, metadataDir, ct,
-            freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames);
+            freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames,
+            fingerprintProtectedPayloads: indexedInput == null, readProtectedOptions: indexedInput != null);
+        if (indexedInput != null)
+        {
+            if (await TensorInventorySourceReader.HashPrefixAsync(inputFile, indexedInput.Tensors[0].Offset, ct) != indexedInput.DirectorySha256 ||
+                await BenchmarkEvidenceService.ReadLinuxFileStampAsync(inputFile, ct) != inventoryStamp)
+                throw new InvalidDataException("Authoritative source directory changed after tensor inventory registration.");
+            GgufMetadataReader.BindIndexedProtectedPayloads(inputTensorMetadata, indexedInput);
+        }
         bool stockQualifiedCarrier = qualifiedTensors != null && !quant.BaseQuant.IsExternalRepositoryBaseline &&
             temporaryCarrierOverrides == null;
         var requestedOverrides = BuildRequestedTensorOverrides(
@@ -2311,6 +2335,8 @@ public class QuantizationService
                 $"Quantization process exited successfully but produced no valid GGUF output: {outputFile}");
         }
 
+        if (indexedInput != null && await BenchmarkEvidenceService.ReadLinuxFileStampAsync(inputFile, ct) != inventoryStamp)
+            throw new InvalidDataException("Authoritative source changed during candidate construction.");
         var sourcePreservationFootprint = await VerifyProtectedOutputAsync(inputTensorMetadata, outputFile, metadataDir, quantizeLogPath, ct);
         if (nativeTypePlan != null)
         {
