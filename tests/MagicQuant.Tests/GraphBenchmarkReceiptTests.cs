@@ -1,0 +1,36 @@
+using MagicQuant.Services;
+using MQ.DB.Models;
+using Xunit;
+
+namespace MagicQuant.Tests;
+
+public sealed class GraphBenchmarkReceiptTests
+{
+    [Fact]
+    public void Composition_receipt_binds_calibration_source_and_its_own_construction_identity()
+    {
+        string digest = new('a', 64);
+        string other = new('b', 64);
+        var contract = new TensorGraphEvaluationContract(digest, TensorGraphEvaluationRoute.FreshSelected,
+            digest, digest, digest, digest, digest, "GPU:fixture", 25, digest);
+        var composition = new SelectedGraphClassCandidate(other, digest, digest,
+            new NativeConstructionInvocation("Q8_0", ["--imatrix", digest], 8, digest));
+        var receipt = new GraphBenchmarkReceipt(contract, Guid.NewGuid(), new TensorRecipeLayout(100, 64, digest),
+            Composition: composition);
+        var envelope = new BenchmarkEvidenceManifest
+        {
+            NativeSourceSha256 = digest, EvaluatorHash = digest, CompareLogits = true, ImatrixApplied = true,
+            Domains = new() { ["general"] = new() { CorpusSha256 = digest, ReferenceLogitsSha256 = digest } },
+        };
+
+        var bound = receipt.Bind(envelope, "general");
+        Assert.Equal(BenchmarkEvidenceService.HashJson(composition), bound.ConstructionSha256);
+        Assert.NotEqual(bound, (receipt with { Composition = composition with { ClassSha256 = digest } }).Bind(envelope, "general"));
+        Assert.Throws<InvalidDataException>(() => (receipt with { Composition = composition with { NativeSourceSha256 = other } })
+            .Bind(envelope, "general"));
+        Assert.Throws<InvalidDataException>(() => (receipt with { Construction = new(digest, digest, digest, digest) })
+            .Bind(envelope, "general"));
+        envelope.ImatrixApplied = false;
+        Assert.Throws<InvalidDataException>(() => receipt.Bind(envelope, "general"));
+    }
+}
