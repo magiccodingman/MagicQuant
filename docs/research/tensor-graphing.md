@@ -855,3 +855,30 @@ took 60 ms and 19 ms. The frozen cold run spent about 8.83 seconds across
 pack's validated bindings together and uses the exact indexed standalone
 length where available. These measurements describe preparation stages
 under different cache conditions.
+
+## MQ-020C graph construction pilot
+
+The first graph-first LFM3 pilot ran ordinary scoring with no selected
+qualification file. It assembled 18 of 19 evaluation requests from graph
+recipes. The remaining request used a native provider-normalized build.
+There was one additional native hardware probe and two native export
+builds. All 18 distinct General KLD and perplexity values matched the
+MQ-020B conventional run at reported precision. The 17 graph-assembled
+models were each 192 bytes smaller. Their initial exporter carried the
+source metadata, so independent native export verification rejected the
+artifact identity and the pilot ended before publication.
+
+The native dry-run metadata control emitted all 50 fields of a separately
+built Q8_0 control with identical values. The graph exporter now verifies
+that sidecar and limits updates to native quantization and imatrix fields.
+A changed sidecar and an architecture-context change both failed the
+exporter check. This closes the identified metadata gap in the planned
+header. Independent standalone reconstruction remains a separate gate.
+
+The provider control independently reconstructed the original normalized
+Bartowski invocation and reproduced its recorded artifact digest. The
+pack encoder then matched all 154 changed payloads by exact type, shape,
+size and digest, including the Q5_K embedding and 11 BF16-to-F32 attention
+gate casts. Admission for these two operator/format cases now covers
+compatible rank-two LFM3 tensors. Other source types, operators and row
+geometries still follow their own admission rules.
