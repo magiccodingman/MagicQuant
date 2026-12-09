@@ -163,3 +163,39 @@ Qwen4 evaluation match can support loader behavior for that map and does not
 qualify new component-aware calibrated construction. The protected payload
 audit verifies the untouched 40,960,917,504-byte BF16 Engram table, PLE
 convolution, and PLE normalization in that retained map.
+
+### Ordinary CLI comparison and native reduction timings
+
+The matched World7-only ordinary CLI comparison used the same build, the same
+initial encoding inventory, and fresh scores. Serial finished in 626.85 s
+and the three-slot-cap arm in 573.78 s, an 8.47% wall-time reduction in this
+ordered pair. Both scored 19 exact positional traces under the same
+evaluation contracts, reported the same numerical frontier and membership,
+and produced the same three survivors and two identical local GGUFs.
+Individual observation IDs and their bound evidence hashes remain independent.
+The serial arm reached one evaluator child and a ready depth of two. The
+concurrent arm reached three overlapping evaluator children and no queued
+ready work. Excluding ordinary proof controls, selected child process union
+was 92.81 s serial and 61.22 s concurrent. The interval from first selected
+child startup to last child exit was 181.66 s serial and 156.83 s concurrent.
+These host-process intervals include load and teardown.
+
+A private timing build, linked against the same retained runtime libraries,
+measured the original route and three CPU reduction worker counts for one
+exact selected LFM3 map. All 12 runs reproduced the reference coordinates
+and the positional trace. Median process wall times were 4.12 s for the
+original, 4.09 s with 32 profiled reduction threads, 4.90 s with eight, and
+6.20 s with four. At 32 threads, CPU reduction took 0.52 s, reference reads
+0.52 s, decode submission 1.65 s, first explicit synchronization 0.045 s,
+and logits access 0.17 s. Submission can run asynchronously and those timers
+do not measure GPU-resident inference or PCIe wire traffic. Reducing the
+thread count increased serial reduction cost without changing positional
+scores. Effects on aggregate concurrent throughput were outside this
+single-process test.
+
+A separate fingerprinted GGUF read comparison reproduced the exact metadata
+output in three trials per arm. The ordinary Python reader took a median
+9.57 s, and the lab memoryview reader took 3.61 s. It retains the original
+per-field digest boundaries and reuses the original parsing for all fields
+outside four tokenizer arrays. The prototype uses private gguf-py hooks and
+needs cross-version and malformed-input qualification before promotion.
