@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -21,7 +22,16 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
 
         string corpus = ReadUniqueArgument(command, "-f", "--file");
         string reference = ReadUniqueArgument(command, "--kl-divergence-base");
+        int? chunkLimit = null;
+        if (command.Arguments.Contains("--chunks", StringComparer.Ordinal))
+        {
+            if (!int.TryParse(ReadUniqueArgument(command, "--chunks"), NumberStyles.None,
+                    CultureInfo.InvariantCulture, out int chunks) || chunks < 1)
+                throw new InvalidDataException("Selected benchmark needs a positive chunk limit.");
+            chunkLimit = chunks;
+        }
         if (command.Arguments.Count(arg => arg == "--kl-divergence") != 1 ||
+            !DigestMatches(contract.CoordinatesSha256, await GraphReferenceCoordinates.ReadAsync(reference, chunkLimit, ct)) ||
             !DigestMatches(contract.SettingsSha256, IdentifySettings(command, environment)) ||
             !DigestMatches(contract.CorpusSha256, await BenchmarkEvidenceService.HashFileAsync(corpus, ct)) ||
             !DigestMatches(contract.ReferenceSha256, await BenchmarkEvidenceService.HashFileAsync(reference, ct)))
