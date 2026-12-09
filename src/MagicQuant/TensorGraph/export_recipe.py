@@ -17,6 +17,19 @@ def metadata(reader):
     }
 
 
+def metadata_fingerprint(reader):
+    digest = hashlib.sha256(b"magicquant-gguf-metadata-v1")
+    for key, field in sorted(reader.fields.items()):
+        if key.startswith("GGUF."):
+            continue
+        digest.update(len(field.parts).to_bytes(8, "little"))
+        for part in field.parts:
+            data = part.tobytes()
+            digest.update(len(data).to_bytes(8, "little"))
+            digest.update(data)
+    return digest.hexdigest()
+
+
 def verify_directory(path, reader, expected):
     remaining = min(t.data_offset for t in reader.tensors)
     digest = hashlib.sha256()
@@ -129,8 +142,11 @@ def export(request):
 
     verify_directory(request["Primary"], primary, request["DirectorySha256"])
     if measurement:
+        result = {"SerializedBytes": serialized_bytes, "TensorPayloadBytes": sum(lengths)}
+        if projection:
+            result["ProjectedMetadataSha256"] = metadata_fingerprint(header)
         with open(measurement, "w", encoding="utf-8") as report:
-            json.dump({"SerializedBytes": serialized_bytes, "TensorPayloadBytes": sum(lengths)}, report)
+            json.dump(result, report)
     elif metadata(gguf.GGUFReader(request["Output"])) != metadata(header):
         raise ValueError("Serialized metadata differs from the verified header")
 

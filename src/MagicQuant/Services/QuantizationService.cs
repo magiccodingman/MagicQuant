@@ -4118,9 +4118,7 @@ public class QuantizationService
                 return;
             var selected = await _tensorGraphBuilder!.PrepareSelectedAsync(recipe, workingDirectory, ct,
                 preferredDonors: donors, nativeMetadata: nativeMetadata);
-            var header = await _ggufMetadataReader.ReadAsync(nativeMetadata.Path, workingDirectory, ct,
-                fingerprintProtectedPayloads: false, fingerprintMetadata: true);
-            if (header.MetadataSha256 == null ||
+            if (selected.Layout.ProjectedMetadataSha256 is not { } metadataSha256 ||
                 await BenchmarkEvidenceService.HashGraphInputAsync(nativeMetadata.Path, ct) != nativeMetadata.Sha256)
                 return;
             var exactNames = Config.ExactSourceComponentTensorNames;
@@ -4129,7 +4127,7 @@ public class QuantizationService
             report.SelectedGraph = selected;
             report.SelectedBaselineRecipe = recipe;
             report.SelectedClassCandidate = new SelectedGraphClassCandidate(manifest.Identify(), recipe.PrimarySourceSha256,
-                header.MetadataSha256, report.NativeInvocation!);
+                metadataSha256, report.NativeInvocation!);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or JsonException)
         {
