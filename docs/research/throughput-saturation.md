@@ -199,3 +199,51 @@ output in three trials per arm. The ordinary Python reader took a median
 per-field digest boundaries and reuses the original parsing for all fields
 outside four tokenizer arrays. The prototype uses private gguf-py hooks and
 needs cross-version and malformed-input qualification before promotion.
+
+### Sustained warm production panel and Brrr v1.2
+
+The matched 32-map post-export production-scheduler batch took 156.14 s
+with one slot and 80.42 s with three, or 737.81 and 1,432.46 fresh
+evaluations per hour. Across the ordinary discovery and the lab batch,
+all 51 positional traces and evaluation identities matched. The ordinary
+numerical frontier, survivors and serialized exports were identical.
+Both sustained batches observed 4,896 compatible encoding hits and no
+misses. The first three complete 20 s windows independently met the
+preregistered first-lookup readiness criteria. Every sampled look-up
+window was 100% byte-ready with zero new encoding demand. The unfinished
+last fractional window of the concurrent batch has no lookup sample.
+These measurements apply to the verified warm encoding inventory.
+
+The serial evaluator-process occupancy proxy was 99.43% and the concurrent
+proxy was 99.33%. The concurrent scheduler held 232.55 slot-seconds over
+79.89 seconds of elapsed reservation union. Slot-seconds are not elapsed
+seconds. Neither measure establishes true native useful-inference duty cycle.
+The warm preparation shadow observer paired 18 issued forecasts with real
+ready events. Its median absolute error was 15 ms and p95 was 64 ms.
+Eight late forecasts were excluded. One validated conditional single-slot
+release was insufficient to establish runway accuracy for the cohort.
+Reported preparation slack is scoped to single-slot, no-backlog observations.
+
+### Same-map residency and revised Qwen4 partial operator evidence
+
+Two LFM3 contexts over one read-only model reproduced every tested logit
+byte of two independently loaded copies. At 25 requested offload layers,
+GPU 1 reported 4,234,256,384 bytes after decode for separate copies and
+2,391,445,504 bytes for one shared model. At eight requested layers, the
+corresponding readings were 1,957,527,552 and 1,219,981,312 bytes. The same
+placement and token histories were matched within each cohort. These are
+device-wide snapshots for a sequential two-context probe. This establishes
+same-map model sharing, with separate mutable context state. Sharing selected
+tensor allocations across independently changed model owners still requires
+an explicit immutable ownership, layout, synchronization and release contract.
+
+CPU partial encoding of `blk.39.ffn_up_exps.weight` and
+`blk.39.ffn_down_exps.weight` from revised Qwen4 reproduced the native
+Q8_0 and Q6_K payloads exactly. Each used 256 populated experts from the
+authoritative imatrix. These extend the earlier gate witness to up and down
+operators on one block. The ordinary graph-construction contract still
+requires supported rank-three slice encoding across remaining blocks,
+source and imatrix identities, companion and placement checks, and paired
+ordinary/selected scoring of newly produced maps. The existing qualified
+selected class is LFM3-only. No Qwen4 production class or persistent ranking
+was enabled by these witnesses.
