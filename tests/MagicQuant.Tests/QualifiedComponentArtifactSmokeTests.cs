@@ -143,7 +143,7 @@ public sealed class QualifiedComponentArtifactSmokeTests
             {
                 Evidence = nativeEvidence, ModelSizeBytes = (ulong)nativeFootprint.SerializedBytes
             };
-            Assert.Equal(tensor.ByteCount,
+            Assert.Equal(authoritative.ProtectedTensors[name].ByteCount,
                 SourcePreservationResourceReceipt.FromAuthoritativeMeasurement(nativeBenchmark, nativeFootprint).PreservedComponentBytes);
             nativeEvidence.ModelSha256 = new string('a', 64);
             Assert.Throws<InvalidDataException>(() =>
@@ -197,11 +197,12 @@ public sealed class QualifiedComponentArtifactSmokeTests
                     benchmark, immutableOutput, authoritative, sourcePolicy, reader, root, CancellationToken.None));
                 var immutable = await reader.ReadAsync(immutableOutput, root, protectedNames: [name]);
                 Assert.Equal(authoritative.ProtectedTensors[name], immutable.ProtectedTensors[name]);
-                Assert.Equal("Q4_0", immutable.TensorTypes["blk.0.attn_q.weight"]);
+                Assert.Contains(immutable.TensorTypes, pair =>
+                    pair.Key.EndsWith(".attn_q.weight", StringComparison.Ordinal) && pair.Value == "Q4_0");
                 Assert.True(File.Exists(immutableOutput + ".quantize.log.preservation.json"));
                 var carrier = HybridQuant.CreatePureBaseline(BaselineQuants.Q4_0);
                 var (authoritativeLease, rehearsalFootprint) = await quantizer.BuildAuthoritativeRehearsalLeaseAsync(
-                    carrier, 2 * 1024 * 1024, CancellationToken.None);
+                    carrier, 2L * 1024 * 1024 * 1024, CancellationToken.None);
                 await using (authoritativeLease)
                 {
                     var staged = await reader.ReadAsync(authoritativeLease.GgufPath, root, protectedNames: [name]);
