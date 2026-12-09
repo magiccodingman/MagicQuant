@@ -47,4 +47,38 @@ public sealed class StandaloneFinalistReconciliationTests
             File.Delete(report);
         }
     }
+
+    [Fact]
+    public async Task Displaced_candidate_gets_fresh_scores_when_its_dominator_no_longer_wins()
+    {
+        var better = HybridQuant.CreatePureBaseline(BaselineQuants.Q8_0);
+        var worse = HybridQuant.CreatePureBaseline(BaselineQuants.Q4_K_M);
+        var leader = new BenchmarkSnapshotRecord { Quant = better, Config = (TensorConfig)better, Kld = .01, Ppl = 3, SizeBytes = 20 };
+        var challenger = new BenchmarkSnapshotRecord { Quant = worse, Config = (TensorConfig)worse, Kld = .03, Ppl = 3, SizeBytes = 21 };
+        string path = Path.GetTempFileName();
+        try
+        {
+            var calls = new List<BenchmarkSnapshotRecord>();
+            var survivors = await StandaloneFinalistReconciliation.VerifyAsync(new PredictionGuidedSelectionResult
+            {
+                Survivors = [leader],
+                Eliminations = [new() { Eliminator = leader, Eliminated = challenger }],
+            }, (snapshot, _) =>
+            {
+                calls.Add(snapshot);
+                return Task.FromResult(new BenchmarkResult
+                {
+                    Evidence = new(),
+                    ModelSizeBytes = snapshot.SizeBytes,
+                    Perplexity = new() { ["general"] = new() { Ppl = 3, Kld = snapshot == leader ? .04 : .029 } },
+                });
+            }, new FinalRealBenchmarkEliminationService(), path, default);
+            Assert.Equal(challenger.CandidateIdentity, survivors[0].CandidateIdentity);
+            Assert.Equal(new[] { leader, leader, challenger, challenger }, calls);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

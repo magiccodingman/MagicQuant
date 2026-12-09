@@ -17,16 +17,21 @@ internal static class StandaloneFinalistReconciliation
             leader.CandidateIdentity == entry.Eliminator.CandidateIdentity &&
             Math.Abs(leader.Kld - entry.Eliminated.Kld) <= IsolationPruningConfig.FloatingPointEpsilon))
             .Select(entry => entry.Eliminated);
-        var candidates = survivors.Concat(tied).DistinctBy(snapshot => snapshot.CandidateIdentity).ToArray();
+        var initial = survivors.Concat(tied).DistinctBy(snapshot => snapshot.CandidateIdentity).ToArray();
+        var pending = new Queue<BenchmarkSnapshotRecord>(initial);
+        var scheduled = initial.Select(snapshot => snapshot.CandidateIdentity).ToHashSet();
         var measured = new List<BenchmarkSnapshotRecord>();
         var receipts = new List<object>();
-        foreach (var candidate in candidates)
+        while (pending.TryDequeue(out var candidate))
         {
             ct.ThrowIfCancellationRequested();
             var ordinary = await measure(candidate, ct);
             var samples = new List<BenchmarkResult> { ordinary };
-            if (candidates.Any(other => other.CandidateIdentity != candidate.CandidateIdentity &&
-                Math.Abs(other.Kld - candidate.Kld) <= IsolationPruningConfig.FloatingPointEpsilon))
+            double ordinaryKld = ordinary.Perplexity["general"].Kld
+                ?? throw new InvalidDataException($"Missing standalone KLD for '{candidate.DisplayName}'.");
+            if (Math.Abs(ordinaryKld - candidate.Kld) > IsolationPruningConfig.FloatingPointEpsilon ||
+                initial.Any(other => other.CandidateIdentity != candidate.CandidateIdentity &&
+                    Math.Abs(other.Kld - candidate.Kld) <= IsolationPruningConfig.FloatingPointEpsilon))
                 samples.Add(await measure(candidate, ct));
 
             var conservative = samples.OrderByDescending(sample => sample.Perplexity["general"].Kld).First();
@@ -58,6 +63,23 @@ internal static class StandaloneFinalistReconciliation
                     sample.ModelSizeBytes, sample.Perplexity["general"].Kld, sample.Perplexity["general"].Ppl,
                 }),
             });
+
+            // Reconsider a previously dominated candidate when fresh ordinary scores
+            // remove its measured dominator. Never promote its provisional score.
+            foreach (var entry in selection.Eliminations.Where(entry =>
+                entry.Eliminator.CandidateIdentity == candidate.CandidateIdentity &&
+                entry.Eliminator.SizeBytes <= entry.Eliminated.SizeBytes &&
+                entry.Eliminator.Kld + IsolationPruningConfig.FloatingPointEpsilon < entry.Eliminated.Kld))
+            {
+                var displaced = entry.Eliminated;
+                if (!scheduled.Contains(displaced.CandidateIdentity) &&
+                    eliminator.Eliminate(measured.Append(displaced).ToArray()).Survivors.Any(
+                        snapshot => snapshot.CandidateIdentity == displaced.CandidateIdentity))
+                {
+                    scheduled.Add(displaced.CandidateIdentity);
+                    pending.Enqueue(displaced);
+                }
+            }
         }
 
         var frontier = eliminator.Eliminate(measured).Survivors;
