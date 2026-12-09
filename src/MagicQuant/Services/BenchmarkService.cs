@@ -1356,7 +1356,11 @@ public class BenchmarkService
         var requestedDomains = ResolveRequestedDomains(quantConfig, domainsOverride);
         bool requireKld = BenchmarkEvidenceService.RequiresComparison(quantConfig, klLogitsDir, saveLogits: false);
 
-        var reused = await BenchmarkEvidenceService.TryReadCompatibleResultAsync(
+        BenchmarkResult? reused = string.IsNullOrEmpty(modelPath)
+            ? await BenchmarkEvidenceService.TryReadCompatibleSelectedResultAsync(quantConfig, benchDir, requestedDomains,
+                allowIndependentGpuTopology, MagicQuant.Runtime.RunCancellation.Token)
+            : null;
+        reused ??= await BenchmarkEvidenceService.TryReadCompatibleResultAsync(
             quantConfig, modelPath, benchDir, klLogitsDir, requestedDomains,
             saveLogits: false, allowIndependentGpuTopology: allowIndependentGpuTopology,
             ct: MagicQuant.Runtime.RunCancellation.Token);

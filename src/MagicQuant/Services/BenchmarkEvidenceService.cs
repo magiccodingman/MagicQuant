@@ -389,6 +389,31 @@ public static class BenchmarkEvidenceService
         }
     }
 
+    internal static async Task<BenchmarkResult?> TryReadCompatibleSelectedResultAsync(HybridQuant quant,
+        string benchmarkDirectory, IReadOnlyCollection<string> domains, bool allowIndependentGpuTopology, CancellationToken ct)
+    {
+        if (Config.Current.Source.SelectedGraphQualificationPath == null ||
+            BenchmarkService.CurrentExecutionPlanFingerprint().StartsWith("undiscovered", StringComparison.Ordinal) ||
+            domains.Count != 1 || !domains.Contains("general", StringComparer.Ordinal))
+            return null;
+
+        try
+        {
+            string path = Path.Combine(benchmarkDirectory, "bench_metrics.json");
+            var stored = JsonSerializer.Deserialize<BenchmarkResult>(await File.ReadAllTextAsync(path, ct));
+            if (stored?.Evidence is not { SelectedGraph: not null } evidence ||
+                evidence.TokenTarget != DefaultTokenTarget || evidence.AllowIndependentGpuTopology != allowIndependentGpuTopology)
+                return null;
+            var current = await ReadCurrentAsync(quant, evidence.IdentityHash, ct, domains);
+            return current is { } result && Path.GetFullPath(result.BenchmarkDirectory) == Path.GetFullPath(benchmarkDirectory)
+                ? result.Result : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Gate for DB snapshots/training. The DB hash must point at an independently compatible
     /// disk envelope; nullable legacy hashes and missing artifacts never become current evidence.</summary>
     public static async Task<bool> IsCurrentAsync(HybridQuant quant, string? evidenceIdentityHash,

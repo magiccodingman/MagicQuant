@@ -220,3 +220,9 @@ The fresh runtime recorder emits the evaluated block geometry, ordered token
 coordinates, positional KLD values and probability differences. No
 persistent context or mutation mode is required for selected loading. The
 standard managed build remains available for conventional use.
+
+A restart may reuse a selected candidate score after it has resolved the live
+benchmark plan and revalidated the current qualification, recipe and durable
+observation. Standalone comparisons keep a separate cache path and still
+require their physical artifact identities. A selected score is never reused
+as an ordinary finalist measurement.
