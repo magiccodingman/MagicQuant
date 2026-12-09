@@ -135,7 +135,7 @@ index. Keep the GGUFs and tensor packs referenced by that index for recovery.
 
 For a selected-graph qualification rehearsal, `pipeline --ensure-qualified-tensor-config KEY`
 ensures one previously measured hybrid from the current model, profile, and
-calibration cohort has compatible measurement evidence before final selection.
-Use the ten-field `key` from retained survivor metadata. The option uses the
+calibration cohort has compatible measurement evidence and an independent standalone
+control before final selection. Use the ten-field `key` from retained survivor metadata. The option uses the
 configured selected qualification, ordinary fallback, candidate budget, and
 measurement reuse rules. Final selection still applies its normal criteria.

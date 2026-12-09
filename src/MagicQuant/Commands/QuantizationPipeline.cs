@@ -573,7 +573,20 @@ public class QuantizationPipeline : ICommand
             var outcome = await quantizationService.ProcessHybridQuantAsync(candidate, ct: ct);
             if (outcome == SampleProcessState.Failed)
                 throw new InvalidOperationException("The qualified candidate did not produce a usable benchmark.");
-            AnsiConsole.WriteLine($"Requested qualification candidate {qualificationKey}: {outcome}.");
+            var snapshot = await new HybridBenchmarkRepository().LoadBenchmarkSnapshotAsync(config, ct)
+                ?? throw new InvalidDataException("The requested qualification candidate has no compatible measurement.");
+            var standalone = await quantizationService.RebuildAndMeasureFinalistAsync(snapshot, ct);
+            await BenchmarkEvidenceService.AtomicWriteAsync(
+                Path.Combine(Cache.OutputDirectory!, "magicquant-manifest", "magicquant.requested-qualification.json"),
+                new
+                {
+                    Key = qualificationKey,
+                    Measurement = snapshot.EvidenceIdentityHash,
+                    SelectedKld = snapshot.Kld,
+                    StandaloneEvidence = standalone.Evidence,
+                    StandaloneGeneral = standalone.Perplexity["general"],
+                }, ct);
+            AnsiConsole.WriteLine($"Requested qualification candidate {qualificationKey}: {outcome}, independently measured.");
         }
 
         var finalIsolationManifestPlan = mergedPlan.MergeWith(archivalCoveragePlan);
