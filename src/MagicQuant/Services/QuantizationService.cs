@@ -2190,7 +2190,16 @@ public class QuantizationService
                 if (recipe != null)
                 {
                     var selected = await _tensorGraphBuilder.PrepareSelectedAsync(recipe, metadataDir, ct);
-                    return new QuantizationExecutionReport { SelectedGraph = selected, LogPath = quantizeLogPath };
+                    var exactNames = Config.FreezeTensorNames;
+                    var footprint = exactNames.Length == 0 ? null : ModelResourceFootprint.MeasureRecipe(
+                        selected.Layout, recipe,
+                        ModelResourceFootprint.ResolveExactSourceComponent(inputTensorMetadata, exactNames));
+                    return new QuantizationExecutionReport
+                    {
+                        SelectedGraph = selected,
+                        LogPath = quantizeLogPath,
+                        SourcePreservationFootprint = footprint
+                    };
                 }
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or JsonException)
