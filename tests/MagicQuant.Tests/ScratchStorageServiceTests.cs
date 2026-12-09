@@ -18,7 +18,7 @@ public sealed class ScratchStorageServiceTests
         {
             Cache.ScratchRoots = [temp];
             Cache.MagicQuantDirectory = temp;
-            var storage = new ScratchStorageService();
+            var storage = new ScratchStorageService(null, _ => temp);
             await using var live = await storage.AcquireAsync(ScratchArtifactKind.QuantizedSample, "ordinary");
             await File.WriteAllTextAsync(live.GgufPath, "in use");
             string root = Path.Combine(temp, ".MagicQuant_tmp");
@@ -52,7 +52,7 @@ public sealed class ScratchStorageServiceTests
 
                 string emptyNamespace = Path.Combine(root, "empty-model");
                 Directory.CreateDirectory(emptyNamespace);
-                var cleaner = new ScratchStorageService();
+                var cleaner = new ScratchStorageService(null, _ => temp);
                 await cleaner.CleanupStaleScratchArtifactsAsync();
                 Assert.True(Directory.Exists(emptyNamespace));
                 Assert.True(File.Exists(live.GgufPath));
@@ -99,7 +99,7 @@ public sealed class ScratchStorageServiceTests
         {
             Cache.ScratchRoots = [temp];
             Cache.MagicQuantDirectory = temp;
-            var storage = new ScratchStorageService();
+            var storage = new ScratchStorageService(null, _ => temp);
             var lease = await storage.AcquireAsync(ScratchArtifactKind.QuantizedSample,
                 "failing", reservationBytes: 4096);
             await using (lease)
@@ -192,7 +192,7 @@ public sealed class ScratchStorageServiceTests
         {
             Cache.ScratchRoots = [temp];
             Cache.MagicQuantDirectory = temp;
-            var storage = new ScratchStorageService();
+            var storage = new ScratchStorageService(null, _ => temp);
             await using var first = await storage.AcquireAsync(ScratchArtifactKind.QuantizedSample,
                 "one", reservationBytes: 4096);
             byte[] gguf = new byte[24];
