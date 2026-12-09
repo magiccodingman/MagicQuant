@@ -63,11 +63,7 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
         if (!string.Equals(trace.CoordinatesSha256, contract.CoordinatesSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Selected benchmark scored different token coordinates.");
 
-        var metrics = BenchmarkLogParser.ParsePerplexity(logPath, allowMissingKld: false);
-        if (!double.IsFinite(metrics.Ppl) || metrics.Ppl <= 0 ||
-            metrics.Kld is not double kld || !double.IsFinite(kld) ||
-            Math.Abs(kld - trace.MeanKld) > 0.000001)
-            throw new InvalidDataException("Selected benchmark metrics disagree with its positional evidence.");
+        var metrics = ReadOrdinaryPrecisionMetrics(logPath, trace);
 
         if (!DigestMatches(toolchain, await BenchmarkEvidenceService.ToolchainHashAtPathAsync(command.Executable, ct, exactFileIdentity: true)) ||
             !DigestMatches(contract.CorpusSha256, await BenchmarkEvidenceService.HashGraphInputAsync(corpus, ct)) ||
@@ -76,6 +72,18 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
 
         return new(id, trace, metrics.Ppl, contract.ActualOffloadLayers,
             await BenchmarkEvidenceService.HashFileAsync(logPath, ct), DateTimeOffset.UtcNow, intentionalRepeat);
+    }
+
+    // Discovery compares the exact decimal reported by the ordinary runtime.
+    // The positional trace keeps its independent higher-precision measurement.
+    internal static MQ.DB.Models.PplMetrics ReadOrdinaryPrecisionMetrics(string logPath, GraphPositionTrace trace)
+    {
+        var metrics = BenchmarkLogParser.ParsePerplexity(logPath, allowMissingKld: false);
+        if (!double.IsFinite(metrics.Ppl) || metrics.Ppl <= 0 ||
+            metrics.Kld is not double kld || !double.IsFinite(kld) ||
+            Math.Abs(kld - trace.MeanKld) > 0.000001)
+            throw new InvalidDataException("Selected benchmark metrics disagree with its positional evidence.");
+        return metrics;
     }
 
     internal static async Task<TensorGraphObservation?> FindReusableObservationAsync(TensorInventoryStore store,

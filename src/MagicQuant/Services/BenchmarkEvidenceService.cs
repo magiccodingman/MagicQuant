@@ -516,8 +516,16 @@ public static class BenchmarkEvidenceService
                 qualification.Verify(store, receipt.Contract);
                 var observation = receipt.VerifyObservation(store, expected.NativeSourceSha256);
                 var metrics = stored.Perplexity["general"];
-                if (metrics.Kld != observation.Trace.MeanKld || metrics.Ppl != observation.Perplexity)
+                if (metrics.Ppl != observation.Perplexity)
                     return null;
+                if (!RecordedDiagnosticRead.Value || metrics.Kld != observation.Trace.MeanKld)
+                {
+                    string log = Path.Combine(inventoryDirectory, "selected-evaluations", receipt.Contract.Identify().Sha256,
+                        observation.ObservationId.ToString("N") + ".log");
+                    if (await HashGraphInputAsync(log, ct) != observation.LogSha256 ||
+                        metrics.Kld != SelectedTensorGraphBenchmark.ReadOrdinaryPrecisionMetrics(log, observation.Trace).Kld)
+                        return null;
+                }
                 expected.SelectedGraph = recorded.SelectedGraph;
             }
             return IsCompatible(recorded, expected) &&

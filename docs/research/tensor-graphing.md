@@ -556,3 +556,13 @@ World 7 evidence is in `lfm3-q8-virtual-pair.whjBAs` and
 workspace with an existing exact paired qualification. Initial hardware
 probing and models without a qualifying receipt can still require a
 full anchor construction.
+
+The first-learning replay exposed a release-ranking precision mismatch.
+Its selected trace mean was 0.0030592457024001397 and llama.cpp printed
+0.003059. The byte-identical ordinary Q8 alias had the printed score,
+so it incorrectly appeared strictly better under the configured
+epsilon and replaced the Q8 baseline label. Live selected scoring now
+uses the same native printed scalar as ordinary scoring and verifies
+its agreement with the retained trace. Earlier selected metrics that
+used a different scalar are not live-equivalent. Compatible sealed logs
+can supply the corrected scalar without another candidate inference.

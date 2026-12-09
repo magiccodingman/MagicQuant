@@ -143,6 +143,21 @@ public sealed class BenchmarkContractTests
     }
 
     [Fact]
+    public void Selected_ranking_uses_same_printed_kld_as_an_ordinary_exact_alias()
+    {
+        var trace = new GraphPositionTrace("coordinates", "trace", 15345, 0.0030592457024001397);
+        WithLog("Mean PPL(Q) : 16.036924 ± 0.384436\nMean KLD: 0.003059 ± 0.000091", path =>
+        {
+            var selected = SelectedTensorGraphBenchmark.ReadOrdinaryPrecisionMetrics(path, trace);
+            var ordinary = BenchmarkLogParser.ParsePerplexity(path, false);
+            Assert.Equal(ordinary.Kld, selected.Kld);
+            Assert.NotEqual(trace.MeanKld, selected.Kld!.Value);
+            Assert.Throws<InvalidDataException>(() => SelectedTensorGraphBenchmark.ReadOrdinaryPrecisionMetrics(
+                path, trace with { MeanKld = 0.004 }));
+        });
+    }
+
+    [Fact]
     public void Parses_matched_reference_perplexity_from_comparison_summary()
     {
         WithLog("Mean PPL(Q) : 21.399351 ± 6.056812\nMean PPL(base) : 21.826269 ± 6.195995\nMean KLD: 0.002",

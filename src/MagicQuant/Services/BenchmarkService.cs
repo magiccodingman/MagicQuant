@@ -1806,8 +1806,7 @@ public class BenchmarkService
             observation = cached ?? await new SelectedTensorGraphBenchmark(new ProcessRunner()).MeasureAsync(
                 load, cmd, contract, attemptDirectory, environment, intentionalRepeat: false, ct);
             string logPath = Path.Combine(attemptDirectory, observation.ObservationId.ToString("N") + ".log");
-            metrics = BenchmarkLogParser.ParsePerplexity(logPath, allowMissingKld: false);
-            metrics.Kld = observation.Trace.MeanKld;
+            metrics = SelectedTensorGraphBenchmark.ReadOrdinaryPrecisionMetrics(logPath, observation.Trace);
             if (Config.Current.Hardware.RequireLazyComponentPlacement)
             {
                 var placement = BenchmarkLogParser.ParseLoaderPlacement(File.ReadLines(logPath), Config.ExactSourceComponentTensorNames);
