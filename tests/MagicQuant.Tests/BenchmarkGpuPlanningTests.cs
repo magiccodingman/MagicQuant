@@ -230,6 +230,39 @@ public class BenchmarkGpuPlanningTests
     }
 
     [Fact]
+    public void ConcurrencyReceipt_BindsClassDeviceOffloadAndModelSize()
+    {
+        var receipt = new SelectedGpuConcurrencyReceipt(1, new string('a', 64),
+            "GPU-0123456789abcdef", "ffff:ff:1f.7", 25, 3, 100, 150, 20);
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(receipt));
+            SameDeviceGpuAdmission? Resolve(string? cohort = null, string? uuid = null, int ngl = 25, ulong length = 100) =>
+                SelectedGpuConcurrencyReceipt.TryCreateAdmission(path, cohort ?? receipt.ClassSha256,
+                    uuid ?? receipt.RocmDeviceUuid, ngl, length);
+
+            Assert.Null(Resolve(cohort: new string('b', 64)));
+            Assert.Null(Resolve(uuid: "GPU-other-device"));
+            Assert.Null(Resolve(ngl: 24));
+            Assert.Null(Resolve(length: 101));
+            if (OperatingSystem.IsLinux())
+            {
+                var admission = Assert.IsType<SameDeviceGpuAdmission>(Resolve());
+                Assert.Equal(3, admission.MaximumSlots);
+                Assert.Null(admission.ReadAvailableBytes());
+            }
+
+            File.WriteAllText(path, "{");
+            Assert.Null(Resolve());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void TopologyCacheCodec_RoundTripsMeasuredProfiles()
     {
         var independentSlots = new[]
