@@ -23,13 +23,7 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
         string executable = Path.Combine(Cache.LlamaBin!, OperatingSystem.IsWindows() ? "llama-quantize.exe" : "llama-quantize");
         string encoderHash = await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct);
         string? matrixHash = matrixPath is null ? null : await BenchmarkEvidenceService.HashFileAsync(matrixPath, ct);
-        string optionsHash = BenchmarkEvidenceService.HashJson(new
-        {
-            Method = "native-pure-one-dense-tensor-v1",
-            Threads = threads,
-        });
-        var request = new TensorEncodingContract(source.Sha256, revision, tensor.Name, tensor.Sha256,
-            type, encoderHash, optionsHash, matrixHash, []);
+        var request = CreateRequest(source, revision, tensor, type, encoderHash, matrixHash, threads);
         string key = request.Identify().Sha256;
         string destination = Path.GetFullPath(Path.Combine(packDirectory, key + ".gguf"));
         var gate = InFlight.GetOrAdd(destination, _ => new SemaphoreSlim(1, 1));
@@ -92,6 +86,17 @@ internal sealed class NativeTensorPackEncoder(PythonManager python, TensorInvent
         {
             gate.Release();
         }
+    }
+
+    internal static TensorEncodingContract CreateRequest(IndexedTensorSource source, string revision,
+        IndexedTensor tensor, string type, string encoderSha256, string? matrixSha256, int threads)
+    {
+        string optionsHash = BenchmarkEvidenceService.HashJson(new
+        {
+            Method = "native-pure-one-dense-tensor-v1",
+            Threads = threads,
+        });
+        return new(source.Sha256, revision, tensor.Name, tensor.Sha256, type, encoderSha256, optionsHash, matrixSha256, []);
     }
 
     internal static void ValidateGeometry(IndexedTensor tensor, string targetType, int threads)

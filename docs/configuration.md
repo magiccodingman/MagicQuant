@@ -181,6 +181,15 @@ native type plan before construction and compares it with the
 physical output. An unsupported plan or a type mismatch leaves
 the conventional build as the authority.
 
+The experimental `source.prefer_verified_tensor_graph` setting
+uses this inventory for candidate preparation. Its first
+eligible route is the independently matched uncalibrated LFM3
+BF16-to-Q8_0 FFN-down witness. Every changed tensor must have
+a compatible verified cached encoding. Uncovered maps continue
+through ordinary quantization. The graph route emits a verified
+standalone GGUF for the existing benchmark engine. Final exporter
+calls still use the conventional quantizer.
+
 ### Experimental interior confirmation
 
 Set `candidate_selection.interior_near_miss_tolerance` to a small positive KLD margin if you want one extra confirmation when the ordinary interior queue is empty. The default is `0.0`. The candidate still has to fit the actual byte window and beat the measured line. New measurements consume the shared conditional budget. Compatible cached measurements can be used at a zero cap. Stock anchors and near-anchor safeguards retain their existing policies.

@@ -63,6 +63,8 @@ source:
   gguf_path:
   # Optional durable directory for an in-place exact tensor inventory.
   tensor_inventory_directory:
+  # Experimental. Use verified cached graph payloads for qualified candidates.
+  prefer_verified_tensor_graph: false
   # Match encoded GGUF types. Matched payloads and companion scales are immutable.
   freeze_formats: []
   freeze_tensor_names: []

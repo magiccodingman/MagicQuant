@@ -142,6 +142,8 @@ public class QuantizationPipeline : ICommand
             var sourceReceipt = await ingestion.RegisterLocalAsync(bf16ModelGgufPath, revision: null,
                 Path.Combine(inventoryDirectory, "index-work"), MagicQuant.Runtime.RunCancellation.Token);
             AnsiConsole.WriteLine($"Tensor inventory registered {sourceReceipt.Tensors.Count:N0} authoritative tensors ({sourceReceipt.Sha256}).");
+            if (Config.Current.Source.PreferVerifiedTensorGraph)
+                quantizationService.ConfigureTensorGraph(inventory, sourceReceipt);
         }
         IReadOnlyCollection<string> frozenNames = [];
         ModelResourceFootprint? nativeSourceFootprint = null;

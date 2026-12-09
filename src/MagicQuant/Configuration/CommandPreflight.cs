@@ -14,6 +14,8 @@ public static class CommandPreflight
         string? Get(string name) => args.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase))?.Value;
         if (!new[] { "all", "none", "selected" }.Contains(config.Baselines.StandardBaselinesMode.Trim(), StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException("baselines.standard_baselines_mode must be all, selected, or none.");
+        if (config.Source.PreferVerifiedTensorGraph && string.IsNullOrWhiteSpace(config.Source.TensorInventoryDirectory))
+            throw new InvalidOperationException("source.prefer_verified_tensor_graph requires source.tensor_inventory_directory.");
         if (config.Source.FreezeTensorNames?.Any(string.IsNullOrWhiteSpace) == true)
             throw new InvalidOperationException("source.freeze_tensor_names requires non-empty exact GGUF tensor names.");
         if (config.Source.ExpectedFrozenTensorTypes is { Count: > 0 } expectedTypes &&

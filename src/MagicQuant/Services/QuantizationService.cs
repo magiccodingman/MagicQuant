@@ -50,6 +50,14 @@ public class QuantizationService
     private readonly ScratchStorageService _scratchStorage;
     private readonly PythonManager _python;
     private readonly GgufMetadataReader _ggufMetadataReader;
+    private VerifiedTensorGraphBuilder? _tensorGraphBuilder;
+    private string? _tensorGraphSourcePath;
+
+    internal void ConfigureTensorGraph(TensorInventoryStore store, IndexedTensorSource source)
+    {
+        _tensorGraphBuilder = new VerifiedTensorGraphBuilder(_python, store, source);
+        _tensorGraphSourcePath = source.Path;
+    }
     private readonly SemaphoreSlim _cpuQuantLock;
     private readonly int _quantThreadsPerProcess;
     private readonly int _maxConcurrentQuantizations;
@@ -630,7 +638,8 @@ public class QuantizationService
                             temporaryCarrierOverrides: temporaryCarrierOverrides,
                             logPath: lease.PrimaryLogPath,
                             metadataWorkingDirectory: lease.LeaseDirectory,
-                            ct: ct);
+                            ct: ct,
+                            allowVerifiedTensorGraph: true);
                     }
                 }
                 finally
@@ -1958,7 +1967,8 @@ public class QuantizationService
         string? logPath = null,
         string? metadataWorkingDirectory = null,
         CancellationToken ct = default,
-        IReadOnlyDictionary<string, ProtectedTensor>? qualifiedTensors = null)
+        IReadOnlyDictionary<string, ProtectedTensor>? qualifiedTensors = null,
+        bool allowVerifiedTensorGraph = false)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -2056,6 +2066,40 @@ public class QuantizationService
 
         string quantizeLogPath = string.IsNullOrWhiteSpace(logPath) ? outputFile + ".quantize.log" : logPath;
         Directory.CreateDirectory(Path.GetDirectoryName(quantizeLogPath)!);
+
+        if (allowVerifiedTensorGraph && _tensorGraphBuilder != null && string.Equals(Path.GetFullPath(inputFile), _tensorGraphSourcePath,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
+            !IsLearnableBaselineRun(quant) && inputTensorMetadata.Architecture == "lfm3" &&
+            !ShouldApplyImatrix(quant) && !quant.BaseQuant.IsExternalRepositoryBaseline &&
+            temporaryCarrierOverrides == null && qualifiedTensors == null)
+        {
+            try
+            {
+                var types = await NativeTensorPolicyPlanner.ResolveAsync(bin, inputFile, policy,
+                    args.GetRange(0, nativeOptionCount), inputTensorMetadata.TensorTypes, ct);
+                var graphResult = await _tensorGraphBuilder.TryBuildAsync(inputTensorMetadata.Architecture, types,
+                    inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal),
+                    _quantThreadsPerProcess, outputFile, metadataDir, ct);
+                if (graphResult is { } graph)
+                {
+                    var footprint = await VerifyProtectedOutputAsync(inputTensorMetadata, outputFile, metadataDir,
+                        quantizeLogPath, ct);
+                    await BenchmarkEvidenceService.AtomicWriteAsync(quantizeLogPath + ".tensor-graph.json",
+                        new { Recipe = graph.Recipe.Sha256, Artifact = graph.Artifact.Sha256, Route = "standalone" }, ct);
+                    return new QuantizationExecutionReport
+                    {
+                        LogPath = quantizeLogPath,
+                        ResolvedOverrides = concreteOverrides,
+                        SourcePreservationFootprint = footprint,
+                    };
+                }
+            }
+            catch (Exception ex) when (!File.Exists(outputFile) &&
+                ex is InvalidOperationException or InvalidDataException or IOException)
+            {
+                AnsiConsole.WriteLine($"Tensor graph was unavailable ({ex.GetType().Name}). Using conventional construction.");
+            }
+        }
 
         IReadOnlyDictionary<string, string>? nativeTypePlan = null;
         if (Config.Current.Source.TensorInventoryDirectory is not null && quant.Tensors.Count == 0 &&
