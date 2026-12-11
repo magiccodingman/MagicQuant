@@ -80,6 +80,42 @@ requires exact bytes and compatible filesystem, ownership, mode and
 modification time. Unique packs and downloaded donors are retained.
 Keep the returned cleanup receipt with the backup and run records.
 
+### Retention and explicit maintenance
+
+Campaign completion, failure and cancellation do not expire inventory
+entries. Preserve the database, encoding contracts, verified payloads,
+imatrix, compatible benchmark evidence and final models. Scratch leases
+and incomplete packs have separate lifetimes. Placing a donor outside the
+inventory directory does not make it disposable. The database can still
+reference it.
+
+Use the read-only dependency audit before maintenance. Use the explicit
+coalescing option for verified copies of generated packs. A general purge
+requires a separate dependency plan covering recipes, encodings, evaluation
+receipts, exported manifests, authorities and rollback references. A source
+without a recipe edge may still be needed to reproduce a run. The cleanup
+path does not currently offer a purge for unique payloads.
+
+### Design for remote archival
+
+A future S3-compatible archive can store immutable payload objects under
+their SHA-256 keys with byte length and encoding or container provenance.
+Use a versioned manifest to bind the objects to the authoritative source,
+tensor names, shapes, encoded types, protected payloads and recipe. Verify
+remote object lengths and end-to-end digests before publishing the manifest.
+An object-store ETag alone is insufficient. Publish through a conditional
+manifest update after every referenced object is verified, and preserve
+prior manifest versions for recovery.
+
+Restore only the objects or verified byte ranges required by the recipe.
+Validate a fetched payload before marking it ready locally. Track remote
+availability and local readiness separately so a benchmark can account for
+fetch time, scarce scratch space and reproducible encoding cost. A locally
+evictable object must have a verified remote copy and no active reader.
+Removing the last durable copy requires explicit maintenance and a fresh
+reference check across retained manifest versions. These are design
+requirements for a future backend.
+
 ## Reproducibility
 
 Retain the exact command, selected YAML, program commit, llama.cpp revision, model source revision/hash, external repository revision pins, imatrix identity/source, hardware plan, and emitted manifests/benchmark reports for a release. Custom repository `revision` can pin a branch, tag, or commit; a commit avoids moving references. Reusing output does not replace recording these inputs.
