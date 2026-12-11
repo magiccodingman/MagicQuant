@@ -522,3 +522,15 @@ execution and hardware-plan cache identity. When both are unset,
 MagicQuant uses the existing identity. This preserves the default
 and prevents an explicitly routed experiment from reusing default
 reference or measured-plan evidence under the same key.
+
+The LFM3 result did not transfer to the revised Qwen4 mixed map.
+The Qwen4 BF16-primary graph completed all 1,022 positions at depth
+18 on the alternate BLAS route. Its coordinate digest matched, but
+its trace digest changed to
+`15271d26944c3e29d2abd0398ba83e3b5a2588916f756d620b1857e6f6d15f8a`.
+Against the same retained default-route reference, mean KLD was
+0.0212519788 versus 0.0208431027 for the established default-route
+control. The evaluator loop took 53.250 s versus the prior Qwen4
+53.389 s observation. Those timings establish no meaningful gain
+in this fixed-order comparison. The harness rejected exact equivalence
+and kept the attempt as isolated research evidence.
