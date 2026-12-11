@@ -2132,7 +2132,10 @@ public class QuantizationService
             prepared = await RunLlamaQuantizeAsync(basePath, preparation.GgufPath, pureProbe,
                 logPath: preparation.PrimaryLogPath, metadataWorkingDirectory: preparation.LeaseDirectory,
                 ct: ct, selectedGraphOnly: true, allowCompositionScoring: false);
-        var lease = await _scratchStorage.AcquireAsync(ScratchArtifactKind.PureQ8Probe, modelName, ct: ct);
+        long authoritativeBytes = new FileInfo(basePath).Length;
+        long capacityBudget = GetScratchCapacityBudget(authoritativeBytes);
+        var lease = await _scratchStorage.AcquireAsync(ScratchArtifactKind.PureQ8Probe, modelName, ct: ct,
+            reservationBytes: capacityBudget > 0 ? authoritativeBytes : 0, capacityBudgetBytes: capacityBudget);
 
         try
         {
