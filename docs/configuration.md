@@ -353,9 +353,13 @@ or a qualified composition class, with independently attested payloads.
 Unsupported construction plans use the native quantizer. Calibrated dense
 graphing is opt-in.
 
-The experimental `source.selected_graph_class_qualification_path` accepts a
-versioned LFM3 composition manifest of independent paired witnesses. A
-candidate can use selected scoring when the witnesses cover its exact
+The experimental `source.selected_graph_class_qualification_path` accepts
+an LFM3 schema 1 composition manifest of independent paired witnesses.
+The Qwen4 schema 2 route also requires an unambiguous witnessed payload
+for every planned encoding before it can construct a graph, with the
+authoritative Engram and protected PLE tensors frozen. A byte-parity
+receipt alone cannot qualify either runtime route. A candidate can use
+selected scoring when the witnesses cover its exact
 per-tensor payloads and share the same primary, calibrated encoder, imatrix,
 corpus, reference, runtime and physical route. The manifest records each
 witness's native invocation. A candidate still needs its own validated native
