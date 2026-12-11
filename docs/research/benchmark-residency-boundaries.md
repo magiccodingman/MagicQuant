@@ -346,3 +346,18 @@ the recorded intervals to the GPU, working CPU threads, synchronization,
 or scheduler waits. A controlled trace-coverage witness and native
 scheduler/CPU spans are needed before treating the discrepancy as an
 optimization opportunity.
+
+### Independent ROCm capture control
+
+A private HIP probe on physical PCI device `0000:18:00.0` ran 128
+same-stream arithmetic kernels between HIP events. A pinned 1 MiB
+round trip supplied copy events and returned values checked against
+the expected integer recurrence. In three traced runs all 128
+dispatch IDs were unique and their intervals fell within the
+host-monotonic launch and synchronization window. The activity union
+covered 16.373–16.867 ms in HIP event windows of 17.833–18.204 ms.
+Recorded overlaps of up to 0.012 ms were unioned. The median traced
+to untraced HIP event ratio was 1.03, with individual ratios between
+0.97 and 1.35. These three ordered pairs establish basic dispatch
+coverage and clock alignment for the control. Mixed backend inference
+and profiler overhead in production need their own measurements.
