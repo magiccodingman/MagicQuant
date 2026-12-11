@@ -322,3 +322,16 @@ encoder contract. If no matching backing file is available it
 continues through the ordinary calibrated encoding path. A focused
 fixture confirmed that adoption registered the encoding without
 creating a replacement pack.
+
+Separating World 7 input reads from root output writes raised the
+observed writer traffic to roughly 324 MiB/s per direction in the
+unpaced arm. That arm still stopped on sustained global I/O pressure.
+With a 48 MiB/s logical write cap, the control reached 22.37 GB in
+495 s. It stopped on 25.14% global I/O full PSI and 3.43% local
+I/O full PSI. The final interval recorded about 48 MiB/s in each
+direction from the owned writer and higher read traffic from other
+processes. These observations establish mixed storage contention
+under otherwise ample memory. Both stops released the complete
+scope and removed the partial standalone. No positional comparator
+was produced. Resumable, independently verified assembly would
+preserve work across such external pressure windows.
