@@ -206,6 +206,9 @@ def summarize(path, width, runway_path=None):
             phase = item["performance"]
             item["runway_forecast_outcomes"] = [row for row in paired if phase["start_seconds"] <= seconds(
                 (row["model_issued_ns"] - clock["origin"]) * frequency / 1e9) < phase["end_seconds"]]
+    full_tensor_window = tensor_window(0, complete) if complete is not None else None
+    issuance_observed = (full_tensor_window is not None and
+                         full_tensor_window["request_issuance_inventory_readiness"]["observations"] > 0)
     return {
         "standard_version": "1.2",
         "predictive_readiness": runway,
@@ -229,12 +232,16 @@ def summarize(path, width, runway_path=None):
         },
         "tensor_readiness": {
             "scope": "Calibrated encoding contracts and verified local inventory. Readiness excludes unverified locations.",
-            "full_lifecycle": tensor_window(0, complete) if complete is not None else None,
+            "full_lifecycle": full_tensor_window,
             "bootstrap": tensor_window(0, ready) if ready is not None else None,
             "discovery": tensor_window(ready, last_score) if ready is not None and last_score is not None else None,
             "finalization": tensor_window(finalization, ordinary_end) if finalization is not None and ordinary_end is not None else None,
             "rolling": tensor_rolling,
-            "TRR_at_candidate_request": {"value": None, "reason": "Only the timestamped verified-inventory lower bound is measured. It does not cover unverified files or other readiness routes."},
+            "TRR_at_candidate_request": {"value": None, "reason": (
+                "The matched issuance snapshots cover only verified local inventory."
+                if issuance_observed else
+                "No source-matched issuance inventory and later demand were observed in the complete lifecycle."
+            )},
             "HRR": {"value": None, "reason": "No compatible per-payload host page residency snapshot."},
             "DRR": {"value": None, "reason": "Device-wide memory counters cannot attest per-payload residency."},
             "work_weighted_readiness": {"value": None, "reason": "No validated per-contract cost model."},
