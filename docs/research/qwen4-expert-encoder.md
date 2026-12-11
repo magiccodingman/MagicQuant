@@ -296,3 +296,19 @@ size of 79,671,808,320 bytes and its projected metadata digest.
 A separate physical fixture reproduced the native serialized bytes
 and rejected a changed donor payload. This qualifies the layout
 mechanism, while live primary-bound class observations are still open.
+
+A private rehearsal composed the retained mixed map with revised BF16
+as its primary. All 912 effective tensor types, shapes, lengths and
+payload hashes matched the earlier Q8-primary recipe. The 577
+overrides preserved the five protected entries, and the resulting
+layout matched the measured native projection. This is a distinct
+recipe identity and requires a live positional control. It is queued
+under the same GPU 1 guard.
+
+For the full protected Q8_0 plan, the inventory audit located
+size-matching registered files for 536 of 553 changed encoding
+payloads and all 41 singleton aliases. The 17 missing encodings
+total 910,299,136 bytes. Reconstructing and verifying that pack
+avoids writing a second full carrier. File-size checks support this
+inventory estimate. Live graph admission still verifies the backing
+files and their encoded payload identities.
