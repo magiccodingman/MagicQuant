@@ -54,6 +54,12 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
                 requiredEncodingContracts = changed.Length,
                 readyEncodingContracts = initiallyReady,
                 unresolvedEncodingBytes = changedBytes - readyEncodedBytes,
+                sourceSha256 = source.Sha256,
+                encodingDemands = changed.Select(tensor => new
+                {
+                    contract = contracts[tensor.Name].Identify().Sha256,
+                    bytes = CalibratedDenseEncodingScope.PayloadBytes(tensor, types[tensor.Name]),
+                }).ToArray(),
             });
         }
         if (resolved.Count == changed.Length)

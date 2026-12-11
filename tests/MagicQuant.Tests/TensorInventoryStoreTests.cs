@@ -572,6 +572,34 @@ public sealed class TensorInventoryStoreTests
     }
 
     [Fact]
+    public async Task Request_readiness_only_counts_unchanged_verified_inventory_files()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var fixture = new Fixture();
+        var input = fixture.Source("readiness-source.gguf", [1, 2]);
+        var output = fixture.Source("readiness-output.gguf", [3, 4]);
+        var store = new TensorInventoryStore(fixture.Database);
+        store.RegisterSource(input, "authority", await BenchmarkEvidenceService.ReadLinuxFileStampAsync(input.Path, default));
+        store.RegisterSource(output, "pack", await BenchmarkEvidenceService.ReadLinuxFileStampAsync(output.Path, default));
+        string hash = new('a', 64);
+        var request = new TensorEncodingContract(input.Sha256, "authority", "tensor",
+            input.Tensors.Single().Sha256, "BF16", hash, hash, null, []);
+        store.RegisterEncoding(request, output.Sha256, "tensor");
+
+        var ready = await store.CaptureVerifiedEncodingReadinessAsync(input.Sha256, input.Path, default);
+        Assert.Equal(request.Identify().Sha256, Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<string>>(ready)));
+
+        await File.WriteAllBytesAsync(output.Path, [9, 9, 9, 9, 9, 9]);
+        ready = await store.CaptureVerifiedEncodingReadinessAsync(input.Sha256, input.Path, default);
+        Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<string>>(ready));
+
+        File.Delete(input.Path);
+        Assert.Null(await store.CaptureVerifiedEncodingReadinessAsync(input.Sha256, input.Path, default));
+    }
+
+    [Fact]
     public void Selected_execution_class_admits_a_new_composition_and_rejects_unwitnessed_extents()
     {
         using var fixture = new Fixture();

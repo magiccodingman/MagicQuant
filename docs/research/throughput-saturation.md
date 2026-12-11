@@ -253,5 +253,13 @@ candidate preparation. The Brrr summary reports issuance-to-evaluation
 latency for candidates that link unambiguously to that batch. Older
 traces, direct evaluations without a batch marker, and duplicate
 candidate keys contribute no observation. This latency includes
-preparation and queueing. Request-time tensor readiness still requires
-a verified inventory snapshot at issuance.
+preparation and queueing.
+
+For calibrated batches, the trace records a verified-inventory snapshot
+immediately before issuance. It records the primary source identity and
+encoding contracts whose registered file stamps still match. The summary
+joins that snapshot to the later resolved native plan. This yields a lower
+bound for logical bytes ready at issuance. Unverified locations and
+other construction routes are outside the metric, and an unavailable
+snapshot produces no observation. First lookup readiness remains separate.
+The snapshot span exposes its preparation cost.

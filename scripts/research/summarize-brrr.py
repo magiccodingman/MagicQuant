@@ -41,19 +41,27 @@ def summarize(path, width, runway_path=None):
             parent = ids[parent]["parent"]
         return None
 
-    issued = {row["parent"]: (seconds(row["tick"]), Counter(row["outcome"]["candidates"]))
-              for row in raw if row.get("name") == "brrr.batch-requests-issued"}
+    issued = {}
+    for row in raw:
+        if row.get("name") != "brrr.batch-requests-issued":
+            continue
+        outcome = row["outcome"]
+        available = outcome.get("verifiedEncodings")
+        issued[row["parent"]] = (seconds(row["tick"]), Counter(outcome["candidates"]),
+                                 outcome.get("sourceSha256"), set(available) if available is not None else None)
 
-    def queued_delay(candidate):
+    def request_boundary(candidate):
         parent = candidate["parent"]
         while parent in ids:
             if parent in issued:
-                issued_at, keys = issued[parent]
-                if keys[candidate["correlation"]] == 1:
-                    return candidate["start_seconds"] - issued_at
-                return None
+                request = issued[parent]
+                return request if request[1][candidate["correlation"]] == 1 else None
             parent = ids[parent]["parent"]
         return None
+
+    def queued_delay(candidate):
+        request = request_boundary(candidate)
+        return candidate["start_seconds"] - request[0] if request is not None else None
 
     observed_queue_delays = [delay for row in candidates.values() if (delay := queued_delay(row)) is not None]
 
@@ -106,10 +114,24 @@ def summarize(path, width, runway_path=None):
         found = [row for row in snapshots if start <= seconds(row["tick"]) < end]
         outcomes = [row["outcome"] for row in found]
         request_delays = []
+        issued_required = issued_ready = issued_observations = 0
         for row in found:
-            request = candidates.get(candidate_parent(row))
-            if request is not None:
-                request_delays.append(seconds(row["tick"]) - request["start_seconds"])
+            candidate = candidates.get(candidate_parent(row))
+            if candidate is None:
+                continue
+            request_delays.append(seconds(row["tick"]) - candidate["start_seconds"])
+            request = request_boundary(candidate)
+            outcome = row["outcome"]
+            demands = outcome.get("encodingDemands")
+            if (request is None or request[3] is None or request[2] != outcome.get("sourceSha256") or demands is None):
+                continue
+            required_bytes = outcome["unchangedSourceBytes"] + sum(demand["bytes"] for demand in demands)
+            if required_bytes != outcome["requiredLogicalBytes"]:
+                raise ValueError("Request encoding demands do not match the logical byte total.")
+            issued_required += required_bytes
+            issued_ready += outcome["unchangedSourceBytes"] + sum(demand["bytes"] for demand in demands
+                                                                 if demand["contract"] in request[3])
+            issued_observations += 1
         required = sum(o["requiredLogicalBytes"] for o in outcomes)
         ready_bytes = sum(o["unchangedSourceBytes"] + o["readyEncodedBytes"] for o in outcomes)
         resolved_demands = [demand.get(row["parent"], {"logicalEncodingBytes": 0})
@@ -118,6 +140,12 @@ def summarize(path, width, runway_path=None):
         missing = sum(o["logicalEncodingBytes"] for o in resolved_demands)
         return {
             "first_contract_lookup_snapshots": len(found),
+            "request_issuance_inventory_readiness": {
+                "observations": issued_observations,
+                "required_logical_bytes": issued_required,
+                "verified_ready_logical_bytes": issued_ready,
+                "verified_ready_byte_lower_bound_percent": 100*issued_ready/issued_required if issued_required else None,
+            },
             "candidate_request_to_first_lookup_seconds": {
                 "observations": len(request_delays),
                 "unlinked_snapshots": len(found) - len(request_delays),
@@ -200,13 +228,13 @@ def summarize(path, width, runway_path=None):
             "max": max(observed_queue_delays, default=None),
         },
         "tensor_readiness": {
-            "scope": "Calibrated dense encoder's first contract lookup. No request-time identity is inferred.",
+            "scope": "Calibrated encoding contracts and verified local inventory. Readiness excludes unverified locations.",
             "full_lifecycle": tensor_window(0, complete) if complete is not None else None,
             "bootstrap": tensor_window(0, ready) if ready is not None else None,
             "discovery": tensor_window(ready, last_score) if ready is not None and last_score is not None else None,
             "finalization": tensor_window(finalization, ordinary_end) if finalization is not None and ordinary_end is not None else None,
             "rolling": tensor_rolling,
-            "TRR_at_candidate_request": {"value": None, "reason": "First lookup occurs after candidate and graph setup."},
+            "TRR_at_candidate_request": {"value": None, "reason": "Only the timestamped verified-inventory lower bound is measured. It does not cover unverified files or other readiness routes."},
             "HRR": {"value": None, "reason": "No compatible per-payload host page residency snapshot."},
             "DRR": {"value": None, "reason": "Device-wide memory counters cannot attest per-payload residency."},
             "work_weighted_readiness": {"value": None, "reason": "No validated per-contract cost model."},

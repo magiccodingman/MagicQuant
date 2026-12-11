@@ -218,10 +218,28 @@ public class QuantizationService
 
         using var batchTrace = PipelineTrace.Begin("candidate.batch");
         if (batchTrace != null)
+        {
+            IReadOnlyList<string>? ready = null;
+            if (Config.Current.Source.CalibratedDenseGraph && _tensorInventory != null &&
+                _tensorGraphSourcePath is string primaryPath && _tensorGraphSourceSha256 is string primarySha)
+            {
+                using var readinessTrace = PipelineTrace.Begin("brrr.request-inventory-snapshot");
+                try
+                {
+                    ready = await _tensorInventory.CaptureVerifiedEncodingReadinessAsync(primarySha, primaryPath, ct);
+                }
+                catch (Exception ex) when (ex is IOException or Microsoft.Data.Sqlite.SqliteException or UnauthorizedAccessException)
+                {
+                    readinessTrace?.SetOutcome(new { reason = ex.GetType().Name });
+                }
+            }
             PipelineTrace.Event("brrr.batch-requests-issued", new
             {
                 candidates = plans.Select(plan => TensorConfigIdentity.ToKey((TensorConfig)plan.Quant)).ToArray(),
+                verifiedEncodings = ready,
+                sourceSha256 = ready == null ? null : _tensorGraphSourceSha256,
             });
+        }
         var records = new ConcurrentBag<SampleProcessingRecord>();
         var stageProgress = progressOptions != null && progressOptions.Total > 0
             ? new StageProgressTracker(progressOptions)

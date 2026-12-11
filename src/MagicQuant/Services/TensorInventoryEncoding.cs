@@ -81,6 +81,46 @@ internal sealed partial class TensorInventoryStore
         return LocatePayload(new(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3),
             row.GetInt64(4), row.GetString(5)));
     }
+    internal async Task<IReadOnlyList<string>?> CaptureVerifiedEncodingReadinessAsync(string sourceSha256,
+        string sourcePath, CancellationToken ct)
+    {
+        string? sourceStamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(sourcePath, ct);
+        if (sourceStamp == null || !IsVerifiedLocation(sourcePath, sourceStamp, sourceSha256))
+            return null;
+
+        var catalog = new Dictionary<(string Path, string Stamp), List<string>>();
+        using (var connection = Open())
+        using (var command = Command(connection, null, """
+            SELECT e.request_sha, f.path, f.stamp
+            FROM encoding e
+            JOIN tensor output ON output.source_sha = e.output_source AND output.name = e.output_name
+            JOIN tensor t ON t.payload_id = output.payload_id AND t.name = output.name
+            JOIN verified_file f ON f.source_sha = t.source_sha
+            WHERE json_extract(e.contract, '$.SourceSha256') = $source;
+            """, ("$source", sourceSha256)))
+        using (var rows = command.ExecuteReader())
+        {
+            while (rows.Read())
+            {
+                var file = (rows.GetString(1), rows.GetString(2));
+                if (!catalog.TryGetValue(file, out var contracts))
+                    catalog.Add(file, contracts = []);
+                contracts.Add(rows.GetString(0));
+            }
+        }
+
+        var ready = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (file, contracts) in catalog)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (await BenchmarkEvidenceService.ReadLinuxFileStampAsync(file.Path, ct) == file.Stamp)
+                ready.UnionWith(contracts);
+        }
+        return await BenchmarkEvidenceService.ReadLinuxFileStampAsync(sourcePath, ct) == sourceStamp
+            ? ready.Order(StringComparer.Ordinal).ToArray()
+            : null;
+    }
+
     internal ILookup<TensorEncodingContract, TensorInventoryLocation> FindEncodingBatch(
         IReadOnlyList<TensorEncodingContract> requests)
     {
