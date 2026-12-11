@@ -456,3 +456,13 @@ dispatch interval or rule out other graph handling outside this symbol.
 The interposed full-depth scoring window was 8.319 s versus 8.246 s
 in the earlier scheduler-only capture. The single fixed-order
 comparison cannot isolate instrumentation overhead from run variation.
+
+The process leader's Linux scheduler counters bound CPU execution
+during the same GPU dispatch spans. For each adjacent read, subtract
+the maximum time outside dispatch from the elapsed on-CPU counter
+delta. Use the outer sample timestamps to account for read skew.
+This gives at least 7.045 s of 7.132 s at depth 25 (98.8%) and
+3.105 s of 3.199 s at depth 8 (97.1%) on-CPU in the process leader.
+Most of the measured dispatch interval therefore cannot be explained
+by that thread being descheduled. These bounds cannot separate useful
+host computation, CPU-side driver work, and active polling.
