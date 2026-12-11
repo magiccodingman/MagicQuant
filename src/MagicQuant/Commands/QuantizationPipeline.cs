@@ -120,11 +120,23 @@ public class QuantizationPipeline : ICommand
             return;
         }
 
+        var pyManager = new PythonManager(Cache.MagicQuantDirectory!);
+        string? inventoryDirectory = Config.Current.Source.TensorInventoryDirectory;
+        TensorInventoryStore? inventory = null;
+        IndexedTensorSource? sourceReceipt = null;
+
+        // A prepared GGUF already exists, so indexing can establish its full
+        // digest before campaign identity requests the same bytes.
+        if (OperatingSystem.IsLinux() && inventoryDirectory != null && Config.Current.Source.GgufPath != null)
+        {
+            inventory = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
+            sourceReceipt = await RegisterSourceAsync(new ModelArtifactPathService().GetNativeBaseGgufPath(),
+                inventory, inventoryDirectory);
+        }
+
         AnsiConsole.MarkupLine("[grey]Acquiring unique model ID...[/]");
         Cache.CurrentModelId = await MagicQuantModelId.GetRunModelIdAsync(Cache.ModelDirectory);
         AnsiConsole.MarkupLine($"[green]Model ID Created/Found:[/] [cyan]{Markup.Escape(Cache.CurrentModelId)}[/]");
-
-        var pyManager = new PythonManager(Cache.MagicQuantDirectory!);
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         using (PipelineTrace.Begin("sqlite.campaign-initialize"))
@@ -137,17 +149,24 @@ public class QuantizationPipeline : ICommand
         string q8QuantizationKey = BaselineQuants.DiscoveryAnchor.Names[0];
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         var bf16ModelGgufPath = await PipelineTrace.MeasureAsync("source.prepare", () => quantizationService.EnsureBaseModelFileAsync(true));
-        if (Config.Current.Source.TensorInventoryDirectory is string inventoryDirectory)
+        if (inventoryDirectory != null)
         {
-            using var inventorySpan = PipelineTrace.Begin("inventory.initialize-and-index");
-            var inventory = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
-            var ingestion = new TensorInventoryIngestion(new GgufMetadataReader(pyManager), inventory);
-            var sourceReceipt = await ingestion.RegisterLocalAsync(bf16ModelGgufPath, revision: null,
-                Path.Combine(inventoryDirectory, "index-work"), MagicQuant.Runtime.RunCancellation.Token);
-            AnsiConsole.WriteLine($"Tensor inventory registered {sourceReceipt.Tensors.Count:N0} authoritative tensors ({sourceReceipt.Sha256}).");
+            inventory ??= new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
+            sourceReceipt ??= await RegisterSourceAsync(bf16ModelGgufPath, inventory, inventoryDirectory);
             if (Config.Current.Source.PreferVerifiedTensorGraph)
                 quantizationService.ConfigureTensorGraph(inventory, sourceReceipt, inventoryDirectory);
         }
+
+        async Task<IndexedTensorSource> RegisterSourceAsync(string path, TensorInventoryStore store, string directory)
+        {
+            using var inventorySpan = PipelineTrace.Begin("inventory.initialize-and-index");
+            var ingestion = new TensorInventoryIngestion(new GgufMetadataReader(pyManager), store);
+            var receipt = await ingestion.RegisterLocalAsync(path, revision: null,
+                Path.Combine(directory, "index-work"), MagicQuant.Runtime.RunCancellation.Token);
+            AnsiConsole.WriteLine($"Tensor inventory registered {receipt.Tensors.Count:N0} authoritative tensors ({receipt.Sha256}).");
+            return receipt;
+        }
+
         IReadOnlyCollection<string> frozenNames = [];
         ModelResourceFootprint? nativeSourceFootprint = null;
         var freezeFormats = Config.FreezeFormats;
