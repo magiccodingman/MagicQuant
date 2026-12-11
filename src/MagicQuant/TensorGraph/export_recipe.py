@@ -3,6 +3,7 @@ import errno
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -99,6 +100,12 @@ def export(request):
     maps = {request["Primary"]: {tensor.name: tensor for tensor in primary.tensors}}
     selected = request["Sources"]
     indexed_lengths = request.get("IndexedLengths")
+    indexed_shapes = request.get("IndexedShapes")
+    if indexed_shapes is not None and (
+        indexed_lengths is None or indexed_shapes.keys() != selected.keys()
+    ):
+        raise ValueError("Indexed shapes require the complete layout measurement")
+    architecture = fields["general.architecture"].contents()
     if indexed_lengths is not None and (
         not request.get("Measurement")
         or indexed_lengths.keys() != selected.keys()
@@ -128,9 +135,25 @@ def export(request):
                     raise ValueError(f"Big-endian tensor donor: {filename}")
                 maps[filename] = {item.name: item for item in readers[filename].tensors}
             chosen = maps[filename][tensor.name]
-            if chosen.shape.tolist() != tensor.shape.tolist():
+            canonical_gate = (
+                architecture == "qwen4exp"
+                and re.fullmatch(r"blk\.[0-9]+\.ffn_gate_inp_shexp\.weight", tensor.name)
+                and tensor.tensor_type == chosen.tensor_type == gguf.GGMLQuantizationType.F32
+                and tensor.shape.tolist() == [2048, 1]
+            )
+            if chosen.shape.tolist() != tensor.shape.tolist() and not (
+                canonical_gate and chosen.shape.tolist() == [2048]
+                and memoryview(tensor.data).cast("B") == memoryview(chosen.data).cast("B")
+            ):
                 raise ValueError(f"Donor shape differs for {tensor.name}")
-            writer.add_tensor_info(chosen.name, chosen.data.shape, chosen.data.dtype,
+            data_shape = chosen.data.shape
+            if indexed_shapes is not None:
+                indexed_shape = indexed_shapes[chosen.name]
+                if indexed_shape != ",".join(map(str, chosen.shape)):
+                    if not canonical_gate or indexed_shape != "2048" or indexed_lengths[chosen.name] != 8192:
+                        raise ValueError(f"Unsupported projected shape for {chosen.name}")
+                    data_shape = (2048,)
+            writer.add_tensor_info(chosen.name, data_shape, chosen.data.dtype,
                                    chosen.n_bytes, chosen.tensor_type)
             tensors.append(chosen)
         writer.write_header_to_file()

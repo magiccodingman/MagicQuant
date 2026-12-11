@@ -77,7 +77,8 @@ internal sealed class SelectedGraphExecutionClass
                 return null;
             if (type == tensor.Type)
             {
-                if (!_witnessedExtents.Contains(new(tensor.Name, type, tensor.Shape, tensor.Length, tensor.Sha256)))
+                if (!_witnessedExtents.Contains(new(tensor.Name, type, tensor.Shape, tensor.Length, tensor.Sha256)) &&
+                    (protectedNames.Contains(tensor.Name) || NativeSingletonEntry(tensor, source.Sha256) == null))
                     return null;
                 continue;
             }
@@ -90,6 +91,16 @@ internal sealed class SelectedGraphExecutionClass
             expected.Add(tensor.Name, possible.Single().PayloadSha256);
         }
         return expected;
+    }
+
+    internal TensorRecipeEntry? NativeSingletonEntry(IndexedTensor tensor, string sourceSha256)
+    {
+        var primary = new TensorRecipeEntry(tensor.Name, sourceSha256, tensor.Type, tensor.Shape, tensor.Length, tensor.Sha256);
+        var projected = primary with { Shape = "2048" };
+        if (!TensorInventoryStore.IsQwen4NativeSingleton(primary, projected) ||
+            !_witnessedExtents.Contains(Extent.FromEntry(projected)) || _witnessedExtents.Contains(Extent.FromEntry(primary)))
+            return null;
+        return projected;
     }
 
     internal TensorGraphEvaluationContract? BindLiveRoute(TensorRecipe recipe, TensorGraphEvaluationContract proposed)

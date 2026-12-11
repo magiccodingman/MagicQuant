@@ -14,7 +14,7 @@ internal sealed partial class TensorInventoryStore
 {
     // Callers must check whole-model donor compatibility before proposing overrides.
     public TensorRecipe ComposeRecipe(string primarySha256, IReadOnlyDictionary<string, string> overrides,
-        IReadOnlySet<string> protectedNames)
+        IReadOnlySet<string> protectedNames, bool allowQwen4NativeSingletons = false)
     {
         using var trace = MagicQuant.Runtime.PipelineTrace.Begin("recipe.compose");
         using var db = Open();
@@ -37,7 +37,8 @@ internal sealed partial class TensorInventoryStore
                 SELECT t.name, t.source_sha, p.ggml_type, p.shape, p.byte_count, p.sha, p.id
                 FROM tensor t JOIN payload p ON p.id = t.payload_id WHERE t.source_sha = $source AND t.name = $name;
                 """, ("$source", source), ("$name", name));
-            if (match.Count != 1 || match[0].Entry.Shape != primary.Entry.Shape)
+            if (match.Count != 1 || (match[0].Entry.Shape != primary.Entry.Shape &&
+                !(allowQwen4NativeSingletons && IsQwen4NativeSingleton(primary.Entry, match[0].Entry))))
                 throw new InvalidDataException($"Recipe override has no compatible extent: {name}");
             if (match[0].PayloadId == primary.PayloadId)
                 continue;
@@ -67,6 +68,20 @@ internal sealed partial class TensorInventoryStore
             throw new InvalidDataException("A persisted recipe has conflicting effective payloads.");
         transaction.Commit();
         return recipe;
+    }
+
+    internal static bool IsQwen4NativeSingleton(TensorRecipeEntry source, TensorRecipeEntry projected) =>
+        IsQwen4SingletonGateName(source.TensorName) && projected.TensorName == source.TensorName &&
+        source is { Type: "F32", Shape: "2048,1", Length: 8192 } &&
+        projected is { Type: "F32", Shape: "2048", Length: 8192 } &&
+        source.PayloadSha256 == projected.PayloadSha256;
+
+    private static bool IsQwen4SingletonGateName(string name)
+    {
+        var fields = name.Split('.');
+        return fields is ["blk", _, "ffn_gate_inp_shexp", "weight"] &&
+            int.TryParse(fields[1], System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out _);
     }
 
     public TensorRecipe? ReadRecipe(string sha256)

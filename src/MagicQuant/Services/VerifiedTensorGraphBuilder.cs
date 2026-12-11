@@ -131,12 +131,33 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
             return null;
         }
 
-        var overrides = await new CalibratedDensePackEncoder(python, store).ResolveAsync(source, architecture,
+        var singletonDonors = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (architecture == "qwen4exp" && executionClass != null)
+        {
+            foreach (var tensor in source.Tensors)
+            {
+                if (protectedNames.Contains(tensor.Name) || plannedTypes[tensor.Name] != tensor.Type ||
+                    executionClass.NativeSingletonEntry(tensor, source.Sha256) is not { } alias)
+                    continue;
+                var backing = await NativeTensorPackEncoder.FindVerifiedEncodingAsync(store.LocatePayload(alias), ct);
+                if (backing == null)
+                {
+                    trace?.SetOutcome(new { reason = "missing-verified-native-singleton", tensor = tensor.Name });
+                    return null;
+                }
+                singletonDonors.Add(tensor.Name, backing.SourceSha256);
+            }
+        }
+
+        var encodings = await new CalibratedDensePackEncoder(python, store).ResolveAsync(source, architecture,
             plannedTypes, protectedNames, library, matrix,
             await BenchmarkEvidenceService.ToolchainHashAtPathAsync(quantizer, ct, exactFileIdentity: true),
             threads, Path.Combine(inventoryDirectory, "encoded-packs"), workingDirectory, ct,
             expectedPayloads: expectedPayloads, cpuPermit: cpuPermit);
-        var recipe = store.ComposeRecipe(source.Sha256, overrides, protectedNames);
+        var overrides = encodings.Concat(singletonDonors).ToDictionary(pair => pair.Key, pair => pair.Value,
+            StringComparer.Ordinal);
+        var recipe = store.ComposeRecipe(source.Sha256, overrides, protectedNames,
+            allowQwen4NativeSingletons: singletonDonors.Count > 0);
         if (executionClass != null && !executionClass.CoversRecipe(recipe))
             throw new InvalidDataException("Calibrated recipe differs from the witnessed execution class.");
         trace?.SetOutcome(new { recipe = recipe.Sha256, encoded = overrides.Count });

@@ -284,3 +284,15 @@ F32 with identical payload hashes. Production still needs to bind
 the normalized graph directory to the original BF16 authority and
 exercise the complete live loader on a paired map. The partial
 containers were removed after retaining their receipts.
+
+The builder can now bind a witnessed native singleton donor to its
+BF16-backed recipe without replacing the primary source. The only
+accepted reshape is the named shared-expert F32 gate, [2048, 1] to
+[2048], with identical 8,192-byte payloads. Protected tensors,
+ambiguous witnesses and unverified donor files remain ineligible.
+The layout preview and standalone writer account for the projected
+rank. The complete layout-only check reproduced the native-carrier
+size of 79,671,808,320 bytes and its projected metadata digest.
+A separate physical fixture reproduced the native serialized bytes
+and rejected a changed donor payload. This qualifies the layout
+mechanism, while live primary-bound class observations are still open.

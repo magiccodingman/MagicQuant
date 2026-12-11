@@ -572,6 +572,40 @@ public sealed class TensorInventoryStoreTests
     }
 
     [Fact]
+    public void Native_qwen_singleton_donors_preserve_exact_source_bytes_and_protection()
+    {
+        using var fixture = new Fixture();
+        const string name = "blk.0.ffn_gate_inp_shexp.weight";
+        IndexedTensorSource Singleton(string file, byte marker, string shape, byte[] payload)
+        {
+            var indexed = fixture.Source(file, payload, headerMarker: marker);
+            return indexed with { Tensors = [indexed.Tensors.Single() with { Name = name, Type = "F32", Shape = shape, Length = payload.Length }] };
+        }
+
+        var payload = new byte[8192];
+        var source = Singleton("source.gguf", 71, "2048,1", payload);
+        var normalized = Singleton("native.gguf", 72, "2048", payload);
+        var changed = Singleton("changed.gguf", 73, "2048", Enumerable.Repeat((byte)1, payload.Length).ToArray());
+        var store = new TensorInventoryStore(fixture.Database);
+        foreach (var item in new[] { source, normalized, changed })
+            store.RegisterSource(item, "fixture");
+        var overrides = new Dictionary<string, string> { [name] = normalized.Sha256 };
+
+        Assert.Throws<InvalidDataException>(() => store.ComposeRecipe(source.Sha256, overrides, new HashSet<string>()));
+        Assert.Throws<InvalidDataException>(() => store.ComposeRecipe(source.Sha256, overrides, new HashSet<string> { name },
+            allowQwen4NativeSingletons: true));
+        var recipe = store.ComposeRecipe(source.Sha256, overrides, new HashSet<string>(), allowQwen4NativeSingletons: true);
+        var projected = Assert.Single(recipe.Entries);
+        Assert.Equal(source.Sha256, recipe.PrimarySourceSha256);
+        Assert.Equal(source.Tensors.Single().Sha256, projected.PayloadSha256);
+        Assert.Equal("2048", projected.Shape);
+
+        overrides[name] = changed.Sha256;
+        Assert.Throws<InvalidDataException>(() => store.ComposeRecipe(source.Sha256, overrides, new HashSet<string>(),
+            allowQwen4NativeSingletons: true));
+    }
+
+    [Fact]
     public async Task Request_readiness_only_counts_unchanged_verified_inventory_files()
     {
         if (!OperatingSystem.IsLinux())
