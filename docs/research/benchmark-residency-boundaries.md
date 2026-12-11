@@ -389,3 +389,24 @@ unattributed, respectively. Worker scheduling data does not identify
 the executing functions or separate useful work from spin loops.
 The profiled and unprofiled repeats have different host scheduling
 activity, so these results do not isolate tracing overhead.
+
+### Native scheduler boundaries
+
+A private ggml build recorded split preparation and backend dispatch
+on the same monotonic clock as the native scoring spans. Both LFM3
+offload depths reproduced their earlier positional records exactly.
+The depth-25 score took 8.246 s. GPU-backend dispatch calls accounted
+for 7.101 s of that window, with 0.402 s of observed device activity.
+The union of scheduler and device intervals covered 7.210 s. CPU
+split dispatch accounted for only 0.002 s. At depth 8, the score
+took 7.735 s. GPU-backend split preparation and dispatch accounted
+for 1.815 s and 3.603 s respectively, and CPU dispatch for 1.397 s.
+The union of scheduler and device intervals covered 6.974 s.
+
+The discrepancy is concentrated inside GPU-backend calls at full
+offload. Those calls include host-side fusion planning, graph
+management, runtime submissions, and any internal waits. They still
+do not measure GPU kernel duty cycle. The next useful discrimination
+is fusion selection and graph evaluation inside the backend, with
+matched positional controls. Global CPU scheduling pressure did not
+explain the disparity in the traced runs.
