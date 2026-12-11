@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+import time
 
 import gguf
 
@@ -64,6 +65,26 @@ def projected_metadata(primary, projection):
     if not {"general.file_type", "general.quantization_version"} <= after.keys():
         raise ValueError("Native metadata sidecar is missing quantization fields")
     return native
+
+
+class PacedTensorData:
+    """Write contiguous tensor bytes without accumulating unused rate allowance."""
+
+    def __init__(self, array, bytes_per_second):
+        self.data = memoryview(array).cast("B")
+        self.nbytes = self.data.nbytes
+        self.bytes_per_second = bytes_per_second
+
+    def tofile(self, stream):
+        block_bytes = min(4 * 1024 * 1024, max(1, self.bytes_per_second // 4))
+        for offset in range(0, self.nbytes, block_bytes):
+            start = time.monotonic()
+            block = self.data[offset:offset + block_bytes]
+            if stream.write(block) != len(block):
+                raise OSError("Short write while assembling GGUF data")
+            remaining = len(block) / self.bytes_per_second - (time.monotonic() - start)
+            if remaining > 0:
+                time.sleep(remaining)
 
 
 def export(request):
@@ -135,8 +156,13 @@ def export(request):
             if free < required:
                 raise OSError(errno.ENOSPC, f"GGUF requires {required} additional bytes; filesystem has {free}",
                               request["Output"])
+            limit = os.environ.get("MAGICQUANT_RECIPE_WRITE_MIB_PER_SECOND")
+            bytes_per_second = None if limit is None else int(limit) * 1024 * 1024
+            if bytes_per_second is not None and bytes_per_second <= 0:
+                raise ValueError("Recipe write rate must be a positive integer in MiB/s")
             for chosen in tensors:
-                writer.write_tensor_data(chosen.data)
+                data = chosen.data if bytes_per_second is None else PacedTensorData(chosen.data, bytes_per_second)
+                writer.write_tensor_data(data)
     finally:
         writer.close()
 

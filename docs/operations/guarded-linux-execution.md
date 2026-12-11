@@ -21,3 +21,13 @@ Telemetry records host and scope PSI, available RAM and VRAM, both swap counters
 When a Linux scope lacks an enforceable `io.max`, the optional `scripts/operations/paced_model_read.c` interposer can pace the pinned llama.cpp direct loader. Compile it with `cc -O2 -shared -fPIC paced_model_read.c -o paced-model-read.so -ldl -pthread`. Set `LD_PRELOAD`, `MQ_PACED_READ_FILE` and `MQ_PACED_READ_MIB` on the worker command alone. Use a file on a filesystem that supports `O_DIRECT` and opt in to `--load-mode dio`. Confirm that the worker logs verified `O_DIRECT` and record elapsed byte counters. The shim matches one file inode, bounds direct reads, and rejects an observed buffered fallback. It is not a general filesystem or GPU memory limiter. GGUF metadata, demand faults in the separate lazy Engram mapping, and other processes are outside its cap.
 
 For Qwen4, the verified probe used `--no-host` and `GGML_CUDA_NO_PINNED=1` to avoid optional pinned buffers. It independently checked the actual CPU, GPU and mapped Engram allocations. Keep guards enabled during allocation and loading. Treat a changed offload or buffer-placement route as a distinct calibration cohort until numerical equivalence has been shown.
+
+## Opt-in standalone graph write pacing
+
+Set `MAGICQUANT_RECIPE_WRITE_MIB_PER_SECOND` on the worker command
+to pace logical tensor writes during standalone graph assembly. The
+setting takes a positive integer in MiB/s. The writer uses bounded
+chunks and preserves the ordinary file layout and payload bytes.
+It leaves operating-system writeback, model reads, and verification
+reads under the existing guards. Use the same pressure limits and
+verify output hashes. The default writer does not apply pacing.
