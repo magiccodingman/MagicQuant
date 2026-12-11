@@ -493,3 +493,17 @@ assigned to that call without stack evidence. The sampler changed the
 full-depth scoring window from 8.077 s in the quiet control to 8.919 s
 in this single fixed-order run. These are sampled attribution results,
 with timing perturbation, and not an optimization benchmark.
+
+### Process-scoped rocBLAS route control
+
+On the pinned ROCm 7.2.4 build, setting `ROCBLAS_USE_HIPBLASLT=0`
+only for the guarded scorer changed the observed LFM3 scoring window
+from 8.077 to 1.446 s at 25/25 GPU layers and from 7.661 to 4.526 s
+at 8/25. Decode GPU dispatch fell from 7.275 to 0.251 s and from
+3.448 to 0.329 s. GPU copy and kernel interval union changed from
+0.400 to 0.375 s and from 1.640 to 1.640 s. Both comparisons reproduced
+every recorded position byte for byte. This is a single fixed-order
+control per depth on one device and runtime build. A production
+configuration needs explicit numerical route identity and replicated
+performance evidence before adoption. The option remains scoped to the
+research processes.
