@@ -211,6 +211,12 @@ public static class CommandPreflight
         {
             if (disposable.Any(root => PathSafety.Contains(root, inventory)))
                 throw new InvalidOperationException("The durable tensor inventory cannot live inside disposable scratch.");
+            string externalCache = Path.Combine(work, config.Paths.ExternalBaselineCacheDirName);
+            if (PathSafety.Contains(externalCache, inventory))
+                throw new InvalidOperationException("The durable tensor inventory cannot live inside the disposable external baseline cache.");
+            if (PathSafety.Contains(Path.Combine(work, "Benchmarks"), inventory) ||
+                PathSafety.Contains(Path.Combine(work, "CloneBenchmarks"), inventory))
+                throw new InvalidOperationException("The durable tensor inventory cannot live inside the repairable benchmark directory.");
             managed.Add(inventory);
         }
         if (config.Source.GgufPath is { Length: > 0 } authoritative && PathSafety.Contains(output, PathSafety.ResolveFilePath(authoritative)))

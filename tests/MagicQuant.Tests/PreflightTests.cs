@@ -124,6 +124,21 @@ public sealed class PreflightTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("pipeline", _config, []));
     }
 
+    [Theory]
+    [InlineData("CustomExternalCache", "external baseline cache")]
+    [InlineData("Benchmarks", "benchmark directory")]
+    [InlineData("CloneBenchmarks", "benchmark directory")]
+    public void Durable_inventory_cannot_live_under_a_recursively_cleaned_model_directory(
+        string directory, string expectedError)
+    {
+        _config.Paths.ExternalBaselineCacheDirName = "CustomExternalCache";
+        _config.Source.TensorInventoryDirectory = Path.Combine(_config.Paths.ModelDir!, "MagicQuant",
+            directory, "inventory");
+
+        var error = Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("pipeline", _config, []));
+        Assert.Contains(expectedError, error.Message);
+    }
+
     [Fact]
     public void Export_cannot_contain_an_authoritative_gguf_outside_the_model_folder()
     {

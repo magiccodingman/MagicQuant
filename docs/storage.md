@@ -56,7 +56,10 @@ separate SQLite database. It indexes the prepared source in place.
 Indexed locations can also refer to retained GGUFs and donor packs.
 Preserve the authority and any unique donor bytes alongside the database.
 An inventory backup captures identities and evidence, while these files
-carry the payloads needed to reconstruct a recipe.
+carry the payloads needed to reconstruct a recipe. Choose a durable directory
+outside scratch, export, external baseline caches, and benchmark directories.
+The pipeline rejects inventory paths nested within a cache or benchmark
+directory that MagicQuant can clear during startup or repair.
 
 Use `magicquant backup-tensor-inventory` for a verified database snapshot.
 Use the [retention audit](research/tensor-graphing.md) to find recorded
