@@ -476,3 +476,20 @@ and 96.3%. The fixed-order observations rule out verbose logging as
 the dominant explanation for the dispatch interval. They do not
 resolve a small logging cost. Hardware performance counters were
 unavailable under the current workstation policy.
+
+### Host instruction sampling on the native route
+
+A process-local main-thread CPU timer sampled the instruction pointer
+inside the same decode and GPU dispatch intervals. It required no
+workstation profiling policy change. Both positional traces matched
+the pinned numerical controls at depths 25 and 8. The largest direct
+sample category was ROCm 7.2.4 hipBLASLt. Its hottest identified symbol
+at both depths was TensileLite `findAllSolutionsGroupedGemm`, with
+1,796 samples at full offload and 554 at partial offload. The library
+also spent samples in hardware predicates and distance matching.
+This localizes a substantial part of the gap to host-side BLAS
+solution selection. Per-library samples outside hipBLASLt cannot be
+assigned to that call without stack evidence. The sampler changed the
+full-depth scoring window from 8.077 s in the quiet control to 8.919 s
+in this single fixed-order run. These are sampled attribution results,
+with timing perturbation, and not an optimization benchmark.
