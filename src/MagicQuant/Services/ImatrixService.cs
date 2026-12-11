@@ -48,6 +48,28 @@ public sealed class ImatrixService
         }
 
         ValidateRequest(request, out var sourceKind, out var sourceIdentity);
+        if (Config.Current.Imatrix.RequiredExistingPath is string pinnedPath)
+        {
+            if (!reuseOnly || request.ForceRebuild || Config.Current.Imatrix.RequiredExistingSha256 is not string expected)
+                throw new InvalidOperationException("An explicitly pinned imatrix requires reuse-only calibration and a SHA-256.");
+            string path = PathSafety.ResolveFilePath(pinnedPath);
+            string digest = await BenchmarkEvidenceService.HashGraphInputAsync(path, ct);
+            QualifiedCandidateSampleService.VerifyExpectedImatrix(expected, digest);
+            Cache.IsImatrixAvailable = true;
+            Cache.ActiveImatrixPath = path;
+            Cache.ActiveImatrixIdentityHash = digest;
+            RuntimeSearchSpace.SetImatrixAvailability(true);
+            AnsiConsole.MarkupLine("[green]Imatrix: ready (verified pinned artifact).[/]");
+            return new ImatrixEnsureResult
+            {
+                Enabled = true,
+                Available = true,
+                Rebuilt = false,
+                CanonicalImatrixPath = path,
+                SourceKind = sourceKind
+            };
+        }
+
         var execution = Config.Current.Imatrix.Execution;
         var checkpoint = Config.Current.Imatrix.Checkpoint;
         var executionOptions = GetExecutionOptions(execution, checkpoint, sourceKind);

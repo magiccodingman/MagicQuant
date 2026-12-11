@@ -22,6 +22,18 @@ public sealed class PreflightTests : IDisposable
     }
 
     [Fact]
+    public void Explicit_imatrix_path_requires_a_digest_and_an_existing_absolute_file()
+    {
+        _config.Flags.UseImatrix = true;
+        _config.Imatrix.RequiredExistingPath = Path.Combine(_root, "matrix.gguf");
+        Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("pipeline", _config, []));
+        _config.Imatrix.RequiredExistingSha256 = new string('a', 64);
+        Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("pipeline", _config, []));
+        File.WriteAllText(_config.Imatrix.RequiredExistingPath, "fixture");
+        CommandPreflight.Validate("pipeline", _config, []);
+    }
+
+    [Fact]
     public void Valid_preflight_does_not_create_runtime_or_model_work_directories()
     {
         CommandPreflight.Validate("pipeline", _config, []);

@@ -56,6 +56,9 @@ public static class CommandPreflight
              config.Flags.ForceImatrixRebuild || config.QualifiedRehearsal != null ||
              !command.Equals("pipeline", StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("imatrix.required_existing_sha256 requires a SHA-256 and enabled, reuse-only calibration on the ordinary pipeline.");
+        if (config.Imatrix.RequiredExistingPath is string matrixPath &&
+            (config.Imatrix.RequiredExistingSha256 == null || !Path.IsPathFullyQualified(matrixPath) || !File.Exists(matrixPath)))
+            throw new InvalidOperationException("imatrix.required_existing_path requires an existing absolute file path and required_existing_sha256.");
         if ((config.Imatrix.RequiredExistingChunkCount.HasValue || config.Imatrix.RequiredExistingChunkSize.HasValue) &&
             (config.Imatrix.RequiredExistingChunkCount is not > 0 ||
              config.Imatrix.RequiredExistingChunkSize is not > 0 ||
