@@ -216,8 +216,11 @@ guard stopped the process on sustained global memory pressure. It
 reported about 84.9 GiB available RAM at stop, 6.67% global memory
 full PSI (10-second average), 5.20% scope full PSI, 7.66 GiB scope
 memory, zero scope swap and no scope memory-limit events. The
-largest sampled VRAM use was 32,566 MiB. A full positional receipt
-and standalone comparison were unavailable. The runtime reached its
-configured 18-layer path, but the transient VRAM figure warrants
-instrumented warmup and lower-offload controls. No class qualification
+largest sampled VRAM use was 15,194 MiB, with at least 17,429 MiB
+free. The 32,566 MiB reading was the maximum free memory, not a usage
+spike. A full positional receipt and standalone comparison were
+unavailable. The runtime reported 18 offloaded layers, a 14,142 MiB
+device weight buffer and 507 MiB compute buffer. The recorded stop
+supports investigating memory stalls and owned prefetch separately
+from accelerator capacity. No class qualification
 was issued from this run.
