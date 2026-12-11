@@ -324,3 +324,25 @@ Rebuild the perplexity implementation separately to avoid changing the
 qualified runtime in place. Set `MQ_EVAL_PHASE_TRACE` to a private
 CSV path, retain the matching ROCm CSVs, and run
 `scripts/research/summarize-native-scoring-phases.py PHASES PROFILE_DIR`.
+
+### HIP API attribution in the LFM3 phase-profile windows
+
+Reanalysis clips ROCm HIP API, kernel and copy intervals to the same
+native monotonic scoring window, then measures their unions. The API
+intervals can include host blocking. Concurrent API and device intervals
+are counted once in the combined coverage.
+
+| Offload depth | Scoring (s) | HIP API union (s) | Device kernel and copy union (s) | API/device overlap (s) | Outside those intervals (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 25 | 7.591 | 0.891 | 0.402 | 0.239 | 6.538 |
+| 8 | 7.254 | 2.550 | 1.643 | 1.586 | 4.647 |
+
+At depth 25 the 64 stream synchronization calls covered 0.099 s.
+The trace also recorded 353 host allocations (0.050 s), 353 frees
+(0.233 s), and a module load (0.205 s). Those costs identify possible
+startup and allocator effects in these short scores. They cannot explain
+the unobserved 6.538 s. This accounting does not attribute time outside
+the recorded intervals to the GPU, working CPU threads, synchronization,
+or scheduler waits. A controlled trace-coverage witness and native
+scheduler/CPU spans are needed before treating the discrepancy as an
+optimization opportunity.
