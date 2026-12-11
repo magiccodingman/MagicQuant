@@ -276,3 +276,11 @@ and shapes, so a Q8 carrier positional witness cannot directly qualify
 a recipe constructed from the BF16 primary. A native-normalized
 directory and the BF16 authority need separate provenance and exact
 layout controls if this route is used.
+
+A fresh native partial-model control verified the normalization for
+all 41 of these named tensors. The input pack retained [2048, 1] and
+the pinned native Q8_0 run serialized [2048]. All 41 tensors remained
+F32 with identical payload hashes. Production still needs to bind
+the normalized graph directory to the original BF16 authority and
+exercise the complete live loader on a paired map. The partial
+containers were removed after retaining their receipts.
