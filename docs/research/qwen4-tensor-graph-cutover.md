@@ -181,3 +181,10 @@ This control demonstrates recoverable standalone assembly and ordinary
 scoring for the exact heldout recipe. A fresh BF16-primary selected score
 and the ordinary discovery cohort still need their own successful
 execution evidence. No persistent Qwen4 ranking was written.
+
+A fresh default-BLAS BF16-primary selected run also completed. It
+matched the independently assembled standalone trace byte for byte
+at all 1,022 heldout positions, at the same 18-layer GPU 1 depth.
+This closes the fresh selected versus standalone parity check for
+the mixed recipe. The ordinary discovery benchmark still requires
+its own three-domain reference scope and live rehearsal.
