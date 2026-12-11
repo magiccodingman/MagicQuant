@@ -507,3 +507,11 @@ control per depth on one device and runtime build. A production
 configuration needs explicit numerical route identity and replicated
 performance evidence before adoption. The option remains scoped to the
 research processes.
+
+A follow-up used the order rocBLAS, default, default, rocBLAS. All
+eight depth/route observations reproduced their positional controls.
+Full-depth windows were 1.118 and 1.144 s with the alternate route
+versus 8.032 and 7.960 s with the default. Partial-depth windows were
+4.545 and 4.350 s versus 7.468 and 7.549 s. This replicates the
+host-path benefit for the LFM3 cohort. Wider model, context and
+reference compatibility remain separate qualification questions.
