@@ -232,3 +232,17 @@ depth. The control compares the complete positional record in addition
 to aggregate metrics. A missing record, changed route, or differing
 record suspends fresh selected class scoring. LFM3 retains the existing
 aggregate control.
+
+Without donor prefetch, the same selected recipe completed 1,022
+positions at the same 18-layer route. Mean KLD was 0.020843102663645093
+and selected elapsed time was 79.45 s. The comparison ran sequentially
+under different system conditions, so the successful score does not
+isolate prefetch as the cause of the first failure. The guard later
+stopped standalone construction for sustained system I/O pressure.
+At that stop memory full PSI was 0%, I/O full PSI was 7.28%
+(10-second averages), and about 80.7 GiB RAM remained available.
+The active writer was reading and writing roughly 55 MiB/s on the
+same World 7 device. The incomplete artifact was removed. A separate
+guarded control can reuse the sealed selected trace and use a different
+physical output disk while checking the same payload and positional
+contracts.
