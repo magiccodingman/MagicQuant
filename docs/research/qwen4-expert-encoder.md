@@ -205,3 +205,19 @@ route. The schema 1 LFM3 route keeps its existing scope.
 The implementation is an admission path. A payload-only evidence file
 or the single matched Qwen4 whole-map control does not satisfy the
 execution-class requirements. No production class is enabled by default.
+
+### Additional mixed-map pressure boundary
+
+The next isolated recipe replaced block 10 expert-up and block 11
+expert-down with independently matched Q6_K payloads. It checked
+the preserved Engram and PLE entries before the selected load. The
+selected runtime reached the two-chunk scoring loop, but the existing
+guard stopped the process on sustained global memory pressure. It
+reported about 84.9 GiB available RAM at stop, 6.67% global memory
+full PSI (10-second average), 5.20% scope full PSI, 7.66 GiB scope
+memory, zero scope swap and no scope memory-limit events. The
+largest sampled VRAM use was 32,566 MiB. A full positional receipt
+and standalone comparison were unavailable. The runtime reached its
+configured 18-layer path, but the transient VRAM figure warrants
+instrumented warmup and lower-offload controls. No class qualification
+was issued from this run.
