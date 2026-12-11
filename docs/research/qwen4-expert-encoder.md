@@ -224,3 +224,11 @@ device weight buffer and 507 MiB compute buffer. The recorded stop
 supports investigating memory stalls and owned prefetch separately
 from accelerator capacity. No class qualification
 was issued from this run.
+
+For the Qwen4 class, the first freshly scored witness and the first
+freshly scored composition outside the witness set each require a
+fresh ordinary score at the selected route's physical GPU and offload
+depth. The control compares the complete positional record in addition
+to aggregate metrics. A missing record, changed route, or differing
+record suspends fresh selected class scoring. LFM3 retains the existing
+aggregate control.

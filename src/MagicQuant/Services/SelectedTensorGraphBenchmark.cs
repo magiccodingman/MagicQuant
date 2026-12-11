@@ -151,7 +151,7 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
         return command.Arguments[positions[0] + 1];
     }
 
-    private static void VerifyPlacement(string log, TensorGraphEvaluationContract contract)
+    internal static void VerifyPlacement(string log, TensorGraphEvaluationContract contract)
     {
         var devices = Regex.Matches(log,
             @"llama_prepare_model_devices: using device [^\r\n]*\(([0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7])\)",
@@ -159,6 +159,6 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
         if (devices.Count == 0 || devices.Any(device =>
                 !string.Equals(device.Groups[1].Value, contract.ExecutionPlacement, StringComparison.OrdinalIgnoreCase)) ||
             BenchmarkLogParser.ReadActualOffloadLayers(log.Split('\n')) != contract.ActualOffloadLayers)
-            throw new InvalidDataException("Selected benchmark did not execute on the qualified GPU and offload depth.");
+            throw new InvalidDataException("Benchmark did not execute on the qualified GPU and offload depth.");
     }
 }

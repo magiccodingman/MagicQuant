@@ -745,8 +745,8 @@ public class QuantizationService
                     var selected = await _benchmarker.TryRunSelectedGraphAsync(quant, _tensorInventory!,
                         graph.Load, graph.Layout, modelBenchDir, baseLogitsDir, allowIndependentGpuTopology, ct,
                         quantizationReport.SourcePreservationFootprint, quantizationReport.SelectedClassCandidate,
-                        (evidence, token) => MeasurePairedCompositionControlAsync(quant, quantizationReport,
-                            modelBenchDir, baseLogitsDir, evidence, token));
+                        (evidence, exactControl, token) => MeasurePairedCompositionControlAsync(quant, quantizationReport,
+                            modelBenchDir, baseLogitsDir, evidence, exactControl, token));
                     if (selected != null)
                     {
                         if (IsLearnableBaselineRun(quant) && !baselineLearnedTruthExists && !providerTruthPersisted)
@@ -4251,7 +4251,8 @@ public class QuantizationService
 
     private async Task<BenchmarkResult> MeasurePairedCompositionControlAsync(HybridQuant quant,
         QuantizationExecutionReport prepared, string benchmarkDirectory, string logitsDirectory,
-        BenchmarkEvidenceManifest selectedEvidence, CancellationToken ct)
+        BenchmarkEvidenceManifest selectedEvidence,
+        (TensorGraphEvaluationContract Route, GraphPositionTrace Trace)? exactControl, CancellationToken ct)
     {
         var recipe = prepared.PreparedCalibratedRecipe
             ?? throw new InvalidDataException("The discovery control requires the selected composition recipe.");
@@ -4269,7 +4270,8 @@ public class QuantizationService
         }
         await lease.PublishForEvaluationAsync(ct);
         return await _benchmarker.VerifyStandaloneFinalistAsync(quant, lease.GgufPath, benchmarkDirectory,
-            logitsDirectory, selectedEvidence, ct, verifiedGraphRecipe: recipe.Sha256, discoveryControl: true);
+            logitsDirectory, selectedEvidence, ct, verifiedGraphRecipe: recipe.Sha256, discoveryControl: true,
+            exactControl: exactControl);
     }
 
     private sealed class QuantizationExecutionReport

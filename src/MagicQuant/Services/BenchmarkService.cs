@@ -1733,7 +1733,8 @@ public class BenchmarkService
         SelectedTensorGraphLoad load, TensorRecipeLayout layout, string benchDir, string logitsDir,
         bool allowIndependentGpuTopology, CancellationToken ct, ModelResourceFootprint? footprint = null,
         SelectedGraphClassCandidate? composition = null,
-        Func<BenchmarkEvidenceManifest, CancellationToken, Task<BenchmarkResult>>? measureOrdinaryControl = null)
+        Func<BenchmarkEvidenceManifest, (TensorGraphEvaluationContract Route, GraphPositionTrace Trace)?, CancellationToken,
+            Task<BenchmarkResult>>? measureOrdinaryControl = null)
     {
         string? qualificationPath = Config.Current.Source.SelectedGraphQualificationPath;
         string? classPath = Config.Current.Source.SelectedGraphClassQualificationPath;
@@ -1774,6 +1775,7 @@ public class BenchmarkService
         PplMetrics metrics;
         bool reused;
         (string Class, bool WitnessRecipe)? controlKey = null;
+        bool requireExactPositions = false;
         try
         {
             IReadOnlyList<SelectedGraphQualification> qualifications = [];
@@ -1835,6 +1837,7 @@ public class BenchmarkService
             {
                 using var check = PipelineTrace.Begin("benchmark.selected-verify-class");
                 var manifest = await SelectedGraphClassManifest.ReadAsync(classPath!, ct);
+                requireExactPositions = manifest.Architecture == "qwen4exp";
                 if (manifest.Identify() != composition.ClassSha256 || !manifest.MatchesEncoder(composition.Invocation) ||
                     composition.NativeSourceSha256 != evidence.NativeSourceSha256 || !evidence.ImatrixApplied ||
                     store.ReadRecipe(load.RecipeSha256) is not { } recipe)
@@ -1941,7 +1944,8 @@ public class BenchmarkService
                 string? failure = null;
                 try
                 {
-                    control = measureOrdinaryControl == null ? null : await measureOrdinaryControl(evidence, ct);
+                    control = measureOrdinaryControl == null ? null : await measureOrdinaryControl(evidence,
+                        requireExactPositions ? (contract, observation.Trace) : null, ct);
                 }
                 catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or
                     System.ComponentModel.Win32Exception or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -1955,6 +1959,7 @@ public class BenchmarkService
                 {
                     Passed = passed,
                     Failure = failure,
+                    RequireExactPositions = requireExactPositions,
                     WitnessRecipe = key.WitnessRecipe,
                     Evidence = evidence.IdentityHash,
                     Selected = metrics,
@@ -2021,7 +2026,8 @@ public class BenchmarkService
     internal async Task<BenchmarkResult> VerifyStandaloneFinalistAsync(HybridQuant quant,
         string modelPath, string originalBenchDir, string logitsDir, BenchmarkEvidenceManifest original,
         CancellationToken ct, (StandaloneTensorIdentity Original, StandaloneTensorIdentity Rebuilt)? equivalentArtifacts = null,
-        string? verifiedGraphRecipe = null, bool discoveryControl = false)
+        string? verifiedGraphRecipe = null, bool discoveryControl = false,
+        (TensorGraphEvaluationContract Route, GraphPositionTrace Trace)? exactControl = null)
     {
         ct.ThrowIfCancellationRequested();
         string directory = Path.Combine(originalBenchDir,
@@ -2037,7 +2043,7 @@ public class BenchmarkService
 
         var result = await RunAllBenchmarksTransientAsync(quant, modelPath, directory, original.TokenTarget,
             logitsDir, saveLogits: false, domains, requireKld: true, original.AllowIndependentGpuTopology,
-            evidence, forceRebenchmark: true, corpora);
+            evidence, forceRebenchmark: true, corpora, exactControl: exactControl);
         ct.ThrowIfCancellationRequested();
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, "standalone-verification.json"),
             new
@@ -2064,7 +2070,8 @@ public class BenchmarkService
         BenchmarkEvidenceManifest evidence,
         bool forceRebenchmark,
         IReadOnlyDictionary<string, string>? corpusOverrides,
-        string? normalizedRecipeIdentity = null, int? fixedNgl = null)
+        string? normalizedRecipeIdentity = null, int? fixedNgl = null,
+        (TensorGraphEvaluationContract Route, GraphPositionTrace Trace)? exactControl = null)
     {
         var reused = forceRebenchmark ? null : await BenchmarkEvidenceService.TryReadCompatibleResultAsync(
             quantConfig, modelPath, benchDir, klLogitsDir, requestedDomains, tokenTarget,
@@ -2125,8 +2132,10 @@ public class BenchmarkService
                 $"[yellow]Running transient Perplexity ({Markup.Escape(domain)})[/] [grey]({Markup.Escape(slot.DisplayName)}, ngl={runtimeNgl.CurrentNgl})[/]");
 
             var processClock = Stopwatch.StartNew();
-            var metrics = fixedNgl is int pinned
-                ? await RunPplBenchmarkAsync(modelPath, benchDir, domain, corpusPath, pinned, slot, klLogitsDir, saveLogits)
+            string? positionPrefix = exactControl != null ? Path.Combine(benchDir, $"paired-positions-{domain}") : null;
+            var metrics = (exactControl?.Route.ActualOffloadLayers ?? fixedNgl) is int pinned
+                ? await RunPplBenchmarkAsync(modelPath, benchDir, domain, corpusPath, pinned, slot, klLogitsDir,
+                    saveLogits, positionPrefix)
                 : await RunPplBenchmarkWithNglFallbackAsync(
                     modelPath: modelPath,
                     benchDir: benchDir,
@@ -2136,6 +2145,16 @@ public class BenchmarkService
                     runtimeNgl: runtimeNgl,
                     klLogitsDir: klLogitsDir,
                     saveLogits: saveLogits);
+
+            if (exactControl is { } paired)
+            {
+                var ct = MagicQuant.Runtime.RunCancellation.Token;
+                string log = await File.ReadAllTextAsync(Path.Combine(benchDir, $"perplexity_{domain}.log"), ct);
+                SelectedTensorGraphBenchmark.VerifyPlacement(log, paired.Route);
+                var actualTrace = GraphPositionTrace.Read(await File.ReadAllBytesAsync(positionPrefix + ".0", ct));
+                if (actualTrace != paired.Trace)
+                    throw new InvalidDataException("The ordinary control differs from the selected positional record.");
+            }
 
             if (fixedNgl is int expectedLayers && ReadActualPerplexityOffload(benchDir, domain) != expectedLayers)
                 throw new InvalidOperationException("Qualified candidate log did not confirm the reference GPU layer count.");
@@ -2679,7 +2698,8 @@ public class BenchmarkService
         int fixedNgl,
         BenchmarkSlot slot,
         string? klLogitsDir,
-        bool saveLogits)
+        bool saveLogits,
+        string? positionPrefix = null)
     {
         int? cap = Config.Current.Hardware.BenchmarkMaxOffloadLayers;
         if (slot.UsesGpu)
@@ -2715,7 +2735,8 @@ public class BenchmarkService
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
             fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), logitsPath, expectKld, Config.Current.Hardware.BenchmarkLazyMode,
             maximumChunks: fixedRehearsal?.TokenTarget / contextLength,
-            contextLength: contextLength, fixedRoute: fixedRehearsal != null, reportPlacement: requireLazyComponent || confirmOffload);
+            contextLength: contextLength, fixedRoute: fixedRehearsal != null,
+            reportPlacement: requireLazyComponent || confirmOffload || positionPrefix != null);
 
         try
         {
@@ -2724,8 +2745,8 @@ public class BenchmarkService
                 cmd: cmd,
                 logFile: logFile,
                 slot: slot,
-                attempts: fixedRehearsal == null ? 2 : 1,
-                requirePplMarker: true);
+                attempts: fixedRehearsal == null && positionPrefix == null ? 2 : 1,
+                requirePplMarker: true, positionPrefix: positionPrefix);
 
             if (confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
                 throw new InvalidDataException("The loader did not confirm the requested capped GPU offload route.");
@@ -2819,13 +2840,20 @@ public class BenchmarkService
         string logFile,
         BenchmarkSlot slot,
         int attempts,
-        bool requirePplMarker)
+        bool requirePplMarker, string? positionPrefix = null)
     {
+        var environment = slot.BuildProcessEnv();
+        if (positionPrefix != null)
+            environment = new Dictionary<string, string>(environment ?? new Dictionary<string, string>())
+            {
+                ["MQ_EVAL_POSITION_RECORD"] = positionPrefix,
+            };
+
         CommandRunResult? last = null;
 
         for (int attempt = 1; attempt <= attempts; attempt++)
         {
-            last = await RunNativeCommandAsync(cmd, logFile, slot.BuildProcessEnv());
+            last = await RunNativeCommandAsync(cmd, logFile, environment);
 
             string logContent = !string.IsNullOrWhiteSpace(last.LogOutput)
                 ? last.LogOutput
