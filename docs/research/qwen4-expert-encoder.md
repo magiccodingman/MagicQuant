@@ -255,3 +255,24 @@ requires a dedicated scope and uses PID file descriptors to signal all
 its workers, including those in separate process groups. A live user
 scope test confirmed both groups received cancellation and no workers
 remained. The existing pressure thresholds were unchanged.
+
+### Native projection and primary layout discriminator
+
+A pinned CPU-only dry run projected native metadata for the mixed
+map. Supplying its explicit assignment for all 912 tensors reproduced
+every type. A protected Q8_0 plan with only the two new Q6_K overrides
+differed at 20 types because the historical carrier has additional
+expert and MTP assignments. In both dry runs the only changed metadata
+fields were the file type and the four imatrix fields. This establishes
+that the native metadata sidecar is available for this source and policy.
+
+Type agreement does not establish a production class. The isolated
+mixed recipe uses the retained Q8 carrier as its primary directory.
+The authoritative revised BF16 source has a different directory identity
+and 41 shared-expert gate input tensors with shape [2048, 1], where
+the retained Q8 carrier uses [2048]. The protected Engram and PLE
+extents match precisely. Class admission binds the primary directory
+and shapes, so a Q8 carrier positional witness cannot directly qualify
+a recipe constructed from the BF16 primary. A native-normalized
+directory and the BF16 authority need separate provenance and exact
+layout controls if this route is used.
