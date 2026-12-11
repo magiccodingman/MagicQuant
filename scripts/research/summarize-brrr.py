@@ -41,6 +41,22 @@ def summarize(path, width, runway_path=None):
             parent = ids[parent]["parent"]
         return None
 
+    issued = {row["parent"]: (seconds(row["tick"]), Counter(row["outcome"]["candidates"]))
+              for row in raw if row.get("name") == "brrr.batch-requests-issued"}
+
+    def queued_delay(candidate):
+        parent = candidate["parent"]
+        while parent in ids:
+            if parent in issued:
+                issued_at, keys = issued[parent]
+                if keys[candidate["correlation"]] == 1:
+                    return candidate["start_seconds"] - issued_at
+                return None
+            parent = ids[parent]["parent"]
+        return None
+
+    observed_queue_delays = [delay for row in candidates.values() if (delay := queued_delay(row)) is not None]
+
     scorer = {}
     for row in rows:
         outcome = row.get("outcome") or {}
@@ -177,6 +193,12 @@ def summarize(path, width, runway_path=None):
             max(0, last_score - finalization) if last_score is not None and finalization is not None else None,
         "mature_discovery": {"value": None, "reason":
             "A supplied, stable, high-hit interval requires independently evidenced eligible slot-time."},
+        "issued_batch_to_evaluation_seconds": {
+            "observations": len(observed_queue_delays),
+            "p50": statistics.median(observed_queue_delays) if observed_queue_delays else None,
+            "p95": profile.percentile(observed_queue_delays, .95) if observed_queue_delays else None,
+            "max": max(observed_queue_delays, default=None),
+        },
         "tensor_readiness": {
             "scope": "Calibrated dense encoder's first contract lookup. No request-time identity is inferred.",
             "full_lifecycle": tensor_window(0, complete) if complete is not None else None,

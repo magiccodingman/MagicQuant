@@ -217,6 +217,11 @@ public class QuantizationService
         }
 
         using var batchTrace = PipelineTrace.Begin("candidate.batch");
+        if (batchTrace != null)
+            PipelineTrace.Event("brrr.batch-requests-issued", new
+            {
+                candidates = plans.Select(plan => TensorConfigIdentity.ToKey((TensorConfig)plan.Quant)).ToArray(),
+            });
         var records = new ConcurrentBag<SampleProcessingRecord>();
         var stageProgress = progressOptions != null && progressOptions.Total > 0
             ? new StageProgressTracker(progressOptions)

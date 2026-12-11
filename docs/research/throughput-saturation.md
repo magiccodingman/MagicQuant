@@ -247,3 +247,11 @@ source and imatrix identities, companion and placement checks, and paired
 ordinary/selected scoring of newly produced maps. The existing qualified
 selected class is LFM3-only. No Qwen4 production class or persistent ranking
 was enabled by these witnesses.
+
+The opt-in trace records batch request issuance before source and
+candidate preparation. The Brrr summary reports issuance-to-evaluation
+latency for candidates that link unambiguously to that batch. Older
+traces, direct evaluations without a batch marker, and duplicate
+candidate keys contribute no observation. This latency includes
+preparation and queueing. Request-time tensor readiness still requires
+a verified inventory snapshot at issuance.
