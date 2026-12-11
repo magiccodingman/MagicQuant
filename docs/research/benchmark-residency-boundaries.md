@@ -466,3 +466,13 @@ This gives at least 7.045 s of 7.132 s at depth 25 (98.8%) and
 Most of the measured dispatch interval therefore cannot be explained
 by that thread being descheduled. These bounds cannot separate useful
 host computation, CPU-side driver work, and active polling.
+
+Removing `--verbose` reduced native log sizes from 133 to 6.6 kB
+at full offload and from 135 to 6.7 kB at partial offload. Both
+positional outputs remained byte-identical. Scoring windows were
+8.077 and 7.661 s. The GPU dispatch intervals still occupied 7.275
+and 3.448 s of decode, with main-thread on-CPU lower bounds of 99.1%
+and 96.3%. The fixed-order observations rule out verbose logging as
+the dominant explanation for the dispatch interval. They do not
+resolve a small logging cost. Hardware performance counters were
+unavailable under the current workstation policy.
