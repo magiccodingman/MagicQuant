@@ -161,12 +161,11 @@ public sealed class ImatrixService
         return true;
     }
 
-    public string GetCanonicalImatrixPath()
+    internal string GetActiveImatrixPath()
     {
-        if (string.IsNullOrWhiteSpace(Cache.ModelMagicQuantDirectory))
-            throw new InvalidOperationException("Cache.ModelMagicQuantDirectory is not set.");
-
-        return Path.Combine(Cache.ModelMagicQuantDirectory, "imatrix", "imatrix.dat");
+        if (Cache.ActiveImatrixPath is not { Length: > 0 } path || !File.Exists(path))
+            throw new InvalidOperationException("The active quantizer calibration file is missing.");
+        return path;
     }
 
     private static void ValidateRequest(ImatrixRequest request, out ImatrixSourceKind sourceKind, out string sourceIdentity)

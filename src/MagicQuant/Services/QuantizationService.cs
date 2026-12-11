@@ -2236,14 +2236,11 @@ public class QuantizationService
 
         if (_imatrixService.ShouldUseImatrixForQuant(HybridQuant.CreatePureBaseline(baseQuant)))
         {
-            string imatrixPath = _imatrixService.GetCanonicalImatrixPath();
-            if (!File.Exists(imatrixPath))
-                throw new InvalidOperationException(
-                    $"Imatrix was marked active but canonical artifact is missing: {imatrixPath}");
+            string imatrixPath = _imatrixService.GetActiveImatrixPath();
 
             string actualImatrixHash = await BenchmarkEvidenceService.HashFileAsync(imatrixPath, ct);
             if (actualImatrixHash != await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync(ct))
-                throw new InvalidOperationException("The canonical quantizer imatrix differs from the active evidence identity.");
+                throw new InvalidOperationException("The quantizer imatrix differs from the active evidence identity.");
 
             args.AddRange(["--imatrix", imatrixPath]);
         }
@@ -2408,10 +2405,7 @@ public class QuantizationService
         string? imatrixPath = null;
         if (ShouldApplyImatrix(quant))
         {
-            imatrixPath = _imatrixService.GetCanonicalImatrixPath();
-            if (!File.Exists(imatrixPath))
-                throw new InvalidOperationException(
-                    $"Imatrix was marked active but canonical artifact is missing: {imatrixPath}");
+            imatrixPath = _imatrixService.GetActiveImatrixPath();
 
             args.AddRange(["--imatrix", imatrixPath]);
         }

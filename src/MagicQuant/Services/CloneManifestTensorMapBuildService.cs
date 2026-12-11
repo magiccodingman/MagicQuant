@@ -201,9 +201,7 @@ public sealed class CloneManifestTensorMapBuildService
 
         if (_imatrixService.ShouldUseImatrixForQuant(HybridQuant.CreatePureBaseline(baseQuant)))
         {
-            string imatrixPath = _imatrixService.GetCanonicalImatrixPath();
-            if (!File.Exists(imatrixPath))
-                throw new InvalidOperationException($"Imatrix was marked active but canonical artifact is missing: {imatrixPath}");
+            string imatrixPath = _imatrixService.GetActiveImatrixPath();
 
             args.Add("--imatrix");
             args.Add(imatrixPath);
