@@ -246,3 +246,12 @@ same World 7 device. The incomplete artifact was removed. A separate
 guarded control can reuse the sealed selected trace and use a different
 physical output disk while checking the same payload and positional
 contracts.
+
+The I/O stop exposed a shutdown bug. A detached Python writer survived
+the launcher process group. Its output name was unlinked, but the open
+file retained about 39 GiB of allocation. Stopping the owned systemd
+scope released the file and restored the capacity. The supervisor now
+requires a dedicated scope and uses PID file descriptors to signal all
+its workers, including those in separate process groups. A live user
+scope test confirmed both groups received cancellation and no workers
+remained. The existing pressure thresholds were unchanged.
