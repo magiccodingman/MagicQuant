@@ -435,3 +435,24 @@ microbatches in both arms, a fixed placement, and the native cache
 upload and hit evidence before drawing performance conclusions.
 The pinned dense `--n-cpu-ffn` option changes weight placement.
 It alone does not establish GPU streaming or layer-level overlap.
+
+### Native fusion dispatch attribution
+
+A scoped GPU 1 run interposed the pinned exported `ggml_cuda_try_fuse`
+function and correlated its host monotonic intervals with scheduler
+dispatch, decode spans and ROCm runtime traces. The complete two-chunk
+LFM3 positional records were byte-identical to their uninstrumented
+controls at both offload depths.
+
+| GPU layers | Decode wall s | GPU dispatch in decode s | Fusion call union in dispatch s | Dispatch time inside fusion |
+| --- | ---: | ---: | ---: | ---: |
+| 25/25 | 7.232 | 7.132 | 0.0506 | 0.71% |
+| 8/25 | 6.564 | 3.199 | 0.0185 | 0.58% |
+
+The interposer captured 7,728 and 4,683 calls, below its 100,000-row
+limit. This makes the measured fusion entry point a low-priority
+optimization target. The result does not explain the remaining host
+dispatch interval or rule out other graph handling outside this symbol.
+The interposed full-depth scoring window was 8.319 s versus 8.246 s
+in the earlier scheduler-only capture. The single fixed-order
+comparison cannot isolate instrumentation overhead from run variation.
