@@ -312,3 +312,13 @@ total 910,299,136 bytes. Reconstructing and verifying that pack
 avoids writing a second full carrier. File-size checks support this
 inventory estimate. Live graph admission still verifies the backing
 files and their encoded payload identities.
+
+Witness-gated Qwen4 construction now searches for exact retained
+payloads before encoding missing contracts. It matches name, type,
+shape, length and the independently witnessed payload hash. A
+verified backing stamp or payload readback is required before the
+builder registers the retained bytes for the active source and
+encoder contract. If no matching backing file is available it
+continues through the ordinary calibrated encoding path. A focused
+fixture confirmed that adoption registered the encoding without
+creating a replacement pack.

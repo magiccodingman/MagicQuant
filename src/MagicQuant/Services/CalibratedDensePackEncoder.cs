@@ -78,7 +78,7 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
             queue?.SetOutcome(new { requests = unresolved.Length });
         }
         using var claim = encodingClaim;
-        await ResolveExistingAsync(unresolved);
+        await ResolveExistingAsync(unresolved, adoptWitnessedPayloads: architecture == "qwen4exp" && expectedPayloads != null);
         var missing = changed.Where(t => !resolved.ContainsKey(t.Name)).ToArray();
         if (trace != null)
         {
@@ -203,15 +203,56 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
             Directory.Delete(work, recursive: true);
         }
 
-        async Task ResolveExistingAsync(TensorEncodingContract[] requests)
+        async Task ResolveExistingAsync(TensorEncodingContract[] requests, bool adoptWitnessedPayloads = false)
         {
             var locationsByTensor = store.FindEncodingBatch(requests);
             var trustedPacks = new Dictionary<(string Path, string Source), string?>();
             foreach (var contract in requests)
             {
                 ct.ThrowIfCancellationRequested();
-                var locations = locationsByTensor[contract].ToArray();
-                TensorInventoryLocation? known = null;
+                var known = await FindKnownAsync(locationsByTensor[contract]);
+                if (known != null)
+                {
+                    VerifyExpectedPayload(known.Tensor, expectedPayloads);
+                    resolved.Add(contract.TensorName, known.SourceSha256);
+                }
+            }
+
+            var adopted = new List<(TensorEncodingContract Contract, TensorInventoryLocation Location)>();
+            if (adoptWitnessedPayloads)
+            {
+                var entries = changed.Where(tensor => !resolved.ContainsKey(tensor.Name)).Select(tensor =>
+                    new TensorRecipeEntry(tensor.Name, source.Sha256, types[tensor.Name], tensor.Shape,
+                        CalibratedDenseEncodingScope.PayloadBytes(tensor, types[tensor.Name]), expectedPayloads![tensor.Name]));
+                var byName = store.LocatePayloadBatch(entries);
+                foreach (var contract in requests.Where(contract => !resolved.ContainsKey(contract.TensorName)))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var known = await FindKnownAsync(byName[contract.TensorName]);
+                    if (known == null)
+                        continue;
+                    VerifyExpectedPayload(known.Tensor, expectedPayloads);
+                    adopted.Add((contract, known));
+                }
+            }
+
+            foreach (var (key, stamp) in trustedPacks)
+                if (stamp != null && await BenchmarkEvidenceService.ReadLinuxFileStampAsync(key.Path, ct) != stamp)
+                    throw new IOException("A verified calibrated pack changed during recipe preparation.");
+
+            foreach (var group in adopted.GroupBy(item => item.Location.SourceSha256, StringComparer.Ordinal))
+            {
+                store.RegisterEncodings(group.Key, group.Select(item => (item.Contract, item.Location.Tensor.Name)).ToArray());
+                foreach (var item in group)
+                    resolved.Add(item.Contract.TensorName, group.Key);
+            }
+            if (adopted.Count > 0)
+                PipelineTrace.Event("encoding.adopt-witnessed-payloads", new { count = adopted.Count,
+                    bytes = adopted.Sum(item => item.Location.Tensor.Length) });
+
+            async Task<TensorInventoryLocation?> FindKnownAsync(IEnumerable<TensorInventoryLocation> choices)
+            {
+                var locations = choices.ToArray();
                 foreach (var candidate in locations)
                 {
                     var key = (candidate.Path, candidate.SourceSha256);
@@ -223,21 +264,10 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
                         trustedPacks.Add(key, stamp);
                     }
                     if (stamp != null)
-                    {
-                        known = candidate;
-                        break;
-                    }
+                        return candidate;
                 }
-                known ??= await NativeTensorPackEncoder.FindVerifiedEncodingAsync(locations, ct);
-                if (known != null)
-                {
-                    VerifyExpectedPayload(known.Tensor, expectedPayloads);
-                    resolved.Add(contract.TensorName, known.SourceSha256);
-                }
+                return await NativeTensorPackEncoder.FindVerifiedEncodingAsync(locations, ct);
             }
-            foreach (var (key, stamp) in trustedPacks)
-                if (stamp != null && await BenchmarkEvidenceService.ReadLinuxFileStampAsync(key.Path, ct) != stamp)
-                    throw new IOException("A verified calibrated pack changed during recipe preparation.");
         }
     }
 

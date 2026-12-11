@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using MagicQuant.Configuration;
+using MagicQuant.Helpers;
 using MagicQuant.Services;
 using MQ.DB;
 using Microsoft.Data.Sqlite;
@@ -599,10 +600,52 @@ public sealed class TensorInventoryStoreTests
         Assert.Equal(source.Sha256, recipe.PrimarySourceSha256);
         Assert.Equal(source.Tensors.Single().Sha256, projected.PayloadSha256);
         Assert.Equal("2048", projected.Shape);
+        var matches = store.LocatePayloadBatch([projected, projected with { TensorName = "unknown.weight" }]);
+        Assert.Equal(normalized.Sha256, Assert.Single(matches[name]).SourceSha256);
+        Assert.Empty(matches["unknown.weight"]);
 
         overrides[name] = changed.Sha256;
         Assert.Throws<InvalidDataException>(() => store.ComposeRecipe(source.Sha256, overrides, new HashSet<string>(),
             allowQwen4NativeSingletons: true));
+    }
+
+    [Fact]
+    public async Task QwenCalibratedEncoder_adopts_a_witnessed_payload_without_reencoding()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var fixture = new Fixture();
+        const string name = "blk.0.ssm_beta_alpha.weight";
+        const string shape = "2048,64";
+        IndexedTensorSource Tensor(string file, string type, byte[] bytes)
+        {
+            var bare = fixture.Source(file, bytes);
+            return bare with { Tensors = [bare.Tensors.Single() with { Name = name, Shape = shape, Type = type, Length = bytes.Length }] };
+        }
+
+        var input = Tensor("native.gguf", "BF16", new byte[262144]);
+        var donor = Tensor("native-q8.gguf", "Q8_0", new byte[139264]);
+        var store = new TensorInventoryStore(fixture.Database);
+        store.RegisterSource(input, $"sha256:{input.Sha256}",
+            await BenchmarkEvidenceService.ReadLinuxFileStampAsync(input.Path, default));
+        store.RegisterSource(donor, "independent-native-witness",
+            await BenchmarkEvidenceService.ReadLinuxFileStampAsync(donor.Path, default));
+        string root = Path.GetDirectoryName(fixture.Database)!;
+        string packDirectory = Path.Combine(root, "packs");
+        string encoder = new('a', 64);
+        var chosen = await new CalibratedDensePackEncoder(new PythonManager(root), store).ResolveAsync(
+            input, "qwen4exp", new Dictionary<string, string> { [name] = "Q8_0" }, new HashSet<string>(),
+            donor.Path, input.Path, encoder, 1, packDirectory, root, default,
+            expectedPayloads: new Dictionary<string, string> { [name] = donor.Tensors.Single().Sha256 });
+
+        Assert.Equal(donor.Sha256, chosen[name]);
+        Assert.False(Directory.Exists(packDirectory));
+        string encoderIdentity = BenchmarkEvidenceService.HashJson(new { encoderIdentity = encoder, librarySha = donor.Sha256 });
+        string options = BenchmarkEvidenceService.HashJson(new { Method = "ggml-dense-and-expert-f32-imatrix-v2", threads = 1 });
+        var contract = new TensorEncodingContract(input.Sha256, $"sha256:{input.Sha256}", name,
+            input.Tensors.Single().Sha256, "Q8_0", encoderIdentity, options, input.Sha256, []);
+        Assert.Equal(donor.Sha256, Assert.Single(store.FindEncoding(contract)).SourceSha256);
     }
 
     [Fact]
