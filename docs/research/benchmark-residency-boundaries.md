@@ -376,3 +376,16 @@ and sum across threads. They do not partition the wall clock into
 GPU and CPU work. The runs were sequential and their scoring times
 differ from the prior GPU-traced arms. They do establish substantial
 host activity and little observed runnable wait in these samples.
+
+A simultaneous trace and scheduler-sampling repeat also reproduced
+both positional records. Depth 25 scored in 8.503 s with 0.398 s of
+observed device activity and 1.397 s of HIP API activity. The same
+window contained 16.915 scheduled CPU core-seconds and 0.082
+runnable-wait core-seconds. Depth 8 scored in 7.245 s with 1.642 s
+of device activity, 2.486 s of HIP API activity, 22.116 scheduled
+CPU core-seconds and 0.122 runnable-wait core-seconds. A union of
+the observed API and device intervals left 6.948 s and 4.702 s
+unattributed, respectively. Worker scheduling data does not identify
+the executing functions or separate useful work from spin loops.
+The profiled and unprofiled repeats have different host scheduling
+activity, so these results do not isolate tracing overhead.
