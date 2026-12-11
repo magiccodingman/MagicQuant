@@ -198,11 +198,37 @@ class PolicyTests(unittest.TestCase):
                   patch.object(guard.time, 'monotonic', side_effect=lambda: clock),
                   patch.object(guard.time, 'sleep', side_effect=sleep),
                   patch.object(guard.subprocess, 'Popen', return_value=child) as launch,
+                  patch.object(guard, 'scope_members', return_value=set()),
                   patch.object(guard, 'terminate') as terminate):
                 self.assertEqual(guard.main(), 75)
             launch.assert_called_once()
-            terminate.assert_called_once_with(child, False)
+            terminate.assert_called_once_with(child, False, unittest.mock.ANY)
             self.assertIn('"reason": "loss of verified forward progress"', events.read_text())
+
+    def test_scope_shutdown_signals_a_worker_outside_the_launch_process_group(self):
+        def launch():
+            return subprocess.Popen(
+                [sys.executable, '-c',
+                 'import signal; signal.signal(signal.SIGINT, lambda *_: exit(23)); print("ready", flush=True); signal.pause()'],
+                stdout=subprocess.PIPE, start_new_session=True)
+
+        leader = launch()
+        detached = launch()
+        try:
+            self.assertEqual(leader.stdout.readline().strip(), b'ready')
+            self.assertEqual(detached.stdout.readline().strip(), b'ready')
+            self.assertNotEqual(os.getpgid(leader.pid), os.getpgid(detached.pid))
+            with patch.object(guard, 'scope_members', side_effect=lambda scope:
+                              {p.pid for p in (leader, detached) if p.poll() is None}):
+                guard.terminate(leader, scope=Path('/fixture'))
+            self.assertEqual(leader.returncode, 23)
+            self.assertEqual(detached.returncode, 23)
+        finally:
+            for process in (leader, detached):
+                process.stdout.close()
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
 
     def test_cancellation_signals_owned_process_group(self):
         self.assert_owned_cancellation(False)

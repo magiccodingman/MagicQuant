@@ -270,21 +270,50 @@ class SwapRecovery:
         return 'wait', None
 
 
-def terminate(child, paused=False):
-    for sig, wait in ((signal.SIGINT, 12), (signal.SIGTERM, 5), (signal.SIGKILL, 0)):
+def scope_members(scope):
+    return {int(pid) for pid in (scope / 'cgroup.procs').read_text().split()} - {os.getpid()}
+
+
+def signal_scope(scope, sig):
+    # Pin the PID before rechecking ownership. Native subprocesses can
+    # create a new process group without leaving this dedicated scope.
+    for pid in scope_members(scope):
         try:
-            os.killpg(child.pid, sig)
-            if paused and sig == signal.SIGINT:
-                os.killpg(child.pid, signal.SIGCONT)
+            fd = os.pidfd_open(pid)
         except ProcessLookupError:
-            return
-        if wait:
+            continue
+        try:
+            if pid in scope_members(scope):
+                signal.pidfd_send_signal(fd, sig)
+        except ProcessLookupError:
+            pass
+        finally:
+            os.close(fd)
+
+
+def terminate(child, paused=False, scope=None):
+    for sig, wait in ((signal.SIGINT, 12), (signal.SIGTERM, 5), (signal.SIGKILL, 5)):
+        if scope is None:
             try:
-                child.wait(timeout=wait)
+                os.killpg(child.pid, sig)
+                if paused and sig == signal.SIGINT:
+                    os.killpg(child.pid, signal.SIGCONT)
+            except ProcessLookupError:
+                child.wait()
                 return
-            except subprocess.TimeoutExpired:
-                pass
-    child.wait()
+        else:
+            signal_scope(scope, sig)
+            if paused and sig == signal.SIGINT:
+                signal_scope(scope, signal.SIGCONT)
+
+        until = time.monotonic() + wait
+        while time.monotonic() < until:
+            if child.poll() is not None and (scope is None or not scope_members(scope)):
+                return
+            time.sleep(0.1)
+
+    if child.poll() is None or (scope is not None and scope_members(scope)):
+        raise RuntimeError('workload processes survived scope termination')
 
 
 def main():
@@ -313,6 +342,8 @@ def main():
     if not command or args.seconds < 0:
         parser.error('provide a workload and nonnegative ceiling (0 disables elapsed deadline)')
     scope = Path('/sys/fs/cgroup') / Path('/proc/self/cgroup').read_text().strip().split('::', 1)[1].lstrip('/')
+    if scope_members(scope):
+        parser.error('the guarded workload requires a dedicated execution scope')
     for name, value in (('memory.high', args.expected_high_gib * 2**30),
                         ('memory.max', args.expected_max_gib * 2**30), ('memory.swap.max', 0)):
         if scalar(scope / name) != value:
@@ -473,13 +504,13 @@ def main():
                     reason = 'bounded runtime expired'
                 decision, reason = swap_recovery.evaluate(reason, elapsed, dt, row, swap_out, swap_in)
                 if decision == 'pause':
-                    os.killpg(child.pid, signal.SIGSTOP)
+                    signal_scope(scope, signal.SIGSTOP)
                     record('swap-paused', elapsed=elapsed, swap_out_mib_s=swap_out, swap_in_mib_s=swap_in, reason=reason, **row)
                     continue
                 if decision == 'wait':
                     continue
                 if decision == 'resume':
-                    os.killpg(child.pid, signal.SIGCONT)
+                    signal_scope(scope, signal.SIGCONT)
                     recovery.paused_at = None
                     policy.strikes.clear()
                     last_progress = now
@@ -495,7 +526,7 @@ def main():
             elif recovery.paused_at is not None and (reason is None or moderate):
                 response = recovery.observe(row, elapsed, dt, swap_out)
                 if response == 'resume':
-                    os.killpg(child.pid, signal.SIGCONT)
+                    signal_scope(scope, signal.SIGCONT)
                     policy.strikes.clear()
                     record('resumed', elapsed=elapsed, **row)
                     continue
@@ -505,7 +536,7 @@ def main():
                     continue
             elif reason in ('sustained global memory pressure', 'sustained global I/O pressure') and args.pressure_retries and recovery.available(
                     elapsed, (progress_chunk, progress_bytes // 2**24)):
-                os.killpg(child.pid, signal.SIGSTOP)
+                signal_scope(scope, signal.SIGSTOP)
                 recovery.pause(elapsed, reason, row, (progress_chunk, progress_bytes // 2**24))
                 record('paused', elapsed=elapsed, reason=reason, **row)
                 continue
@@ -516,9 +547,9 @@ def main():
         record('stopping', elapsed=time.monotonic() - started, reason='operator cancellation')
         return 130
     finally:
-        if child.poll() is None:
+        if child.poll() is None or scope_members(scope):
             terminate(child, recovery.paused_at is not None or
-                      (swap_recovery is not None and swap_recovery.paused_at is not None))
+                      (swap_recovery is not None and swap_recovery.paused_at is not None), scope)
 
 
 if __name__ == '__main__':
