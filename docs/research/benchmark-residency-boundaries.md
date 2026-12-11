@@ -410,3 +410,28 @@ do not measure GPU kernel duty cycle. The next useful discrimination
 is fusion selection and graph evaluation inside the backend, with
 matched positional controls. Global CPU scheduling pressure did not
 explain the disparity in the traced runs.
+
+### Native expert-cache route
+
+The pinned native runtime exposes `--cpu-moe`, `--n-cpu-moe`,
+`--moe-cache-mib`, and `--moe-cache-cpu-share`. For a GPU-assigned
+layer with all relevant experts in host memory, the cache allocates
+device banks by expert layout and scales. On a qualifying microbatch,
+the scheduler reads the actual routing IDs and uploads only cache
+misses. It can reuse existing device slots or, when supported, send
+some misses to host computation. The ordinary host-weight copy path
+can also copy only selected experts for qualifying `MUL_MAT_ID`
+splits, with an explicit synchronization to collect the IDs.
+
+Small-batch cache lookups only apply at up to 32 tokens and only if
+the group's slots can cover the selected experts. Larger batches
+use the ordinary graph, which can still copy existing cached experts.
+An unpartitioned 512 MiB bank has room for at most 159 complete
+Q8_0 three-matrix Qwen4 expert slots after just the reserved slot.
+Actual capacity can be lower after layout groups, alignment, scales
+and CPU-miss slots. The current 256-token Qwen4 microbatch cannot
+qualify the small-batch route. A cache test needs matched smaller
+microbatches in both arms, a fixed placement, and the native cache
+upload and hit evidence before drawing performance conclusions.
+The pinned dense `--n-cpu-ffn` option changes weight placement.
+It alone does not establish GPU streaming or layer-level overlap.
