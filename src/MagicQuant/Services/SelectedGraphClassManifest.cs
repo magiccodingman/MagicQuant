@@ -23,7 +23,7 @@ internal sealed record SelectedGraphClassManifest(int SchemaVersion, string Arch
 
     internal SelectedGraphExecutionClass Qualify(TensorInventoryStore store)
     {
-        if (SchemaVersion != 1 || Architecture != "lfm3" || !IsDigest(ImatrixSha256) ||
+        if ((SchemaVersion, Architecture) is not ((1, "lfm3") or (2, "qwen4exp")) || !IsDigest(ImatrixSha256) ||
             !IsDigest(QuantizerToolchainSha256) || Witnesses is not { Count: >= 2 })
             throw new InvalidDataException("Invalid or unsupported selected execution class manifest.");
 

@@ -2469,8 +2469,11 @@ public class QuantizationService
             }
         }
 
+        string? qwenClassPath = inputTensorMetadata.Architecture == "qwen4exp"
+            ? Config.Current.Source.SelectedGraphClassQualificationPath : null;
         if (selectedGraphOnly && Config.Current.Source.CalibratedDenseGraph && imatrixPath != null &&
-            _tensorGraphBuilder != null && qualifiedTensors == null && inputTensorMetadata.Architecture == "lfm3" &&
+            _tensorGraphBuilder != null && qualifiedTensors == null &&
+            (inputTensorMetadata.Architecture == "lfm3" || qwenClassPath != null) &&
             string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal))
         {
             try
@@ -2478,13 +2481,25 @@ public class QuantizationService
                 var nativeOptions = args.GetRange(0, nativeOptionCount);
                 var (types, nativeMetadata) = await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, inputFile, policy,
                     nativeOptions, inputTensorMetadata.TensorTypes, metadataDir, ct);
+                NativeConstructionInvocation? invocation = null;
+                SelectedGraphExecutionClass? executionClass = null;
+                if (qwenClassPath != null)
+                {
+                    var manifest = await SelectedGraphClassManifest.ReadAsync(qwenClassPath, ct);
+                    invocation = await QualifiedGraphConstruction.DescribeAsync(policy, nativeOptions,
+                        _quantThreadsPerProcess, ct);
+                    if (nativeMetadata == null || manifest.Architecture != inputTensorMetadata.Architecture ||
+                        !manifest.MatchesEncoder(invocation))
+                        throw new InvalidDataException("Qwen4 graph construction requires witnessed encoder and native metadata inputs.");
+                    executionClass = manifest.Qualify(_tensorInventory!);
+                }
                 var composed = await _tensorGraphBuilder.TryComposeCalibratedAsync(inputTensorMetadata.Architecture,
                     types, inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal), bin, imatrixPath,
-                    _quantThreadsPerProcess, metadataDir, ct, _cpuQuantLock);
+                    _quantThreadsPerProcess, metadataDir, ct, _cpuQuantLock, executionClass);
                 if (composed is { } preparedRecipe)
                 {
                     var (recipe, donors) = preparedRecipe;
-                    var invocation = await QualifiedGraphConstruction.DescribeAsync(policy, nativeOptions,
+                    invocation ??= await QualifiedGraphConstruction.DescribeAsync(policy, nativeOptions,
                         _quantThreadsPerProcess, ct);
                     var report = new QuantizationExecutionReport
                     {
@@ -4205,7 +4220,8 @@ public class QuantizationService
         try
         {
             var manifest = await SelectedGraphClassManifest.ReadAsync(classPath, ct);
-            if (!manifest.MatchesEncoder(report.NativeInvocation!) ||
+            if (manifest.Architecture != report.PreparedSourceMetadata!.Architecture ||
+                !manifest.MatchesEncoder(report.NativeInvocation!) ||
                 !manifest.Qualify(_tensorInventory!).CoversRecipe(recipe))
                 return;
             var selected = await _tensorGraphBuilder!.PrepareSelectedAsync(recipe, workingDirectory, ct,

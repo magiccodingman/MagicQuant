@@ -186,3 +186,22 @@ identities. This establishes byte parity for that plan. Q6_K variants,
 metadata projection, coupled loader behavior, and sufficient independent
 whole-map positional controls for production admission are separate
 contracts.
+
+### Witness-gated production construction
+
+The calibrated graph path accepts a schema 2 Qwen4 execution-class
+manifest as an explicit opt-in. The ordinary native dry-run still
+projects the candidate types and metadata. Before publishing any
+calibrated pack, MagicQuant checks that the manifest binds the native
+quantizer and imatrix and has repeatable independently scored witnesses.
+The primary source and directory must match. Each changed tensor needs
+one unambiguous witnessed payload for its name, type and shape. A
+protected change or ambiguous payload falls back to ordinary
+construction. Both newly encoded and reused payloads are checked against
+the expected digest, and the completed recipe must still belong to the
+execution class. The selected evaluator separately validates the live
+route. The schema 1 LFM3 route keeps its existing scope.
+
+The implementation is an admission path. A payload-only evidence file
+or the single matched Qwen4 whole-map control does not satisfy the
+execution-class requirements. No production class is enabled by default.

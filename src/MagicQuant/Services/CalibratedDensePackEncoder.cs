@@ -21,7 +21,8 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
 
         var changed = source.Tensors.Where(t => types[t.Name] != t.Type).ToArray();
         if (changed.Any(t => protectedNames.Contains(t.Name) ||
-            !CalibratedDenseEncodingScope.Supports(architecture, t, types[t.Name])))
+            !CalibratedDenseEncodingScope.Supports(architecture, t, types[t.Name],
+                hasWitnessedPayload: expectedPayloads?.ContainsKey(t.Name) == true)))
             throw new InvalidDataException("The calibrated plan changes a protected or unsupported tensor.");
 
         string matrixSha = await BenchmarkEvidenceService.HashGraphInputAsync(matrix, ct);

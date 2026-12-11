@@ -60,6 +60,38 @@ internal sealed class SelectedGraphExecutionClass
         recipe.PrimarySourceSha256 == PrimarySha256 && recipe.DirectorySha256 == DirectorySha256 &&
         recipe.Entries.Count == TensorCount && recipe.Entries.All(entry => _witnessedExtents.Contains(Extent.FromEntry(entry)));
 
+    // Resolve the native payload contract before encoding. A type match alone
+    // cannot authorize a change when the witnesses disagree on the bytes.
+    internal IReadOnlyDictionary<string, string>? ResolveExpectedPayloads(IndexedTensorSource source,
+        IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames)
+    {
+        if (source.Sha256 != PrimarySha256 || source.DirectorySha256 != DirectorySha256 ||
+            source.Tensors.Count != TensorCount || plannedTypes.Count != TensorCount)
+            return null;
+
+        var expected = new Dictionary<string, string>(StringComparer.Ordinal);
+        var witnessed = _witnessedExtents.ToLookup(extent => (extent.Name, extent.Type, extent.Shape));
+        foreach (var tensor in source.Tensors)
+        {
+            if (!plannedTypes.TryGetValue(tensor.Name, out string? type))
+                return null;
+            if (type == tensor.Type)
+            {
+                if (!_witnessedExtents.Contains(new(tensor.Name, type, tensor.Shape, tensor.Length, tensor.Sha256)))
+                    return null;
+                continue;
+            }
+            if (protectedNames.Contains(tensor.Name))
+                return null;
+
+            var possible = witnessed[(tensor.Name, type, tensor.Shape)];
+            if (possible.Take(2).Count() != 1)
+                return null;
+            expected.Add(tensor.Name, possible.Single().PayloadSha256);
+        }
+        return expected;
+    }
+
     internal TensorGraphEvaluationContract? BindLiveRoute(TensorRecipe recipe, TensorGraphEvaluationContract proposed)
     {
         var evaluation = proposed with { ExecutionPlacement = _route.ExecutionPlacement };

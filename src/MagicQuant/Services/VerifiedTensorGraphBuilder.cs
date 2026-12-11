@@ -93,14 +93,32 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
     internal async Task<(TensorRecipe Recipe, IReadOnlyDictionary<string, string> Donors)?> TryComposeCalibratedAsync(string architecture,
         IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames,
         string quantizer, string matrix, int threads, string workingDirectory, CancellationToken ct,
-        SemaphoreSlim? cpuPermit = null)
+        SemaphoreSlim? cpuPermit = null, SelectedGraphExecutionClass? executionClass = null)
     {
         using var trace = PipelineTrace.Begin("graph.compose-calibrated");
+        if (architecture == "qwen4exp" && executionClass != null &&
+            (!protectedNames.Contains("per_layer_token_embd.weight") ||
+             source.Tensors.Any(tensor =>
+                 (tensor.Name.Contains(".ple_conv1d.", StringComparison.Ordinal) ||
+                  tensor.Name.Contains(".ple_norm_", StringComparison.Ordinal)) &&
+                 !protectedNames.Contains(tensor.Name))))
+        {
+            trace?.SetOutcome(new { reason = "missing-qwen4-component-protection" });
+            return null;
+        }
+
+        var expectedPayloads = executionClass?.ResolveExpectedPayloads(source, plannedTypes, protectedNames);
+        if (executionClass != null && expectedPayloads == null)
+        {
+            trace?.SetOutcome(new { reason = "unwitnessed-native-tensor-plan" });
+            return null;
+        }
         if (!OperatingSystem.IsLinux() || architecture is not ("lfm3" or "qwen4exp") ||
             plannedTypes.Count != source.Tensors.Count ||
             source.Tensors.Any(tensor => !plannedTypes.TryGetValue(tensor.Name, out string? target) ||
                 (target != tensor.Type && (protectedNames.Contains(tensor.Name) ||
-                    !CalibratedDenseEncodingScope.Supports(architecture, tensor, target)))))
+                    !CalibratedDenseEncodingScope.Supports(architecture, tensor, target,
+                        hasWitnessedPayload: expectedPayloads?.ContainsKey(tensor.Name) == true)))))
         {
             trace?.SetOutcome(new { reason = "unsupported-calibrated-plan" });
             return null;
@@ -116,8 +134,11 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         var overrides = await new CalibratedDensePackEncoder(python, store).ResolveAsync(source, architecture,
             plannedTypes, protectedNames, library, matrix,
             await BenchmarkEvidenceService.ToolchainHashAtPathAsync(quantizer, ct, exactFileIdentity: true),
-            threads, Path.Combine(inventoryDirectory, "encoded-packs"), workingDirectory, ct, cpuPermit: cpuPermit);
+            threads, Path.Combine(inventoryDirectory, "encoded-packs"), workingDirectory, ct,
+            expectedPayloads: expectedPayloads, cpuPermit: cpuPermit);
         var recipe = store.ComposeRecipe(source.Sha256, overrides, protectedNames);
+        if (executionClass != null && !executionClass.CoversRecipe(recipe))
+            throw new InvalidDataException("Calibrated recipe differs from the witnessed execution class.");
         trace?.SetOutcome(new { recipe = recipe.Sha256, encoded = overrides.Count });
         return (recipe, overrides);
     }

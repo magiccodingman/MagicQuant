@@ -576,8 +576,10 @@ public sealed class TensorInventoryStoreTests
     {
         using var fixture = new Fixture();
         var source = fixture.Source("source.gguf", [1, 2], secondPayload: [3, 4]);
-        var donor = fixture.Source("donor.gguf", [5, 6], secondPayload: [7, 8]);
-        var untested = fixture.Source("untested.gguf", [9, 10], secondPayload: [11, 12]);
+        var donorFixture = fixture.Source("donor.gguf", [5, 6], secondPayload: [7, 8]);
+        var donor = donorFixture with { Tensors = donorFixture.Tensors.Select(t => t with { Type = "Q8_0" }).ToArray() };
+        var alternateFixture = fixture.Source("untested.gguf", [9, 10], secondPayload: [11, 12]);
+        var untested = alternateFixture with { Tensors = alternateFixture.Tensors.Select(t => t with { Type = "Q8_0" }).ToArray() };
         var store = new TensorInventoryStore(fixture.Database);
         foreach (var item in new[] { source, donor, untested })
             store.RegisterSource(item, "local");
@@ -607,6 +609,19 @@ public sealed class TensorInventoryStoreTests
         var firstPair = RecordPair(first);
         var qualification = SelectedGraphExecutionClass.Qualify(store, [firstPair, RecordPair(second)]);
         Assert.True(qualification.Admits(combined, route));
+        var plan = combined.Entries.ToDictionary(entry => entry.TensorName, entry => entry.Type);
+        var expected = qualification.ResolveExpectedPayloads(source, plan, new HashSet<string>());
+        Assert.NotNull(expected);
+        foreach (var entry in combined.Entries)
+            Assert.Equal(entry.PayloadSha256, expected[entry.TensorName]);
+        Assert.Null(qualification.ResolveExpectedPayloads(source, plan, new HashSet<string> { "tensor" }));
+        Assert.Null(qualification.ResolveExpectedPayloads(untested, plan, new HashSet<string>()));
+        plan["tensor"] = "Q6_K";
+        Assert.Null(qualification.ResolveExpectedPayloads(source, plan, new HashSet<string>()));
+        plan["tensor"] = "Q8_0";
+        var ambiguous = SelectedGraphExecutionClass.Qualify(store,
+            [firstPair, RecordPair(second), RecordPair(Compose(("tensor", untested)))]);
+        Assert.Null(ambiguous.ResolveExpectedPayloads(source, plan, new HashSet<string>()));
         Assert.False(qualification.Admits(unknown, route with { RecipeSha256 = unknown.Sha256 }));
         Assert.False(qualification.Admits(combined, route with { ActualOffloadLayers = 17 }));
         Assert.False(qualification.Admits(combined, route with { ReferenceSha256 = new string('b', 64) }));
