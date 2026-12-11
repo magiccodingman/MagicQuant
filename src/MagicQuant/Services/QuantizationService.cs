@@ -2478,7 +2478,8 @@ public class QuantizationService
             ? Config.Current.Source.SelectedGraphClassQualificationPath : null;
         if (selectedGraphOnly && Config.Current.Source.CalibratedDenseGraph && imatrixPath != null &&
             _tensorGraphBuilder != null && qualifiedTensors == null &&
-            (inputTensorMetadata.Architecture == "lfm3" || qwenClassPath != null) &&
+            inputTensorMetadata.Architecture is string architecture &&
+            (architecture == "lfm3" || qwenClassPath != null) &&
             string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal))
         {
             try
@@ -2493,12 +2494,12 @@ public class QuantizationService
                     var manifest = await SelectedGraphClassManifest.ReadAsync(qwenClassPath, ct);
                     invocation = await QualifiedGraphConstruction.DescribeAsync(policy, nativeOptions,
                         _quantThreadsPerProcess, ct);
-                    if (nativeMetadata == null || manifest.Architecture != inputTensorMetadata.Architecture ||
+                    if (nativeMetadata == null || manifest.Architecture != architecture ||
                         !manifest.MatchesEncoder(invocation))
                         throw new InvalidDataException("Qwen4 graph construction requires witnessed encoder and native metadata inputs.");
                     executionClass = manifest.Qualify(_tensorInventory!);
                 }
-                var composed = await _tensorGraphBuilder.TryComposeCalibratedAsync(inputTensorMetadata.Architecture,
+                var composed = await _tensorGraphBuilder.TryComposeCalibratedAsync(architecture,
                     types, inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal), bin, imatrixPath,
                     _quantThreadsPerProcess, metadataDir, ct, _cpuQuantLock, executionClass);
                 if (composed is { } preparedRecipe)
