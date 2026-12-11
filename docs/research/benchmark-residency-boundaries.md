@@ -361,3 +361,18 @@ to untraced HIP event ratio was 1.03, with individual ratios between
 0.97 and 1.35. These three ordered pairs establish basic dispatch
 coverage and clock alignment for the control. Mixed backend inference
 and profiler overhead in production need their own measurements.
+
+### Per-thread Linux scheduler counters
+
+An unprofiled, phase-marked LFM3 repeat sampled per-thread
+`/proc/<pid>/task/<tid>/schedstat` approximately every 101 ms.
+Both runs reproduced their earlier positional records exactly.
+At depth 25, 11.988 s of the 12.055 s scoring span contained
+7.790 scheduled CPU core-seconds and 0.138 runnable-wait
+core-seconds. At depth 8, 6.551 s of the 6.714 s span contained
+14.372 scheduled core-seconds and 0.104 runnable-wait core-seconds.
+The counters measure scheduled execution, including busy waiting,
+and sum across threads. They do not partition the wall clock into
+GPU and CPU work. The runs were sequential and their scoring times
+differ from the prior GPU-traced arms. They do establish substantial
+host activity and little observed runnable wait in these samples.
