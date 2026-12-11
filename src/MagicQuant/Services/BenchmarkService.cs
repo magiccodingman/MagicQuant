@@ -78,7 +78,8 @@ public class BenchmarkService
             }
             if (UsesMeasuredComponentOffloadLimit())
                 plan += "|measured-component-offload-v1";
-            return WithOffloadCapIdentity(BenchmarkCommands.WithPlacementIdentity(plan, mode),
+            return WithOffloadCapIdentity(BenchmarkCommands.WithPlacementIdentity(
+                    BenchmarkCommands.WithInheritedRocmBlasIdentity(plan), mode),
                 Config.Current.Hardware.BenchmarkMaxOffloadLayers);
         }
     }
@@ -1061,7 +1062,8 @@ public class BenchmarkService
         if (Config.Current.Hardware.BenchmarkRocmDeviceUuid is string uuid)
             hardwareFingerprint += $"|rocm-device:{uuid}";
         hardwareFingerprint = WithOffloadCapIdentity(
-            BenchmarkCommands.WithPlacementIdentity(hardwareFingerprint, Config.Current.Hardware.BenchmarkLazyMode),
+            BenchmarkCommands.WithPlacementIdentity(BenchmarkCommands.WithInheritedRocmBlasIdentity(hardwareFingerprint),
+                Config.Current.Hardware.BenchmarkLazyMode),
             Config.Current.Hardware.BenchmarkMaxOffloadLayers);
         if (Config.Current.Hardware.BenchmarkMaxOffloadLayers != null)
             hardwareFingerprint += "|capped-placement-report-v1";

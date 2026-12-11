@@ -51,6 +51,17 @@ internal static class BenchmarkCommands
     internal static string WithPlacementIdentity(string identity, string? lazyMode) =>
         lazyMode == null ? identity : $"{identity}|lazy-mode:{lazyMode}";
 
+    internal static string WithRocmBlasIdentity(string identity, string? useHipBlasLt, string? useHipBlasLtBatched)
+    {
+        if (useHipBlasLt == null && useHipBlasLtBatched == null)
+            return identity;
+        return identity + "|rocm-blas:" + BenchmarkEvidenceService.HashJson(new { useHipBlasLt, useHipBlasLtBatched });
+    }
+
+    internal static string WithInheritedRocmBlasIdentity(string identity) => WithRocmBlasIdentity(identity,
+        Environment.GetEnvironmentVariable("ROCBLAS_USE_HIPBLASLT"),
+        Environment.GetEnvironmentVariable("ROCBLAS_USE_HIPBLASLT_BATCHED"));
+
     // This fragment is emitted only by LlamaGpuArgumentBuilder (flag + numeric vector).
     private static string[] SplitArgs(string tensorSplit) => tensorSplit.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 }

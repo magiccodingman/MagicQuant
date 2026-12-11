@@ -6,6 +6,17 @@ namespace MagicQuant.Tests;
 public sealed class BenchmarkContractTests
 {
     [Fact]
+    public void ExplicitRocmBlasOverridesUseSeparateExecutionIdentities()
+    {
+        const string original = "route";
+        Assert.Equal(original, BenchmarkCommands.WithRocmBlasIdentity(original, null, null));
+        var disabled = BenchmarkCommands.WithRocmBlasIdentity(original, "0", null);
+        Assert.NotEqual(original, disabled);
+        Assert.NotEqual(disabled, BenchmarkCommands.WithRocmBlasIdentity(original, "1", null));
+        Assert.NotEqual(disabled, BenchmarkCommands.WithRocmBlasIdentity(original, "0", "0"));
+    }
+
+    [Fact]
     public void Rocm_uuid_binding_replaces_conflicting_ordinal_filters()
     {
         var start = new System.Diagnostics.ProcessStartInfo("llama-perplexity");

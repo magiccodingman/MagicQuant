@@ -515,3 +515,10 @@ versus 8.032 and 7.960 s with the default. Partial-depth windows were
 4.545 and 4.350 s versus 7.468 and 7.549 s. This replicates the
 host-path benefit for the LFM3 cohort. Wider model, context and
 reference compatibility remain separate qualification questions.
+
+Explicit inherited `ROCBLAS_USE_HIPBLASLT` and
+`ROCBLAS_USE_HIPBLASLT_BATCHED` values now participate in benchmark
+execution and hardware-plan cache identity. When both are unset,
+MagicQuant uses the existing identity. This preserves the default
+and prevents an explicitly routed experiment from reusing default
+reference or measured-plan evidence under the same key.
