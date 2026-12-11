@@ -158,3 +158,26 @@ The final result identifies the 79,801,831,744-byte standalone by SHA-256
 `fe1552125519ed065fa23742906cfe7ed0d88834f801d7f4f62511ebd8c1eadb`.
 This is a prepared-artifact scoring control against a production CLI
 reference, with full ordinary production discovery still pending.
+
+### MQ-021A mixed-map standalone control
+
+The BF16-primary mixed recipe
+`0073dd0f64731641a0d5ec00f7bed7ed92ea7dba38cfe08668feecbe60cda524`
+matched the earlier selected recipe at every registered tensor extent.
+The independently assembled standalone GGUF passed readback of all
+912 tensors, including the authoritative Engram and four protected PLE
+payloads. Its serialized size was 79,671,808,320 bytes and SHA-256 was
+`3ec4c0b9b17663efa25c62862e484ba350336b4bff3cc4ad8be30dddf18a89cc`.
+
+Ordinary llama-perplexity on physical GPU 1 (PCI 0000:18:00.0), with
+18/42 layers offloaded and Engram lazily mapped, matched the earlier
+selected graph comparison byte for byte at all 1,022 positions.
+The positional SHA-256 was
+`cda1fb0b5d1de6031a3965cd5c5b4c47c6c61fe6b44de5466d2e61b7e8408830`
+and mean KLD was 0.020843 on the two-chunk heldout cohort. The supervisor
+removed the scratch GGUF after the comparison and released its scope.
+
+This control demonstrates recoverable standalone assembly and ordinary
+scoring for the exact heldout recipe. A fresh BF16-primary selected score
+and the ordinary discovery cohort still need their own successful
+execution evidence. No persistent Qwen4 ranking was written.
