@@ -165,3 +165,24 @@ The 430/430 result is a payload comparison for one plan. Other target
 types, the 123 expert assignments as a complete cohort, full coupled
 layout execution, and class-wide Qwen4 admission remain separate
 qualification requirements. The ordinary production gate remains LFM3.
+
+## Complete Q8_0 payload comparison for the protected plan
+
+MQ-021A extended the same per-tensor comparison to all 123 changed
+rank-three assignments. The prior MTP revision comparison identified
+120 with unchanged authoritative input bytes. For those, the direct
+encoder read the revised authority in expert-sized slices and matched
+the retained independent native control payload and its recorded hash.
+The three changed block 40 expert matrices used new ordinary native
+quantizations of a payload-verified partial revised source. All three
+also matched the pack writer exactly. Temporary comparison containers
+were removed after hashing.
+
+Together with the 430 rank-two matches, this verifies 553 changed
+assignments and 38,099,636,224 encoded payload bytes in the protected
+Q8_0 plan. The receipt enumerates each source hash, target type, shape,
+output hash and evidence origin, plus the plan, matrix, and encoder
+identities. This establishes byte parity for that plan. Q6_K variants,
+metadata projection, coupled loader behavior, and sufficient independent
+whole-map positional controls for production admission are separate
+contracts.
