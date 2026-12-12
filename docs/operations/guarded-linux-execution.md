@@ -43,3 +43,10 @@ that same cohort before evaluating candidates. Leave both fields unset to
 use the ordinary loader. Selected tensor graph scoring currently requires
 a separately qualified loading route, so the paced option uses standalone
 construction.
+
+When a paced native reference run is interrupted between domains, restart
+with the same configuration. A completed domain can resume from its
+per-domain receipt when its reference definition, logits and log digests,
+GPU slot and offload depth still match. Missing or modified outputs require
+a fresh measurement. The combined benchmark manifest remains contingent on
+all requested domains completing.

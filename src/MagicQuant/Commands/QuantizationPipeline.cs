@@ -790,7 +790,7 @@ public class QuantizationPipeline : ICommand
         string baseBenchDir,
         string baseLogitsDir)
     {
-        if (Directory.Exists(baseBenchDir))
+        if (Directory.Exists(baseBenchDir) && Config.Current.Hardware.BenchmarkPacedReadLibrary == null)
         {
             await BenchmarkEvidenceService.ArchiveForNativeRepairAsync(baseBenchDir, MagicQuant.Runtime.RunCancellation.Token);
             AnsiConsole.MarkupLine(

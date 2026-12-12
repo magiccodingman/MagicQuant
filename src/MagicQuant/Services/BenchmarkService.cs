@@ -1596,6 +1596,19 @@ public class BenchmarkService
         {
             string corpusPath = BenchmarkEvidenceService.ResolveCorpusPath(benchDir, domain, corpusOverrides);
 
+            bool resumableReference = saveLogits && !forceRebenchmark && klLogitsDir != null &&
+                Config.Current.Hardware.BenchmarkPacedReadLibrary != null;
+            string referenceLog = Path.Combine(benchDir, $"perplexity_{domain}.log");
+            var cancellation = RunCancellation.Token;
+            if (resumableReference && await BenchmarkEvidenceService.CanResumeReferenceDomainAsync(
+                    evidence.Domains[domain], klLogitsDir!, domain, referenceLog, runtimeNgl.CurrentNgl,
+                    slot.DeviceIndices, cancellation))
+            {
+                result.Perplexity[domain] = BenchmarkLogParser.ParsePerplexity(referenceLog, allowMissingKld: true);
+                AnsiConsole.MarkupLine($"[green]Reused verified native reference ({Markup.Escape(domain)}).[/]");
+                continue;
+            }
+
             DateTime startedUtc = DateTime.UtcNow;
             var sw = Stopwatch.StartNew();
 
@@ -1625,8 +1638,14 @@ public class BenchmarkService
                 result.StageMilliseconds[$"perplexity_{domain}_process_total"] = sw.Elapsed.TotalMilliseconds;
 
                 if (saveLogits && !string.IsNullOrWhiteSpace(klLogitsDir))
+                {
+                    if (resumableReference)
+                        await BenchmarkEvidenceService.ValidateExecutionInputsAsync(evidence, quantConfig, modelPath,
+                            benchDir, klLogitsDir, requestedDomains, corpusOverrides, cancellation);
                     await BenchmarkEvidenceService.WriteReferenceEvidenceAsync(evidence, klLogitsDir, domain,
-                        MagicQuant.Runtime.RunCancellation.Token, ReadActualPerplexityOffload(benchDir, domain), slot.DeviceIndices);
+                        cancellation, ReadActualPerplexityOffload(benchDir, domain), slot.DeviceIndices,
+                        completedLog: resumableReference ? referenceLog : null);
+                }
                 result.Perplexity[domain] = metrics;
                 result.LlamaBench.Ngl = runtimeNgl.LastSuccessfulNgl;
 
@@ -2188,6 +2207,19 @@ public class BenchmarkService
             AnsiConsole.MarkupLine(
                 $"[yellow]Running transient Perplexity ({Markup.Escape(domain)})[/] [grey]({Markup.Escape(slot.DisplayName)}, ngl={runtimeNgl.CurrentNgl})[/]");
 
+            var cancellation = RunCancellation.Token;
+            string logFile = Path.Combine(benchDir, $"perplexity_{domain}.log");
+            bool resumableReference = saveLogits && !forceRebenchmark && klLogitsDir != null &&
+                Config.Current.Hardware.BenchmarkPacedReadLibrary != null;
+            int referenceLayers = fixedNgl ?? runtimeNgl.CurrentNgl;
+            if (resumableReference && await BenchmarkEvidenceService.CanResumeReferenceDomainAsync(
+                    evidence.Domains[domain], klLogitsDir!, domain, logFile, referenceLayers, slot.DeviceIndices, cancellation))
+            {
+                result.Perplexity[domain] = BenchmarkLogParser.ParsePerplexity(logFile, allowMissingKld: true);
+                AnsiConsole.MarkupLine($"[green]Reused verified native reference ({Markup.Escape(domain)}).[/]");
+                continue;
+            }
+
             var processClock = Stopwatch.StartNew();
             string? positionPrefix = exactControl != null ? Path.Combine(benchDir, $"paired-positions-{domain}") : null;
             var metrics = (exactControl?.Route.ActualOffloadLayers ?? fixedNgl) is int pinned
@@ -2225,8 +2257,14 @@ public class BenchmarkService
 
             result.StageMilliseconds[$"perplexity_{domain}_process_total"] = processClock.Elapsed.TotalMilliseconds;
             if (saveLogits && !string.IsNullOrWhiteSpace(klLogitsDir))
+            {
+                if (resumableReference)
+                    await BenchmarkEvidenceService.ValidateExecutionInputsAsync(evidence, quantConfig, modelPath,
+                        benchDir, klLogitsDir, requestedDomains, corpusOverrides, cancellation, normalizedRecipeIdentity);
                 await BenchmarkEvidenceService.WriteReferenceEvidenceAsync(evidence, klLogitsDir, domain,
-                    MagicQuant.Runtime.RunCancellation.Token, ReadActualPerplexityOffload(benchDir, domain), slot.DeviceIndices);
+                    cancellation, ReadActualPerplexityOffload(benchDir, domain), slot.DeviceIndices,
+                    completedLog: resumableReference ? logFile : null);
+            }
             result.Perplexity[domain] = metrics;
             result.LlamaBench.Ngl = runtimeNgl.LastSuccessfulNgl;
         }

@@ -770,15 +770,33 @@ public static class BenchmarkEvidenceService
 
     public static async Task WriteReferenceEvidenceAsync(BenchmarkEvidenceManifest manifest,
         string logitsDir, string domain, CancellationToken ct = default,
-        int? offloadLayers = null, int[]? deviceIndices = null)
+        int? offloadLayers = null, int[]? deviceIndices = null, string? completedLog = null)
     {
         var reference = new NativeReferenceEvidence
         {
             DefinitionHash = manifest.Domains[domain].ReferenceDefinitionHash,
             OffloadLayers = offloadLayers, DeviceIndices = deviceIndices,
+            LogSha256 = completedLog == null ? null : await HashFileAsync(completedLog, ct),
             LogitsSha256 = await HashFileAsync(Path.Combine(logitsDir, $"kld_logits_{domain}.bin"), ct)
         };
         await AtomicWriteAsync(Path.Combine(logitsDir, $"kld_logits_{domain}.evidence.json"), reference, ct);
+    }
+
+    internal static async Task<bool> CanResumeReferenceDomainAsync(BenchmarkDomainEvidence expected,
+        string logitsDir, string domain, string log, int layers, int[] devices, CancellationToken ct)
+    {
+        string evidence = Path.Combine(logitsDir, $"kld_logits_{domain}.evidence.json");
+        string logits = Path.Combine(logitsDir, $"kld_logits_{domain}.bin");
+        if (!File.Exists(log) || !File.Exists(evidence) || !File.Exists(logits))
+            return false;
+
+        NativeReferenceEvidence? reference;
+        try { reference = JsonSerializer.Deserialize<NativeReferenceEvidence>(await File.ReadAllTextAsync(evidence, ct)); }
+        catch (JsonException) { return false; }
+        return reference?.DefinitionHash == expected.ReferenceDefinitionHash &&
+            reference.OffloadLayers == layers && reference.DeviceIndices?.SequenceEqual(devices) == true &&
+            IsSha256(reference.LogSha256) && reference.LogSha256 == await HashFileAsync(log, ct) &&
+            IsSha256(reference.LogitsSha256) && reference.LogitsSha256 == await HashFileAsync(logits, ct);
     }
 
     internal static async Task<int> ReadQualifiedReferenceOffloadAsync(
@@ -906,6 +924,7 @@ public static class BenchmarkEvidenceService
     {
         public string DefinitionHash { get; set; } = string.Empty;
         public string LogitsSha256 { get; set; } = string.Empty;
+        public string? LogSha256 { get; set; }
         public int? OffloadLayers { get; set; }
         public int[]? DeviceIndices { get; set; }
     }

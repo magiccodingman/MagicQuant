@@ -14,6 +14,44 @@ namespace MagicQuant.Tests;
 public sealed class BenchmarkEvidenceTests
 {
     [Fact]
+    public async Task Interrupted_native_reference_reuses_only_matching_completed_domain()
+    {
+        string root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            const string domain = "general";
+            string log = Path.Combine(root, "perplexity_general.log");
+            string logits = Path.Combine(root, "kld_logits_general.bin");
+            var definition = new BenchmarkDomainEvidence { ReferenceDefinitionHash = "route" };
+            var manifest = new BenchmarkEvidenceManifest { Domains = new() { [domain] = definition } };
+            await File.WriteAllTextAsync(log, "Final estimate: PPL = 7.1844");
+            await File.WriteAllTextAsync(logits, "completed native logits");
+
+            Task<bool> Recover(int layers, int gpu) => BenchmarkEvidenceService.CanResumeReferenceDomainAsync(
+                definition, root, domain, log, layers, [gpu], CancellationToken.None);
+
+            await BenchmarkEvidenceService.WriteReferenceEvidenceAsync(manifest, root, domain,
+                offloadLayers: 18, deviceIndices: [1]);
+            Assert.False(await Recover(18, 1));
+            await BenchmarkEvidenceService.WriteReferenceEvidenceAsync(manifest, root, domain,
+                offloadLayers: 18, deviceIndices: [1], completedLog: log);
+            Assert.True(await Recover(18, 1));
+            Assert.False(await Recover(12, 1));
+            Assert.False(await Recover(18, 0));
+            await File.AppendAllTextAsync(logits, "partial rewrite");
+            Assert.False(await Recover(18, 1));
+            await BenchmarkEvidenceService.WriteReferenceEvidenceAsync(manifest, root, domain,
+                offloadLayers: 18, deviceIndices: [1], completedLog: log);
+            await File.AppendAllTextAsync(log, "changed log");
+            Assert.False(await Recover(18, 1));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Retained_log_rejects_a_score_misread_from_verbose_timing()
     {
         string root = Directory.CreateTempSubdirectory().FullName;
