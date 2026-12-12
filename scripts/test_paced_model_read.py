@@ -47,6 +47,18 @@ class PacingTests(unittest.TestCase):
             self.assertIn("verified O_DIRECT", paced.stderr)
             self.assertGreaterEqual(time.monotonic() - start, 0.48)
 
+            listing = root / "selected-model-files"
+            listing.write_text(f"{target}\n{other}\n")
+            env.pop("MQ_PACED_READ_FILE")
+            env["MQ_PACED_READ_FILE_LIST"] = str(listing)
+            for path in (target, other):
+                self.assertEqual(read(path, env=env).returncode, 78)
+            start = time.monotonic()
+            paced = read(other, direct=True, env=env)
+            self.assertEqual(paced.returncode, 0, paced.stderr)
+            self.assertGreaterEqual(time.monotonic() - start, 0.48)
+
+
 
 if __name__ == "__main__":
     unittest.main()

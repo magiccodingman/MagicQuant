@@ -56,6 +56,10 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
         if (!result.Success)
             throw new InvalidDataException($"Selected benchmark exited with code {result.ExitCode}. See {logPath}.");
 
+        if (environment.ContainsKey("MQ_PACED_READ_MIB") &&
+            !result.CombinedOutput.Contains("paced-read: verified O_DIRECT", StringComparison.Ordinal))
+            throw new InvalidDataException("Selected benchmark did not verify paced direct I/O.");
+
         load.VerifySuccessfulLoaderLog(result.CombinedOutput);
         await load.VerifyBackingAsync(ct);
         VerifyPlacement(result.CombinedOutput, contract);

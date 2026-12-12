@@ -205,6 +205,22 @@ internal sealed class SelectedTensorGraphLoad
         if (prefetchMode is not ("selected" or "demand"))
             throw new InvalidDataException("Selected graph benchmark prefetch mode is unsupported.");
         start.Environment["MQ_GRAFT_PREFETCH"] = prefetchMode;
+        if (environment.ContainsKey("MQ_PACED_READ_MIB"))
+        {
+            if (prefetchMode != "demand" || !environment.TryGetValue("LD_PRELOAD", out string? library) ||
+                !File.Exists(library) || !command.Arguments.Contains("dio", StringComparer.Ordinal))
+                throw new InvalidDataException("Paced selected loading requires its interposer and demand direct-I/O contract.");
+            string[] files = [Primary, .. donors];
+            if (files.Any(path => path.Contains('\n') || path.Contains('\r')))
+                throw new InvalidDataException("A selected model path cannot be represented in the pacing file list.");
+            string fileList = selectionPath + ".paced-files";
+            await using (var list = new FileStream(fileList, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            await using (var writer = new StreamWriter(list))
+                foreach (string path in files)
+                    await writer.WriteLineAsync(path.AsMemory(), ct);
+            start.Environment.Remove("MQ_PACED_READ_FILE");
+            start.Environment["MQ_PACED_READ_FILE_LIST"] = Path.GetFullPath(fileList);
+        }
         start.Environment["LLAMA_GRAPH_REUSE_DISABLE"] = "1";
         return start;
     }

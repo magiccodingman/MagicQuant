@@ -1,4 +1,4 @@
-/* Linux direct-I/O pacing for one explicitly selected model inode.
+/* Linux direct-I/O pacing for explicitly selected model inodes.
  * Load only into the model worker. Metadata and lazy mmap faults remain
  * outside the cap. The intended llama.cpp direct loader handles short reads.
  */
@@ -10,12 +10,15 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
-static struct stat target;
+#define MAX_TARGETS 256
+static struct stat targets[MAX_TARGETS];
+static size_t target_count;
 static uint64_t rate, total, first, next_report;
 static int selected;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -26,16 +29,52 @@ static uint64_t now_ns(void) {
     return (uint64_t)time.tv_sec * 1000000000 + time.tv_nsec;
 }
 
+static void reject_settings(void) {
+    dprintf(2, "paced-read: invalid file or rate\n");
+    _exit(78);
+}
+
+static void add_target(const char * path) {
+    struct stat target;
+    if (!path || !*path || stat(path, &target) || !S_ISREG(target.st_mode))
+        reject_settings();
+    for (size_t i = 0; i < target_count; ++i)
+        if (target.st_dev == targets[i].st_dev && target.st_ino == targets[i].st_ino)
+            return;
+    if (target_count == MAX_TARGETS)
+        reject_settings();
+    targets[target_count++] = target;
+}
+
 __attribute__((constructor)) static void configure(void) {
     const char * path = getenv("MQ_PACED_READ_FILE");
+    const char * list = getenv("MQ_PACED_READ_FILE_LIST");
     const char * limit = getenv("MQ_PACED_READ_MIB");
-    if (!path && !limit) return;
+    if (!path && !list && !limit) return;
     char * end = NULL;
     unsigned long parsed = limit ? strtoul(limit, &end, 10) : 0;
-    if (!path || !limit || !end || *end || parsed < 1 || parsed > 512 ||
-        stat(path, &target) || !S_ISREG(target.st_mode)) {
-        dprintf(2, "paced-read: invalid file or rate\n");
-        _exit(78);
+    if ((path == NULL) == (list == NULL) || !limit || !end || *end || parsed < 1 || parsed > 512)
+        reject_settings();
+    if (path) {
+        add_target(path);
+    } else {
+        FILE * input = fopen(list, "r");
+        if (!input)
+            reject_settings();
+        char * line = NULL;
+        size_t length = 0;
+        ssize_t count;
+        while ((count = getline(&line, &length, input)) >= 0) {
+            if (strnlen(line, (size_t)count) != (size_t)count)
+                reject_settings();
+            if (count && line[count - 1] == '\n')
+                line[count - 1] = '\0';
+            add_target(line);
+        }
+        if (ferror(input) || !target_count)
+            reject_settings();
+        free(line);
+        fclose(input);
     }
     rate = parsed * 1048576ULL;
     next_report = 512ULL * 1048576;
@@ -43,7 +82,12 @@ __attribute__((constructor)) static void configure(void) {
 
 static int matches(int fd) {
     struct stat st;
-    return rate && !fstat(fd, &st) && st.st_dev == target.st_dev && st.st_ino == target.st_ino;
+    if (!rate || fstat(fd, &st))
+        return 0;
+    for (size_t i = 0; i < target_count; ++i)
+        if (st.st_dev == targets[i].st_dev && st.st_ino == targets[i].st_ino)
+            return 1;
+    return 0;
 }
 
 ssize_t read(int fd, void * buffer, size_t count) {
