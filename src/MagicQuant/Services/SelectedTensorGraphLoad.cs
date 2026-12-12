@@ -200,7 +200,11 @@ internal sealed class SelectedTensorGraphLoad
         if (environment.TryGetValue("MQ_EVAL_POSITION_RECORD", out var trace))
             start.Environment["MQ_EVAL_POSITION_RECORD"] = trace;
         start.Environment["MQ_GRAFT_SELECTION"] = Path.GetFullPath(selectionPath);
-        start.Environment["MQ_GRAFT_PREFETCH"] = "selected";
+        string prefetchMode = environment.TryGetValue("MQ_GRAFT_PREFETCH", out string? requestedPrefetch)
+            ? requestedPrefetch : "selected";
+        if (prefetchMode is not ("selected" or "demand"))
+            throw new InvalidDataException("Selected graph benchmark prefetch mode is unsupported.");
+        start.Environment["MQ_GRAFT_PREFETCH"] = prefetchMode;
         start.Environment["LLAMA_GRAPH_REUSE_DISABLE"] = "1";
         return start;
     }
