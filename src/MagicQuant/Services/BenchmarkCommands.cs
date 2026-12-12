@@ -81,11 +81,12 @@ internal static class BenchmarkCommands
         if (hardware.BenchmarkPacedReadLibrary is not string interposer)
             return false;
 
-        int modelIndex = start.ArgumentList.IndexOf("-m");
         string tool = Path.GetFileNameWithoutExtension(start.FileName);
-        if (modelIndex < 0 || modelIndex + 1 >= start.ArgumentList.Count ||
-            tool is not ("llama-perplexity" or "llama-bench"))
-            throw new InvalidOperationException("Paced direct I/O requires a supported standalone benchmark command.");
+        if (tool is not ("llama-perplexity" or "llama-bench"))
+            return false;
+        int modelIndex = start.ArgumentList.IndexOf("-m");
+        if (modelIndex < 0 || modelIndex + 1 >= start.ArgumentList.Count)
+            throw new InvalidOperationException("Paced direct I/O requires a standalone benchmark model path.");
 
         start.ArgumentList.Add("--load-mode");
         start.ArgumentList.Add("dio");

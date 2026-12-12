@@ -24,6 +24,12 @@ public sealed class BenchmarkContractTests
             Assert.Equal("/model.gguf", score.Environment["MQ_PACED_READ_FILE"]);
             Assert.Equal("64", score.Environment["MQ_PACED_READ_MIB"]);
             Assert.Equal(library, score.Environment["LD_PRELOAD"]);
+            var corpus = new System.Diagnostics.ProcessStartInfo("python3");
+            corpus.ArgumentList.Add("generate.py");
+            Assert.False(BenchmarkCommands.ApplyPacedLoad(corpus, settings));
+            Assert.Equal(new[] { "generate.py" }, corpus.ArgumentList);
+            Assert.Throws<InvalidOperationException>(() =>
+                BenchmarkCommands.ApplyPacedLoad(new System.Diagnostics.ProcessStartInfo("llama-perplexity"), settings));
 
             var bench = BenchmarkCommands.Bench("llama-bench", "/model.gguf", true, 18, "").CreateStartInfo();
             Assert.True(BenchmarkCommands.ApplyPacedLoad(bench, settings));
