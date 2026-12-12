@@ -79,7 +79,11 @@ public static class BenchmarkEvidenceService
         return await HashGraphInputAsync(path, ct);
     }
 
-    private static async Task<string> HashFileWithStampAsync(string path, string? identityStamp, CancellationToken ct, bool benchmarkArtifact = false, bool requireFreshIdentity = false)
+    private static Task<string> HashReferenceLogitsAsync(string path, CancellationToken ct) =>
+        HashFileWithStampAsync(path, null, ct, referenceLogits: true);
+
+    private static async Task<string> HashFileWithStampAsync(string path, string? identityStamp, CancellationToken ct,
+        bool benchmarkArtifact = false, bool requireFreshIdentity = false, bool referenceLogits = false)
     {
         string fullPath = Path.GetFullPath(path);
         var before = new FileInfo(fullPath);
@@ -98,6 +102,8 @@ public static class BenchmarkEvidenceService
         async Task<string> ReadDigestAsync()
         {
             int? readLimit = Config.Current.QualifiedRehearsal?.MaximumHashReadMibPerSecond;
+            if (referenceLogits && Config.Current.Hardware.BenchmarkPacedReadMib is int benchmarkCap)
+                readLimit = Math.Min(readLimit ?? benchmarkCap, Math.Min(benchmarkCap, 32));
             byte[] hash;
             if (directRead)
             {
@@ -777,7 +783,7 @@ public static class BenchmarkEvidenceService
             DefinitionHash = manifest.Domains[domain].ReferenceDefinitionHash,
             OffloadLayers = offloadLayers, DeviceIndices = deviceIndices,
             LogSha256 = completedLog == null ? null : await HashFileAsync(completedLog, ct),
-            LogitsSha256 = await HashFileAsync(Path.Combine(logitsDir, $"kld_logits_{domain}.bin"), ct)
+            LogitsSha256 = await HashReferenceLogitsAsync(Path.Combine(logitsDir, $"kld_logits_{domain}.bin"), ct)
         };
         await AtomicWriteAsync(Path.Combine(logitsDir, $"kld_logits_{domain}.evidence.json"), reference, ct);
     }
@@ -796,7 +802,7 @@ public static class BenchmarkEvidenceService
         return reference?.DefinitionHash == expected.ReferenceDefinitionHash &&
             reference.OffloadLayers == layers && reference.DeviceIndices?.SequenceEqual(devices) == true &&
             IsSha256(reference.LogSha256) && reference.LogSha256 == await HashFileAsync(log, ct) &&
-            IsSha256(reference.LogitsSha256) && reference.LogitsSha256 == await HashFileAsync(logits, ct);
+            IsSha256(reference.LogitsSha256) && reference.LogitsSha256 == await HashReferenceLogitsAsync(logits, ct);
     }
 
     internal static async Task<int> ReadQualifiedReferenceOffloadAsync(
@@ -832,7 +838,7 @@ public static class BenchmarkEvidenceService
         if (!File.Exists(path)) return null;
         var reference = JsonSerializer.Deserialize<NativeReferenceEvidence>(await File.ReadAllTextAsync(path, ct));
         if (reference?.DefinitionHash != expected.ReferenceDefinitionHash || !IsSha256(reference.LogitsSha256)) return null;
-        string actual = await HashFileAsync(Path.Combine(logitsDir, $"kld_logits_{domain}.bin"), ct);
+        string actual = await HashReferenceLogitsAsync(Path.Combine(logitsDir, $"kld_logits_{domain}.bin"), ct);
         return actual == reference.LogitsSha256 ? actual : null;
     }
 
