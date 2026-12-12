@@ -25,6 +25,9 @@ public static class ConfigurationShapeValidator
              config.Hardware.BenchmarkGpuIndex == null || !Path.IsPathFullyQualified(selectedInterposer) ||
              !File.Exists(selectedInterposer)))
             throw new InvalidOperationException("Selected pacing requires an absolute existing interposer, standalone pacing and a pinned GPU.");
+        if (config.Hardware.BenchmarkSelectedPacedReadMib is int selectedCap &&
+            (selectedCap is < 1 or > 512 || config.Hardware.BenchmarkSelectedPacedReadLibrary == null))
+            throw new InvalidOperationException("A selected read cap requires the selected interposer and a rate of 1 to 512 MiB/s.");
         if (config.Hardware.BenchmarkMaxOffloadLayers is <= 0)
             throw new InvalidOperationException("Configuration 'hardware.benchmark_max_offload_layers' must be positive.");
         if (config.Hardware.BenchmarkGpuIndex < 0)

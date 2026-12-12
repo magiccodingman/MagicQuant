@@ -123,7 +123,8 @@ internal static class BenchmarkCommands
         environment["MQ_GRAFT_PREFETCH"] = "demand";
         environment["LD_PRELOAD"] = interposer;
         environment["GGML_CUDA_NO_PINNED"] = "1";
-        environment["MQ_PACED_READ_MIB"] = hardware.BenchmarkPacedReadMib!.Value.ToString(CultureInfo.InvariantCulture);
+        int selectedRate = hardware.BenchmarkSelectedPacedReadMib ?? hardware.BenchmarkPacedReadMib!.Value;
+        environment["MQ_PACED_READ_MIB"] = selectedRate.ToString(CultureInfo.InvariantCulture);
         environment["MQ_SELECTED_PACER_SHA256"] = await BenchmarkEvidenceService.HashGraphInputAsync(interposer, ct);
         return command with { Arguments = [.. command.Arguments, "--load-mode", "dio", "--no-host"] };
     }

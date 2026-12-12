@@ -537,6 +537,7 @@ public sealed class RuntimeHardwareConfig
     public string? BenchmarkPacedReadLibrary { get; set; }
     public string? BenchmarkSelectedPacedReadLibrary { get; set; }
     public int? BenchmarkPacedReadMib { get; set; }
+    public int? BenchmarkSelectedPacedReadMib { get; set; }
     public bool RequireLazyComponentPlacement { get; set; }
     public bool ExperimentalScratchOverlap { get; set; }
     public decimal ScratchCapacityMultiplier { get; set; } = 1m;

@@ -6,6 +6,38 @@ namespace MagicQuant.Tests;
 public sealed class BenchmarkContractTests
 {
     [Fact]
+    public async Task Lower_selected_pacing_changes_only_the_selected_route_identity()
+    {
+        string library = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(library, "fixture");
+            var hardware = new MagicQuant.Configuration.RuntimeHardwareConfig
+            {
+                BenchmarkPacedReadLibrary = library,
+                BenchmarkSelectedPacedReadLibrary = library,
+                BenchmarkPacedReadMib = 64,
+            };
+            var command = BenchmarkCommands.Perplexity("llama-perplexity", "/model.gguf",
+                "/corpus.txt", true, 18, "", "/reference.bin", compareLogits: true);
+            var inherited = new Dictionary<string, string>();
+            var first = await BenchmarkCommands.ApplySelectedPacedLoadAsync(command, inherited, hardware, default);
+            var ordinary = BenchmarkCommands.IdentifyOrdinaryRoute(command, [], hardware);
+            hardware.BenchmarkSelectedPacedReadMib = 32;
+            var lowered = new Dictionary<string, string>();
+            var second = await BenchmarkCommands.ApplySelectedPacedLoadAsync(command, lowered, hardware, default);
+
+            Assert.Equal("64", inherited["MQ_PACED_READ_MIB"]);
+            Assert.Equal("32", lowered["MQ_PACED_READ_MIB"]);
+            Assert.Equal(first.Arguments.ToArray(), second.Arguments.ToArray());
+            Assert.NotEqual(SelectedTensorGraphBenchmark.IdentifyPortableSettings(first, inherited),
+                SelectedTensorGraphBenchmark.IdentifyPortableSettings(second, lowered));
+            Assert.Equal(ordinary, BenchmarkCommands.IdentifyOrdinaryRoute(command, [], hardware));
+        }
+        finally { File.Delete(library); }
+    }
+
+    [Fact]
     public void Paced_direct_io_is_explicit_and_has_distinct_evidence_identity()
     {
         string library = Path.GetTempFileName();

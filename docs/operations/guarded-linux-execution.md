@@ -43,7 +43,12 @@ that same cohort before evaluating candidates. Leave both fields unset to
 use the ordinary loader. To opt in to paced selected tensor graph
 scoring, additionally specify `hardware.benchmark_selected_paced_read_library`
 with the multi-file interposer and pin the GPU. Supply independently
-qualified selected and standalone route evidence. MagicQuant checks the
+qualified selected and standalone route evidence. Optionally set
+`hardware.benchmark_selected_paced_read_mib` from 1 to 512 MiB/s to
+change the selected donor read cap independently. It inherits the
+standalone cap when omitted. Changing only this setting changes the
+selected route identity and requires new selected-route qualification.
+MagicQuant checks the
 selected pacing library and command identity and the matching ordinary
 settings before selecting the graph route. Without an eligible witness
 or class, it falls back to ordinary construction.
