@@ -1876,7 +1876,7 @@ public class BenchmarkService
             string corpus = BenchmarkEvidenceService.ResolveCorpusPath(benchDir, domain);
             string reference = Path.Combine(logitsDir, "kld_logits_general.bin");
             string corpusSha = await BenchmarkEvidenceService.HashGraphInputAsync(corpus, ct);
-            string referenceSha = await BenchmarkEvidenceService.HashGraphInputAsync(reference, ct);
+            string referenceSha = await BenchmarkEvidenceService.HashReferenceLogitsAsync(reference, ct);
             string coordinatesSha;
             using (PipelineTrace.Begin("benchmark.selected-reference-coordinates"))
                 coordinatesSha = await GraphReferenceCoordinates.ReadAsync(reference, null, ct);
@@ -1962,7 +1962,7 @@ public class BenchmarkService
             {
                 await load.VerifyBackingAsync(ct);
                 if (await BenchmarkEvidenceService.HashGraphInputAsync(corpus, ct) != contract.CorpusSha256 ||
-                    await BenchmarkEvidenceService.HashGraphInputAsync(reference, ct) != contract.ReferenceSha256 ||
+                    await BenchmarkEvidenceService.HashReferenceLogitsAsync(reference, ct) != contract.ReferenceSha256 ||
                     await BenchmarkEvidenceService.ToolchainHashAtPathAsync(_bins.Ppl, ct, exactFileIdentity: true)
                         != contract.RuntimeToolchainSha256)
                     return null;

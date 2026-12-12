@@ -39,7 +39,7 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
             !(DigestMatches(contract.SettingsSha256, IdentifySettings(command, environment)) ||
               DigestMatches(contract.SettingsSha256, IdentifyPortableSettings(command, environment))) ||
             !DigestMatches(contract.CorpusSha256, await BenchmarkEvidenceService.HashGraphInputAsync(corpus, ct)) ||
-            !DigestMatches(contract.ReferenceSha256, await BenchmarkEvidenceService.HashGraphInputAsync(reference, ct)))
+            !DigestMatches(contract.ReferenceSha256, await BenchmarkEvidenceService.HashReferenceLogitsAsync(reference, ct)))
             throw new InvalidDataException("Selected benchmark inputs do not match the evaluation contract.");
 
         Directory.CreateDirectory(attemptDirectory);
@@ -71,7 +71,7 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
 
         if (!DigestMatches(toolchain, await BenchmarkEvidenceService.ToolchainHashAtPathAsync(command.Executable, ct, exactFileIdentity: true)) ||
             !DigestMatches(contract.CorpusSha256, await BenchmarkEvidenceService.HashGraphInputAsync(corpus, ct)) ||
-            !DigestMatches(contract.ReferenceSha256, await BenchmarkEvidenceService.HashGraphInputAsync(reference, ct)))
+            !DigestMatches(contract.ReferenceSha256, await BenchmarkEvidenceService.HashReferenceLogitsAsync(reference, ct)))
             throw new InvalidDataException("Selected benchmark inputs changed during evaluation.");
 
         return new(id, trace, metrics.Ppl, contract.ActualOffloadLayers,

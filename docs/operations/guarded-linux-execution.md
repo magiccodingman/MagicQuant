@@ -54,3 +54,15 @@ per-domain receipt when its reference definition, logits and log digests,
 GPU slot and offload depth still match. Missing or modified outputs require
 a fresh measurement. The combined benchmark manifest remains contingent on
 all requested domains completing.
+
+### Paced reference verification
+
+With Linux benchmark pacing configured, MagicQuant checksums reference logits
+of at least 1 GiB through direct reads at the configured cap or 32 MiB/s,
+whichever is lower. A lower rehearsal hash cap still applies. Standalone and
+selected benchmarks share this verification path. It checks the complete
+length and digest and revalidates the file identity, so the read mode does
+not change the numerical cohort. This requires direct-read support on the
+filesystem that holds the logits. A failed direct read surfaces as an
+evidence error. Ordinary unpaced configurations continue to use buffered
+reads.

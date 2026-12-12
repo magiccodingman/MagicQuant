@@ -89,8 +89,8 @@ public static class BenchmarkEvidenceService
         return null;
     }
 
-    private static Task<string> HashReferenceLogitsAsync(string path, CancellationToken ct) =>
-        HashFileWithStampAsync(path, null, ct, referenceLogits: true);
+    internal static Task<string> HashReferenceLogitsAsync(string path, CancellationToken ct) =>
+        HashFileWithStampAsync(path, null, ct, requireFreshIdentity: true, referenceLogits: true);
 
     private static async Task<string> HashFileWithStampAsync(string path, string? identityStamp, CancellationToken ct,
         bool benchmarkArtifact = false, bool requireFreshIdentity = false, bool referenceLogits = false)
@@ -105,20 +105,23 @@ public static class BenchmarkEvidenceService
         string? graphStamp = requireFreshIdentity ? await ReadLinuxFileStampAsync(fullPath, ct) : null;
         if (graphStamp != null)
             stamp += $"|graph:{graphStamp}";
-        bool directRead = Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true &&
-            (identityStamp != null || (benchmarkArtifact && before.Length >= 1024L * 1024 * 1024));
+        bool largeFile = before.Length >= 1024L * 1024 * 1024;
+        int? pacedReferenceCap = referenceLogits ? Config.Current.Hardware.BenchmarkPacedReadMib : null;
+        bool directRead = (OperatingSystem.IsLinux() && largeFile && pacedReferenceCap.HasValue) ||
+            (Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true &&
+             (identityStamp != null || (benchmarkArtifact && largeFile)));
         if (directRead)
             stamp += "|direct";
         async Task<string> ReadDigestAsync()
         {
             int? readLimit = Config.Current.QualifiedRehearsal?.MaximumHashReadMibPerSecond;
-            if (referenceLogits && Config.Current.Hardware.BenchmarkPacedReadMib is int benchmarkCap)
+            if (pacedReferenceCap is int benchmarkCap)
                 readLimit = Math.Min(readLimit ?? benchmarkCap, Math.Min(benchmarkCap, 32));
             byte[] hash;
             if (directRead)
             {
                 hash = await HashDirectAsync(fullPath, before.Length,
-                    readLimit ?? throw new InvalidOperationException("Direct model hashing requires a read limit."), ct);
+                    readLimit ?? throw new InvalidOperationException("Direct evidence hashing requires a read limit."), ct);
             }
             else
             {
@@ -538,7 +541,7 @@ public static class BenchmarkEvidenceService
                     string binary = Path.Combine(binaryRoot, OperatingSystem.IsWindows()
                         ? "llama-perplexity.exe" : "llama-perplexity");
                     if (await HashGraphInputAsync(ResolveCorpusPath(benchDir, "general"), ct) != receipt.Contract.CorpusSha256 ||
-                        await HashGraphInputAsync(Path.Combine(paths.GetBaseLogitsDirectory(), "kld_logits_general.bin"), ct)
+                        await HashReferenceLogitsAsync(Path.Combine(paths.GetBaseLogitsDirectory(), "kld_logits_general.bin"), ct)
                             != receipt.Contract.ReferenceSha256 ||
                         await ToolchainHashAtPathAsync(binary, ct, exactFileIdentity: true) != receipt.Contract.RuntimeToolchainSha256)
                         return null;
