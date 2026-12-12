@@ -4271,6 +4271,22 @@ public class QuantizationService
     {
         var recipe = prepared.PreparedCalibratedRecipe
             ?? throw new InvalidDataException("The discovery control requires the selected composition recipe.");
+        if (_tensorGraphBuilder != null && prepared.NativeInvocation is { } invocation &&
+            Config.Current.Source.SelectedGraphClassQualificationPath is string classPath)
+        {
+            var manifest = await SelectedGraphClassManifest.ReadAsync(classPath, ct);
+            var proof = invocation.BindSource(recipe.PrimarySourceSha256);
+            var witness = manifest.Witnesses.SingleOrDefault(item => item.Pair.Selected.RecipeSha256 == recipe.Sha256 &&
+                item.Pair.Construction?.MatchesInvocation(proof) == true);
+            if (witness != null &&
+                await _tensorGraphBuilder.TryResolveVerifiedStandaloneAsync(witness.Pair, recipe, ct) is string retained)
+            {
+                AnsiConsole.WriteLine("Using the independently verified standalone for the fresh paired control.");
+                return await _benchmarker.VerifyStandaloneFinalistAsync(quant, retained, benchmarkDirectory,
+                    logitsDirectory, selectedEvidence, ct, verifiedGraphRecipe: recipe.Sha256, discoveryControl: true,
+                    exactControl: exactControl);
+            }
+        }
         await using var lease = await _scratchStorage.AcquireAsync(ScratchArtifactKind.QuantizedSample,
             GenerateHybridName(quant) + "-paired-control", ct: ct);
         await _cpuQuantLock.WaitAsync(ct);

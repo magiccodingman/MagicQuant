@@ -54,17 +54,27 @@ public static class BenchmarkEvidenceService
     internal static Task<string> HashGraphInputAsync(string path, CancellationToken ct = default) =>
         HashFileWithStampAsync(path, null, ct, requireFreshIdentity: true);
 
-    internal static Task<string> HashBenchmarkArtifactAsync(string path, CancellationToken ct) =>
-        HashFileWithStampAsync(path, null, ct, benchmarkArtifact: true);
+    internal static async Task<string> HashBenchmarkArtifactAsync(string path, CancellationToken ct)
+    {
+        if (Config.Current.Source.TensorInventoryDirectory != null &&
+            await TryReadVerifiedInventoryDigestAsync(path, ct) is string digest)
+            return digest;
+        return await HashFileWithStampAsync(path, null, ct, benchmarkArtifact: true);
+    }
 
     internal static async Task<string> HashConfiguredAuthoritativeSourceAsync(string path, CancellationToken ct)
     {
         if (Config.Current.QualifiedRehearsal?.RetainAuthoritativeDigest == true && Cache.OutputDirectory is string output)
             return await HashAuthoritativeWithReceiptAsync(path, Path.Combine(output, AuthoritativeDigestReceiptFileName), ct);
 
-        if (Config.Current.Source.TensorInventoryDirectory is not string directory)
+        if (Config.Current.Source.TensorInventoryDirectory == null)
             return await HashFileAsync(path, ct);
+        return await TryReadVerifiedInventoryDigestAsync(path, ct) ?? await HashGraphInputAsync(path, ct);
+    }
 
+    private static async Task<string?> TryReadVerifiedInventoryDigestAsync(string path, CancellationToken ct)
+    {
+        string directory = Config.Current.Source.TensorInventoryDirectory!;
         path = Path.GetFullPath(path);
         string database = Path.Combine(directory, "tensor-inventory.sqlite");
         if (File.Exists(database) && await ReadLinuxFileStampAsync(path, ct) is { } stamp)
@@ -76,7 +86,7 @@ public static class BenchmarkEvidenceService
                 return source.Sha256;
         }
 
-        return await HashGraphInputAsync(path, ct);
+        return null;
     }
 
     private static Task<string> HashReferenceLogitsAsync(string path, CancellationToken ct) =>

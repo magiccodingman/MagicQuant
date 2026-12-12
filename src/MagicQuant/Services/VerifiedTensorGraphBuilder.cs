@@ -242,10 +242,19 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         var invocation = await IdentifyConstructionAsync(policy, options, threads, ct);
         var qualification = qualifications.FirstOrDefault(item =>
             item.Construction is { HasStandaloneProof: true } proof && proof.MatchesInvocation(invocation));
-        if (qualification?.Construction is not { } construction ||
+        if (qualification == null ||
             store.ReadRecipe(qualification.Selected.RecipeSha256) is not { } recipe)
             return null;
 
+        return await TryResolveVerifiedStandaloneAsync(qualification, recipe, ct);
+    }
+
+    internal async Task<string?> TryResolveVerifiedStandaloneAsync(SelectedGraphQualification qualification,
+        TensorRecipe recipe, CancellationToken ct)
+    {
+        if (qualification.Construction is not { HasStandaloneProof: true } construction ||
+            qualification.Selected.RecipeSha256 != recipe.Sha256)
+            return null;
         qualification.Verify(store, qualification.Selected);
         foreach (var location in store.Locate(construction.StandaloneArtifactSha256!, recipe.Entries[0].TensorName))
         {
