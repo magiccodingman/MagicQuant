@@ -532,6 +532,20 @@ public static class BenchmarkEvidenceService
                             != receipt.Contract.ReferenceSha256 ||
                         await ToolchainHashAtPathAsync(binary, ct, exactFileIdentity: true) != receipt.Contract.RuntimeToolchainSha256)
                         return null;
+                    var hardware = Config.Current.Hardware;
+                    if (hardware.BenchmarkPacedReadLibrary != null)
+                    {
+                        if (hardware.BenchmarkSelectedPacedReadLibrary == null || hardware.BenchmarkRocmDeviceUuid == null)
+                            return null;
+                        var environment = new Dictionary<string, string> { ["ROCR_VISIBLE_DEVICES"] = hardware.BenchmarkRocmDeviceUuid };
+                        var command = BenchmarkCommands.Perplexity(binary, "selected-identity.gguf",
+                            ResolveCorpusPath(benchDir, "general"), true, receipt.Contract.ActualOffloadLayers, string.Empty,
+                            Path.Combine(paths.GetBaseLogitsDirectory(), "kld_logits_general.bin"), compareLogits: true,
+                            lazyMode: hardware.BenchmarkLazyMode, reportPlacement: true);
+                        command = await BenchmarkCommands.ApplySelectedPacedLoadAsync(command, environment, hardware, ct);
+                        if (SelectedTensorGraphBenchmark.IdentifyPortableSettings(command, environment) != receipt.Contract.SettingsSha256)
+                            return null;
+                    }
                 }
                 var store = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
                 if (receipt.Composition is { } composition)

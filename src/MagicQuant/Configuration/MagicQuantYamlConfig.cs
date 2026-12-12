@@ -535,6 +535,7 @@ public sealed class RuntimeHardwareConfig
     public int? BenchmarkMaxOffloadLayers { get; set; }
     public string? BenchmarkLazyMode { get; set; }
     public string? BenchmarkPacedReadLibrary { get; set; }
+    public string? BenchmarkSelectedPacedReadLibrary { get; set; }
     public int? BenchmarkPacedReadMib { get; set; }
     public bool RequireLazyComponentPlacement { get; set; }
     public bool ExperimentalScratchOverlap { get; set; }

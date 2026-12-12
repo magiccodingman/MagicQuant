@@ -31,6 +31,7 @@ internal sealed class SelectedGraphExecutionClass
             throw new InvalidDataException("A selected execution class requires distinct paired recipes.");
 
         var route = witnesses[0].Selected;
+        var ordinaryRoute = witnesses[0].Ordinary;
         TensorRecipe? primary = null;
         var extents = new HashSet<Extent>();
         foreach (var witness in witnesses)
@@ -42,7 +43,8 @@ internal sealed class SelectedGraphExecutionClass
             if (recipe.PrimarySourceSha256 != primary.PrimarySourceSha256 ||
                 recipe.DirectorySha256 != primary.DirectorySha256 || recipe.Entries.Count != primary.Entries.Count ||
                 witness.Construction?.NativeSourceSha256 != primary.PrimarySourceSha256 ||
-                witness.Selected with { RecipeSha256 = route.RecipeSha256 } != route)
+                witness.Selected with { RecipeSha256 = route.RecipeSha256 } != route ||
+                witness.Ordinary with { RecipeSha256 = ordinaryRoute.RecipeSha256 } != ordinaryRoute)
                 throw new InvalidDataException("Execution class witnesses differ in primary, native source or evaluation route.");
 
             extents.UnionWith(recipe.Entries.Select(Extent.FromEntry));

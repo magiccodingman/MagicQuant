@@ -40,9 +40,13 @@ weights. MagicQuant requires the interposer's verified O_DIRECT marker on
 successful runs. The pacing library content digest and rate participate in
 the hardware-plan and measurement identities. Generate references under
 that same cohort before evaluating candidates. Leave both fields unset to
-use the ordinary loader. Selected tensor graph scoring currently requires
-a separately qualified loading route, so the paced option uses standalone
-construction.
+use the ordinary loader. To opt in to paced selected tensor graph
+scoring, additionally specify `hardware.benchmark_selected_paced_read_library`
+with the multi-file interposer and pin the GPU. Supply independently
+qualified selected and standalone route evidence. MagicQuant checks the
+selected pacing library and command identity and the matching ordinary
+settings before selecting the graph route. Without an eligible witness
+or class, it falls back to ordinary construction.
 
 When a paced native reference run is interrupted between domains, restart
 with the same configuration. A completed domain can resume from its

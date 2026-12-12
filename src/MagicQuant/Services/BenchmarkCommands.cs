@@ -100,6 +100,34 @@ internal static class BenchmarkCommands
         return true;
     }
 
+    internal static string IdentifyOrdinaryRoute(NativeCommand command, Dictionary<string, string> environment,
+        RuntimeHardwareConfig hardware)
+    {
+        var start = command.CreateStartInfo(environment);
+        if (!ApplyPacedLoad(start, hardware))
+            return SelectedTensorGraphBenchmark.IdentifyPortableSettings(command, environment);
+
+        var identity = new Dictionary<string, string>(environment)
+        {
+            ["BenchmarkLoadIdentity"] = WithLoadIdentity(string.Empty, hardware)
+        };
+        return SelectedTensorGraphBenchmark.IdentifyPortableSettings(
+            command with { Arguments = start.ArgumentList.ToArray() }, identity);
+    }
+
+    internal static async Task<NativeCommand> ApplySelectedPacedLoadAsync(NativeCommand command,
+        Dictionary<string, string> environment, RuntimeHardwareConfig hardware, CancellationToken ct)
+    {
+        if (hardware.BenchmarkSelectedPacedReadLibrary is not string interposer)
+            return command;
+        environment["MQ_GRAFT_PREFETCH"] = "demand";
+        environment["LD_PRELOAD"] = interposer;
+        environment["GGML_CUDA_NO_PINNED"] = "1";
+        environment["MQ_PACED_READ_MIB"] = hardware.BenchmarkPacedReadMib!.Value.ToString(CultureInfo.InvariantCulture);
+        environment["MQ_SELECTED_PACER_SHA256"] = await BenchmarkEvidenceService.HashGraphInputAsync(interposer, ct);
+        return command with { Arguments = [.. command.Arguments, "--load-mode", "dio", "--no-host"] };
+    }
+
     // This fragment is emitted only by LlamaGpuArgumentBuilder (flag + numeric vector).
     private static string[] SplitArgs(string tensorSplit) => tensorSplit.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 }

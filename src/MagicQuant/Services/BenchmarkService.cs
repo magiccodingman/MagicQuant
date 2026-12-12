@@ -1431,7 +1431,8 @@ public class BenchmarkService
         var requestedDomains = ResolveRequestedDomains(quantConfig, domainsOverride);
         bool requireKld = BenchmarkEvidenceService.RequiresComparison(quantConfig, klLogitsDir, saveLogits: false);
 
-        BenchmarkResult? reused = Config.Current.Hardware.BenchmarkPacedReadLibrary == null && string.IsNullOrEmpty(modelPath)
+        BenchmarkResult? reused = (Config.Current.Hardware.BenchmarkPacedReadLibrary == null ||
+            Config.Current.Hardware.BenchmarkSelectedPacedReadLibrary != null) && string.IsNullOrEmpty(modelPath)
             ? await BenchmarkEvidenceService.TryReadCompatibleSelectedResultAsync(quantConfig, benchDir, requestedDomains,
                 allowIndependentGpuTopology, MagicQuant.Runtime.RunCancellation.Token)
             : null;
@@ -1809,7 +1810,8 @@ public class BenchmarkService
         Func<BenchmarkEvidenceManifest, (TensorGraphEvaluationContract Route, GraphPositionTrace Trace)?, CancellationToken,
             Task<BenchmarkResult>>? measureOrdinaryControl = null)
     {
-        if (Config.Current.Hardware.BenchmarkPacedReadLibrary != null)
+        if (Config.Current.Hardware.BenchmarkPacedReadLibrary != null &&
+            Config.Current.Hardware.BenchmarkSelectedPacedReadLibrary == null)
             return null;
 
         string? qualificationPath = Config.Current.Source.SelectedGraphQualificationPath;
@@ -1897,6 +1899,10 @@ public class BenchmarkService
             {
                 ["ROCR_VISIBLE_DEVICES"] = Config.Current.Hardware.BenchmarkRocmDeviceUuid!,
             };
+            string? pacedOrdinarySettings = Config.Current.Hardware.BenchmarkSelectedPacedReadLibrary != null
+                ? BenchmarkCommands.IdentifyOrdinaryRoute(cmd, environment, Config.Current.Hardware)
+                : null;
+            cmd = await BenchmarkCommands.ApplySelectedPacedLoadAsync(cmd, environment, Config.Current.Hardware, ct);
             var contract = new TensorGraphEvaluationContract(load.RecipeSha256, TensorGraphEvaluationRoute.FreshSelected,
                 referenceSha, corpusSha, coordinatesSha, runtimeSha,
                 SelectedTensorGraphBenchmark.IdentifySettings(cmd, environment),
@@ -1915,6 +1921,8 @@ public class BenchmarkService
                 var manifest = await SelectedGraphClassManifest.ReadAsync(classPath!, ct);
                 requireExactPositions = manifest.Architecture == "qwen4exp";
                 if (manifest.Identify() != composition.ClassSha256 || !manifest.MatchesEncoder(composition.Invocation) ||
+                    (pacedOrdinarySettings != null &&
+                     manifest.Witnesses.Any(item => item.Pair.Ordinary.SettingsSha256 != pacedOrdinarySettings)) ||
                     composition.NativeSourceSha256 != evidence.NativeSourceSha256 || !evidence.ImatrixApplied ||
                     store.ReadRecipe(load.RecipeSha256) is not { } recipe)
                     return null;
@@ -1929,7 +1937,8 @@ public class BenchmarkService
                 controlKey = (composition.ClassSha256,
                     manifest.Witnesses.Any(item => item.Pair.Selected.RecipeSha256 == load.RecipeSha256));
             }
-            else if (qualification == null)
+            else if (qualification == null ||
+                     (pacedOrdinarySettings != null && qualification.Ordinary.SettingsSha256 != pacedOrdinarySettings))
             {
                 trace?.SetOutcome(new { reason = "no-paired-live-route" });
                 AnsiConsole.WriteLine("Selected scoring has no qualification for the current evaluation contract. Using ordinary construction.");

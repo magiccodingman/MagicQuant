@@ -208,7 +208,9 @@ internal sealed class SelectedTensorGraphLoad
         if (environment.ContainsKey("MQ_PACED_READ_MIB"))
         {
             if (prefetchMode != "demand" || !environment.TryGetValue("LD_PRELOAD", out string? library) ||
-                !File.Exists(library) || !command.Arguments.Contains("dio", StringComparer.Ordinal))
+                !environment.TryGetValue("MQ_SELECTED_PACER_SHA256", out string? librarySha256) ||
+                librarySha256 != await BenchmarkEvidenceService.HashGraphInputAsync(library, ct) ||
+                !command.Arguments.Contains("dio", StringComparer.Ordinal))
                 throw new InvalidDataException("Paced selected loading requires its interposer and demand direct-I/O contract.");
             string[] files = [Primary, .. donors];
             if (files.Any(path => path.Contains('\n') || path.Contains('\r')))

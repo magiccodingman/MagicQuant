@@ -20,6 +20,11 @@ public static class ConfigurationShapeValidator
             config.Hardware.BenchmarkPacedReadLibrary is string interposer &&
             (!OperatingSystem.IsLinux() || !Path.IsPathFullyQualified(interposer) || !File.Exists(interposer)))
             throw new InvalidOperationException("Benchmark pacing requires Linux, an existing absolute interposer path and a read cap of 1 to 512 MiB/s.");
+        if (config.Hardware.BenchmarkSelectedPacedReadLibrary is string selectedInterposer &&
+            (config.Hardware.BenchmarkPacedReadLibrary == null || config.Hardware.BenchmarkRocmDeviceUuid == null ||
+             config.Hardware.BenchmarkGpuIndex == null || !Path.IsPathFullyQualified(selectedInterposer) ||
+             !File.Exists(selectedInterposer)))
+            throw new InvalidOperationException("Selected pacing requires an absolute existing interposer, standalone pacing and a pinned GPU.");
         if (config.Hardware.BenchmarkMaxOffloadLayers is <= 0)
             throw new InvalidOperationException("Configuration 'hardware.benchmark_max_offload_layers' must be positive.");
         if (config.Hardware.BenchmarkGpuIndex < 0)
