@@ -16,10 +16,10 @@ public static class ConfigurationShapeValidator
         if (config.Hardware.BenchmarkLazyMode is not (null or "on" or "off" or "auto"))
             throw new InvalidOperationException("Configuration 'hardware.benchmark_lazy_mode' must be on, off, or auto.");
         if ((config.Hardware.BenchmarkPacedReadLibrary == null) != (config.Hardware.BenchmarkPacedReadMib == null) ||
-            config.Hardware.BenchmarkPacedReadMib is <= 0 ||
+            config.Hardware.BenchmarkPacedReadMib is <= 0 or > 512 ||
             config.Hardware.BenchmarkPacedReadLibrary is string interposer &&
             (!OperatingSystem.IsLinux() || !Path.IsPathFullyQualified(interposer) || !File.Exists(interposer)))
-            throw new InvalidOperationException("Benchmark pacing requires Linux, an existing absolute interposer path and a positive read cap.");
+            throw new InvalidOperationException("Benchmark pacing requires Linux, an existing absolute interposer path and a read cap of 1 to 512 MiB/s.");
         if (config.Hardware.BenchmarkMaxOffloadLayers is <= 0)
             throw new InvalidOperationException("Configuration 'hardware.benchmark_max_offload_layers' must be positive.");
         if (config.Hardware.BenchmarkGpuIndex < 0)

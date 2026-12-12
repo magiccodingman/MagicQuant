@@ -35,7 +35,7 @@ verify output hashes. The default writer does not apply pacing.
 For a standalone benchmark cohort on a compatible Linux llama.cpp build,
 set both `hardware.benchmark_paced_read_library` to the absolute path of
 the checked interposer and `hardware.benchmark_paced_read_mib` to a
-positive read cap. The native child uses direct I/O and pageable host
+read cap from 1 to 512 MiB/s. The native child uses direct I/O and pageable host
 weights. MagicQuant requires the interposer's verified O_DIRECT marker on
 successful runs. The pacing library content digest and rate participate in
 the hardware-plan and measurement identities. Generate references under
