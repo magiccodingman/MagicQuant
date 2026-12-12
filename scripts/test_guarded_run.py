@@ -35,6 +35,10 @@ class AdmissionTests(unittest.TestCase):
                 return state, elapsed, blockers
         self.fail('Admission did not terminate')
 
+    def test_cpu_only_observations_keep_host_admission_checks(self):
+        self.assertEqual(self.replay(lambda _: sample(vram=None))[:2], ('ready', 300))
+        self.assertEqual(self.replay(lambda _: sample(vram=None, io=10))[:2], ('refused', 300))
+
     def test_incidental_swap_at_original_cutoff(self):
         self.assertEqual(self.replay(lambda t: sample(swapout=41 if t >= 296 else 0))[:2],
                          ('ready', 300))
@@ -81,6 +85,10 @@ class PolicyTests(unittest.TestCase):
 
     def check(self, row, previous=None, elapsed=31):
         return self.policy.evaluate(row, previous or sample(), elapsed, 1, self.limits)
+
+    def test_cpu_only_observation_keeps_host_ram_floor(self):
+        self.assertIsNone(self.check(sample(vram=None))[0])
+        self.assertEqual(self.check(sample(vram=None, ram=10000))[0], 'host RAM reserve')
 
     def test_startup_has_warning_but_no_moderate_stop(self):
         for now in range(1, 30):

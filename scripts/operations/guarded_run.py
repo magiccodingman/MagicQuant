@@ -58,7 +58,7 @@ class Admission:
         reasons = []
         if ram < limits.admit_ram_mib:
             reasons.append('available RAM')
-        if vram < limits.admit_vram_mib or any(g['free_mib'] < g['admit_mib'] for g in row['extra_gpu']):
+        if (vram is not None and vram < limits.admit_vram_mib) or any(g['free_mib'] < g['admit_mib'] for g in row['extra_gpu']):
             reasons.append('free VRAM')
         if any(row['disk_gib'][p] < floor for p, floor in limits.disk):
             reasons.append('free disk')
@@ -101,7 +101,7 @@ class Policy:
 
         if row['ram_mib'] < limits.ram_mib:
             return 'host RAM reserve', []
-        if row['vram_mib'] < limits.vram_mib or any(g['free_mib'] < g['reserve_mib'] for g in row.get('extra_gpu', [])):
+        if (row['vram_mib'] is not None and row['vram_mib'] < limits.vram_mib) or any(g['free_mib'] < g['reserve_mib'] for g in row.get('extra_gpu', [])):
             return 'GPU VRAM reserve', []
         if any(row['disk_gib'][p] < floor for p, floor in limits.disk):
             return 'disk reserve', []
@@ -157,8 +157,9 @@ def read_scope_io_stat(scope):
 def snapshot(args, scope):
     mem = dict((k, int(v.strip().split()[0])) for k, v in
                (line.split(':', 1) for line in Path('/proc/meminfo').read_text().splitlines()))
-    gpu = Path('/sys/bus/pci/devices') / args.gpu
-    total, used = (scalar(gpu / f'mem_info_vram_{key}') for key in ('total', 'used'))
+    gpu = Path('/sys/bus/pci/devices') / args.gpu if args.gpu else None
+    total, used = ((scalar(gpu / f'mem_info_vram_{key}') for key in ('total', 'used'))
+                   if gpu is not None else (None, None))
     vm = counters(Path('/proc/vmstat'))
     devices = {name: [int(field) for field in fields] for major, minor, name, *fields in
                (line.split() for line in Path('/proc/diskstats').read_text().splitlines())
@@ -167,8 +168,8 @@ def snapshot(args, scope):
         'unix': time.time(), 'extra_gpu': extra_gpu_snapshot(args.extra_gpu), 'ram_mib': mem['MemAvailable'] // 1024,
         'free_ram_mib': mem['MemFree'] // 1024, 'cached_mib': mem['Cached'] // 1024,
         'available_swap_mib': mem['SwapFree'] // 1024, 'swapout': vm['pswpout'], 'swapin': vm['pswpin'],
-        'vram_mib': (total - used) // 2**20 if total is not None and used is not None else -1,
-        'vram_used_bytes': used, 'gpu_busy_percent': scalar(gpu / 'gpu_busy_percent'),
+        'vram_mib': None if gpu is None else ((total - used) // 2**20 if total is not None and used is not None else -1),
+        'vram_used_bytes': used, 'gpu_busy_percent': scalar(gpu / 'gpu_busy_percent') if gpu is not None else None,
         'disk_gib': {p: shutil.disk_usage(p).free / 2**30 for p, _ in args.disk},
         **{key: pressure(Path('/proc/pressure') / key) for key in ('memory', 'io', 'cpu')},
         **{f'local_{key}': pressure(scope / f'{key}.pressure') for key in ('memory', 'io', 'cpu')},
@@ -318,13 +319,17 @@ def terminate(child, paused=False, scope=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--gpu', required=True, help='PCI address of the dedicated accelerator')
-    parser.add_argument('--gpu-uuid', required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--gpu', help='PCI address of the dedicated accelerator')
+    mode.add_argument('--cpu-only', action='store_true', help='Hide ROCm and CUDA GPUs and omit VRAM checks')
+    parser.add_argument('--gpu-uuid')
+    parser.add_argument('--vram-mib', type=int)
+    parser.add_argument('--admit-vram-mib', type=int)
     parser.add_argument('--extra-gpu', nargs=4, action='append', default=[],
                         metavar=('PCI', 'UUID', 'ADMIT_MIB', 'RESERVE_MIB'))
     parser.add_argument('--device', action='append', default=[])
     parser.add_argument('--disk', action='append', nargs=2, required=True, metavar=('PATH', 'GIB'))
-    for key in ('ram-mib', 'admit-ram-mib', 'vram-mib', 'admit-vram-mib', 'seconds',
+    for key in ('ram-mib', 'admit-ram-mib', 'seconds',
                 'expected-high-gib', 'expected-max-gib'):
         parser.add_argument(f'--{key}', type=int, required=True)
     parser.add_argument('--pressure-retries', type=int, default=0, choices=range(4))
@@ -335,6 +340,11 @@ def main():
     parser.add_argument('--events', required=True, type=Path)
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    gpu_args = args.gpu_uuid, args.admit_vram_mib, args.vram_mib
+    if args.cpu_only and (any(value is not None for value in gpu_args) or args.extra_gpu):
+        parser.error('--cpu-only does not accept GPU identity or VRAM options')
+    if not args.cpu_only and any(value is None for value in gpu_args):
+        parser.error('--gpu requires --gpu-uuid, --vram-mib and --admit-vram-mib')
     if args.monitor_moderate_io and not args.progress_log:
         parser.error('--monitor-moderate-io requires --progress-log')
     args.disk = [(path, float(floor)) for path, floor in args.disk]
@@ -349,7 +359,7 @@ def main():
         if scalar(scope / name) != value:
             parser.error(f'kernel did not enforce the requested {name}')
     args.extra_gpu = [(pci, uuid, int(admit), int(reserve)) for pci, uuid, admit, reserve in args.extra_gpu]
-    devices = [(args.gpu, args.gpu_uuid, args.admit_vram_mib, args.vram_mib), *args.extra_gpu]
+    devices = [] if args.cpu_only else [(args.gpu, *gpu_args), *args.extra_gpu]
     if len({pci for pci, _, _, _ in devices}) != len(devices):
         parser.error('duplicate GPU address')
     for pci, uuid, admit, reserve in devices:
@@ -359,7 +369,10 @@ def main():
     env = os.environ.copy()
     for key in ('HIP_VISIBLE_DEVICES', 'CUDA_VISIBLE_DEVICES', 'GPU_DEVICE_ORDINAL'):
         env.pop(key, None)
-    env['ROCR_VISIBLE_DEVICES'] = ','.join(uuid for _, uuid, _, _ in devices)
+    if args.cpu_only:
+        env.update(ROCR_VISIBLE_DEVICES='-1', HIP_VISIBLE_DEVICES='-1', CUDA_VISIBLE_DEVICES='-1')
+    else:
+        env['ROCR_VISIBLE_DEVICES'] = ','.join(uuid for _, uuid, _, _ in devices)
 
     def record(event, **row):
         with args.events.open('a') as f:
