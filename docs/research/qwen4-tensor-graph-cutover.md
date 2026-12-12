@@ -188,3 +188,24 @@ at all 1,022 heldout positions, at the same 18-layer GPU 1 depth.
 This closes the fresh selected versus standalone parity check for
 the mixed recipe. The ordinary discovery benchmark still requires
 its own three-domain reference scope and live rehearsal.
+
+### Ordinary Q8 anchor preparation and isolated recovery
+
+Header-capable ordinary startup accepted the retained calibration
+under its pinned SHA-256 and coverage checks. That proves artifact
+admission and does not establish MTP calibration coverage. The
+invocation reused the verified revised-source inventory, resolved
+912 Q8 tensor assignments, and stopped during its first native
+hardware-probe build on swap-out. The native build lease was cleaned up.
+
+An exact CPU-only dry run matched 895 retained entries, including all
+five protected tensors. It left 17 block-40 Q8_0 entries. A dedicated
+910,300,384-byte pack containing those 17 entries matched their
+independent native encoding hashes. The 912-entry copy plan and
+complete 79,193,661,760-byte standalone assembly preserve ordinary
+Q8 native metadata and layout. The completed copy by itself is not a
+source of benchmark truth. At the CPU-only interlock, independent
+readback had verified 81 entries before severe system-wide swap-out
+terminated it. No hardware-plan cache was populated from this artifact.
+Retain this single recoverable standalone control until its verified
+hardware and numerical roles are resolved.
