@@ -6,6 +6,27 @@ namespace MagicQuant.Tests;
 public sealed class BenchmarkContractTests
 {
     [Fact]
+    public void Ordinary_start_preserves_only_the_explicit_position_record()
+    {
+        var command = BenchmarkCommands.Perplexity("llama-perplexity", "/model.gguf",
+            "/corpus.txt", true, 18, "", "/reference.bin", compareLogits: true);
+        var environment = new Dictionary<string, string>
+        {
+            ["MQ_EVAL_POSITION_RECORD"] = "/fresh/positions",
+            ["MQ_EVAL_OTHER"] = "untrusted",
+            ["MQ_GRAFT_SELECTION"] = "/old/selection",
+            ["MQ_GROUP_OVERRIDE"] = "untrusted",
+        };
+        var start = BenchmarkCommands.CreateOrdinaryStartInfo(command, environment);
+        Assert.Equal("/fresh/positions", start.Environment["MQ_EVAL_POSITION_RECORD"]);
+        Assert.DoesNotContain("MQ_EVAL_OTHER", start.Environment.Keys);
+        Assert.DoesNotContain("MQ_GRAFT_SELECTION", start.Environment.Keys);
+        Assert.DoesNotContain("MQ_GROUP_OVERRIDE", start.Environment.Keys);
+        Assert.DoesNotContain("MQ_EVAL_POSITION_RECORD",
+            BenchmarkCommands.CreateOrdinaryStartInfo(command, null).Environment.Keys);
+    }
+
+    [Fact]
     public async Task Lower_selected_pacing_changes_only_the_selected_route_identity()
     {
         string library = Path.GetTempFileName();

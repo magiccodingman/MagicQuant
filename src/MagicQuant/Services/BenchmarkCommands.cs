@@ -76,6 +76,16 @@ internal static class BenchmarkCommands
         });
     }
 
+    internal static System.Diagnostics.ProcessStartInfo CreateOrdinaryStartInfo(NativeCommand command,
+        IReadOnlyDictionary<string, string>? environment)
+    {
+        var start = command.CreateStartInfo(environment);
+        SelectedTensorGraphLoad.ClearSelectedEnvironment(start);
+        if (environment?.TryGetValue("MQ_EVAL_POSITION_RECORD", out string? positionRecord) == true)
+            start.Environment["MQ_EVAL_POSITION_RECORD"] = positionRecord;
+        return start;
+    }
+
     internal static bool ApplyPacedLoad(System.Diagnostics.ProcessStartInfo start, RuntimeHardwareConfig hardware)
     {
         if (hardware.BenchmarkPacedReadLibrary is not string interposer)

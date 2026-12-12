@@ -2055,7 +2055,7 @@ public class BenchmarkService
                 if (!passed)
                 {
                     _suspendedCompositionClasses.TryAdd(key.Class, 0);
-                    trace?.SetOutcome(new { reason = "ordinary-control-drift" });
+                    trace?.SetOutcome(new { reason = ordinary == null ? "ordinary-control-unavailable" : "ordinary-control-drift" });
                     return null;
                 }
                 _verifiedClassSamples.TryAdd(key, 0);
@@ -3170,8 +3170,7 @@ with open(out_path, 'w', encoding='utf-8') as f:
         string? logPath,
         IReadOnlyDictionary<string, string>? extraEnv = null)
     {
-        var startInfo = cmd.CreateStartInfo(extraEnv);
-        SelectedTensorGraphLoad.ClearSelectedEnvironment(startInfo);
+        var startInfo = BenchmarkCommands.CreateOrdinaryStartInfo(cmd, extraEnv);
         BenchmarkCommands.PinRocmDevice(startInfo, Config.Current.Hardware.BenchmarkRocmDeviceUuid);
         bool paced = BenchmarkCommands.ApplyPacedLoad(startInfo, Config.Current.Hardware);
         var result = await new MagicQuant.Runtime.ProcessRunner().RunAsync(startInfo, logPath);
