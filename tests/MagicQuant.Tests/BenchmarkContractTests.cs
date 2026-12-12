@@ -6,6 +6,38 @@ namespace MagicQuant.Tests;
 public sealed class BenchmarkContractTests
 {
     [Fact]
+    public void Paced_direct_io_is_explicit_and_has_distinct_evidence_identity()
+    {
+        string library = Path.GetTempFileName();
+        try
+        {
+            var settings = new MagicQuant.Configuration.RuntimeHardwareConfig();
+            var score = BenchmarkCommands.Perplexity("llama-perplexity", "/model.gguf", "corpus", true, 18, "").CreateStartInfo();
+            Assert.False(BenchmarkCommands.ApplyPacedLoad(score, settings));
+            Assert.Equal("route", BenchmarkCommands.WithLoadIdentity("route", settings));
+            settings.BenchmarkPacedReadLibrary = library;
+            settings.BenchmarkPacedReadMib = 64;
+            string identity = BenchmarkCommands.WithLoadIdentity("route", settings);
+            Assert.NotEqual("route", identity);
+            Assert.True(BenchmarkCommands.ApplyPacedLoad(score, settings));
+            Assert.Equal(new[] { "--load-mode", "dio", "--no-host" }, score.ArgumentList.TakeLast(3));
+            Assert.Equal("/model.gguf", score.Environment["MQ_PACED_READ_FILE"]);
+            Assert.Equal("64", score.Environment["MQ_PACED_READ_MIB"]);
+            Assert.Equal(library, score.Environment["LD_PRELOAD"]);
+
+            var bench = BenchmarkCommands.Bench("llama-bench", "/model.gguf", true, 18, "").CreateStartInfo();
+            Assert.True(BenchmarkCommands.ApplyPacedLoad(bench, settings));
+            Assert.Equal(new[] { "--load-mode", "dio", "--no-host", "1" }, bench.ArgumentList.TakeLast(4));
+            File.WriteAllText(library, "different library bytes");
+            Assert.NotEqual(identity, BenchmarkCommands.WithLoadIdentity("route", settings));
+        }
+        finally
+        {
+            File.Delete(library);
+        }
+    }
+
+    [Fact]
     public void ExplicitRocmBlasOverridesUseSeparateExecutionIdentities()
     {
         const string original = "route";

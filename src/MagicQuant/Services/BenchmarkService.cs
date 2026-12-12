@@ -53,6 +53,8 @@ public class BenchmarkService
     private static BenchmarkExecutionPlan? _currentPlan;
     private static string? _currentPlanLazyMode;
     private static int? _currentPlanOffloadCap;
+    private static string _currentPlanLoadIdentity = string.Empty;
+    private static string LoadIdentity => BenchmarkCommands.WithLoadIdentity(string.Empty, Config.Current.Hardware);
     private static string _currentPlanQuantizationKey = "Q8_0";
     private static GpuResourceScheduler _resourceScheduler = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Class, bool WitnessRecipe), byte> _verifiedClassSamples = new();
@@ -66,7 +68,8 @@ public class BenchmarkService
         {
             string? mode = Config.Current.Hardware.BenchmarkLazyMode;
             string plan = _currentPlan == null || _currentPlanLazyMode != mode ||
-                          _currentPlanOffloadCap != Config.Current.Hardware.BenchmarkMaxOffloadLayers
+                          _currentPlanOffloadCap != Config.Current.Hardware.BenchmarkMaxOffloadLayers ||
+                          _currentPlanLoadIdentity != LoadIdentity
                 ? "undiscovered" : _currentPlan.MeasurementFingerprint();
             if (Config.Current.Hardware.BenchmarkRocmDeviceUuid is string uuid)
                 plan += $"|rocm-device:{uuid}";
@@ -79,7 +82,7 @@ public class BenchmarkService
             if (UsesMeasuredComponentOffloadLimit())
                 plan += "|measured-component-offload-v1";
             return WithOffloadCapIdentity(BenchmarkCommands.WithPlacementIdentity(
-                    BenchmarkCommands.WithInheritedRocmBlasIdentity(plan), mode),
+                    BenchmarkCommands.WithInheritedRocmBlasIdentity(plan + LoadIdentity), mode),
                 Config.Current.Hardware.BenchmarkMaxOffloadLayers);
         }
     }
@@ -181,6 +184,7 @@ public class BenchmarkService
             _currentPlan != null &&
             _currentPlanLazyMode == Config.Current.Hardware.BenchmarkLazyMode &&
             _currentPlanOffloadCap == Config.Current.Hardware.BenchmarkMaxOffloadLayers &&
+            _currentPlanLoadIdentity == LoadIdentity &&
             string.Equals(_currentPlanQuantizationKey, normalizedQuantizationKey, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(_currentPlan.PlanModelPath, normalizedPath, StringComparison.OrdinalIgnoreCase))
         {
@@ -194,6 +198,7 @@ public class BenchmarkService
                 _currentPlan != null &&
                 _currentPlanLazyMode == Config.Current.Hardware.BenchmarkLazyMode &&
                 _currentPlanOffloadCap == Config.Current.Hardware.BenchmarkMaxOffloadLayers &&
+                _currentPlanLoadIdentity == LoadIdentity &&
                 string.Equals(_currentPlanQuantizationKey, normalizedQuantizationKey, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(_currentPlan.PlanModelPath, normalizedPath, StringComparison.OrdinalIgnoreCase))
             {
@@ -231,6 +236,7 @@ public class BenchmarkService
                 _currentPlan = plan;
                 _currentPlanLazyMode = Config.Current.Hardware.BenchmarkLazyMode;
                 _currentPlanOffloadCap = Config.Current.Hardware.BenchmarkMaxOffloadLayers;
+                _currentPlanLoadIdentity = LoadIdentity;
                 _currentPlanQuantizationKey = normalizedQuantizationKey;
                 _resourceScheduler = new GpuResourceScheduler();
             }
@@ -329,6 +335,7 @@ public class BenchmarkService
             _currentPlan = plan;
             _currentPlanLazyMode = Config.Current.Hardware.BenchmarkLazyMode;
             _currentPlanOffloadCap = Config.Current.Hardware.BenchmarkMaxOffloadLayers;
+            _currentPlanLoadIdentity = LoadIdentity;
             _currentPlanQuantizationKey = normalizedQuantizationKey;
             _resourceScheduler = new GpuResourceScheduler();
         }
@@ -1105,7 +1112,7 @@ public class BenchmarkService
         if (Config.Current.Hardware.BenchmarkRocmDeviceUuid is string uuid)
             hardwareFingerprint += $"|rocm-device:{uuid}";
         hardwareFingerprint = WithOffloadCapIdentity(
-            BenchmarkCommands.WithPlacementIdentity(BenchmarkCommands.WithInheritedRocmBlasIdentity(hardwareFingerprint),
+            BenchmarkCommands.WithPlacementIdentity(BenchmarkCommands.WithInheritedRocmBlasIdentity(hardwareFingerprint + LoadIdentity),
                 Config.Current.Hardware.BenchmarkLazyMode),
             Config.Current.Hardware.BenchmarkMaxOffloadLayers);
         if (Config.Current.Hardware.BenchmarkMaxOffloadLayers != null)
@@ -1424,7 +1431,7 @@ public class BenchmarkService
         var requestedDomains = ResolveRequestedDomains(quantConfig, domainsOverride);
         bool requireKld = BenchmarkEvidenceService.RequiresComparison(quantConfig, klLogitsDir, saveLogits: false);
 
-        BenchmarkResult? reused = string.IsNullOrEmpty(modelPath)
+        BenchmarkResult? reused = Config.Current.Hardware.BenchmarkPacedReadLibrary == null && string.IsNullOrEmpty(modelPath)
             ? await BenchmarkEvidenceService.TryReadCompatibleSelectedResultAsync(quantConfig, benchDir, requestedDomains,
                 allowIndependentGpuTopology, MagicQuant.Runtime.RunCancellation.Token)
             : null;
@@ -1687,6 +1694,7 @@ public class BenchmarkService
             _currentPlan = new BenchmarkExecutionPlan(nativePath, layers, true, 1, [slot], MaxCandidateNgl: layers);
             _currentPlanLazyMode = config.Hardware.BenchmarkLazyMode;
             _currentPlanOffloadCap = layers;
+            _currentPlanLoadIdentity = LoadIdentity;
             _currentPlanQuantizationKey = "fixed-rehearsal";
             _resourceScheduler = new GpuResourceScheduler();
         }
@@ -1732,6 +1740,7 @@ public class BenchmarkService
         {
             if (_currentPlan == null || _currentPlanLazyMode != Config.Current.Hardware.BenchmarkLazyMode ||
                 _currentPlanOffloadCap != Config.Current.Hardware.BenchmarkMaxOffloadLayers ||
+                _currentPlanLoadIdentity != LoadIdentity ||
                 _currentPlan.SharedProfile.Slots.Count == 0 ||
                 _currentPlan.SharedProfile.Slots.Any(slot =>
                     slot.DeviceIndices.Length != 1 || slot.DeviceIndices[0] != device))
@@ -1781,6 +1790,9 @@ public class BenchmarkService
         Func<BenchmarkEvidenceManifest, (TensorGraphEvaluationContract Route, GraphPositionTrace Trace)?, CancellationToken,
             Task<BenchmarkResult>>? measureOrdinaryControl = null)
     {
+        if (Config.Current.Hardware.BenchmarkPacedReadLibrary != null)
+            return null;
+
         string? qualificationPath = Config.Current.Source.SelectedGraphQualificationPath;
         string? classPath = Config.Current.Source.SelectedGraphClassQualificationPath;
         if ((composition == null ? qualificationPath == null : classPath == null) ||
@@ -3114,10 +3126,14 @@ with open(out_path, 'w', encoding='utf-8') as f:
         var startInfo = cmd.CreateStartInfo(extraEnv);
         SelectedTensorGraphLoad.ClearSelectedEnvironment(startInfo);
         BenchmarkCommands.PinRocmDevice(startInfo, Config.Current.Hardware.BenchmarkRocmDeviceUuid);
+        bool paced = BenchmarkCommands.ApplyPacedLoad(startInfo, Config.Current.Hardware);
         var result = await new MagicQuant.Runtime.ProcessRunner().RunAsync(startInfo, logPath);
+        bool verified = !paced || result.CombinedOutput.Contains("paced-read: verified O_DIRECT", StringComparison.Ordinal);
+        if (paced && result.Success && !verified)
+            AnsiConsole.MarkupLine("[yellow]Benchmark did not verify paced O_DIRECT.[/]");
         return new CommandRunResult
         {
-            Success = result.Success,
+            Success = result.Success && verified,
             ExitCode = result.ExitCode,
             LogOutput = result.CombinedOutput
         };

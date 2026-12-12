@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using MagicQuant.Configuration;
 using MagicQuant.Runtime;
 
 namespace MagicQuant.Services;
@@ -61,6 +63,41 @@ internal static class BenchmarkCommands
     internal static string WithInheritedRocmBlasIdentity(string identity) => WithRocmBlasIdentity(identity,
         Environment.GetEnvironmentVariable("ROCBLAS_USE_HIPBLASLT"),
         Environment.GetEnvironmentVariable("ROCBLAS_USE_HIPBLASLT_BATCHED"));
+
+    internal static string WithLoadIdentity(string identity, RuntimeHardwareConfig hardware)
+    {
+        if (hardware.BenchmarkPacedReadLibrary is not string interposer)
+            return identity;
+        using var library = File.OpenRead(interposer);
+        return identity + "|paced-dio-pageable-v1:" + BenchmarkEvidenceService.HashJson(new
+        {
+            Interposer = Convert.ToHexString(SHA256.HashData(library)),
+            hardware.BenchmarkPacedReadMib
+        });
+    }
+
+    internal static bool ApplyPacedLoad(System.Diagnostics.ProcessStartInfo start, RuntimeHardwareConfig hardware)
+    {
+        if (hardware.BenchmarkPacedReadLibrary is not string interposer)
+            return false;
+
+        int modelIndex = start.ArgumentList.IndexOf("-m");
+        string tool = Path.GetFileNameWithoutExtension(start.FileName);
+        if (modelIndex < 0 || modelIndex + 1 >= start.ArgumentList.Count ||
+            tool is not ("llama-perplexity" or "llama-bench"))
+            throw new InvalidOperationException("Paced direct I/O requires a supported standalone benchmark command.");
+
+        start.ArgumentList.Add("--load-mode");
+        start.ArgumentList.Add("dio");
+        start.ArgumentList.Add("--no-host");
+        if (tool == "llama-bench")
+            start.ArgumentList.Add("1");
+        start.Environment["GGML_CUDA_NO_PINNED"] = "1";
+        start.Environment["LD_PRELOAD"] = interposer;
+        start.Environment["MQ_PACED_READ_FILE"] = start.ArgumentList[modelIndex + 1];
+        start.Environment["MQ_PACED_READ_MIB"] = hardware.BenchmarkPacedReadMib!.Value.ToString(CultureInfo.InvariantCulture);
+        return true;
+    }
 
     // This fragment is emitted only by LlamaGpuArgumentBuilder (flag + numeric vector).
     private static string[] SplitArgs(string tensorSplit) => tensorSplit.Split(' ', StringSplitOptions.RemoveEmptyEntries);

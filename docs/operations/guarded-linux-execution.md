@@ -31,3 +31,15 @@ chunks and preserves the ordinary file layout and payload bytes.
 It leaves operating-system writeback, model reads, and verification
 reads under the existing guards. Use the same pressure limits and
 verify output hashes. The default writer does not apply pacing.
+
+For a standalone benchmark cohort on a compatible Linux llama.cpp build,
+set both `hardware.benchmark_paced_read_library` to the absolute path of
+the checked interposer and `hardware.benchmark_paced_read_mib` to a
+positive read cap. The native child uses direct I/O and pageable host
+weights. MagicQuant requires the interposer's verified O_DIRECT marker on
+successful runs. The pacing library content digest and rate participate in
+the hardware-plan and measurement identities. Generate references under
+that same cohort before evaluating candidates. Leave both fields unset to
+use the ordinary loader. Selected tensor graph scoring currently requires
+a separately qualified loading route, so the paced option uses standalone
+construction.
