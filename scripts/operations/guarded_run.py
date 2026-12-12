@@ -242,7 +242,8 @@ class PressureRecovery:
 
 class SwapRecovery:
     """Permit one bounded recovery, with emergency checks taking priority."""
-    def __init__(self):
+    def __init__(self, pause_reason='severe active swap-out'):
+        self.pause_reason = pause_reason
         self.used = False
         self.paused_at = None
         self.quiet = 0.0
@@ -251,7 +252,7 @@ class SwapRecovery:
         if row['scope_swap'] != 0:
             return 'stop', 'unexpected scope swap'
         if self.paused_at is None:
-            if reason == 'severe active swap-out' and not self.used:
+            if reason == self.pause_reason and not self.used:
                 self.used = True
                 self.paused_at = elapsed
                 return 'pause', reason
@@ -443,7 +444,8 @@ def main():
     recovery = PressureRecovery(args.pressure_retries, args.io_backoff_seconds)
     child = subprocess.Popen(command, env=env, start_new_session=True)
     started = last = time.monotonic()
-    swap_recovery = SwapRecovery() if args.swap_recovery else None
+    swap_pause_reason = 'sustained active swap-out' if args.cpu_only else 'severe active swap-out'
+    swap_recovery = SwapRecovery(swap_pause_reason) if args.swap_recovery else None
     last_progress = started
     progress_bytes = progress_chunk = 0
     log_offset = 0

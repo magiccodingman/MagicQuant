@@ -90,6 +90,13 @@ class PolicyTests(unittest.TestCase):
         self.assertIsNone(self.check(sample(vram=None))[0])
         self.assertEqual(self.check(sample(vram=None, ram=10000))[0], 'host RAM reserve')
 
+    def test_cpu_only_swap_backoff_preserves_severe_stop(self):
+        recovery = guard.SwapRecovery('sustained active swap-out')
+        row = dict(sample(), scope_swap=0)
+        self.assertEqual(recovery.evaluate('severe active swap-out', 0, 1, row, 100, 0)[0], 'pass')
+        self.assertEqual(recovery.evaluate('sustained active swap-out', 1, 1, row, 12, 0)[0], 'pause')
+        self.assertEqual(recovery.evaluate('severe active swap-out', 2, 1, row, 100, 0)[0], 'stop')
+
     def test_startup_has_warning_but_no_moderate_stop(self):
         for now in range(1, 30):
             reason, warnings = self.check(sample(memory=5), elapsed=now)
