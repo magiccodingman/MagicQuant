@@ -698,10 +698,14 @@ public sealed class TensorInventoryStoreTests
         string sha = new('a', 64);
         var route = new TensorGraphEvaluationContract(combined.Sha256, TensorGraphEvaluationRoute.FreshSelected,
             sha, sha, sha, sha, sha, "GPU:fixture", 18, sha);
-        SelectedGraphQualification RecordPair(TensorRecipe recipe)
+        SelectedGraphQualification RecordPair(TensorRecipe recipe, string? ordinarySettings = null)
         {
             var selected = route with { RecipeSha256 = recipe.Sha256 };
-            var ordinary = selected with { Route = TensorGraphEvaluationRoute.FreshOrdinary };
+            var ordinary = selected with
+            {
+                Route = TensorGraphEvaluationRoute.FreshOrdinary,
+                SettingsSha256 = ordinarySettings ?? selected.SettingsSha256
+            };
             var construction = new QualifiedGraphConstruction(source.Sha256, recipe.Sha256, donor.Sha256, sha);
             foreach (var contract in new[] { selected, ordinary })
                 for (int i = 0; i < 2; i++)
@@ -731,6 +735,10 @@ public sealed class TensorInventoryStoreTests
         Assert.False(qualification.Admits(combined, route with { ActualOffloadLayers = 17 }));
         Assert.False(qualification.Admits(combined, route with { ReferenceSha256 = new string('b', 64) }));
         Assert.Throws<InvalidDataException>(() => SelectedGraphExecutionClass.Qualify(store, [firstPair, firstPair]));
+        var differentOrdinaryRoute = RecordPair(second, new string('d', 64));
+        differentOrdinaryRoute.Verify(store, differentOrdinaryRoute.Selected);
+        Assert.Throws<InvalidDataException>(() =>
+            SelectedGraphExecutionClass.Qualify(store, [firstPair, differentOrdinaryRoute]));
     }
 
     [Fact]
