@@ -534,3 +534,22 @@ control. The evaluator loop took 53.250 s versus the prior Qwen4
 53.389 s observation. Those timings establish no meaningful gain
 in this fixed-order comparison. The harness rejected exact equivalence
 and kept the attempt as isolated research evidence.
+
+### Guarded carrier and native plan measurements
+
+The ordinary Qwen4 capacity probe repeatedly crossed the workstation's
+global memory or I/O pressure thresholds. A bounded qualification helper
+can finish the existing carrier capacity and throughput measurements in a
+separate scope, retain the completed plan, and then use the same production
+native probe in a fresh scope. The carrier checkpoint is bound to the
+execution-plan key and to the harness's verified file, configuration,
+calibration and corpus identities. It remains provisional until the native
+measurement succeeds and live input checks pass. The ordinary cache reader
+still controls whether the combined plan can be reused.
+
+The exact Q8 carrier completed. Two native-only attempts reached actual
+18/42 offload before the guard intervened. The second reported 83.36 GiB
+available RAM, full memory PSI avg10 of 10.46% and full I/O PSI avg10 of
+19.75%. These samples show protected workload interruption under system
+pressure. A native score, compatible ordinary reference and production
+rehearsal are still pending.

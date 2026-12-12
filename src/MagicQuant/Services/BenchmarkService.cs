@@ -471,6 +471,15 @@ public class BenchmarkService
         CancellationToken ct)
     {
         var plan = await BuildExecutionPlanAsync(q8ModelPath, discoveryTokenTarget, ct);
+        return await MeasureNativeExecutionPlanAsync(plan, nativeModelPath, nativeQuantizationKey,
+            discoveryTokenTarget, ct);
+    }
+
+    private async Task<BenchmarkExecutionPlan> MeasureNativeExecutionPlanAsync(
+        BenchmarkExecutionPlan plan, string nativeModelPath, string nativeQuantizationKey,
+        int discoveryTokenTarget, CancellationToken ct)
+    {
+        string q8ModelPath = plan.PlanModelPath;
         if (!plan.UsesGpu)
         {
             return plan with
@@ -534,6 +543,40 @@ public class BenchmarkService
             TensorSplitJson = SerializeTensorSplitMap(plan.Slots)
         };
     }
+
+    // Used by the bounded qualification harness to release the worker between anchors.
+    internal async Task<string> MeasureCarrierPlanCheckpointAsync(
+        string path, string quantizationKey, int tokenTarget, string inputIdentity, CancellationToken ct)
+    {
+        var key = BuildExecutionPlanCacheKey(path, tokenTarget, quantizationKey);
+        var plan = await BuildExecutionPlanAsync(path, tokenTarget, ct);
+        if (!plan.UsesGpu || plan.StaticNgl <= 0)
+            throw new InvalidOperationException("Carrier GPU qualification did not finish successfully.");
+        return JsonSerializer.Serialize(new CarrierPlanCheckpoint(key, inputIdentity, plan));
+    }
+
+    internal async Task CompleteExecutionPlanCheckpointAsync(
+        string payload, string path, string quantizationKey, string nativePath,
+        string nativeQuantizationKey, int tokenTarget, string inputIdentity,
+        Func<Task> verifyLiveInputs, CancellationToken ct)
+    {
+        var key = BuildExecutionPlanCacheKey(path, tokenTarget, quantizationKey);
+        var checkpoint = JsonSerializer.Deserialize<CarrierPlanCheckpoint>(payload);
+        if (checkpoint == null || checkpoint.Key != key || checkpoint.InputIdentity != inputIdentity ||
+            checkpoint.Plan.PlanModelPath != path || !checkpoint.Plan.UsesGpu ||
+            checkpoint.Plan.StaticNgl <= 0)
+            throw new InvalidDataException("Carrier plan checkpoint does not match the live probe inputs.");
+
+        var plan = await MeasureNativeExecutionPlanAsync(checkpoint.Plan, nativePath, nativeQuantizationKey,
+            tokenTarget, ct);
+        if (plan.NativeStableNgl <= 0)
+            throw new InvalidOperationException("Native GPU qualification did not finish successfully.");
+        await verifyLiveInputs();
+        await UpsertCachedExecutionPlanAsync(key, plan, ct);
+    }
+
+    private sealed record CarrierPlanCheckpoint(
+        ExecutionPlanCacheKey Key, string InputIdentity, BenchmarkExecutionPlan Plan);
 
     private async Task<BenchmarkExecutionPlan> BuildExecutionPlanAsync(
         string q8ModelPath,

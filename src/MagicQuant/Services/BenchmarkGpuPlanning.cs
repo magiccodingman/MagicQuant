@@ -8,6 +8,7 @@ internal sealed record GpuProbeSample(
     double SecondsPerPass,
     double ElapsedSeconds);
 
+[method: System.Text.Json.Serialization.JsonConstructor]
 internal sealed record BenchmarkSlot(
     int SlotId,
     string ProfileName,

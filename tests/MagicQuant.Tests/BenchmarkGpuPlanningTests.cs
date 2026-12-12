@@ -8,6 +8,20 @@ public class BenchmarkGpuPlanningTests
     private const ulong Q8Size = 29_047_084_736UL;
 
     [Fact]
+    public void Carrier_checkpoint_round_trips_gpu_slot_with_measured_samples()
+    {
+        var slot = new BenchmarkSlot(0, "shared", [1], 18, [new(18, true, 7.59, 21.70)]);
+        string json = System.Text.Json.JsonSerializer.Serialize(slot);
+        var restored = Assert.IsType<BenchmarkSlot>(
+            System.Text.Json.JsonSerializer.Deserialize<BenchmarkSlot>(json));
+
+        Assert.Equal(slot.ProfileName, restored.ProfileName);
+        Assert.Equal(slot.DeviceIndices, restored.DeviceIndices);
+        Assert.Equal(slot.Q8StableNgl, restored.Q8StableNgl);
+        Assert.Equal(slot.ProbeSamples, restored.ProbeSamples);
+    }
+
+    [Fact]
     public void Component_offload_stays_within_both_measured_anchors_and_explicit_cap()
     {
         Assert.Equal(4, BenchmarkService.ResolveMeasuredComponentOffloadLimit(6, 11, 4));
