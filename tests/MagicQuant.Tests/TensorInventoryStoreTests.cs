@@ -11,6 +11,20 @@ namespace MagicQuant.Tests;
 public sealed class TensorInventoryStoreTests
 {
     [Fact]
+    public void Retained_output_lookup_filters_by_verified_location_and_size()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Source("exact.gguf");
+        var other = fixture.Source("unverified.gguf");
+        var store = new TensorInventoryStore(fixture.Database);
+        store.RegisterSource(source, "exact control", "verified inode");
+        store.RegisterSource(other, "unverified control");
+
+        Assert.Equal(new[] { source.Path }, store.FindVerifiedPaths(source.Length));
+        Assert.Empty(store.FindVerifiedPaths(source.Length + 1));
+    }
+
+    [Fact]
     public void Source_length_survives_loss_of_the_live_artifact()
     {
         using var fixture = new Fixture();

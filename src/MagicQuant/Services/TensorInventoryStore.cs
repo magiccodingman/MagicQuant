@@ -296,6 +296,20 @@ internal sealed partial class TensorInventoryStore
         return new(path, byteCount, writeTime, sha, directoryHash, tensors);
     }
 
+    internal IReadOnlyList<string> FindVerifiedPaths(long serializedBytes)
+    {
+        using var connection = Open();
+        using var command = Command(connection, null, """
+            SELECT f.path FROM verified_file f JOIN source s ON s.sha = f.source_sha
+            WHERE s.byte_count = $bytes ORDER BY f.path;
+            """, ("$bytes", serializedBytes));
+        using var rows = command.ExecuteReader();
+        var paths = new List<string>();
+        while (rows.Read())
+            paths.Add(rows.GetString(0));
+        return paths;
+    }
+
     internal long? FindSourceLength(string sha256)
     {
         using var connection = Open();

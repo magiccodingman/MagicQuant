@@ -4278,9 +4278,13 @@ public class QuantizationService
         {
             var manifest = await SelectedGraphClassManifest.ReadAsync(classPath, ct);
             var witness = manifest.FindStandaloneControl(recipe, candidate);
-            if (witness != null &&
-                await _tensorGraphBuilder.TryResolveVerifiedStandaloneAsync(witness.Pair, recipe, ct,
-                    selected.Layout.SerializedBytes) is string retained)
+            string? retained = witness == null ? null :
+                await _tensorGraphBuilder.TryResolveVerifiedStandaloneAsync(witness.Pair, recipe, ct, selected.Layout.SerializedBytes);
+            if (retained == null && exactControl != null && candidate.ClassSha256 == manifest.Identify() &&
+                prepared.PreparedNativeMetadata is { } nativeMetadata)
+                retained = await _tensorGraphBuilder.TryResolveExactCompositionStandaloneAsync(recipe, selected.Layout,
+                    Path.GetDirectoryName(nativeMetadata.Path)!, ct);
+            if (retained != null)
             {
                 AnsiConsole.WriteLine("Using the independently verified standalone for the fresh paired control.");
                 return await _benchmarker.VerifyStandaloneFinalistAsync(quant, retained, benchmarkDirectory,

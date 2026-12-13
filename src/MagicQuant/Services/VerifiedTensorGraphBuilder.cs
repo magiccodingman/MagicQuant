@@ -282,6 +282,36 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         return null;
     }
 
+    internal async Task<string?> TryResolveExactCompositionStandaloneAsync(TensorRecipe recipe, TensorRecipeLayout layout,
+        string workingDirectory, CancellationToken ct)
+    {
+        if (layout.ProjectedMetadataSha256 is not string projectedMetadata)
+            return null;
+
+        foreach (string path in store.FindVerifiedPaths(layout.SerializedBytes))
+        {
+            try
+            {
+                if (!File.Exists(path) || await BenchmarkEvidenceService.ReadLinuxFileStampAsync(path, ct) is not string stamp ||
+                    store.ReadVerifiedSource(path, stamp) is not { } retained || retained.Length != layout.SerializedBytes)
+                    continue;
+                TensorRecipeExporter.VerifyPayloads(recipe, retained);
+                if (await TensorInventorySourceReader.HashPrefixAsync(path, retained.Tensors[0].Offset, ct) != retained.DirectorySha256)
+                    continue;
+                var metadata = await _primaryMetadata.ReadAsync(path, workingDirectory, ct, fingerprintProtectedPayloads: false,
+                    fingerprintMetadata: true);
+                if (metadata.Error == null && metadata.MetadataSha256 == projectedMetadata &&
+                    await BenchmarkEvidenceService.ReadLinuxFileStampAsync(path, ct) == stamp)
+                    return path;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                // A stale or mismatched retained artifact cannot serve as the control.
+            }
+        }
+        return null;
+    }
+
     private async Task<TensorRecipe?> VerifyQualifiedRecipeAsync(TensorRecipe recipe, string primaryPath, QualifiedGraphConstruction proof, string executable, string policy,
         IReadOnlyList<string> options, IReadOnlyDictionary<string, string> sourceTypes,
         IReadOnlySet<string> protectedNames, System.Text.Json.JsonElement protectedOptions,

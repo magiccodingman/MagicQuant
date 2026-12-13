@@ -279,3 +279,17 @@ process kept its raw logs and had to repeat the selected measurement
 to qualify the fresh comparison in a later window. This change
 addresses that repeat work for future interrupted controls. The
 new receipt remains separate from the completed inventory observation.
+
+### Reopen an independently verified standalone for a novel control
+
+The first distinct later isolation produced a fresh selected score.
+An independent evaluation from its retained standalone subsequently
+matched all 15,345 positions. The ordinary publisher still requires
+its own paired control for that recipe. A fresh control can now look
+up verified standalone locations by exact serialized size alongside
+the existing witness lookup. It rechecks every indexed tensor and the
+directory digest, fingerprints projected metadata, and requires the
+current inode identity before opening a retained output. The ordinary
+runtime still compares the complete ordered trace. This path avoids
+reconstructing the same standalone on restart and does not confer
+measurement reuse or class-witness status on the retained file.
