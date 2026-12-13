@@ -14,6 +14,36 @@ namespace MagicQuant.Tests;
 public sealed class BenchmarkEvidenceTests
 {
     [Fact]
+    public async Task Opt_in_reference_receipt_rechecks_same_length_edits_with_restored_mtime()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        var directory = Directory.CreateTempSubdirectory("mq-retained-reference-");
+        string path = Path.Combine(directory.FullName, "reference.bin");
+        string receipt = path + ".digest.json";
+        bool previous = Config.Current.Hardware.RetainBenchmarkReferenceDigests;
+        try
+        {
+            await File.WriteAllTextAsync(path, "first");
+            Config.Current.Hardware.RetainBenchmarkReferenceDigests = false;
+            string original = await BenchmarkEvidenceService.HashReferenceLogitsAsync(path, default);
+            Assert.False(File.Exists(receipt));
+            Config.Current.Hardware.RetainBenchmarkReferenceDigests = true;
+            Assert.Equal(original, await BenchmarkEvidenceService.HashReferenceLogitsAsync(path, default));
+            Assert.True(File.Exists(receipt));
+            DateTime modified = File.GetLastWriteTimeUtc(path);
+            await File.WriteAllTextAsync(path, "other");
+            File.SetLastWriteTimeUtc(path, modified);
+            Assert.NotEqual(original, await BenchmarkEvidenceService.HashReferenceLogitsAsync(path, default));
+        }
+        finally
+        {
+            Config.Current.Hardware.RetainBenchmarkReferenceDigests = previous;
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Interrupted_native_reference_reuses_only_matching_completed_domain()
     {
         string root = Directory.CreateTempSubdirectory().FullName;

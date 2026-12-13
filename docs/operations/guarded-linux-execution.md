@@ -71,3 +71,13 @@ not change the numerical cohort. This requires direct-read support on the
 filesystem that holds the logits. A failed direct read surfaces as an
 evidence error. Ordinary unpaced configurations continue to use buffered
 reads.
+
+For repeated Linux runs against trusted local reference files, opt in
+with `hardware.retain_benchmark_reference_digests: true`. The first
+use hashes the full reference and persists a small adjacent digest
+receipt. A restart reuses the digest only while the local device,
+inode, size, modification time and change time still match. An edit
+or replacement requires hashing the file again. Reference provenance,
+expected digest comparison and position checks still run. Use this
+option with a reference directory that the campaign controls. The
+option defaults off.

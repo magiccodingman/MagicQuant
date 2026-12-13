@@ -293,3 +293,15 @@ current inode identity before opening a retained output. The ordinary
 runtime still compares the complete ordered trace. This path avoids
 reconstructing the same standalone on restart and does not confer
 measurement reuse or class-witness status on the retained file.
+
+### Reference validation on a fresh process
+
+The three Qwen4 reference files total 39,122,090,452 bytes. At the
+configured 32 MiB/s reference hash read rate, fresh-process validation
+costs about 19 minutes 26 seconds of reads even when the storage is
+idle. A Linux-only opt-in retains the verified digest for the exact
+file identity. Missing or changed receipts use the existing full
+reference hash route. This changes startup I/O only. The benchmark
+still requires reference provenance, the expected SHA-256 and exact
+evaluated coordinates. The file-identity check includes ctime so a
+same-length edit that restores mtime still invalidates the receipt.

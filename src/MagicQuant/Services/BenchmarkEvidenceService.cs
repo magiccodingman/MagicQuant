@@ -90,7 +90,9 @@ public static class BenchmarkEvidenceService
     }
 
     internal static Task<string> HashReferenceLogitsAsync(string path, CancellationToken ct) =>
-        HashFileWithStampAsync(path, null, ct, requireFreshIdentity: true, referenceLogits: true);
+        Config.Current.Hardware.RetainBenchmarkReferenceDigests
+            ? HashAuthoritativeWithReceiptAsync(path, path + ".digest.json", ct, referenceLogits: true)
+            : HashFileWithStampAsync(path, null, ct, requireFreshIdentity: true, referenceLogits: true);
 
     private static async Task<string> HashFileWithStampAsync(string path, string? identityStamp, CancellationToken ct,
         bool benchmarkArtifact = false, bool requireFreshIdentity = false, bool referenceLogits = false)
@@ -153,7 +155,8 @@ public static class BenchmarkEvidenceService
 
     private sealed record AuthoritativeDigestReceipt(int SchemaVersion, string FullPath, string FileStamp, string Sha256);
 
-    internal static async Task<string> HashAuthoritativeWithReceiptAsync(string path, string receiptPath, CancellationToken ct, bool requireReceipt = false)
+    internal static async Task<string> HashAuthoritativeWithReceiptAsync(string path, string receiptPath,
+        CancellationToken ct, bool requireReceipt = false, bool referenceLogits = false)
     {
         path = Path.GetFullPath(path);
         receiptPath = Path.GetFullPath(receiptPath);
@@ -162,6 +165,8 @@ public static class BenchmarkEvidenceService
         string? stamp = await ReadLinuxFileStampAsync(path, ct);
         if (stamp == null)
         {
+            if (referenceLogits)
+                return await HashFileWithStampAsync(path, null, ct, requireFreshIdentity: true, referenceLogits: true);
             if (requireReceipt || Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true)
                 throw new IOException("Unable to identify the local source file for a retained digest.");
             return await HashFileAsync(path, ct);
@@ -186,7 +191,8 @@ public static class BenchmarkEvidenceService
             // A missing or unreadable receipt cannot supply evidence.
         }
 
-        string hash = await HashFileWithStampAsync(path, stamp, ct);
+        string hash = await HashFileWithStampAsync(path, stamp, ct, requireFreshIdentity: referenceLogits,
+            referenceLogits: referenceLogits);
         if (await ReadLinuxFileStampAsync(path, ct) != stamp)
             throw new IOException("The authoritative source changed while hashing.");
         await AtomicWriteAsync(receiptPath, new AuthoritativeDigestReceipt(1, path, stamp, hash), ct);
