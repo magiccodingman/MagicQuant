@@ -9,6 +9,39 @@ namespace MagicQuant.Services;
 /// <summary>Runs a fresh selected load and seals its evidence before exposing metrics.</summary>
 internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
 {
+    private sealed record PendingControl(string Identity, TensorGraphObservation Observation);
+
+    internal static Task SavePendingControlAsync(string directory, string identity, TensorGraphObservation observation,
+        CancellationToken ct) => BenchmarkEvidenceService.AtomicWriteAsync(
+        Path.Combine(directory, "pending-control.json"), new PendingControl(identity, observation), ct);
+
+    internal static async Task<TensorGraphObservation?> TryReadPendingControlAsync(string directory, string identity,
+        TensorGraphEvaluationContract contract, CancellationToken ct)
+    {
+        try
+        {
+            string path = Path.Combine(directory, "pending-control.json");
+            var pending = JsonSerializer.Deserialize<PendingControl>(await File.ReadAllTextAsync(path, ct));
+            if (pending?.Observation is not { IntentionalRepeat: false } observation ||
+                pending.Identity != identity || observation.ObservationId == Guid.Empty ||
+                observation.ActualOffloadLayers != contract.ActualOffloadLayers)
+                return null;
+            string prefix = Path.Combine(directory, observation.ObservationId.ToString("N"));
+            if (File.Exists(prefix + ".paired-control.json") ||
+                await BenchmarkEvidenceService.HashGraphInputAsync(prefix + ".log", ct) != observation.LogSha256)
+                return null;
+            var trace = GraphPositionTrace.Read(await File.ReadAllBytesAsync(prefix + ".positions.0", ct));
+            if (trace != observation.Trace || trace.CoordinatesSha256 != contract.CoordinatesSha256 ||
+                ReadOrdinaryPrecisionMetrics(prefix + ".log", trace).Ppl != observation.Perplexity)
+                return null;
+            return observation;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
     public async Task<TensorGraphObservation> MeasureAsync(
         SelectedTensorGraphLoad load, NativeCommand command, TensorGraphEvaluationContract contract,
         string attemptDirectory, IReadOnlyDictionary<string, string> environment, bool intentionalRepeat,

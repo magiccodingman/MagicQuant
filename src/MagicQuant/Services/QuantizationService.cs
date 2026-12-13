@@ -783,7 +783,8 @@ public class QuantizationService
                         await PersistQuantizationRunAsync(quant, imatrixDefinitionId: null, startedUtc,
                             completedUtc: DateTime.UtcNow, succeeded: true, outputModelPath: null, error: null, ct);
                         trace?.SetOutcome(new { route = selected.StageMilliseconds.ContainsKey("selected_graph_evidence_reuse")
-                            ? "selected-reuse" : "selected-fresh", recipe = graph.Load.RecipeSha256,
+                            ? "selected-reuse" : selected.StageMilliseconds.ContainsKey("selected_graph_resumed_control")
+                                ? "selected-resumed-control" : "selected-fresh", recipe = graph.Load.RecipeSha256,
                             bytes = graph.Layout.SerializedBytes, stages = stageMilliseconds });
                         return SampleProcessState.Completed;
                     }

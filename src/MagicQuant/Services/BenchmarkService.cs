@@ -1852,6 +1852,7 @@ public class BenchmarkService
         BenchmarkEvidenceManifest evidence;
         PplMetrics metrics;
         bool reused;
+        bool resumedControl;
         (string Class, bool WitnessRecipe)? controlKey = null;
         bool requireExactPositions = false;
         try
@@ -1958,7 +1959,15 @@ public class BenchmarkService
                 cached = forceFresh ? null :
                     await SelectedTensorGraphBenchmark.FindReusableObservationAsync(store, contract, attemptDirectory, ct);
             reused = cached != null;
-            if (reused)
+            string? pendingIdentity = !forceFresh && !reused && controlKey is { } pendingKey &&
+                !_verifiedClassSamples.ContainsKey(pendingKey)
+                ? BenchmarkEvidenceService.HashJson(new { Contract = contract, Layout = layout, Composition = composition,
+                    Evidence = evidence.IdentityHash })
+                : null;
+            var pending = pendingIdentity == null ? null :
+                await SelectedTensorGraphBenchmark.TryReadPendingControlAsync(attemptDirectory, pendingIdentity, contract, ct);
+            resumedControl = pending != null;
+            if (reused || pending != null)
             {
                 await load.VerifyBackingAsync(ct);
                 if (await BenchmarkEvidenceService.HashGraphInputAsync(corpus, ct) != contract.CorpusSha256 ||
@@ -1967,9 +1976,9 @@ public class BenchmarkService
                         != contract.RuntimeToolchainSha256)
                     return null;
             }
-            if (cached != null)
+            if ((cached ?? pending) is { } retained)
             {
-                observation = cached;
+                observation = retained;
             }
             else
             {
@@ -2025,6 +2034,10 @@ public class BenchmarkService
             if (!reused && controlKey is { } key && !_verifiedClassSamples.ContainsKey(key))
             {
                 using var controlTrace = PipelineTrace.Begin("benchmark.selected-paired-control");
+                if (pendingIdentity != null && pending == null)
+                    await SelectedTensorGraphBenchmark.SavePendingControlAsync(attemptDirectory, pendingIdentity, observation, ct);
+                if (pending != null)
+                    AnsiConsole.WriteLine("Resuming the fresh ordinary control for a verified pending selected score.");
                 BenchmarkResult? control = null;
                 string? failure = null;
                 try
@@ -2077,7 +2090,8 @@ public class BenchmarkService
             LlamaBench = new LlamaBenchMetrics { Ngl = observation.ActualOffloadLayers, Backend = "selected" },
             StageMilliseconds = new()
             {
-                [reused ? "selected_graph_evidence_reuse" : "selected_graph_benchmark"] = clock.Elapsed.TotalMilliseconds
+                [reused ? "selected_graph_evidence_reuse" : resumedControl ? "selected_graph_resumed_control" :
+                    "selected_graph_benchmark"] = clock.Elapsed.TotalMilliseconds
             },
         };
         using var publish = PipelineTrace.Begin("benchmark.selected-publish");
@@ -2091,12 +2105,12 @@ public class BenchmarkService
         await using var db = new MagicQuantContext();
         var identity = await GetOrCreateBenchmarkIdentityAsync(db, quant);
         await SaveBenchmarkToDbAsync(db, identity.AiModelHash, identity.TensorCombo, identity.ImatrixDefinitionId,
-            result, string.Empty, reused ? [] : [new PendingBenchmarkRunTiming
+            result, string.Empty, reused || resumedControl ? [] : [new PendingBenchmarkRunTiming
             {
                 Category = DomainToCategory("general"), Domain = "general",
                 StartedUtc = DateTime.UtcNow - clock.Elapsed, CompletedUtc = DateTime.UtcNow, Succeeded = true,
             }]);
-        trace?.SetOutcome(new { route = reused ? "selected-reuse" : "selected-fresh", recipe = load.RecipeSha256,
+        trace?.SetOutcome(new { route = reused ? "selected-reuse" : resumedControl ? "selected-resumed-control" : "selected-fresh", recipe = load.RecipeSha256,
             serializedBytes = layout.SerializedBytes });
         return result;
     }

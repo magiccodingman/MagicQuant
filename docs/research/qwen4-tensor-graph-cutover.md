@@ -257,3 +257,25 @@ method. It validated the full 912-tensor inventory and exact serialized
 size of 112,230,687,040 bytes, without copying the GGUF or running
 inference. Register the same verified local artifact before using this
 route in a subsequent live rehearsal.
+
+### Checkpoint between selected scoring and paired control
+
+A selected evaluation and its fresh standalone comparison can span
+different resource windows. The ordinary class path saves a pending
+receipt after validating the selected result and before starting
+the required control. A later process can resume the control once
+the live route, exact recipe, class, layout and benchmark envelope
+match. It rechecks backing files, the selected log and the complete
+positional trace. An existing control outcome prevents reuse of the
+pending receipt. Only a passing control can publish the observation
+as usable discovery evidence. Explicit fresh scoring bypasses the
+pending receipt. A resumed control is recorded separately from both
+a fresh selected score and a published cache hit.
+
+The prior base-only rehearsal showed why this boundary matters.
+The first exact selected measurement finished, but the paired control
+would have rewritten a verified 112.23 GB standalone. The stopped
+process kept its raw logs and had to repeat the selected measurement
+to qualify the fresh comparison in a later window. This change
+addresses that repeat work for future interrupted controls. The
+new receipt remains separate from the completed inventory observation.
