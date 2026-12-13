@@ -57,5 +57,20 @@ internal sealed record SelectedGraphClassManifest(int SchemaVersion, string Arch
             invocation.Arguments[option + 1] == ImatrixSha256;
     }
 
+    internal SelectedGraphClassWitness? FindStandaloneControl(TensorRecipe recipe, SelectedGraphClassCandidate candidate)
+    {
+        if (candidate.ClassSha256 != Identify() || candidate.NativeSourceSha256 != recipe.PrimarySourceSha256 ||
+            !MatchesEncoder(candidate.Invocation))
+            return null;
+
+        // This control scores an already verified output. Different native argument
+        // spelling is safe only after the live composition proves the same output.
+        var matching = Witnesses.Where(witness => witness.Pair.Selected.RecipeSha256 == recipe.Sha256 &&
+            witness.Pair.Construction is { HasStandaloneProof: true } proof &&
+            proof.NativeSourceSha256 == recipe.PrimarySourceSha256 &&
+            proof.CarrierMetadataSha256 == candidate.NativeMetadataSha256).Take(2).ToArray();
+        return matching.Length == 1 ? matching[0] : null;
+    }
+
     private static bool IsDigest(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
 }

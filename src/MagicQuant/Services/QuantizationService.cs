@@ -4271,15 +4271,15 @@ public class QuantizationService
     {
         var recipe = prepared.PreparedCalibratedRecipe
             ?? throw new InvalidDataException("The discovery control requires the selected composition recipe.");
-        if (_tensorGraphBuilder != null && prepared.NativeInvocation is { } invocation &&
+        if (_tensorGraphBuilder != null && prepared.SelectedClassCandidate is { } candidate &&
+            prepared.SelectedGraph is { } selected &&
             Config.Current.Source.SelectedGraphClassQualificationPath is string classPath)
         {
             var manifest = await SelectedGraphClassManifest.ReadAsync(classPath, ct);
-            var proof = invocation.BindSource(recipe.PrimarySourceSha256);
-            var witness = manifest.Witnesses.SingleOrDefault(item => item.Pair.Selected.RecipeSha256 == recipe.Sha256 &&
-                item.Pair.Construction?.MatchesInvocation(proof) == true);
+            var witness = manifest.FindStandaloneControl(recipe, candidate);
             if (witness != null &&
-                await _tensorGraphBuilder.TryResolveVerifiedStandaloneAsync(witness.Pair, recipe, ct) is string retained)
+                await _tensorGraphBuilder.TryResolveVerifiedStandaloneAsync(witness.Pair, recipe, ct,
+                    selected.Layout.SerializedBytes) is string retained)
             {
                 AnsiConsole.WriteLine("Using the independently verified standalone for the fresh paired control.");
                 return await _benchmarker.VerifyStandaloneFinalistAsync(quant, retained, benchmarkDirectory,

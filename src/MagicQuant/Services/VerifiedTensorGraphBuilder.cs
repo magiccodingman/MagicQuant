@@ -252,7 +252,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
     }
 
     internal async Task<string?> TryResolveVerifiedStandaloneAsync(SelectedGraphQualification qualification,
-        TensorRecipe recipe, CancellationToken ct)
+        TensorRecipe recipe, CancellationToken ct, long? expectedSerializedBytes = null)
     {
         if (qualification.Construction is not { HasStandaloneProof: true } construction ||
             qualification.Selected.RecipeSha256 != recipe.Sha256)
@@ -264,6 +264,14 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
                 await BenchmarkEvidenceService.ReadLinuxFileStampAsync(location.Path, ct) is not { } stamp ||
                 !store.IsVerifiedLocation(location.Path, stamp, construction.StandaloneArtifactSha256!))
                 continue;
+
+            if (expectedSerializedBytes is long expected)
+            {
+                if (store.ReadVerifiedSource(location.Path, stamp) is not { } retained || retained.Length != expected ||
+                    retained.Sha256 != construction.StandaloneArtifactSha256)
+                    continue;
+                TensorRecipeExporter.VerifyPayloads(recipe, retained);
+            }
 
             var directory = store.GetDirectoryIdentity(location.SourceSha256);
             if (await TensorInventorySourceReader.HashPrefixAsync(location.Path, directory.Length, ct) == directory.Sha256 &&

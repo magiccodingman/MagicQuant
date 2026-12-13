@@ -51,6 +51,35 @@ public sealed class NativeTensorPolicyPlannerTests
     }
 
     [Fact]
+    public void Standalone_control_requires_exact_composed_recipe_and_projected_metadata()
+    {
+        string source = new('a', 64);
+        string recipeSha = new('b', 64);
+        string metadata = new('c', 64);
+        string matrix = new('d', 64);
+        string toolchain = new('e', 64);
+        var original = new NativeConstructionInvocation("Q8_0", ["--imatrix", matrix], 8, toolchain);
+        var live = original with { Arguments = ["--imatrix", matrix, "--tensor-type", "group=bf16"] };
+        var selected = new TensorGraphEvaluationContract(recipeSha, TensorGraphEvaluationRoute.FreshSelected,
+            source, source, source, source, source, "GPU:fixture", 18);
+        var proof = original.BindSource(source) with { StandaloneArtifactSha256 = source, CarrierMetadataSha256 = metadata };
+        var witness = new SelectedGraphClassWitness(new(1, selected,
+            selected with { Route = TensorGraphEvaluationRoute.FreshOrdinary }, proof), original);
+        var manifest = new SelectedGraphClassManifest(2, "qwen4exp", matrix, toolchain, [witness]);
+        var recipe = new TensorRecipe(recipeSha, source, source, []);
+        var candidate = new SelectedGraphClassCandidate(manifest.Identify(), source, metadata, live);
+
+        Assert.False(proof.MatchesInvocation(live.BindSource(source)));
+        Assert.Same(witness, manifest.FindStandaloneControl(recipe, candidate));
+        Assert.Null(manifest.FindStandaloneControl(recipe with { Sha256 = source }, candidate));
+        Assert.Null(manifest.FindStandaloneControl(recipe, candidate with { NativeMetadataSha256 = source }));
+        Assert.Null(manifest.FindStandaloneControl(recipe, candidate with { NativeSourceSha256 = recipeSha }));
+        Assert.Null(manifest.FindStandaloneControl(recipe, candidate with { Invocation = live with { Toolchain = source } }));
+        var ambiguous = manifest with { Witnesses = [witness, witness] };
+        Assert.Null(ambiguous.FindStandaloneControl(recipe, candidate with { ClassSha256 = ambiguous.Identify() }));
+    }
+
+    [Fact]
     public void Incomplete_or_incompatible_log_is_not_a_usable_map()
     {
         Assert.Throws<InvalidDataException>(() => NativeTensorPolicyPlanner.Parse(Log.Split('\n')[1], Source));

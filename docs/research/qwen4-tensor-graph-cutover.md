@@ -233,3 +233,27 @@ sidecar in the same builder process, then repeat in the same order.
 Compare measured bytes with the exact standalone file sizes. This
 regression consumed no GPU time or new model quantization. Live
 ordinary use of the corrected build remains a separate gate.
+
+### Retained standalone for a fresh paired control
+
+The corrected bounded run reached a fresh base-only selected load after
+its live grouped overrides produced the exact witnessed recipe with a
+different native invocation digest. Invocation identity still governs
+reuse of pre-attested construction. For a fresh paired control, the
+runtime can now use a retained standalone when the live composition
+and witness agree on authoritative source, exact recipe and projected
+metadata, and the complete retained inventory matches every effective
+type, dimension, length and payload digest. The verified file identity,
+GGUF directory, serialized byte count and existing repeatable paired
+control remain required. The paired control still runs inference and
+checks the live trace.
+
+The focused tests cover different native syntax with equal output
+identity, and reject different recipes, metadata, authorities,
+toolchains and ambiguous witnesses. A separate CPU check registered the
+existing independently read back base-only standalone in an isolated
+inventory and resolved it through the same production verification
+method. It validated the full 912-tensor inventory and exact serialized
+size of 112,230,687,040 bytes, without copying the GGUF or running
+inference. Register the same verified local artifact before using this
+route in a subsequent live rehearsal.
