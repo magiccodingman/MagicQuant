@@ -2552,7 +2552,7 @@ public class QuantizationService
             PipelineTrace.Event("graph.calibrated-fallback", new
             {
                 architecture = inputTensorMetadata.Architecture,
-                reason = "unqualified-production-architecture",
+                reason = qwenClassPath == null ? "unqualified-production-architecture" : "class-construction-unavailable",
             });
         }
 

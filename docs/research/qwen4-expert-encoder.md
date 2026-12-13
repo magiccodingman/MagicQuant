@@ -114,7 +114,10 @@ comparison needs fresh requests and a matched prepared evaluator ceiling.
 The opt-in pipeline trace emits `graph.calibrated-fallback` with
 `unqualified-production-architecture` when the calibrated composition
 entry otherwise applies but the source architecture lies outside the
-production class. The exact-recipe qualification route is checked
+production class. When a configured Qwen4 class cannot construct a particular
+candidate, the fallback trace reports `class-construction-unavailable`. The
+composition span records the specific rejection, for example
+`unwitnessed-native-tensor-plan`. The exact-recipe qualification route is checked
 earlier and can still supply its own evidence. The class route requires
 multiple source-bound, independently constructed native witnesses
 and matching imatrix and toolchain provenance. The Qwen4 exact-map
@@ -335,3 +338,22 @@ under otherwise ample memory. Both stops released the complete
 scope and removed the partial standalone. No positional comparator
 was produced. Resumable, independently verified assembly would
 preserve work across such external pressure windows.
+
+### Base-only isolation coverage
+
+The first ordinary Q8 baseline passed its paired control. The following
+base-only isolation requests native tensor types for the active groups.
+Replaying the 326 effective overrides from its native log through the
+pinned dry-run produced 912 rows and a predicted payload of 107,021.03 MiB.
+The accepted Q8 and mixed witnesses lacked 314 of the requested
+tensor-name/type pairs, all BF16. The missing forms included the input
+and output embeddings and 240 shared or expert FFN tensors. The replay
+establishes that the requested map falls outside the sealed class. It
+does not establish payload equivalence for the remaining rows.
+
+The existing strict admission behavior is correct for this map. A workload
+that builds this control conventionally has to handle nearly the full
+native payload despite using Q8 as its carrier. A further construction
+qualification must preserve exact source identity, native layout,
+the immutable Engram and the distinction between construction and
+numerical evaluation evidence.

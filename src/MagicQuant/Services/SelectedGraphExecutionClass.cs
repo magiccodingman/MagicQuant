@@ -1,3 +1,5 @@
+using MagicQuant.Runtime;
+
 namespace MagicQuant.Services;
 
 /// <summary>
@@ -67,9 +69,13 @@ internal sealed class SelectedGraphExecutionClass
     internal IReadOnlyDictionary<string, string>? ResolveExpectedPayloads(IndexedTensorSource source,
         IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames)
     {
+        using var trace = PipelineTrace.Begin("graph.class-extent-coverage");
         if (source.Sha256 != PrimarySha256 || source.DirectorySha256 != DirectorySha256 ||
             source.Tensors.Count != TensorCount || plannedTypes.Count != TensorCount)
+        {
+            trace?.SetOutcome(new { reason = "authority-or-inventory-mismatch" });
             return null;
+        }
 
         var expected = new Dictionary<string, string>(StringComparer.Ordinal);
         var witnessed = _witnessedExtents.ToLookup(extent => (extent.Name, extent.Type, extent.Shape));
@@ -81,7 +87,10 @@ internal sealed class SelectedGraphExecutionClass
             {
                 if (!_witnessedExtents.Contains(new(tensor.Name, type, tensor.Shape, tensor.Length, tensor.Sha256)) &&
                     (protectedNames.Contains(tensor.Name) || NativeSingletonEntry(tensor, source.Sha256) == null))
+                {
+                    trace?.SetOutcome(new { reason = "unwitnessed-authoritative-extent", tensor = tensor.Name, type });
                     return null;
+                }
                 continue;
             }
             if (protectedNames.Contains(tensor.Name))
@@ -89,7 +98,10 @@ internal sealed class SelectedGraphExecutionClass
 
             var possible = witnessed[(tensor.Name, type, tensor.Shape)];
             if (possible.Take(2).Count() != 1)
+            {
+                trace?.SetOutcome(new { reason = "missing-or-ambiguous-encoded-extent", tensor = tensor.Name, type });
                 return null;
+            }
             expected.Add(tensor.Name, possible.Single().PayloadSha256);
         }
         return expected;
