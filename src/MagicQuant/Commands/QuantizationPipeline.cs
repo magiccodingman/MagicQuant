@@ -289,16 +289,8 @@ public class QuantizationPipeline : ICommand
                 ct: MagicQuant.Runtime.RunCancellation.Token, reuseOnly: requiredImatrix != null));
         if (requiredImatrix != null)
         {
-            QualifiedCandidateSampleService.VerifyExpectedImatrix(requiredImatrix, Cache.ActiveImatrixIdentityHash);
-            if (Config.Current.Imatrix.RequiredExistingChunkCount is int requiredChunkCount &&
-                Config.Current.Imatrix.RequiredExistingChunkSize is int requiredChunkSize)
-            {
-                string path = imatrixEnsureResult.CanonicalImatrixPath
-                    ?? throw new InvalidDataException("Calibration coverage requires an existing GGUF imatrix.");
-                var metadata = await new GgufMetadataReader(pyManager).ReadAsync(path, Path.GetDirectoryName(path)!,
-                    ct: MagicQuant.Runtime.RunCancellation.Token, fingerprintProtectedPayloads: false);
-                ImatrixService.ValidateRequiredCoverage(metadata, requiredChunkCount, requiredChunkSize);
-            }
+            await ImatrixService.ValidateRequiredExistingAsync(imatrixEnsureResult, pyManager,
+                MagicQuant.Runtime.RunCancellation.Token);
             await new TargetedRelearnService().PlanConfirmAndExecuteAsync(resolvedCustomBaselines);
         }
 

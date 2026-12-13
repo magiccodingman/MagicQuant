@@ -51,11 +51,13 @@ public static class CommandPreflight
             (buildLimit < 1 || !command.Equals("pipeline", StringComparison.OrdinalIgnoreCase) || config.QualifiedRehearsal != null))
             throw new InvalidOperationException("discovery.maximum_physical_quantizations requires a positive limit on the ordinary pipeline.");
         ImatrixService.ValidateExecutionConfiguration(config.Imatrix);
+        bool supportsPinnedClone = command.Equals("clone-repository-quants", StringComparison.OrdinalIgnoreCase) &&
+            config.Imatrix.RequiredExistingPath != null;
         if (config.Imatrix.RequiredExistingSha256 is string matrixDigest &&
             (matrixDigest.Length != 64 || !matrixDigest.All(Uri.IsHexDigit) || !config.Flags.UseImatrix ||
              config.Flags.ForceImatrixRebuild || config.QualifiedRehearsal != null ||
-             !command.Equals("pipeline", StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidOperationException("imatrix.required_existing_sha256 requires a SHA-256 and enabled, reuse-only calibration on the ordinary pipeline.");
+             (!command.Equals("pipeline", StringComparison.OrdinalIgnoreCase) && !supportsPinnedClone)))
+            throw new InvalidOperationException("imatrix.required_existing_sha256 requires enabled, reuse-only calibration on the ordinary pipeline or an explicit imatrix.required_existing_path in clone mode.");
         if (config.Imatrix.RequiredExistingPath is string matrixPath &&
             (config.Imatrix.RequiredExistingSha256 == null || !Path.IsPathFullyQualified(matrixPath) || !File.Exists(matrixPath)))
             throw new InvalidOperationException("imatrix.required_existing_path requires an existing absolute file path and required_existing_sha256.");

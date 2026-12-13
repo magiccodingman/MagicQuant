@@ -34,6 +34,23 @@ public sealed class PreflightTests : IDisposable
     }
 
     [Fact]
+    public void Clone_pinned_imatrix_requires_an_explicit_existing_path_and_disallows_rebuild()
+    {
+        var args = new CliArg[] { new() { Name = "clone-json", Value = Path.Combine(_config.Paths.ModelDir!, "config.json") } };
+        _config.Flags.UseImatrix = true;
+        _config.Imatrix.RequiredExistingSha256 = new string('a', 64);
+        Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("clone-repository-quants", _config, args));
+
+        _config.Imatrix.RequiredExistingPath = Path.Combine(_root, "matrix.gguf");
+        File.WriteAllText(_config.Imatrix.RequiredExistingPath, "fixture");
+        CommandPreflight.Validate("clone-repository-quants", _config, args);
+
+        _config.Flags.ForceImatrixRebuild = true;
+        Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("clone-repository-quants", _config, args));
+        Assert.False(Directory.Exists(_config.Paths.MagicQuantRoot));
+    }
+
+    [Fact]
     public void Valid_preflight_does_not_create_runtime_or_model_work_directories()
     {
         CommandPreflight.Validate("pipeline", _config, []);

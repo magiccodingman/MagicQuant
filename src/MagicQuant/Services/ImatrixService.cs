@@ -25,6 +25,24 @@ public sealed class ImatrixService
                 $"of {metadata.ImatrixChunkSize?.ToString() ?? "unknown"} tokens.");
     }
 
+    internal static async Task ValidateRequiredExistingAsync(ImatrixEnsureResult result, PythonManager python,
+        CancellationToken ct)
+    {
+        var settings = Config.Current.Imatrix;
+        if (settings.RequiredExistingSha256 is not string expected)
+            return;
+
+        QualifiedCandidateSampleService.VerifyExpectedImatrix(expected, Cache.ActiveImatrixIdentityHash);
+        if (settings.RequiredExistingChunkCount is int chunkCount && settings.RequiredExistingChunkSize is int chunkSize)
+        {
+            string path = result.CanonicalImatrixPath
+                ?? throw new InvalidDataException("Calibration coverage requires an existing GGUF imatrix.");
+            var metadata = await new GgufMetadataReader(python).ReadAsync(path, Path.GetDirectoryName(path)!,
+                ct: ct, fingerprintProtectedPayloads: false);
+            ValidateRequiredCoverage(metadata, chunkCount, chunkSize);
+        }
+    }
+
     private readonly JsonSerializerOptions _json = new()
     {
         WriteIndented = true

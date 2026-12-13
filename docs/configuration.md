@@ -296,6 +296,8 @@ Set `imatrix.required_existing_sha256` to a qualified matrix digest when the ord
 
 To use an independently verified matrix kept outside the canonical acquisition directory, set `imatrix.required_existing_path` to its absolute path along with `imatrix.required_existing_sha256`. MagicQuant reads the pinned file directly, verifies its digest and applies any required chunk-count and chunk-size checks. Keep the original calibration provenance with the artifact. The explicit path verifies artifact identity and coverage, while canonical acquisition sidecars describe the local acquisition history.
 
+`clone-repository-quants` also accepts this explicit path and digest with `flags.use_imatrix` enabled. It verifies the matrix before constructing any clone and refuses rebuild mode. Use the original calibration provenance to establish compatibility with the target weights.
+
 For segmented GGUF calibration, also set `imatrix.required_existing_chunk_count` and `imatrix.required_existing_chunk_size` to the full expected coverage. The pipeline checks both values in the GGUF header before targeted relearning. These fields require the pinned digest and reject legacy matrices that lack the required metadata.
 
 Enable `hardware.require_lazy_component_placement` with `benchmark_lazy_mode: on` on a runtime that reports lazy reads for exact frozen tensor names. The perplexity evaluator records verbose loader output and rejects a result if the named component is absent from the lazy-read report. The stricter requirement changes the numerical route's evidence identity. The report confirms the loader's policy for the tensor. Physical host residency, storage traffic and accelerator allocation require separate measurements.

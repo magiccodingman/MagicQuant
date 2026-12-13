@@ -213,7 +213,9 @@ public sealed class CloneRepositoryQuants : ICommand
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         var resolvedCustomBaselines = await hf.PrecheckAndRegisterConfiguredBaselinesAsync();
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        await new TargetedRelearnService().PlanConfirmAndExecuteAsync(resolvedCustomBaselines);
+        bool pinnedCalibration = Config.Current.Imatrix.RequiredExistingPath != null;
+        if (!pinnedCalibration)
+            await new TargetedRelearnService().PlanConfirmAndExecuteAsync(resolvedCustomBaselines);
 
         var imatrixRequest = new ImatrixRequest
         {
@@ -229,8 +231,15 @@ public sealed class CloneRepositoryQuants : ICommand
         };
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        var imatrixEnsureResult = await imatrixService.EnsureImatrixAsync(imatrixRequest);
+        var imatrixEnsureResult = await imatrixService.EnsureImatrixAsync(imatrixRequest,
+            ct: MagicQuant.Runtime.RunCancellation.Token, reuseOnly: pinnedCalibration);
         RuntimeSearchSpace.SetImatrixAvailability(imatrixEnsureResult.Available);
+        if (pinnedCalibration)
+        {
+            await ImatrixService.ValidateRequiredExistingAsync(imatrixEnsureResult, pyManager,
+                MagicQuant.Runtime.RunCancellation.Token);
+            await new TargetedRelearnService().PlanConfirmAndExecuteAsync(resolvedCustomBaselines);
+        }
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         await CleanOutputDirectoryAsync(Cache.OutputDirectory!, Config.ReuseExistingFinalArtifacts);
