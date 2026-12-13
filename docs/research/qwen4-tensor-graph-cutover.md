@@ -209,3 +209,27 @@ readback had verified 81 entries before severe system-wide swap-out
 terminated it. No hardware-plan cache was populated from this artifact.
 Retain this single recoverable standalone control until its verified
 hardware and numerical roles are resolved.
+
+### Warm header template across exact recipes
+
+A later bounded ordinary rehearsal reused the exact Q8 anchor, then
+fell back to standalone assembly when its base-only composition
+encountered a warm layout cache. The two recipes shared a native
+metadata sidecar. The warm lookup compared output dimensions against
+the authoritative tensor dimensions and rejected a valid singleton
+reshape. Commit `0c7953b` keys the cached header by native metadata
+identity and exact output geometry. A cache hit still validates the
+current metadata and authoritative directory bytes and calculates
+padded payload bytes per recipe.
+
+The CPU regression used one builder and one verified inventory and
+alternated the Q8 and base-only recipes twice with the same sidecar.
+Q8 returned 79,193,661,760 bytes and base-only returned 112,230,687,040
+on both passes, matching independently verified standalones.
+The recipes were identified by SHA-256 prefixes `df309abe1c76`
+and `e437256d5848`, with projected metadata `e650fc5a1316`.
+For reproduction, measure each recipe against the common native
+sidecar in the same builder process, then repeat in the same order.
+Compare measured bytes with the exact standalone file sizes. This
+regression consumed no GPU time or new model quantization. Live
+ordinary use of the corrected build remains a separate gate.
