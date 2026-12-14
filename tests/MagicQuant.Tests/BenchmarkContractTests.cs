@@ -139,6 +139,8 @@ public sealed class BenchmarkContractTests
             await File.WriteAllBytesAsync(path, bytes);
             Assert.Equal(System.Security.Cryptography.SHA256.HashData(bytes),
                 await BenchmarkEvidenceService.HashDirectAsync(path, bytes.Length, 1024, default));
+            Assert.Equal(System.Security.Cryptography.SHA256.HashData(bytes),
+                await BenchmarkEvidenceService.HashDirectAsync(path, bytes.Length, null, default));
             await Assert.ThrowsAsync<IOException>(() =>
                 BenchmarkEvidenceService.HashDirectAsync(path, bytes.Length + 1, 1024, default));
         }

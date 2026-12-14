@@ -81,3 +81,5 @@ or replacement requires hashing the file again. Reference provenance,
 expected digest comparison and position checks still run. Use this
 option with a reference directory that the campaign controls. The
 option defaults off.
+
+Set `hardware.uncap_benchmark_reference_hash_reads: true` to hash large benchmark reference files through direct reads without a rate limit. The digest and file-identity checks still apply. This setting defaults to false.

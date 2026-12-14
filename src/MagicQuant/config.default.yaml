@@ -175,6 +175,7 @@ hardware:
   # Set both to opt in to verified direct I/O and pageable host weights.
   benchmark_paced_read_library:
   benchmark_paced_read_mib:
+  uncap_benchmark_reference_hash_reads: false
   # Optional multi-file interposer for an independently qualified selected route.
   benchmark_selected_paced_read_library:
   require_lazy_component_placement: false

@@ -109,7 +109,8 @@ public static class BenchmarkEvidenceService
             stamp += $"|graph:{graphStamp}";
         bool largeFile = before.Length >= 1024L * 1024 * 1024;
         int? pacedReferenceCap = referenceLogits ? Config.Current.Hardware.BenchmarkPacedReadMib : null;
-        bool directRead = (OperatingSystem.IsLinux() && largeFile && pacedReferenceCap.HasValue) ||
+        bool uncapReference = referenceLogits && Config.Current.Hardware.UncapBenchmarkReferenceHashReads;
+        bool directRead = (OperatingSystem.IsLinux() && largeFile && (pacedReferenceCap.HasValue || uncapReference)) ||
             (Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true &&
              (identityStamp != null || (benchmarkArtifact && largeFile)));
         if (directRead)
@@ -123,7 +124,7 @@ public static class BenchmarkEvidenceService
             if (directRead)
             {
                 hash = await HashDirectAsync(fullPath, before.Length,
-                    readLimit ?? throw new InvalidOperationException("Direct evidence hashing requires a read limit."), ct);
+                    uncapReference ? null : readLimit ?? throw new InvalidOperationException("Direct evidence hashing requires a read limit."), ct);
             }
             else
             {
@@ -229,7 +230,7 @@ public static class BenchmarkEvidenceService
         }
     }
 
-    internal static async Task<byte[]> HashDirectAsync(string path, long expectedLength, int mibPerSecond, CancellationToken ct)
+    internal static async Task<byte[]> HashDirectAsync(string path, long expectedLength, int? mibPerSecond, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         // Ubuntu can ship GNU dd alongside uutils releases with unaligned O_DIRECT buffers.
@@ -278,10 +279,11 @@ public static class BenchmarkEvidenceService
         (await HashPacedStreamAsync(stream, mibPerSecond, ct)).Digest;
 
     private static async Task<(byte[] Digest, long BytesRead)> HashPacedStreamAsync(
-        Stream stream, int mibPerSecond, CancellationToken ct)
+        Stream stream, int? mibPerSecond, CancellationToken ct)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(mibPerSecond);
-        double bytesPerSecond = mibPerSecond * (1024d * 1024);
+        if (mibPerSecond is int limit)
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
+        double bytesPerSecond = mibPerSecond * (1024d * 1024) ?? double.PositiveInfinity;
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = new byte[1024 * 1024];
