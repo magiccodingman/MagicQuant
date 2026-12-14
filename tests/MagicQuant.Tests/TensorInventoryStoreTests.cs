@@ -579,6 +579,7 @@ public sealed class TensorInventoryStoreTests
         store.RecordEvaluation(contract, repeat);
         Assert.Null(await SelectedTensorGraphBenchmark.FindReusableObservationAsync(store, contract, directory, default));
         store.RecordEvaluation(contract, observation);
+        Assert.Null(await SelectedTensorGraphBenchmark.FindReusableObservationAsync(store, contract, Path.Combine(directory, "missing"), default));
         Assert.Equal(observation, await SelectedTensorGraphBenchmark.FindReusableObservationAsync(store, contract, directory, default));
         var timestamp = File.GetLastWriteTimeUtc(log);
         await File.WriteAllTextAsync(log, "edited physical run");

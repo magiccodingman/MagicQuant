@@ -138,6 +138,7 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
                     return observation;
             }
             catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
         }
         return null;
     }
