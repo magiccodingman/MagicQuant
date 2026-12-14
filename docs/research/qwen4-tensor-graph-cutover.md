@@ -305,3 +305,36 @@ reference hash route. This changes startup I/O only. The benchmark
 still requires reference provenance, the expected SHA-256 and exact
 evaluated coordinates. The file-identity check includes ctime so a
 same-length edit that restores mtime still invalidates the receipt.
+
+### Uncapped direct I/O and ordinary startup rehearsal
+
+The workstation GPU 1 rehearsal kept 18 offloaded layers, lazy
+authoritative BF16 Engram placement, evaluator, corpus and exact recipe
+identities. Replacing the adaptive shim with fixed-rate direct reads
+avoided the pressure-triggered sixfold slowdown. The fixed-rate class
+was qualified independently before running ordinary discovery.
+
+An uncapped direct-I/O interposer then removed the wait while retaining
+exact inode selection and direct-read enforcement. The Q8 ordinary
+control took 2m44s versus about 11m under fixed pacing. Its selected
+control took 2m47s. The old and new traces were byte-identical over all
+15,345 positions and produced PPL 6.318137 and KLD 0.021908. Q8, mixed
+and base-only witnesses each produced two matching ordinary and two
+matching selected observations on the uncapped route. The resulting
+class identity is
+`e231b4ce6baaed597c98f3741292de268f619809c35f060aa1daed4958aaf691`.
+All three BF16 reference logits matched the historical file SHA-256
+after ordinary-pipeline regeneration. Keep transport settings and
+receipts distinct across routes.
+
+The uncapped ordinary startup completed 11 of 11 samples in 71m16s
+after reference preparation, with zero failures. A subsequent Q8-only
+rehearsal allowed high-precision alternatives and raised BF16
+suppression to 30% for this bounded profile. It materialized 577
+predictions. The contextual anomaly scan skipped the 576 exact or BF16
+rows, while the selection phases had no adjacent measured anchor pair.
+The one Q8 survivor was verified on the ordinary route and exported
+locally with its clone and component manifests. This demonstrates
+ordinary prediction materialization, single-anchor selection and local
+export. Multi-anchor physical finalist selection requires a separate
+measured comparison.
