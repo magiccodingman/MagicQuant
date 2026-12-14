@@ -398,7 +398,7 @@ public class QuantizationService
 
     private int CalculateBatchWorkerCount(int itemCount)
     {
-        if (itemCount <= 0)
+        if (itemCount <= 0 || Config.Current.Discovery.SerialCandidatePreparation)
             return 1;
 
         return Math.Max(1, Math.Min(

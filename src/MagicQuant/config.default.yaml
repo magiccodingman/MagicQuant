@@ -56,6 +56,7 @@ discovery:
   # Optional ceiling for other candidate recipes. The anchor itself stays eligible.
   candidate_max_bit_range:
   exclude_exact_source_component: false
+  serial_candidate_preparation: false
   maximum_physical_quantizations:
   # Bypass persisted candidate score reuse without changing reference or tensor pack identities.
   force_fresh_candidate_scores: false

@@ -44,6 +44,7 @@ public sealed class RuntimeDiscoveryConfig
     public bool ExcludeExactSourceComponent { get; set; }
     public List<string>? ExactSourceComponentTensorNames { get; set; }
     public int? MaximumPhysicalQuantizations { get; set; }
+    public bool SerialCandidatePreparation { get; set; }
 }
 
 public sealed class RuntimeQualifiedRehearsalConfig
