@@ -382,3 +382,23 @@ resolved tensor assignments. The encoded size columns are distinct from
 runtime GPU allocations. This rehearsal used the tested class, single-GPU
 native route and bounded built-in anchors. It does not qualify a normalized
 external baseline or persistent ranking for production use.
+
+The post-fix ordinary clone of the representative hybrid exited successfully
+and generated its README. The clone reproduced all 912 resolved assignments
+and five exact protected payloads, with 73,128,132,928 serialized bytes,
+KLD 0.023978 and PPL 6.328324. Its measured artifact SHA-256 matched the
+independent standalone finalist observation. Reconstruction took 1,177.29
+seconds and the evaluation stage took 593.74 seconds on the pinned
+18-layer GPU 1 route. These are stage wall times. The temporary clone
+was released after retaining the recipe, README and protected-byte and
+benchmark receipts. The local hybrid export remains available.
+
+The successful finalist invocation took 6,004.85 seconds. Independent
+verification accounted for 3,379.83 seconds, export for 1,219.20 seconds
+and prediction materialization for 1.67 seconds. The trace counts one
+fresh discovery request and twenty reuses. Transient ordinary finalist
+controls are excluded from the discovery throughput numerator. The
+post-export inventory snapshot passed SQLite integrity checks with 1,542
+payloads, 13 recipes and 47 observations. These counts describe the
+catalog and do not measure complete residency. GPU 1 release was verified
+with an inactive scope, an acquirable lock and no reported device process.
