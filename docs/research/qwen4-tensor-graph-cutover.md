@@ -469,3 +469,30 @@ batches preserved the 0.140 s median delay. An explicitly synthetic shift of
 all four request boundaries back one second changed the median to 1.140 s.
 These observations validate trace consumption, not Qwen4 latency at the new
 instrumentation head.
+
+### Prepared ordinary scoring window
+
+A zero-build serial ABBA panel used the retained Q8 and interior hybrid
+artifacts on physical GPU 1 at 18 offloaded layers, context 2048, identical
+General reference and corpus, and uncapped direct reads. All four logs
+confirmed lazy BF16 Engram. The Q8 runs took 211.77 and 123.27 seconds,
+reproduced the prior ordered-position digest, and reported KLD 0.021908 and
+PPL 6.318137. The hybrid runs took 126.47 and 106.34 seconds, matched each
+other byte for byte across 15,345 positions, and reproduced the prior
+ordinary aggregate KLD 0.023978 and PPL 6.328324. Native model buffers were
+14,328.41 MiB for Q8 and 12,162.97 MiB for the hybrid. These are main model
+buffer allocations, not total VRAM.
+
+The complete prepared window was 567.90 seconds or 25.36 scores per hour,
+including between-process gaps. The first Q8 run took 82.02 seconds to load
+versus 40.68 seconds in its earlier exact control. The last common direct-read
+marker reached 37,046,759,424 bytes in 81.35 versus 39.86 seconds. Prompt
+evaluation was 117.67 versus 112.63 seconds. This attributes most of the
+difference between those two runs to loading. The experiment did not control
+page-cache state or other storage traffic, so the loading difference does
+not establish their relative contributions. GPU release and lock
+reacquisition were verified after all four processes exited. The panel
+supplies an empirical prepared rate for this exact two-recipe mix. Mature
+discovery BSR still requires a matched production demand window with
+eligible slot-time observations and evidence that its request mix is
+comparable.
