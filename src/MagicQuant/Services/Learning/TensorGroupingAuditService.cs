@@ -51,7 +51,8 @@ public sealed class TensorGroupingAuditService
                 continue;
             }
 
-            var matchedPattern = FindMatchingBaseQuantExceptionPattern(tensorName);
+            var matchedPattern = FindMatchingBaseQuantExceptionPattern(tensorName)
+                ?? (IsEncodedScaleCompanion(tensorName, truthByTensor) ? "encoded-weight-scale-companion" : null);
             if (matchedPattern != null)
             {
                 truthByTensor.TryGetValue(tensorName, out var truth);
@@ -98,6 +99,18 @@ public sealed class TensorGroupingAuditService
             IllegalUnresolved = illegalUnresolved,
             BaseQuantExceptions = baseQuantExceptions
         };
+    }
+
+    private static bool IsEncodedScaleCompanion(string name, IReadOnlyDictionary<string, LearnedTensorTruth> tensors)
+    {
+        if (!tensors.TryGetValue(name, out var companion) || companion.FinalQuantType != "F32")
+            return false;
+
+        foreach (string suffix in new[] { ".scale", ".input_scale" })
+            if (name.EndsWith(suffix, StringComparison.Ordinal))
+                return tensors.TryGetValue(name[..^suffix.Length] + ".weight", out var parent) &&
+                    parent.FinalQuantType is "NVFP4" or "MXFP4" or "F8_E4M3" or "F8_E5M2";
+        return false;
     }
 
     private static string? FindMatchingBaseQuantExceptionPattern(string tensorName)

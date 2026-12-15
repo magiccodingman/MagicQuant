@@ -9,6 +9,35 @@ namespace MagicQuant.Tests;
 public class ExternalBaselineTensorParityTests
 {
     [Fact]
+    public void Protected_packed_companions_inherit_native_and_unrelated_tensor_parity_remains_strict()
+    {
+        const string weight = "blk.3.ffn_gate_exps.weight";
+        const string scale = "blk.3.ffn_gate_exps.scale";
+        const string inputScale = "blk.3.ffn_gate_exps.input_scale";
+        var native = Metadata(0, weight, scale, "token_embd.weight");
+        native.ProtectedTensors[weight] = new ProtectedTensor("NVFP4", "512,1024,256", 1, "");
+        native.ProtectedTensors[scale] = new ProtectedTensor("F32", "256", 1024, "");
+        var provider = Metadata(0, weight, inputScale, "token_embd.weight");
+
+        var parity = ExternalBaselineTensorParity.ValidateOrThrow(native, provider);
+        Assert.Equal([scale], parity.InheritedProtectedCompanions);
+        Assert.Equal([inputScale], parity.IgnoredProviderCompanions);
+        Assert.Empty(parity.InheritedOptionalTensorNames);
+
+        provider.TensorNames.Remove("token_embd.weight");
+        Assert.Throws<InvalidOperationException>(() => ExternalBaselineTensorParity.ValidateOrThrow(native, provider));
+
+        var truth = new Dictionary<string, LearnedTensorTruth>(StringComparer.Ordinal)
+        {
+            [weight] = new(weight, "NVFP4", LearningSource.InheritedFromNative),
+            [scale] = new(scale, "F32", LearningSource.InheritedFromNative),
+        };
+        var audit = new TensorGroupingAuditService().Audit(truth.Keys.ToArray(), truth);
+        Assert.False(audit.HasFatalIssues);
+        Assert.True(audit.GroupedByTensor[scale].IsBaseQuantException);
+    }
+
+    [Fact]
     public void Qwen4FusedAttentionAndHyperConnectionsHaveExplicitGrouping()
     {
         Assert.True(TReg.IsBaseQuantException("blk.0.ssm_beta_alpha.weight"));

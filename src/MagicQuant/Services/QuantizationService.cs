@@ -642,7 +642,7 @@ public class QuantizationService
             if (pinnedDirectory != null)
             {
                 nativeInput = await EnsureBaseModelFileAsync();
-                var nativeMetadata = await ReadTensorMetadataFromGgufAsync(nativeInput, _paths.GgufDir);
+                var nativeMetadata = await ReadExternalParitySourceAsync(nativeInput, _paths.GgufDir, ct);
                 pinnedParity = ExternalBaselineTensorParity.ValidateOrThrow(nativeMetadata, pinnedDirectory.Metadata);
             }
         }
@@ -1042,12 +1042,17 @@ public class QuantizationService
         string baseModelPath,
         string externalBaselinePath)
     {
-        var baseMeta = await ReadTensorMetadataFromGgufAsync(baseModelPath, Path.GetDirectoryName(externalBaselinePath)!);
+        var baseMeta = await ReadExternalParitySourceAsync(baseModelPath, Path.GetDirectoryName(externalBaselinePath)!,
+            RunCancellation.Token);
         var externalMeta =
             await ReadTensorMetadataFromGgufAsync(externalBaselinePath, Path.GetDirectoryName(externalBaselinePath)!);
 
         return ExternalBaselineTensorParity.ValidateOrThrow(baseMeta, externalMeta);
     }
+
+    private Task<GgufTensorReadResult> ReadExternalParitySourceAsync(string path, string work, CancellationToken ct) =>
+        _ggufMetadataReader.ReadAsync(path, work, ct, freezeFormats: Config.FreezeFormats,
+            freezeTensorNames: Config.FreezeTensorNames, fingerprintProtectedPayloads: false, reuseUnchangedDirectory: true);
 
     private async Task<bool> HasLearnedTruthForBaselineAsync(BaselineQuants baseline, CancellationToken ct = default)
     {
@@ -1149,6 +1154,12 @@ public class QuantizationService
             x => new LearnedTensorTruth(x.Key, x.Value, LearningSource.GgufOnly),
             StringComparer.Ordinal);
 
+        foreach (string extra in parity.IgnoredProviderCompanions)
+            truth.Remove(extra);
+
+        foreach (var (name, tensor) in parity.NativeMetadata.ProtectedTensors)
+            truth[name] = new LearnedTensorTruth(name, NormalizeQuantName(tensor.Scheme), LearningSource.InheritedFromNative);
+
         foreach (string tensorName in parity.InheritedOptionalTensorNames)
         {
             if (!parity.NativeMetadata.TensorTypes.TryGetValue(tensorName, out string? nativeType) ||
@@ -1206,8 +1217,21 @@ public class QuantizationService
 
         var normalizedOverrides = truth.ToDictionary(
             x => x.Key,
-            x => NativePrecisionNormalization.NormalizeLearnedFinalQuantTypeForApplication(x.Value.FinalQuantType),
+            x => parity.NativeMetadata.ProtectedTensors.TryGetValue(x.Key, out var sourceTensor)
+                ? sourceTensor.Scheme
+                : NativePrecisionNormalization.NormalizeLearnedFinalQuantTypeForApplication(x.Value.FinalQuantType),
             StringComparer.Ordinal);
+
+        if (parity.NativeMetadata.ProtectedTensors.Count != 0 ||
+            parity.InheritedOptionalTensorNames.Count != 0 || parity.IgnoredProviderCompanions.Count != 0)
+            await BenchmarkEvidenceService.AtomicWriteAsync(logPath + ".provider-recipe-normalization.json", new
+            {
+                ProviderTensorTypes = ggufTruth,
+                NormalizedTensorTypes = normalizedOverrides,
+                parity.InheritedProtectedCompanions,
+                parity.IgnoredProviderCompanions,
+                parity.InheritedOptionalTensorNames,
+            }, ct);
 
         if (normalizedOverrides.Values.Any(string.IsNullOrWhiteSpace))
             throw new InvalidOperationException(

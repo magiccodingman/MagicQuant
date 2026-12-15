@@ -31,6 +31,8 @@ internal sealed class ExternalBaselineTensorParityResult
     public required GgufTensorReadResult ExternalMetadata { get; init; }
     public IReadOnlyList<string> InheritedOptionalTensorNames { get; init; } = [];
     public int OmittedNextnLayerCount { get; init; }
+    public IReadOnlyList<string> InheritedProtectedCompanions { get; init; } = [];
+    public IReadOnlyList<string> IgnoredProviderCompanions { get; init; } = [];
 }
 
 internal static class ExternalBaselineTensorParity
@@ -49,6 +51,10 @@ internal static class ExternalBaselineTensorParity
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToList();
 
+        if (nativeNames.Distinct(StringComparer.Ordinal).Count() != nativeNames.Count ||
+            externalNames.Distinct(StringComparer.Ordinal).Count() != externalNames.Count)
+            throw new InvalidOperationException("Duplicate tensor names in native or external baseline directory.");
+
         var missing = nativeNames
             .Except(externalNames, StringComparer.Ordinal)
             .OrderBy(x => x, StringComparer.Ordinal)
@@ -58,28 +64,24 @@ internal static class ExternalBaselineTensorParity
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToList();
 
-        if (missing.Count == 0 && unexpected.Count == 0 && nativeNames.Count == externalNames.Count)
-        {
-            return new ExternalBaselineTensorParityResult
-            {
-                NativeMetadata = nativeMetadata,
-                ExternalMetadata = externalMetadata
-            };
-        }
+        var inheritedCompanions = missing.Where(name => IsFrozenWeightCompanion(nativeMetadata, name) &&
+            nativeMetadata.ProtectedTensors.ContainsKey(name)).ToArray();
+        var ignoredCompanions = unexpected.Where(name => IsFrozenWeightCompanion(nativeMetadata, name)).ToArray();
+        missing.RemoveAll(name => inheritedCompanions.Contains(name, StringComparer.Ordinal));
+        unexpected.RemoveAll(name => ignoredCompanions.Contains(name, StringComparer.Ordinal));
 
-        if (unexpected.Count == 0 &&
-            TryValidateDeclaredOptionalNextnOmission(
-                nativeMetadata,
-                externalMetadata,
-                missing,
-                out int omittedLayerCount))
+        int omittedLayerCount = 0;
+        if (unexpected.Count == 0 && (missing.Count == 0 ||
+            TryValidateDeclaredOptionalNextnOmission(nativeMetadata, externalMetadata, missing, out omittedLayerCount)))
         {
             return new ExternalBaselineTensorParityResult
             {
                 NativeMetadata = nativeMetadata,
                 ExternalMetadata = externalMetadata,
                 InheritedOptionalTensorNames = missing,
-                OmittedNextnLayerCount = omittedLayerCount
+                OmittedNextnLayerCount = omittedLayerCount,
+                InheritedProtectedCompanions = inheritedCompanions,
+                IgnoredProviderCompanions = ignoredCompanions,
             };
         }
 
@@ -87,8 +89,16 @@ internal static class ExternalBaselineTensorParity
             $"External/custom baseline tensor mismatch detected. " +
             $"Missing=[{string.Join(", ", missing.Take(20))}] " +
             $"Unexpected=[{string.Join(", ", unexpected.Take(20))}]. " +
-            "MagicQuant only permits missing tensors when GGUF metadata explicitly declares fewer trailing NextN/MTP layers; " +
+            "MagicQuant permits only verified source-owned scale companions and declared trailing NextN/MTP omissions; " +
             "all model-trunk tensors must exactly match the source model.");
+    }
+
+    private static bool IsFrozenWeightCompanion(GgufTensorReadResult native, string name)
+    {
+        foreach (string suffix in new[] { ".scale", ".input_scale" })
+            if (name.EndsWith(suffix, StringComparison.Ordinal))
+                return native.ProtectedTensors.ContainsKey(name[..^suffix.Length] + ".weight");
+        return false;
     }
 
     private static bool TryValidateDeclaredOptionalNextnOmission(
