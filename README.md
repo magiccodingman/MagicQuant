@@ -31,6 +31,7 @@ A model is not equally sensitive to compression everywhere. Two GGUFs with a sim
 | Preserve a carefully optimized representation | Opt in to exact tensor freezing for supported prepared GGUFs, while still optimizing eligible tensors in partially frozen groups. |
 | Target an aggressive compression region | Choose a discovery anchor and independently configure the maximum ordinary candidate bit family. |
 | Quantize a related fine-tune | Clone a published tensor recipe set onto compatible source weights and benchmark the results locally. |
+| Avoid rebuilding the same weights for every experiment | [Tensor graphing](wiki/docs/Tensor-Graphing.md) reuses exact encodings and can evaluate eligible recipes without a temporary full GGUF. |
 | Understand and reproduce the result | Export model cards, measured outcomes, exact maps and manifests; reuse compatible measurement evidence. |
 
 MagicQuant is not another inference runtime or a guarantee that every model can be made smaller without a loss of capability. It is a tool for **discovering, measuring and sharing better numerical trade-offs** on the models and toolchains it supports.
@@ -166,6 +167,14 @@ These are independent opt-ins; the normal model directory and architecture confi
 
 Some architectures store a large component separately from the GPU weights. Qwen4 Engram is the first research case. The bounded workflow measures whether a component can be compressed within a strict fidelity envelope, then reuses the exact qualified bytes when comparing the surrounding weights. It reports component bytes, remaining model bytes, total download size, and runtime memory separately. The draft implementation supports bounded rehearsals and source-bound cloning. A recipe learned from another publisher keeps its original record, then uses the same qualified component as other baselines in the comparison. To retain authoritative weights, specify exact source tensor names, even when other tensors share their precision. [Independent components and resource-aware discovery](wiki/qualified-components.md).
 
+### Tensor graphing: reuse the weights, not just the recipe
+
+If a candidate changes one group in a 30 GB model, why write another 30 GB file just to test it? MagicQuant can index the source in place, retain verified tensor encodings, and compose new recipes from those exact bytes. Qualified selected-loader routes can benchmark a candidate without first serializing a standalone GGUF. Other requests use verified standalone assembly or the ordinary native quantizer. Finalists still receive independent measurements, and the published models remain ordinary GGUFs.
+
+In a matched LFM3 rehearsal, graph-first discovery reduced full native build requests from 25 to 5 while retaining the same measured frontier and curated survivors. Fresh-score lifecycle time did not improve in that initial comparison; later preparation and scheduling research targeted the remaining bottlenecks.
+
+[Learn how tensor graphing works](wiki/docs/Tensor-Graphing.md) · [Configure graphing](docs/configuration.md#tensor-graphing) · [Qualification evidence](docs/research/tensor-graphing.md)
+
 ## Documentation: start simple, go as deep as you like
 
 | I want to… | Start here |
@@ -173,6 +182,7 @@ Some architectures store a large component separately from the GPU weights. Qwen
 | Understand MagicQuant without reading research papers | [Plain-English guide](https://github.com/magiccodingman/MagicQuant/blob/main/docs/understanding-magicquant.md) |
 | Download a model or see measured comparisons | [Hugging Face collection](https://huggingface.co/collections/magiccodingman/magic-quant) · [Model showcase](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/showcase.md) |
 | Run, configure or publish my own quantizations | [Application guides](https://github.com/magiccodingman/MagicQuant/blob/main/docs/index.md) |
+| Learn how MagicQuant avoids redundant model builds | [Tensor graphing](wiki/docs/Tensor-Graphing.md) |
 | Understand prediction, selection and evidence | [Technical and research wiki](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/index.md) |
 | Inspect exact experiments, failures and limitations | [Research campaigns and ledger](https://github.com/magiccodingman/MagicQuant/blob/main/docs/research/README.md) |
 | Extend the engine | [Architecture](https://github.com/magiccodingman/MagicQuant/blob/main/docs/architecture.md) · [Contributor guide](https://github.com/magiccodingman/MagicQuant/blob/main/CONTRIBUTING.md) |
@@ -180,21 +190,6 @@ Some architectures store a large component separately from the GPU weights. Qwen
 ## Support the project
 
 I build and maintain MagicQuant on the side, for free. Developing it and experimenting with quantizations has put a frankly ridiculous amount of terabytes written (TBW) on my drives! My Hugging Face storage is also creeping toward its cap, so there will eventually be more storage to fund. If this project helps you, [supporting the work](https://sayou.biz/support) helps with those costs. Anything helps and is always appreciated. ❤️
-
-## Tensor Graphing
-
-MagicQuant can index a prepared GGUF in place and reuse exact tensor payloads
-across recipes. With calibrated dense graphing enabled, supported requests
-encode missing tensor variants directly from the BF16 source and retain
-them for later requests. Pinned external directories can supply provider
-assignments with small range fetches. Fresh scoring without a standalone
-GGUF requires matching construction and numerical qualification. Requests
-outside numerical coverage can score an exact graph-assembled GGUF with
-the ordinary loader. Recipes that the graph cannot construct use native
-quantization. Supported graph exports reuse the verified tensor recipe.
-Release candidates receive independent native construction and scoring. See the [configuration
-guide](docs/configuration.md#tensor-graphing) and [qualification
-record](docs/research/tensor-graphing.md). Use [pipeline performance tracing](docs/commands.md#opt-in-pipeline-performance-tracing) to compare actual preparation, scoring, and resource waits.
 
 ## License
 
