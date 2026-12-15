@@ -402,3 +402,12 @@ post-export inventory snapshot passed SQLite integrity checks with 1,542
 payloads, 13 recipes and 47 observations. These counts describe the
 catalog and do not measure complete residency. GPU 1 release was verified
 with an inactive scope, an acquirable lock and no reported device process.
+
+A separate sequential readback of the retained 73,128,132,928-byte
+hybrid export, with unchanged file identity before and after hashing,
+returned the same SHA-256 as the independent standalone finalist and
+post-fix clone. The generated export, scored finalist and clone thus
+shared the same serialized bytes. The clone's regenerated General
+logits also matched the retained production reference digest and the
+redundant 7,621,186,460-byte file was retired after verifying both
+live file stamps.

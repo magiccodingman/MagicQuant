@@ -263,3 +263,26 @@ bound for logical bytes ready at issuance. Unverified locations and
 other construction routes are outside the metric, and an unavailable
 snapshot produces no observation. First lookup readiness remains separate.
 The snapshot span exposes its preparation cost.
+
+### Prepared Qwen4 witness timings after removal of read pacing
+
+Six fresh ordinary and six fresh selected measurements covered the same
+three prepared Qwen4 witnesses. Each map reproduced its own exact trace
+across four observations and 15,345 positions. The ordinary median
+elapsed time to the final native timing record was 161.264 seconds
+(range 137.947–245.203). Selected median was 179.872 seconds
+(range 155.920–276.966). Dividing the completed scores by the sum of
+those timestamps gives 20.00 ordinary and 17.73 selected scores per
+hour for this small, separately measured panel. These are native
+process timing estimates that exclude controller gaps and teardown.
+They include loading and are specific to the observed witness mix,
+storage state, execution route and order.
+
+The successful bounded discovery had one fresh interior validation and
+twenty reused candidate requests. The longer continuation combined
+startup builds with two interior validations. Neither provides a
+sustained mature window with verified continuous eligible slot-time.
+Consequently this witness panel cannot serve as the denominator of
+a mature Qwen4 BSR claim. A matched panel must record the same maps,
+runtime and model state under prepared and ordinary issuance together
+with eligibility, verified payload readiness and realized demand.
