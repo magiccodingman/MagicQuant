@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace MagicQuant.Runtime;
 
-/// <summary>Opt-in process-local trace. Values are explicit and exclude command lines and model inputs.</summary>
+/// <summary>Production process-local trace. Values are explicit and exclude command lines and model inputs.</summary>
 internal sealed class PipelineTrace : IDisposable
 {
     private static readonly AsyncLocal<Span?> Current = new();
@@ -25,6 +25,17 @@ internal sealed class PipelineTrace : IDisposable
 
     internal static PipelineTrace? Open(string? path) =>
         string.IsNullOrWhiteSpace(path) ? null : new PipelineTrace(path);
+
+    internal static PipelineTrace OpenProduction(string modelDirectory, string? overridePath)
+    {
+        if (!string.IsNullOrWhiteSpace(overridePath))
+            return new PipelineTrace(overridePath);
+
+        string directory = Path.Combine(modelDirectory, "MagicQuant", "Metrics");
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, $"pipeline-{DateTimeOffset.UtcNow:yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}.jsonl");
+        return new PipelineTrace(path);
+    }
 
     internal static bool Enabled => Current.Value != null;
 
