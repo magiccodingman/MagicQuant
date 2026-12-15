@@ -844,10 +844,12 @@ public class BenchmarkService
             probeRoot,
             $"probe_ppl_{phase}_{slot.ProfileName}_gpu{devices}_ngl{fixedNgl}.log");
 
-        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 && Config.Current.Hardware.BenchmarkMaxOffloadLayers != null;
+        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 &&
+            (Config.Current.Hardware.BenchmarkMaxOffloadLayers != null || UsesMeasuredComponentOffloadLimit());
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
             fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli),
-            lazyMode: Config.Current.Hardware.BenchmarkLazyMode, reportPlacement: confirmOffload);
+            lazyMode: Config.Current.Hardware.BenchmarkLazyMode,
+            reportPlacement: confirmOffload || Config.Current.Hardware.RequireLazyComponentPlacement);
 
         var stopwatch = Stopwatch.StartNew();
         var result = await RunNativeCommandAsync(cmd, logFile, slot.BuildProcessEnv());
@@ -856,7 +858,8 @@ public class BenchmarkService
         if (!result.Success)
             return new GpuProbeSample(fixedNgl, false, 0, stopwatch.Elapsed.TotalSeconds);
 
-        if (confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
+        if ((confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl) ||
+            (Config.Current.Hardware.RequireLazyComponentPlacement && !ConfirmsLazyComponentPlacement(logFile)))
             return new GpuProbeSample(fixedNgl, false, 0, stopwatch.Elapsed.TotalSeconds);
 
         try
@@ -1130,6 +1133,8 @@ public class BenchmarkService
             Config.Current.Hardware.BenchmarkMaxOffloadLayers);
         if (Config.Current.Hardware.BenchmarkMaxOffloadLayers != null)
             hardwareFingerprint += "|capped-placement-report-v1";
+        if (Config.Current.Hardware.RequireLazyComponentPlacement)
+            hardwareFingerprint += "|measured-lazy-probe-v1:" + BenchmarkEvidenceService.HashJson(Config.ExactSourceComponentTensorNames);
 
         return new ExecutionPlanCacheKey(
             hardwareFingerprint,
@@ -1263,17 +1268,20 @@ public class BenchmarkService
             probeRoot,
             $"probe_ppl_general_slot{slot.SlotId}_g{slot.DeviceCount}_ngl{fixedNgl}.log");
 
-        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 && Config.Current.Hardware.BenchmarkMaxOffloadLayers != null;
+        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 &&
+            (Config.Current.Hardware.BenchmarkMaxOffloadLayers != null || UsesMeasuredComponentOffloadLimit());
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
             fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli),
-            lazyMode: Config.Current.Hardware.BenchmarkLazyMode, reportPlacement: confirmOffload);
+            lazyMode: Config.Current.Hardware.BenchmarkLazyMode,
+            reportPlacement: confirmOffload || Config.Current.Hardware.RequireLazyComponentPlacement);
 
         var result = await RunNativeCommandAsync(cmd, logFile, slot.BuildProcessEnv());
 
         if (!result.Success)
             return false;
 
-        if (confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
+        if ((confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl) ||
+            (Config.Current.Hardware.RequireLazyComponentPlacement && !ConfirmsLazyComponentPlacement(logFile)))
             return false;
 
         try
@@ -1401,6 +1409,16 @@ public class BenchmarkService
 
     internal static int ApplyOffloadCap(int proposedLayers, int? cap) =>
         Math.Max(0, Math.Min(proposedLayers, cap ?? int.MaxValue));
+
+    internal static bool ConfirmsLazyComponentPlacement(string logPath) =>
+        ConfirmsLazyComponentPlacement(File.ReadLines(logPath), Config.ExactSourceComponentTensorNames);
+
+    internal static bool ConfirmsLazyComponentPlacement(IEnumerable<string> log, IReadOnlyCollection<string> names)
+    {
+        var placement = BenchmarkLogParser.ParseLoaderPlacement(log, names);
+        return names.Count > 0 && names.All(name =>
+            placement.Components.TryGetValue(name, out var value) && value == "lazy-read-reported");
+    }
 
     private static bool UsesMeasuredComponentOffloadLimit() =>
         Config.Current.Discovery.ExcludeExactSourceComponent && Config.Current.Hardware.RequireLazyComponentPlacement;
@@ -2073,12 +2091,8 @@ public class BenchmarkService
 
             string logPath = Path.Combine(attemptDirectory, observation.ObservationId.ToString("N") + ".log");
             metrics = SelectedTensorGraphBenchmark.ReadOrdinaryPrecisionMetrics(logPath, observation.Trace);
-            if (Config.Current.Hardware.RequireLazyComponentPlacement)
-            {
-                var placement = BenchmarkLogParser.ParseLoaderPlacement(File.ReadLines(logPath), Config.ExactSourceComponentTensorNames);
-                if (placement.Components.Count == 0 || placement.Components.Values.Any(value => value != "lazy-read-reported"))
-                    throw new InvalidDataException("The selected loader did not confirm lazy placement for the configured component tensors.");
-            }
+            if (Config.Current.Hardware.RequireLazyComponentPlacement && !ConfirmsLazyComponentPlacement(logPath))
+                throw new InvalidDataException("The selected loader did not confirm lazy placement for the configured component tensors.");
             var completed = await PrepareBenchmarkEvidenceAsync(quant, string.Empty, benchDir, logitsDir, domains,
                 tokens, saveLogits: false, allowIndependentGpuTopology, corpusOverrides: null);
             if (evidence.IdentityHash != completed.IdentityHash)
@@ -2913,7 +2927,8 @@ public class BenchmarkService
         var fixedRehearsal = Config.Current.QualifiedRehearsal is { UseFixedSingleGpuRoute: true } settings ? settings : null;
         int contextLength = fixedRehearsal?.FixedContextLength ?? 2048;
         bool requireLazyComponent = Config.Current.Hardware.RequireLazyComponentPlacement;
-        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 && (cap != null || Config.Current.Hardware.BenchmarkFixedOffloadLayers != null);
+        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 &&
+            (cap != null || Config.Current.Hardware.BenchmarkFixedOffloadLayers != null || UsesMeasuredComponentOffloadLimit());
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
             fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), logitsPath, expectKld, Config.Current.Hardware.BenchmarkLazyMode,
             maximumChunks: fixedRehearsal?.TokenTarget / contextLength,
@@ -2933,12 +2948,8 @@ public class BenchmarkService
             if (confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
                 throw new InvalidDataException("The loader did not confirm the requested capped GPU offload route.");
 
-            if (requireLazyComponent)
-            {
-                var placement = BenchmarkLogParser.ParseLoaderPlacement(File.ReadLines(logFile), Config.ExactSourceComponentTensorNames);
-                if (placement.Components.Count == 0 || placement.Components.Values.Any(value => value != "lazy-read-reported"))
-                    throw new InvalidDataException("The loader did not confirm lazy reads for all configured component tensors.");
-            }
+            if (requireLazyComponent && !ConfirmsLazyComponentPlacement(logFile))
+                throw new InvalidDataException("The loader did not confirm lazy reads for all configured component tensors.");
 
             bool allowMissingKld = !expectKld;
             var parsed = BenchmarkLogParser.ParsePerplexity(logFile, allowMissingKld);
