@@ -33,7 +33,7 @@ Rather than guess or build every combination, MagicQuant:
 1. Learns actual tensor assignments from compatible quantizations.
 2. Measures the effect of isolated group changes in a discovery context.
 3. Predicts which combinations deserve a real benchmark.
-4. Builds candidates, measures their actual sizes and fidelity, and selects useful results.
+4. Constructs candidates (or evaluates verified graph recipes), measures their sizes and fidelity, and selects useful results.
 5. Exports GGUFs and the evidence and recipes needed to understand or reproduce them.
 
 The search can also use bounded context, anomaly, rescue and restoration mechanisms where configured and supported. The [technical wiki](../wiki/index.md) explains why they exist and where their assumptions can fail.
@@ -109,6 +109,12 @@ A discovery campaign produces a curated set of useful quantization options rathe
 
 Discovery is an offline research/build workload, not a requirement for ordinary inference. It can take substantial compute and temporary storage. MagicQuant measures hardware scheduling options and reuses compatible evidence; use dedicated scratch space and plan for repeated writes. [Storage](storage.md) · [Hardware best practices](best-practices.md).
 
+## Why rebuild the same weights for every experiment?
+
+Think of testing one changed tensor in a large model. The surrounding weights may already exist with exactly the right encodings. On eligible routes, tensor graphing allows MagicQuant to keep these payloads and compose candidate recipes from them instead of quantizing and writing an entire model again. A qualified selected loader can score the resulting candidate without a temporary standalone GGUF; otherwise MagicQuant can build a verified standalone or use the conventional path.
+
+This changes how experiments are prepared, not how the prediction engine judges them. The final models are ordinary GGUFs. [Learn the concept with worked examples and real campaign measurements](../wiki/docs/Tensor-Graphing.md).
+
 ## Why a smaller download may fit the same GPU
 
 A Qwen4 file contains a large Engram lookup table. With the tested lazy-loading runtime, that table is mapped on the host, and selected rows are read during inference. Shrinking it changes the download size while the GPU can still load the same model weights. Host memory, disk behavior, and runtime GPU memory each answer separate deployment questions.
@@ -121,6 +127,7 @@ MagicQuant's component workflow asks how much this table can shrink while keepin
 | --- | --- |
 | Recipe learning, group-level discovery, measured selection and manifest cloning | Supported workflows |
 | Prepared GGUF input, exact format freezing, built-in discovery anchors and independent candidate-family ceiling | Supported opt-ins, subject to toolchain and model compatibility |
+| Tensor graphing, exact encoder reuse and selected loading | Qualified opt-ins with construction and evaluation admission gates; see [tensor graphing](../wiki/docs/Tensor-Graphing.md) |
 | One-shot interior near-miss confirmation and adaptive restoration | Optional bounded mechanisms; see configuration and research qualification |
 | Independent prepared-reference scoring | Isolated research command with strict compatibility, not the pipeline optimization objective |
 | Restricted-space prediction, secondary-context learning and automatic outlier repetition | Research or future qualification |

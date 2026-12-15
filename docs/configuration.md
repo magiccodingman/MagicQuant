@@ -192,26 +192,12 @@ The discovery anchor supplies the carrier for isolation learning. The source art
 
 ### Optional authoritative tensor inventory
 
-Set `source.tensor_inventory_directory` to a durable directory
-outside disposable scratch. The ordinary pipeline indexes the prepared
-or converted GGUF in place, using its whole-file SHA-256 as local
-provenance. It records exact tensor extents in `tensor-inventory.sqlite`.
-The current opt-in indexes the source on each run to verify the
-whole-file identity. Existing candidate construction and evaluation
-still use the ordinary routes. For a built-in baseline without
-candidate-specific overrides, MagicQuant asks llama.cpp for its
-native type plan before construction and compares it with the
-physical output. An unsupported plan or a type mismatch leaves
-the conventional build as the authority.
-
-The experimental `source.prefer_verified_tensor_graph` setting
-uses this inventory for candidate preparation. Its first
-eligible route is the independently matched uncalibrated LFM3
-BF16-to-Q8_0 FFN-down witness. Every changed tensor must have
-a compatible verified cached encoding. Uncovered maps continue
-through ordinary quantization. The graph route emits a verified
-standalone GGUF for the existing benchmark engine. Final exporter
-calls still use the conventional quantizer.
+Set `source.tensor_inventory_directory` to a durable directory outside
+disposable scratch to index the prepared or converted GGUF in place. The
+inventory records exact tensor extents and source provenance. See
+[Tensor Graphing](#tensor-graphing) below for restart behavior, current
+graph construction, selected evaluation admission, and native fallback.
+For the concept and worked examples, see the [tensor graphing wiki](../wiki/docs/Tensor-Graphing.md).
 
 ### Experimental interior confirmation
 
@@ -321,6 +307,9 @@ For split donors, each shard has its own pinned receipt and offsets.
 Only the combined tensor type and shape map participates in learning.
 
 ## Tensor Graphing
+
+For the motivation, worked examples, and measured results, start with the
+[tensor graphing wiki](../wiki/docs/Tensor-Graphing.md).
 
 Set `source.tensor_inventory_directory` to a persistent directory on the
 intended storage volume. MagicQuant indexes the native GGUF in place. On
