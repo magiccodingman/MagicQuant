@@ -22,6 +22,20 @@ public sealed class PreflightTests : IDisposable
     }
 
     [Fact]
+    public void Ordinary_pipeline_can_explicitly_disallow_native_quantizer_launches()
+    {
+        _config.Discovery.MaximumPhysicalQuantizations = 0;
+        CommandPreflight.Validate("pipeline", _config, []);
+        int consumed = 0;
+        Assert.Throws<InvalidOperationException>(() =>
+            MagicQuant.Services.QuantizationService.ReservePhysicalQuantization(ref consumed, 0));
+        Assert.Equal(0, consumed);
+
+        _config.Discovery.MaximumPhysicalQuantizations = -1;
+        Assert.Throws<InvalidOperationException>(() => CommandPreflight.Validate("pipeline", _config, []));
+    }
+
+    [Fact]
     public void Explicit_imatrix_path_requires_a_digest_and_an_existing_absolute_file()
     {
         _config.Flags.UseImatrix = true;
