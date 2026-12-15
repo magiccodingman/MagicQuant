@@ -8,6 +8,45 @@ namespace MagicQuant.Tests;
 public sealed class PipelineTraceTests
 {
     [Fact]
+    public void Preparation_forecasts_are_paired_with_ready_events_before_the_admission_wait()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"mq-preparation-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        long clock = System.Diagnostics.Stopwatch.Frequency;
+        try
+        {
+            var report = new ProductionPerformanceReport(Path.Combine(root, "segment.jsonl"), root, "case", "run", DateTimeOffset.UtcNow);
+            for (int attempt = 1; attempt <= 4; attempt++)
+            {
+                int start = attempt * 5;
+                string candidate = $"case-{attempt}";
+                report.Observe(JsonSerializer.SerializeToElement(new
+                {
+                    name = "brrr.batch-actionable", tick = start * clock, batch = attempt,
+                    outcome = new { stage = "isolation", candidates = new[] { candidate } },
+                }));
+                report.Observe(JsonSerializer.SerializeToElement(new
+                {
+                    name = "queue.gpu", start = (start + 2) * clock, end = (start + 3) * clock,
+                    batch = attempt, correlation = candidate, outcome = new { UsesGpu = true },
+                }));
+            }
+
+            report.Publish("complete", 26 * clock);
+            using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "segment.metrics.json")));
+            var demand = json.RootElement.GetProperty("preparationDemand");
+            Assert.Equal(8, demand.GetProperty("actionableToEvaluatorReadySeconds").GetProperty("sum").GetDouble());
+            Assert.Equal(4, demand.GetProperty("readyToAdmissionSeconds").GetProperty("sum").GetDouble());
+            Assert.Equal(1, demand.GetProperty("forecastsIssued").GetInt32());
+            Assert.Equal(0, demand.GetProperty("forecastAbsoluteErrorSeconds").GetProperty("sum").GetDouble());
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Runtime_report_separates_sustained_readiness_and_prospective_single_slot_release()
     {
         string root = Path.Combine(Path.GetTempPath(), $"mq-release-{Guid.NewGuid():N}");

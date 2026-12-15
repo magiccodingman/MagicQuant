@@ -13,6 +13,16 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
     private readonly Dictionary<string, Queue<long>> _releaseHistory = new(StringComparer.Ordinal);
     private readonly List<double> _releaseForecastErrors = [];
     private int _releaseForecasts;
+    private readonly Dictionary<(long Batch, string Candidate), PreparationObservation> _actionable = new();
+    private readonly Dictionary<string, Queue<long>> _preparationHistory = new(StringComparer.Ordinal);
+    private readonly List<double> _actionablePreparationSeconds = [];
+    private readonly List<double> _preparationForecastErrors = [];
+    private readonly List<double> _readyEvaluatorQueueSeconds = [];
+    private long _encodingDemandBytes;
+    private long _encodingDemandContracts;
+    private double _nativeEncodingSeconds;
+    private int _encodingDemandObservations;
+    private int _preparationForecasts;
     private long _nextReport = 60 * Stopwatch.Frequency;
     private long _discoveryReady = -1;
     private long _finalization = -1;
@@ -113,8 +123,21 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
                     }
                 }
                 break;
+            case "brrr.batch-actionable":
+                ObserveActionable(evt, outcome, tick);
+                break;
             case "candidate.batch":
-                _batchInventories.Remove(ReadLong(evt, "batch"));
+                long batchId = ReadLong(evt, "batch");
+                _batchInventories.Remove(batchId);
+                foreach (var key in _actionable.Keys.Where(key => key.Batch == batchId).ToArray())
+                    _actionable.Remove(key);
+                break;
+            case "queue.gpu":
+                if (ReadBool(outcome, "UsesGpu"))
+                {
+                    _readyEvaluatorQueueSeconds.Add(duration);
+                    ObservePrepared(evt);
+                }
                 break;
             case "candidate.evaluate":
                 Increment(_routes, ReadString(outcome, "route") ?? "interrupted-or-unrecorded");
@@ -162,7 +185,18 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
                 _readyContracts += ReadLong(outcome, "readyEncodingContracts");
                 ObserveIssuanceReadiness(evt, outcome, bytes);
                 break;
-            case "encoding.calibrated-batch": _encodingSeconds.Add(duration); break;
+            case "brrr.calibrated-demand":
+                _encodingDemandObservations++;
+                _encodingDemandBytes += ReadLong(outcome, "logicalEncodingBytes");
+                _encodingDemandContracts += ReadLong(outcome, "encodingContracts");
+                break;
+            case "encoding.calibrated-batch":
+                _encodingSeconds.Add(duration);
+                if (outcome.ValueKind == JsonValueKind.Object && outcome.TryGetProperty("native", out var native) &&
+                    native.ValueKind == JsonValueKind.Object && native.TryGetProperty("tensors", out var tensors) &&
+                    tensors.ValueKind == JsonValueKind.Array)
+                    _nativeEncodingSeconds += tensors.EnumerateArray().Sum(tensor => ReadLong(tensor, "encodeNs")) / 1e9;
+                break;
             case "graph.compose-calibrated": _preparationSeconds.Add(duration); break;
             case "native.quantization-build": _physicalBuilds++; break;
             case "scratch.reclaimed": _stagingReclaimed += ReadLong(outcome, "allocatedBytes"); break;
@@ -234,6 +268,18 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
             scratchReclaimedBytes = _stagingReclaimed,
             encodingSeconds = Samples(_encodingSeconds),
             preparationSeconds = Samples(_preparationSeconds),
+            preparationDemand = new
+            {
+                actionableToEvaluatorReadySeconds = Samples(_actionablePreparationSeconds),
+                readyToAdmissionSeconds = Samples(_readyEvaluatorQueueSeconds),
+                forecastsIssued = _preparationForecasts,
+                forecastAbsoluteErrorSeconds = Samples(_preparationForecastErrors),
+                encodingDemandObservations = _encodingDemandObservations,
+                encodingDemandBytes = _encodingDemandBytes,
+                encodingDemandContracts = _encodingDemandContracts,
+                nativeEncoderWallSeconds = _nativeEncodingSeconds,
+                scope = "Preparation includes any worker wait before evaluator readiness. Encoding demand is measured after in-flight deduplication. Prospective estimates use recent observations from the same pipeline stage, with no claim of workload equivalence.",
+            },
             firstLookupReadiness = new
             {
                 observations = _readinessObservations, routesWithoutCompleteCoverage = _uncoveredReadiness,
@@ -267,7 +313,7 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
             unavailable = new Dictionary<string, string>
             {
                 ["usefulGpuDutyCycle"] = "Native evaluator process time includes load, CPU work and teardown.",
-                ["preparationDemandAndSaturationEfficiency"] = "Release forecasts and readiness windows do not establish feasible replacement capacity, preparation critical path or useful accelerator work.",
+                ["saturationEfficiency"] = "Queue and preparation samples do not establish continuously feasible replacement capacity or useful accelerator work.",
                 ["exactRequestIssuanceReadiness"] = "Inventory snapshots and resolved native plans occur at separate request boundaries.",
             },
         };
@@ -281,6 +327,46 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
         }
         File.Move(stage, path, overwrite: true);
         Console.Error.WriteLine($"[Brrr 1.2] {status}, {Seconds(activeTicks):F0}s active, {_terminalStatuses.Values.Sum()} terminal requests, {_physicalBuilds} native builds. {path}");
+    }
+
+    private sealed record PreparationObservation(string Stage, long ActionableAt, long? PredictedReadyAt);
+
+    private void ObserveActionable(JsonElement evt, JsonElement outcome, long tick)
+    {
+        long batch = ReadLong(evt, "batch");
+        if (batch <= 0 || ReadString(outcome, "stage") is not { } stage ||
+            !outcome.TryGetProperty("candidates", out var candidates) || candidates.ValueKind != JsonValueKind.Array)
+            return;
+
+        long? estimate = _preparationHistory.TryGetValue(stage, out var samples) && samples.Count >= 3
+            ? samples.Order().ElementAt(samples.Count / 2) : null;
+        foreach (var candidate in candidates.EnumerateArray().Select(item => item.GetString()!)
+                     .GroupBy(key => key, StringComparer.Ordinal).Where(group => group.Count() == 1))
+        {
+            if (_actionable.TryAdd((batch, candidate.Key), new PreparationObservation(stage, tick, tick + estimate)) &&
+                estimate.HasValue)
+                _preparationForecasts++;
+        }
+    }
+
+    private void ObservePrepared(JsonElement evt)
+    {
+        if (ReadString(evt, "correlation") is not { } candidate ||
+            !_actionable.Remove((ReadLong(evt, "batch"), candidate), out var observation))
+            return;
+        long ready = ReadLong(evt, "start");
+        if (ready < observation.ActionableAt)
+            return;
+
+        long duration = ready - observation.ActionableAt;
+        _actionablePreparationSeconds.Add(Seconds(duration));
+        if (observation.PredictedReadyAt is long predicted)
+            _preparationForecastErrors.Add(Seconds(Math.Abs(ready - predicted)));
+        if (!_preparationHistory.TryGetValue(observation.Stage, out var samples))
+            _preparationHistory[observation.Stage] = samples = new Queue<long>();
+        samples.Enqueue(duration);
+        if (samples.Count > 8)
+            samples.Dequeue();
     }
 
     private sealed record ReleaseObservation(string Bucket, long Start, long? Forecast);

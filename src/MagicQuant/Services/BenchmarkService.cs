@@ -72,8 +72,7 @@ public class BenchmarkService
                           _currentPlanOffloadCap != Config.Current.Hardware.BenchmarkMaxOffloadLayers ||
                           _currentPlanLoadIdentity != PlanLoadIdentity
                 ? "undiscovered" : _currentPlan.MeasurementFingerprint();
-            if (SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(Config.Current.Hardware) is string uuid)
-                plan += $"|rocm-device:{uuid}";
+            plan += RocmPlacementIdentity();
             if (Config.Current.Hardware.RequireLazyComponentPlacement)
             {
                 plan += "|require-lazy-component-v1";
@@ -597,7 +596,9 @@ public class BenchmarkService
             .Count(x => x.GpuVendor != GpuVendor.Cpu && x.GpuVendor != GpuVendor.Unknown) ?? 0;
         int[] allGpuIndices = Config.Current.Hardware.BenchmarkGpuIndex is int selectedIndex
             ? [selectedIndex]
-            : Enumerable.Range(0, gpuCount).ToArray();
+            : SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(Config.Current.Hardware) != null
+                ? [0]
+                : Enumerable.Range(0, gpuCount).ToArray();
 
         if (allGpuIndices.Length == 0)
         {
@@ -1092,6 +1093,16 @@ public class BenchmarkService
         await db.SaveChangesAsync(ct);
     }
 
+    private static string RocmPlacementIdentity()
+    {
+        var hardware = Config.Current.Hardware;
+        if (hardware.BenchmarkRocmDeviceUuid is { } explicitUuid)
+            return $"|rocm-device:{explicitUuid}";
+        return SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(hardware) is { } discovered
+            ? $"|rocm-auto-pin-v1:{discovered}"
+            : string.Empty;
+    }
+
     private static ExecutionPlanCacheKey BuildExecutionPlanCacheKey(
         string planModelPath,
         int discoveryTokenTarget,
@@ -1112,8 +1123,7 @@ public class BenchmarkService
 
         if (Config.Current.Hardware.BenchmarkGpuIndex is int selectedIndex)
             hardwareFingerprint += $"|benchmark-gpu:{selectedIndex}";
-        if (SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(Config.Current.Hardware) is string uuid)
-            hardwareFingerprint += $"|rocm-device:{uuid}";
+        hardwareFingerprint += RocmPlacementIdentity();
         hardwareFingerprint = WithOffloadCapIdentity(
             BenchmarkCommands.WithPlacementIdentity(BenchmarkCommands.WithInheritedRocmBlasIdentity(hardwareFingerprint + LoadIdentity),
                 Config.Current.Hardware.BenchmarkLazyMode),
@@ -1285,7 +1295,17 @@ public class BenchmarkService
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
         ct.ThrowIfCancellationRequested();
-        return await _resourceScheduler.AcquireAsync(ResolveBenchmarkSlots(modelSizeBytes, allowIndependentTopology), ct);
+        var slots = ResolveBenchmarkSlots(modelSizeBytes, allowIndependentTopology);
+        var hardware = Config.Current.Hardware;
+        SameDeviceGpuAdmission? admission = null;
+        if (hardware.BenchmarkConcurrentEvaluators && slots.Count == 1 &&
+            slots[0].DeviceIndices is [int device] && device == (hardware.BenchmarkGpuIndex ?? 0) &&
+            SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(hardware) is { } uuid &&
+            SelectedTensorGraphBenchmark.ResolveRocmPlacement(uuid) is { } placement)
+            admission = LiveEvaluatorAdmission.TryCreate(placement, uuid, modelSizeBytes,
+                hardware.SelectedHostPressureTargetPercent ?? 90);
+
+        return await _resourceScheduler.AcquireAsync(slots, ct, admission);
     }
 
     private static IReadOnlyList<BenchmarkSlot> ResolveBenchmarkSlots(ulong modelSizeBytes, bool allowIndependentTopology)
@@ -2012,12 +2032,13 @@ public class BenchmarkService
             }
             else
             {
-                SameDeviceGpuAdmission? admission = production == null ? null :
+                bool concurrent = Config.Current.Hardware.BenchmarkConcurrentEvaluators;
+                SameDeviceGpuAdmission? admission = production == null || !concurrent ? null :
                     LiveEvaluatorAdmission.TryCreate(contract.ExecutionPlacement, deviceUuid, modelBytes,
                         Config.Current.Hardware.SelectedHostPressureTargetPercent ?? 90);
                 if (admission != null)
                     Volatile.Write(ref _selectedPreparationAdmission, admission);
-                if (composition != null &&
+                if (concurrent && composition != null &&
                     _verifiedClassSamples.ContainsKey((composition.ClassSha256, true)) &&
                     _verifiedClassSamples.ContainsKey((composition.ClassSha256, false)))
                 {
@@ -3225,7 +3246,7 @@ with open(out_path, 'w', encoding='utf-8') as f:
         IReadOnlyDictionary<string, string>? extraEnv = null)
     {
         var startInfo = BenchmarkCommands.CreateOrdinaryStartInfo(cmd, extraEnv);
-        BenchmarkCommands.PinRocmDevice(startInfo, Config.Current.Hardware.BenchmarkRocmDeviceUuid);
+        BenchmarkCommands.PinRocmDevice(startInfo, SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(Config.Current.Hardware));
         bool paced = BenchmarkCommands.ApplyPacedLoad(startInfo, Config.Current.Hardware);
         var result = await new MagicQuant.Runtime.ProcessRunner().RunAsync(startInfo, logPath);
         bool verified = !paced || result.CombinedOutput.Contains("paced-read: verified O_DIRECT", StringComparison.Ordinal);

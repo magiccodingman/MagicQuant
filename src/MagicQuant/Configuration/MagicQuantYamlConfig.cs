@@ -550,5 +550,6 @@ public sealed class RuntimeHardwareConfig
     public int SelectedDonorPrefetchMib { get; set; }
     public string? SelectedGpuConcurrencyReceiptPath { get; set; }
     public int? SelectedHostPressureTargetPercent { get; set; }
+    public bool BenchmarkConcurrentEvaluators { get; set; } = true;
     public Dictionary<int, double> GpuMemoryLimitsGb { get; set; } = new();
 }
