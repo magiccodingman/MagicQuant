@@ -2638,12 +2638,15 @@ public class BenchmarkService
 
             await ReplaceBenchmarkLearnedSourcesAsync(db, bench, combo, architectureFamilyId, tensorGroupProfileId);
 
+            bool fresh = executedRunTimings.Any(timing => timing.Succeeded);
+            if (res.Evidence.CompareLogits)
+                await CampaignBenchmarkCommits.RecordAsync(db, res.Evidence.IdentityHash, fresh, RunCancellation.Token);
             await transaction.CommitAsync();
             PipelineTrace.Event("benchmark.committed", new
             {
                 identity = res.Evidence.IdentityHash, benchmarkId = bench.Id,
                 selected = res.Evidence.SelectedGraph != null, candidate = res.Evidence.CompareLogits,
-                fresh = executedRunTimings.Any(timing => timing.Succeeded),
+                fresh,
             });
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

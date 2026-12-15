@@ -31,6 +31,19 @@ internal sealed class CampaignRequestJournal(string directory, string run, DateT
     internal void Finish(string request, string state) => Append(new Entry(state, [request]));
     internal void Commit(string identity, bool fresh) => Append(new Entry(fresh ? "fresh-evidence" : "evidence", [identity]));
 
+    internal void RestoreCommit(string evidence, string request, bool fresh)
+    {
+        Apply(new Entry(fresh ? "fresh-evidence" : "evidence", [evidence]));
+        if (!string.IsNullOrEmpty(request))
+            Apply(new Entry("Completed", [request]));
+    }
+
+    internal void MergeEvidence(HashSet<string> committed, HashSet<string> fresh)
+    {
+        committed.UnionWith(_committed);
+        fresh.UnionWith(_fresh);
+    }
+
     internal object Snapshot() => new
     {
         distinctRequests = _requests.Count,

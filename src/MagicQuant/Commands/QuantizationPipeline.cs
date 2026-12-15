@@ -431,6 +431,7 @@ public class QuantizationPipeline : ICommand
             evaluationIdentity = BenchmarkService.CurrentExecutionPlanFingerprint(),
 
         });
+        await CampaignBenchmarkCommits.RecoverAsync(RunCancellation.Token);
         var isolationPlanner = new IsolationPlanningService();
         var initialPlan = isolationPlanner.BuildInitialPlan(Cache.UnusedTensorGroups);
 
@@ -1046,6 +1047,7 @@ public class QuantizationPipeline : ICommand
     {
         await using var db = new MagicQuantContext();
         await db.Database.MigrateAsync(ct);
+        await CampaignBenchmarkCommits.InitializeAsync(db, ct);
 
         var model = await db.AiModelHashes
             .FirstOrDefaultAsync(x => x.UniqueHash == Cache.CurrentModelId, ct);

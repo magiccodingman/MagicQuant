@@ -42,6 +42,16 @@ internal sealed class PipelineTrace : IDisposable
     }
 
     internal static bool Enabled => Current.Value != null;
+    internal static string? CampaignIdentity => Current.Value?._trace._metrics?.InputIdentity;
+    internal static string? CandidateIdentity => Current.Value?.Correlation;
+
+    internal static void RestoreBenchmarkCommit(string evidence, string request, bool fresh)
+    {
+        if (Current.Value is not { } active)
+            return;
+        lock (active._trace._gate)
+            active._trace._metrics?.RestoreBenchmarkCommit(evidence, request, fresh);
+    }
 
     internal static void Event(string name, object outcome)
     {

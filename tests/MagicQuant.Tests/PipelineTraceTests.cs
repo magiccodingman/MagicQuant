@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using MagicQuant.Runtime;
 using MagicQuant.Services;
@@ -7,6 +8,52 @@ namespace MagicQuant.Tests;
 
 public sealed class PipelineTraceTests
 {
+    [Fact]
+    public async Task Benchmark_commit_attribution_recovers_only_committed_evidence_for_the_same_campaign()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"mq-commit-{Guid.NewGuid():N}");
+        try
+        {
+            using var trace = PipelineTrace.OpenProduction(root, null, "fixture");
+            using var span = trace.BeginRoot();
+            PipelineTrace.Event("brrr.discovery-ready", new { sourceIdentity = "source" });
+            string cohort = Assert.IsType<string>(PipelineTrace.CampaignIdentity);
+
+            await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
+            await connection.OpenAsync();
+            var options = new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<MQ.DB.Data.MagicQuantContext>()
+                .UseSqlite(connection).Options;
+            await using var db = new MQ.DB.Data.MagicQuantContext(options);
+            await CampaignBenchmarkCommits.InitializeAsync(db, default);
+            using (PipelineTrace.Begin("candidate.evaluate", "case"))
+            {
+                await using (var incomplete = await db.Database.BeginTransactionAsync())
+                    await CampaignBenchmarkCommits.RecordAsync(db, "interrupted", true, default);
+                await using var complete = await db.Database.BeginTransactionAsync();
+                await CampaignBenchmarkCommits.RecordAsync(db, "saved", true, default);
+                await CampaignBenchmarkCommits.RecordAsync(db, "saved", false, default);
+                await complete.CommitAsync();
+            }
+
+            var entry = Assert.Single(await CampaignBenchmarkCommits.ReadAsync(db, cohort, default));
+            Assert.Equal("saved", entry.Evidence);
+            Assert.Equal("case", entry.Request);
+            Assert.True(entry.Fresh);
+            Assert.Empty(await CampaignBenchmarkCommits.ReadAsync(db, "different", default));
+            PipelineTrace.RestoreBenchmarkCommit(entry.Evidence, entry.Request, entry.Fresh);
+            trace.Complete("suspended");
+
+            string report = Assert.Single(Directory.GetFiles(root, "*.metrics.json", SearchOption.AllDirectories));
+            using var json = JsonDocument.Parse(File.ReadAllText(report));
+            Assert.Equal(1, json.RootElement.GetProperty("campaignRequestJournal")
+                .GetProperty("distinctFreshEvidence").GetInt32());
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public void Preparation_forecasts_are_paired_with_ready_events_before_the_admission_wait()
     {

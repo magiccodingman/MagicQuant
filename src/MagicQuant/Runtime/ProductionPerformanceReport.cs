@@ -62,6 +62,12 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
     private readonly HashSet<string> _committed = new(StringComparer.Ordinal);
     private readonly HashSet<string> _freshMeasurements = new(StringComparer.Ordinal);
 
+    internal string? InputIdentity => _inputIdentity == null ? null :
+        MagicQuant.Services.BenchmarkEvidenceService.HashJson(new { campaign, inputs = _inputIdentity });
+
+    internal void RestoreBenchmarkCommit(string evidence, string request, bool fresh) =>
+        _requestJournal.RestoreCommit(evidence, request, fresh);
+
     internal void Observe(JsonElement evt)
     {
         string? name = ReadString(evt, "name");
@@ -461,6 +467,7 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
         var prior = new List<(DateTimeOffset Start, DateTimeOffset End, double Active)>();
         var committed = new HashSet<string>(_committed, StringComparer.Ordinal);
         var fresh = new HashSet<string>(_freshMeasurements, StringComparer.Ordinal);
+        _requestJournal.MergeEvidence(committed, fresh);
         if (_inputIdentity != null)
         {
             foreach (string file in Directory.EnumerateFiles(campaignDirectory, "*.metrics.json"))
@@ -510,7 +517,7 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
             overlaps,
             distinctCommittedEvidence = committed.Count,
             distinctFreshEvidence = fresh.Count,
-            recoveryBoundary = "Previous segments contribute their last durable report. Use the benchmark database and evidence files to recover scores committed after that report.",
+            recoveryBoundary = "Previous segments contribute their last durable timing report. The transaction ledger recovers committed campaign evidence even when the process ended before its next metrics snapshot.",
         };
     }
 
