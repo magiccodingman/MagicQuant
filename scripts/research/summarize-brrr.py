@@ -41,13 +41,18 @@ def summarize(path, width, runway_path=None):
             parent = ids[parent]["parent"]
         return None
 
+    starts = {row["parent"]: row for row in raw if row.get("name") == "brrr.batch-request-start"}
     issued = {}
     for row in raw:
         if row.get("name") != "brrr.batch-requests-issued":
             continue
         outcome = row["outcome"]
         available = outcome.get("verifiedEncodings")
-        issued[row["parent"]] = (seconds(row["tick"]), Counter(outcome["candidates"]),
+        start = starts.get(row["parent"])
+        if start is not None and (start["tick"] > row["tick"] or
+                                  start["outcome"]["candidates"] != outcome["candidates"]):
+            raise ValueError("Batch request boundary does not match its inventory observation.")
+        issued[row["parent"]] = (seconds((start or row)["tick"]), Counter(outcome["candidates"]),
                                  outcome.get("sourceSha256"), set(available) if available is not None else None)
 
     def request_boundary(candidate):
@@ -141,6 +146,7 @@ def summarize(path, width, runway_path=None):
         return {
             "first_contract_lookup_snapshots": len(found),
             "request_issuance_inventory_readiness": {
+                "scope": "Pre-preparation inventory scan. Its result is not an atomic snapshot at issuance.",
                 "observations": issued_observations,
                 "required_logical_bytes": issued_required,
                 "verified_ready_logical_bytes": issued_ready,
@@ -211,6 +217,10 @@ def summarize(path, width, runway_path=None):
                          full_tensor_window["request_issuance_inventory_readiness"]["observations"] > 0)
     return {
         "standard_version": "1.2",
+        "request_boundary_coverage": {
+            "pre_snapshot_batches": len(issued.keys() & starts.keys()),
+            "legacy_post_snapshot_batches": len(issued.keys() - starts.keys()),
+        },
         "predictive_readiness": runway,
         "boundaries": {"discovery_ready": ready, "last_discovery_result": last_score,
                        "finalization_start": finalization, "invocation_end": complete},

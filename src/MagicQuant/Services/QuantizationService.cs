@@ -219,6 +219,8 @@ public class QuantizationService
         using var batchTrace = PipelineTrace.Begin("candidate.batch");
         if (batchTrace != null)
         {
+            var candidates = plans.Select(plan => TensorConfigIdentity.ToKey((TensorConfig)plan.Quant)).ToArray();
+            PipelineTrace.Event("brrr.batch-request-start", new { candidates });
             IReadOnlyList<string>? ready = null;
             if (Config.Current.Source.CalibratedDenseGraph && _tensorInventory != null &&
                 _tensorGraphSourcePath is string primaryPath && _tensorGraphSourceSha256 is string primarySha)
@@ -235,7 +237,7 @@ public class QuantizationService
             }
             PipelineTrace.Event("brrr.batch-requests-issued", new
             {
-                candidates = plans.Select(plan => TensorConfigIdentity.ToKey((TensorConfig)plan.Quant)).ToArray(),
+                candidates,
                 verifiedEncodings = ready,
                 sourceSha256 = ready == null ? null : _tensorGraphSourceSha256,
             });

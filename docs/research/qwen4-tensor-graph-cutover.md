@@ -458,3 +458,14 @@ and scientifically eligible slots. In particular, an empty ready queue does
 not distinguish exhausted demand, preparation lag and unknown spare capacity.
 A matched mature Qwen4 BSR remains unavailable until those intervals and a
 validated matching ceiling are measured.
+
+The batch trace records the request boundary before the optional inventory
+scan and retains the post-scan inventory observation separately. The Brrr
+summarizer reports how many batches have the new boundary, and keeps
+historical traces readable using their post-scan boundary. The scan may
+overlap progress from other work and is an observation, not an atomic
+request-time inventory snapshot. Replay of the four historical finalist
+batches preserved the 0.140 s median delay. An explicitly synthetic shift of
+all four request boundaries back one second changed the median to 1.140 s.
+These observations validate trace consumption, not Qwen4 latency at the new
+instrumentation head.
