@@ -511,3 +511,18 @@ publication separately. The writer interval includes donor resolution and the
 Python GGUF writer. The readback checks the serialized directory,
 every payload, and the expected whole-artifact digest when supplied. Optional
 timing leaves the same verification and atomic promotion in force.
+
+### World7 standalone writer observation
+
+The zero-native-launch rehearsal reached its first non-witness class control
+using a pending selected observation and an exact standalone reconstruction.
+Its four source files and the output shared one ext4 NVMe partition. The
+writer's optional rate environment variable was absent. The 912 tensor
+payloads total 101,861,387,776 bytes before container overhead. During one
+six-second sample the device was 93.45–93.75% busy, with average write latency
+of 245.79–249.29 ms and 88,072–101,224 kB/s of
+reported reads and 92,824–93,582 kB/s of reported writes. The writer was
+observed waiting on a folio. These are contemporaneous device observations,
+not an isolation test of competing workloads or a universal SSD rate. At
+this point the retained score still required standalone byte readback and
+ordinary-PPL/KLD parity before becoming production evidence.
