@@ -308,6 +308,8 @@ Only the combined tensor type and shape map participates in learning.
 
 ## Tensor Graphing
 
+> **Release-specific reference:** The settings below describe the existing implementation, including historical research admission requirements. General-purpose graph-first construction is being integrated to replace those requirements. Do not use this section as an architectural prescription or invent qualification receipts for new models. See the [design and evidence](../wiki/docs/Tensor-Graphing.md).
+
 For the motivation, worked examples, and measured results, start with the
 [tensor graphing wiki](../wiki/docs/Tensor-Graphing.md).
 
@@ -393,6 +395,8 @@ both effective payloads and metadata, performs a fresh ordinary evaluation
 and records final reconciliation separately from earlier discovery evidence.
 
 ### Pipeline performance trace
+
+The current release exposes opt-in trace collection. Automatic, checkpoint-aware Brrr reporting is the intended replacement; see [performance accounting](../wiki/docs/Brrr-Performance.md) for the design and metric interpretation.
 
 Set `MAGICQUANT_TRACE_PATH` to a new JSONL file on the intended storage
 volume before running `pipeline`. Tracing is optional and does not change
