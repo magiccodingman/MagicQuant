@@ -9,6 +9,18 @@ namespace MagicQuant.Tests;
 public class ExternalBaselineTensorParityTests
 {
     [Fact]
+    public void Provider_can_omit_only_the_configured_source_protected_component()
+    {
+        const string table = "per_layer_token_embd.weight";
+        var native = Metadata(0, "token_embd.weight", table);
+        var provider = Metadata(0, "token_embd.weight");
+        Assert.Throws<InvalidOperationException>(() => ExternalBaselineTensorParity.ValidateOrThrow(native, provider, [table]));
+        native.ProtectedTensors[table] = new ProtectedTensor("F8_E4M3", "128,160000000", 20480000000L, "");
+        Assert.Throws<InvalidOperationException>(() => ExternalBaselineTensorParity.ValidateOrThrow(native, provider));
+        Assert.Equal([table], ExternalBaselineTensorParity.ValidateOrThrow(native, provider, [table]).InheritedProtectedCompanions);
+    }
+
+    [Fact]
     public void Fused_provider_rows_project_only_to_verified_split_shapes()
     {
         const string fused = "blk.0.attn_qkv_gate.weight";

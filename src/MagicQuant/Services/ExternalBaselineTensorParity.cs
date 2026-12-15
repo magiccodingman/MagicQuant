@@ -40,7 +40,8 @@ internal static class ExternalBaselineTensorParity
 {
     public static ExternalBaselineTensorParityResult ValidateOrThrow(
         GgufTensorReadResult nativeMetadata,
-        GgufTensorReadResult externalMetadata)
+        GgufTensorReadResult externalMetadata,
+        IReadOnlyCollection<string>? independentlyFixedTensors = null)
     {
         ArgumentNullException.ThrowIfNull(nativeMetadata);
         ArgumentNullException.ThrowIfNull(externalMetadata);
@@ -65,8 +66,9 @@ internal static class ExternalBaselineTensorParity
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToList();
 
-        var inheritedCompanions = missing.Where(name => IsFrozenWeightCompanion(nativeMetadata, name) &&
-            nativeMetadata.ProtectedTensors.ContainsKey(name)).ToArray();
+        var inheritedCompanions = missing.Where(name => nativeMetadata.ProtectedTensors.ContainsKey(name) &&
+            (IsFrozenWeightCompanion(nativeMetadata, name) ||
+             independentlyFixedTensors?.Contains(name, StringComparer.Ordinal) == true)).ToArray();
         var ignoredCompanions = unexpected.Where(name => IsFrozenWeightCompanion(nativeMetadata, name)).ToArray();
         missing.RemoveAll(name => inheritedCompanions.Contains(name, StringComparer.Ordinal));
         unexpected.RemoveAll(name => ignoredCompanions.Contains(name, StringComparer.Ordinal));
@@ -92,7 +94,7 @@ internal static class ExternalBaselineTensorParity
             $"External/custom baseline tensor mismatch detected. " +
             $"Missing=[{string.Join(", ", missing.Take(20))}] " +
             $"Unexpected=[{string.Join(", ", unexpected.Take(20))}]. " +
-            "MagicQuant permits verified fused-to-split recipe projections, source-owned scale companions and declared trailing NextN/MTP omissions; " +
+            "MagicQuant permits verified fused-to-split recipe projections, source-owned components and scale companions, and declared trailing NextN/MTP omissions; " +
             "all model-trunk tensors must exactly match the source model.");
     }
 

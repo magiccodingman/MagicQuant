@@ -499,6 +499,7 @@ public sealed class CustomBaselineIncludeConfig
 {
     public string BaselineFamily { get; set; } = string.Empty;
     public string? FileName { get; set; }
+    public List<string> ShardFiles { get; set; } = [];
     public string? DisplayName { get; set; }
     public string? QuantizeBaseName { get; set; }
     public bool? RequiresImatrix { get; set; }
@@ -518,6 +519,7 @@ public sealed class ResolvedCustomBaselineSpec
     public string? Revision { get; set; }
     public string SourceOwner { get; set; } = string.Empty;
     public string SourceFileName { get; set; } = string.Empty;
+    public IReadOnlyList<string> ShardFiles { get; set; } = [];
     public string ShortSourceName { get; set; } = string.Empty;
     public string BaselineFamily { get; set; } = string.Empty;
     public string QuantizeBaseName { get; set; } = string.Empty;

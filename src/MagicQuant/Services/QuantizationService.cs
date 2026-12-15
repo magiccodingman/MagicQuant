@@ -643,7 +643,8 @@ public class QuantizationService
             {
                 nativeInput = await EnsureBaseModelFileAsync();
                 var nativeMetadata = await ReadExternalParitySourceAsync(nativeInput, _paths.GgufDir, ct);
-                pinnedParity = ExternalBaselineTensorParity.ValidateOrThrow(nativeMetadata, pinnedDirectory.Metadata);
+                pinnedParity = ExternalBaselineTensorParity.ValidateOrThrow(nativeMetadata, pinnedDirectory.Metadata,
+                    Config.ExactSourceComponentTensorNames);
             }
         }
         string inputPath = nativeInput ?? await GetEffectiveInputModelPathAsync(
@@ -1047,7 +1048,7 @@ public class QuantizationService
         var externalMeta =
             await ReadTensorMetadataFromGgufAsync(externalBaselinePath, Path.GetDirectoryName(externalBaselinePath)!);
 
-        return ExternalBaselineTensorParity.ValidateOrThrow(baseMeta, externalMeta);
+        return ExternalBaselineTensorParity.ValidateOrThrow(baseMeta, externalMeta, Config.ExactSourceComponentTensorNames);
     }
 
     private Task<GgufTensorReadResult> ReadExternalParitySourceAsync(string path, string work, CancellationToken ct) =>
