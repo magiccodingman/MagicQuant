@@ -12,6 +12,25 @@ namespace MagicQuant.Tests;
 public class ImatrixIdentityServiceTests
 {
     [Fact]
+    public void Exact_extra_calibration_targets_have_deterministic_arguments_and_required_output_coverage()
+    {
+        var config = new RuntimeImatrixExecutionConfig
+        {
+            ExtraTensorNames = ["output_hc_up.weight", "output_hc_down.weight"],
+        };
+        var options = ImatrixService.GetExecutionOptions(config, null, ImatrixSourceKind.LocalDatasetFile);
+        Assert.Equal(["--collect-tensors", "output_hc_down.weight,output_hc_up.weight"], options.Arguments);
+        var incomplete = new GgufTensorReadResult { TensorNames = ["output_hc_down.weight.in_sum2"] };
+        Assert.Throws<InvalidDataException>(() =>
+            ImatrixService.ValidateExtraTensorCoverage(incomplete, ["output_hc_down.weight"]));
+        incomplete.TensorNames.Add("output_hc_down.weight.counts");
+        ImatrixService.ValidateExtraTensorCoverage(incomplete, ["output_hc_down.weight"]);
+        config.ExtraTensorNames = ["output_hc_down.weight", "other,invalid.weight"];
+        Assert.Throws<InvalidOperationException>(() =>
+            ImatrixService.GetExecutionOptions(config, null, ImatrixSourceKind.LocalDatasetFile));
+    }
+
+    [Fact]
     public void CheckpointAndExecutionSettingsAreIndependentAndValidated()
     {
         ImatrixService.ValidateExecutionConfiguration(new RuntimeImatrixConfig());

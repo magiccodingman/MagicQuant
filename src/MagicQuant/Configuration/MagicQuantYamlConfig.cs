@@ -153,6 +153,8 @@ public sealed class RuntimeImatrixExecutionConfig
     public string? PacedReadLibrary { get; set; }
     public int? PacedReadMib { get; set; }
     public int? MaxRuntimeHours { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? ExtraTensorNames { get; set; }
 }
 
 public sealed class RuntimeImatrixCheckpointConfig
