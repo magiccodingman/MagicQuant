@@ -411,3 +411,36 @@ shared the same serialized bytes. The clone's regenerated General
 logits also matched the retained production reference digest and the
 redundant 7,621,186,460-byte file was retired after verifying both
 live file stamps.
+
+### Pinned external baseline acquisition and physical score
+
+An isolated ordinary startup learned the original UD-Q8_K_XL directory from
+Unsloth revision `85a51187d937d87d799be9a10fa30732ee31432c`. The
+selective reader fetched 17,825,792 bytes across two checked shards and
+matched all 912 original provider type assignments. The native dry run
+on the revised authority and pinned imatrix resolved every normalized
+assignment. The current exact-source policy additionally kept the
+PLE convolution in BF16. The retained original provider recipe and
+the rebuilt native type map remain separate evidence sources.
+
+One native build used the revised authoritative inputs, followed by
+ordinary scoring with physical GPU 1 and 18 layers offloaded. The actual
+artifact contained 81,491,087,680 serialized bytes, including
+40,960,917,504 protected component bytes and 40,530,170,176 optimization
+bytes. General KLD was 0.016511 and PPL was 6.337952 against the same
+BF16 General reference used in the built-in rehearsal. This candidate had
+a lower KLD than Q8, a higher PPL and a larger encoded footprint. The
+quantizer took 761.93 seconds and the evaluation subprocess took 161.05
+seconds. A separate learned baseline receipt holds the realized type map.
+
+The artifact SHA-256 was
+`753ea14f209ded3c68a68be34dbb9d0c68b7dfccaea7bdecbc6462a9c615d520`.
+The measurement identity was
+`b9ca5b73abf803da9d094f7d09a92d15d0d2a561649e75e022c9a9147f58f4e5`.
+The first isolated attempt lacked the previously measured Q6_K envelope and
+was canceled during redundant construction. After restoring all compatible
+startup envelopes, the restarted run scored the external baseline and was
+canceled at the saved-score checkpoint. It did not run external candidate
+selection or export. The isolated scope, transient GGUF and three redundant
+logits copies were released after preserving the receipts. No evidence was
+promoted into the paused campaign.
