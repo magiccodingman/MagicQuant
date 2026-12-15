@@ -77,7 +77,7 @@ public sealed class RuntimeSourceConfig
 {
     public string? GgufPath { get; set; }
     public string? TensorInventoryDirectory { get; set; }
-    public bool PreferVerifiedTensorGraph { get; set; }
+    public bool PreferVerifiedTensorGraph { get; set; } = OperatingSystem.IsLinux();
     public bool CalibratedDenseGraph { get; set; }
     public bool FastTokenizerDirectory { get; set; } = true;
     public string? SelectedGraphQualificationPath { get; set; }

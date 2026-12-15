@@ -14,13 +14,12 @@ public static class CommandPreflight
         string? Get(string name) => args.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase))?.Value;
         if (!new[] { "all", "none", "selected" }.Contains(config.Baselines.StandardBaselinesMode.Trim(), StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException("baselines.standard_baselines_mode must be all, selected, or none.");
-        if (OperatingSystem.IsLinux() &&
+        if (OperatingSystem.IsLinux() && config.Source.PreferVerifiedTensorGraph &&
             new[] { "pipeline", "evolution", "build-hybrids", "clone-repository-quants" }.Contains(command, StringComparer.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(config.Paths.ModelDir))
         {
             config.Source.TensorInventoryDirectory ??= Path.Combine(Path.GetFullPath(config.Paths.ModelDir),
                 "MagicQuant", "TensorInventory");
-            config.Source.PreferVerifiedTensorGraph = true;
         }
         if (config.Hardware.BenchmarkFixedOffloadLayers is int fixedLayers &&
             (fixedLayers <= 0 || config.Hardware.BenchmarkGpuIndex is null ||
@@ -29,8 +28,6 @@ public static class CommandPreflight
         if (config.Hardware.BenchmarkRocmBlasBackend is string backend &&
             backend is not ("rocblas" or "hipblaslt"))
             throw new InvalidOperationException("hardware.benchmark_rocm_blas_backend must be rocblas or hipblaslt when specified.");
-        if (config.Source.PreferVerifiedTensorGraph && string.IsNullOrWhiteSpace(config.Source.TensorInventoryDirectory))
-            throw new InvalidOperationException("source.prefer_verified_tensor_graph requires source.tensor_inventory_directory.");
         if (config.Source.SelectedGraphQualificationPath is string graphQualification &&
             (!config.Source.PreferVerifiedTensorGraph || !File.Exists(graphQualification) ||
              config.Hardware.BenchmarkRocmDeviceUuid == null))

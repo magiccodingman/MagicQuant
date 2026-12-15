@@ -337,6 +337,21 @@ public class BenchmarkGpuPlanningTests
         await using var third = await scheduler.AcquireAsync([slot], admission: admission);
     }
 
+    [Fact]
+    public async Task Host_admission_covers_starting_work_across_devices_and_exclusive_fallback()
+    {
+        var scheduler = new GpuResourceScheduler();
+        var firstDevice = new SameDeviceGpuAdmission("gpu-a", 3, 20, () => null, 40, () => 75);
+        var secondDevice = new SameDeviceGpuAdmission("gpu-b", 3, 20, () => 100, 40, () => 75);
+        await using var first = await scheduler.AcquireAsync([Slot(0, 25)], admission: firstDevice);
+
+        var pending = scheduler.AcquireAsync([Slot(1, 25)], admission: secondDevice).AsTask();
+        Assert.False(pending.IsCompleted);
+        await first.DisposeAsync();
+        await using var next = await pending.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal([1], next.Slot.DeviceIndices);
+    }
+
     private static BenchmarkSlot Slot(
         int device,
         int stableNgl,

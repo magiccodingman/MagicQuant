@@ -66,8 +66,6 @@ source:
   gguf_path:
   # Optional durable directory for an in-place exact tensor inventory.
   tensor_inventory_directory:
-  # Experimental. Use verified cached graph payloads for qualified candidates.
-  prefer_verified_tensor_graph: false
   # Optional exact paired selected/ordinary qualification receipt.
   selected_graph_qualification_path:
   # Encode missing calibrated dense variants for an exactly attested graph recipe.

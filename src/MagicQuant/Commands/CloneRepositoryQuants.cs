@@ -158,7 +158,8 @@ public sealed class CloneRepositoryQuants : ICommand
         var cloneBuildService = new CloneManifestTensorMapBuildService(quantizationService, imatrixService);
 
         string baseModelGgufPath = await quantizationService.EnsureBaseModelFileAsync(true);
-        if (OperatingSystem.IsLinux() && Config.Current.Source.TensorInventoryDirectory is string inventoryDirectory)
+        if (OperatingSystem.IsLinux() && Config.Current.Source.PreferVerifiedTensorGraph &&
+            Config.Current.Source.TensorInventoryDirectory is string inventoryDirectory)
         {
             var inventory = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
             var ingestion = new TensorInventoryIngestion(new GgufMetadataReader(pyManager), inventory);

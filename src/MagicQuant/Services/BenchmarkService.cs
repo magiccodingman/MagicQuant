@@ -71,7 +71,7 @@ public class BenchmarkService
                           _currentPlanOffloadCap != Config.Current.Hardware.BenchmarkMaxOffloadLayers ||
                           _currentPlanLoadIdentity != LoadIdentity
                 ? "undiscovered" : _currentPlan.MeasurementFingerprint();
-            if (Config.Current.Hardware.BenchmarkRocmDeviceUuid is string uuid)
+            if (SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(Config.Current.Hardware) is string uuid)
                 plan += $"|rocm-device:{uuid}";
             if (Config.Current.Hardware.RequireLazyComponentPlacement)
             {
@@ -115,8 +115,10 @@ public class BenchmarkService
 
             // Preparation is bounded independently of actual evaluator admission.
             // The scheduler rechecks live fit and every outstanding reservation.
-            int fitSlots = (int)Math.Min((ulong)qualified.MaximumSlots, available / qualified.ReservedBytes);
-            return Math.Max(ordinarySlots, fitSlots);
+            ulong slots = Math.Min((ulong)qualified.MaximumSlots, available / qualified.ReservedBytes);
+            if (qualified.ReservedHostBytes > 0)
+                slots = Math.Min(slots, (qualified.ReadAvailableHostBytes?.Invoke() ?? 0) / qualified.ReservedHostBytes);
+            return Math.Max(ordinarySlots, (int)slots);
         }
     }
 
@@ -1109,7 +1111,7 @@ public class BenchmarkService
 
         if (Config.Current.Hardware.BenchmarkGpuIndex is int selectedIndex)
             hardwareFingerprint += $"|benchmark-gpu:{selectedIndex}";
-        if (Config.Current.Hardware.BenchmarkRocmDeviceUuid is string uuid)
+        if (SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(Config.Current.Hardware) is string uuid)
             hardwareFingerprint += $"|rocm-device:{uuid}";
         hardwareFingerprint = WithOffloadCapIdentity(
             BenchmarkCommands.WithPlacementIdentity(BenchmarkCommands.WithInheritedRocmBlasIdentity(hardwareFingerprint + LoadIdentity),
@@ -1903,8 +1905,8 @@ public class BenchmarkService
 
             ulong modelBytes = checked((ulong)layout.SerializedBytes);
             var slot = ResolveBenchmarkSlots(modelBytes, allowIndependentGpuTopology).FirstOrDefault(candidate =>
-                candidate.DeviceIndices is [int device] && device == Config.Current.Hardware.BenchmarkGpuIndex);
-            if (slot == null || Config.Current.Hardware.BenchmarkRocmDeviceUuid is not string deviceUuid)
+                candidate.DeviceIndices is [int device] && device == (Config.Current.Hardware.BenchmarkGpuIndex ?? 0));
+            if (slot == null || SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(Config.Current.Hardware) is not string deviceUuid)
                 return null;
             int ngl = ResolveDynamicNglForModel(modelBytes, slot);
             var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, load.Primary, corpus, gpu: true, ngl,

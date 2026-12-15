@@ -1,3 +1,4 @@
+using MagicQuant.Configuration;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -187,6 +188,36 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
             command.Arguments.Any(argument => names.Any(name => argument.StartsWith(name + "=", StringComparison.Ordinal))))
             throw new InvalidDataException("Selected benchmark requires explicit, unique corpus and reference arguments.");
         return command.Arguments[positions[0] + 1];
+    }
+
+    internal static string? ResolveRocmDeviceUuid(RuntimeHardwareConfig hardware)
+    {
+        if (hardware.BenchmarkRocmDeviceUuid is { } explicitUuid)
+            return explicitUuid;
+        if (!OperatingSystem.IsLinux() || hardware.BenchmarkGpuIndex is > 0 ||
+            new[] { "HIP_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES", "GPU_DEVICE_ORDINAL" }
+                .Any(key => Environment.GetEnvironmentVariable(key) is { } value && value != "0"))
+            return null;
+
+        string? visible = Environment.GetEnvironmentVariable("ROCR_VISIBLE_DEVICES");
+        if (visible != null && visible != "0")
+            return ResolveRocmPlacement(visible) == null ? null : visible;
+
+        const string devices = "/sys/class/drm";
+        try
+        {
+            var identities = Directory.EnumerateDirectories(devices, "card*")
+                .Select(card => Path.Combine(card, "device", "unique_id"))
+                .Where(File.Exists)
+                .Select(path => "GPU-" + File.ReadAllText(path).Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(2).ToArray();
+            return identities.Length == 1 && ResolveRocmPlacement(identities[0]) != null ? identities[0] : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     internal static string? ResolveRocmPlacement(string? uuid, string devices = "/sys/class/drm")

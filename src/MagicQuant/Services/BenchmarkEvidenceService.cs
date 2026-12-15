@@ -557,16 +557,16 @@ public static class BenchmarkEvidenceService
                     if (hardware.BenchmarkPacedReadLibrary != null || receipt.Production != null)
                     {
                         if ((hardware.BenchmarkPacedReadLibrary != null && hardware.BenchmarkSelectedPacedReadLibrary == null) ||
-                            hardware.BenchmarkRocmDeviceUuid == null)
+                            SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(hardware) is not string deviceUuid)
                             return null;
-                        var environment = new Dictionary<string, string> { ["ROCR_VISIBLE_DEVICES"] = hardware.BenchmarkRocmDeviceUuid };
+                        var environment = new Dictionary<string, string> { ["ROCR_VISIBLE_DEVICES"] = deviceUuid };
                         var command = BenchmarkCommands.Perplexity(binary, "selected-identity.gguf",
                             ResolveCorpusPath(benchDir, "general"), true, receipt.Contract.ActualOffloadLayers, string.Empty,
                             Path.Combine(paths.GetBaseLogitsDirectory(), "kld_logits_general.bin"), compareLogits: true,
                             lazyMode: hardware.BenchmarkLazyMode, reportPlacement: true);
                         command = await BenchmarkCommands.ApplySelectedPacedLoadAsync(command, environment, hardware, ct);
                         if (SelectedTensorGraphBenchmark.IdentifyPortableSettings(command, environment) != receipt.Contract.SettingsSha256 ||
-                            (receipt.Production != null && SelectedTensorGraphBenchmark.ResolveRocmPlacement(hardware.BenchmarkRocmDeviceUuid) != receipt.Contract.ExecutionPlacement))
+                            (receipt.Production != null && SelectedTensorGraphBenchmark.ResolveRocmPlacement(deviceUuid) != receipt.Contract.ExecutionPlacement))
                             return null;
                     }
                 }

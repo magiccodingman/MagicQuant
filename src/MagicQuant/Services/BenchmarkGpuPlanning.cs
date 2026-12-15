@@ -392,6 +392,7 @@ internal sealed class GpuResourceScheduler
     private readonly object _sync = new();
     private readonly Dictionary<int, List<SameDeviceGpuAdmission?>> _devices = new();
     private readonly LinkedList<Waiter> _waiters = new();
+    private readonly List<SameDeviceGpuAdmission> _hostReservations = new();
     private int _activeGpuLeases;
     private int _activeCpuLeases;
 
@@ -479,12 +480,19 @@ internal sealed class GpuResourceScheduler
             if (!free && (admission == null || !CanShare(_devices[keys[0]], admission)))
                 continue;
 
+            if (admission is { ReservedHostBytes: > 0 } && _hostReservations.Count > 0 &&
+                !HasHostCapacity(_hostReservations, admission))
+                continue;
+
             SameDeviceGpuAdmission? reservation = admission;
-            // On an empty device, missing live memory evidence keeps the normal exclusive route.
+            // An evaluator can still run exclusively when isolated fit has no live evidence.
+            // Keep its host demand visible to other devices even in this case.
             if (free && admission != null &&
                 (admission.ReadAvailableBytes() is not ulong live || live < admission.ReservedBytes ||
-                 !HasHostCapacity([], admission)))
+                 !HasHostCapacity(_hostReservations, admission)))
                 reservation = null;
+            if (admission is { ReservedHostBytes: > 0 })
+                _hostReservations.Add(admission);
 
             foreach (int key in keys)
             {
@@ -496,7 +504,7 @@ internal sealed class GpuResourceScheduler
                 _activeGpuLeases++;
             else
                 _activeCpuLeases++;
-            selected = new GpuResourceLease(this, slot, reservation);
+            selected = new GpuResourceLease(this, slot, reservation, admission);
             return true;
         }
         selected = null;
@@ -525,7 +533,7 @@ internal sealed class GpuResourceScheduler
         return true;
     }
 
-    private static bool HasHostCapacity(List<SameDeviceGpuAdmission?> occupants, SameDeviceGpuAdmission request)
+    private static bool HasHostCapacity(IEnumerable<SameDeviceGpuAdmission?> occupants, SameDeviceGpuAdmission request)
     {
         bool requiresHostEvidence = request.ReservedHostBytes > 0 ||
             occupants.Any(occupant => occupant is { ReservedHostBytes: > 0 });
@@ -545,10 +553,12 @@ internal sealed class GpuResourceScheduler
         return true;
     }
 
-    private void Release(BenchmarkSlot slot, SameDeviceGpuAdmission? reservation)
+    private void Release(BenchmarkSlot slot, SameDeviceGpuAdmission? reservation, SameDeviceGpuAdmission? admission)
     {
         lock (_sync)
         {
+            if (admission is { ReservedHostBytes: > 0 })
+                _hostReservations.Remove(admission);
             foreach (int device in ReservationKeys(slot))
                 if (_devices[device].Remove(reservation) && _devices[device].Count == 0)
                     _devices.Remove(device);
@@ -612,17 +622,20 @@ internal sealed class GpuResourceScheduler
         private GpuResourceScheduler? _owner;
         public BenchmarkSlot Slot { get; }
         private readonly SameDeviceGpuAdmission? _reservation;
+        private readonly SameDeviceGpuAdmission? _admission;
 
-        internal GpuResourceLease(GpuResourceScheduler owner, BenchmarkSlot slot, SameDeviceGpuAdmission? reservation)
+        internal GpuResourceLease(GpuResourceScheduler owner, BenchmarkSlot slot, SameDeviceGpuAdmission? reservation,
+            SameDeviceGpuAdmission? admission)
         {
             _owner = owner;
             Slot = slot;
             _reservation = reservation;
+            _admission = admission;
         }
 
         public ValueTask DisposeAsync()
         {
-            Interlocked.Exchange(ref _owner, null)?.Release(Slot, _reservation);
+            Interlocked.Exchange(ref _owner, null)?.Release(Slot, _reservation, _admission);
             return ValueTask.CompletedTask;
         }
     }
