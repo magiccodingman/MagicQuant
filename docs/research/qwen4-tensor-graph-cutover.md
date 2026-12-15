@@ -548,3 +548,9 @@ The protected-readback change passed a generated MXFP4/NVFP4 GGUF export
 fixture with the pinned GGUF reader, including the NVFP4 scale companion and
 per-tensor options. An independent payload scan of the fixture output agreed
 with the new readback-derived records.
+
+The Brrr window reader also integrates wall time with a nonempty scheduler
+queue and cumulative waiter-seconds. Queue length is observed after each
+scheduler transition under its lock. A terminal trace with outstanding
+waiters or leases cannot supply a complete occupancy record. Queued demand
+remains separate from eligible slot capacity and useful inference time.

@@ -16,19 +16,27 @@ throughput = SourceFileLoader("throughput_profile", str(Path(__file__).with_name
 
 def lease_occupancy(events, start, end):
     fields = ("activeGpuLeases", "activeCpuLeases")
-    if not events or any(field not in event for event in events for field in fields):
+    if not events or any(field not in event for event in events for field in (*fields, "readyDepth")):
         return {"value": None, "reason": "Complete scheduler lease counters were unavailable."}
-    if any(events[-1][field] != 0 for field in fields):
-        return {"value": None, "reason": "The trace did not observe all scheduler leases returning."}
+    if any(events[-1][field] != 0 for field in (*fields, "readyDepth")):
+        return {"value": None, "reason": "The trace did not observe an empty scheduler after its last lease."}
     boundaries = [*events, {"seconds": end}]
     totals = dict.fromkeys(fields, 0.0)
+    ready_wall = ready_waiter_seconds = 0.0
     for current, following in zip(boundaries, boundaries[1:]):
         duration = max(0.0, min(end, following["seconds"]) - max(start, current["seconds"]))
         for field in fields:
             totals[field] += duration * current[field]
+        depth = current["readyDepth"]
+        if depth > 0:
+            ready_wall += duration
+            ready_waiter_seconds += depth * duration
     return {"gpu_lease_seconds": totals["activeGpuLeases"],
             "cpu_lease_seconds": totals["activeCpuLeases"],
-            "scope": "Lease occupancy includes preparation or validation while a lease is held."}
+            "ready_queue_wall_seconds": ready_wall,
+            "ready_queue_waiter_seconds": ready_waiter_seconds,
+            "scope": ("Lease time can include preparation or validation. Queue depth counts waiting requests "
+                      "and does not establish physical capacity or scientific eligibility.")}
 
 def summarize(path, width, runway_path=None):
     summary = profile.summarize(path)
