@@ -1154,6 +1154,11 @@ public class QuantizationService
             x => new LearnedTensorTruth(x.Key, x.Value, LearningSource.GgufOnly),
             StringComparer.Ordinal);
 
+        foreach (var (split, fused) in parity.ProjectedProviderTensors)
+            truth[split] = new LearnedTensorTruth(split, ggufTruth[fused], LearningSource.GgufOnly);
+        foreach (string fused in parity.ProjectedProviderTensors.Values.Distinct(StringComparer.Ordinal))
+            truth.Remove(fused);
+
         foreach (string extra in parity.IgnoredProviderCompanions)
             truth.Remove(extra);
 
@@ -1223,13 +1228,15 @@ public class QuantizationService
             StringComparer.Ordinal);
 
         if (parity.NativeMetadata.ProtectedTensors.Count != 0 ||
-            parity.InheritedOptionalTensorNames.Count != 0 || parity.IgnoredProviderCompanions.Count != 0)
+            parity.InheritedOptionalTensorNames.Count != 0 || parity.IgnoredProviderCompanions.Count != 0 ||
+            parity.ProjectedProviderTensors.Count != 0)
             await BenchmarkEvidenceService.AtomicWriteAsync(logPath + ".provider-recipe-normalization.json", new
             {
                 ProviderTensorTypes = ggufTruth,
                 NormalizedTensorTypes = normalizedOverrides,
                 parity.InheritedProtectedCompanions,
                 parity.IgnoredProviderCompanions,
+                parity.ProjectedProviderTensors,
                 parity.InheritedOptionalTensorNames,
             }, ct);
 

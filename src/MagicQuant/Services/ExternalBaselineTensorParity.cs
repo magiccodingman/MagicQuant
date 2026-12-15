@@ -33,6 +33,7 @@ internal sealed class ExternalBaselineTensorParityResult
     public int OmittedNextnLayerCount { get; init; }
     public IReadOnlyList<string> InheritedProtectedCompanions { get; init; } = [];
     public IReadOnlyList<string> IgnoredProviderCompanions { get; init; } = [];
+    public IReadOnlyDictionary<string, string> ProjectedProviderTensors { get; init; } = new Dictionary<string, string>();
 }
 
 internal static class ExternalBaselineTensorParity
@@ -70,6 +71,7 @@ internal static class ExternalBaselineTensorParity
         missing.RemoveAll(name => inheritedCompanions.Contains(name, StringComparer.Ordinal));
         unexpected.RemoveAll(name => ignoredCompanions.Contains(name, StringComparer.Ordinal));
 
+        var projected = ProjectFusedTensors(nativeMetadata, externalMetadata, missing, unexpected);
         int omittedLayerCount = 0;
         if (unexpected.Count == 0 && (missing.Count == 0 ||
             TryValidateDeclaredOptionalNextnOmission(nativeMetadata, externalMetadata, missing, out omittedLayerCount)))
@@ -82,6 +84,7 @@ internal static class ExternalBaselineTensorParity
                 OmittedNextnLayerCount = omittedLayerCount,
                 InheritedProtectedCompanions = inheritedCompanions,
                 IgnoredProviderCompanions = ignoredCompanions,
+                ProjectedProviderTensors = projected,
             };
         }
 
@@ -89,8 +92,60 @@ internal static class ExternalBaselineTensorParity
             $"External/custom baseline tensor mismatch detected. " +
             $"Missing=[{string.Join(", ", missing.Take(20))}] " +
             $"Unexpected=[{string.Join(", ", unexpected.Take(20))}]. " +
-            "MagicQuant permits only verified source-owned scale companions and declared trailing NextN/MTP omissions; " +
+            "MagicQuant permits verified fused-to-split recipe projections, source-owned scale companions and declared trailing NextN/MTP omissions; " +
             "all model-trunk tensors must exactly match the source model.");
+    }
+
+    // These are names for the same row concatenations in the Qwen4 GGUF loader.
+    // Only the provider type transfers; reconstruction reads the separate authoritative weights.
+    private static readonly (string Fused, string First, string Second)[] Qwen4RowConcatenations =
+    [
+        ("hc_attn_down_inject", "hc_attn_down", "hc_attn_inject"),
+        ("hc_ffn_down_inject", "hc_ffn_down", "hc_ffn_inject"),
+        ("attn_qkv_gate", "attn_qkv", "attn_gate"),
+        ("ssm_beta_alpha", "ssm_beta", "ssm_alpha"),
+    ];
+
+    private static Dictionary<string, string> ProjectFusedTensors(GgufTensorReadResult native,
+        GgufTensorReadResult provider, List<string> missing, List<string> unexpected)
+    {
+        var projected = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (native.Architecture != "qwen4exp" || provider.Architecture != native.Architecture)
+            return projected;
+
+        var missingSet = missing.ToHashSet(StringComparer.Ordinal);
+        foreach (string name in unexpected.ToArray())
+        {
+            if (!TryGetBlockIndex(name, out int layer))
+                continue;
+            foreach (var (fused, first, second) in Qwen4RowConcatenations)
+            {
+                if (name != $"blk.{layer}.{fused}.weight")
+                    continue;
+                string firstName = $"blk.{layer}.{first}.weight";
+                string secondName = $"blk.{layer}.{second}.weight";
+                if (!missingSet.Contains(firstName) || !missingSet.Contains(secondName) ||
+                    !provider.TensorTypes.ContainsKey(name) ||
+                    !TryMatrixShape(provider, name, out long columns, out long rows) ||
+                    !TryMatrixShape(native, firstName, out long firstColumns, out long firstRows) ||
+                    !TryMatrixShape(native, secondName, out long secondColumns, out long secondRows) ||
+                    columns != firstColumns || columns != secondColumns || firstRows >= rows || secondRows != rows - firstRows)
+                    continue;
+
+                projected.Add(firstName, name);
+                projected.Add(secondName, name);
+                unexpected.Remove(name);
+            }
+        }
+        missing.RemoveAll(projected.ContainsKey);
+        return projected;
+    }
+
+    private static bool TryMatrixShape(GgufTensorReadResult result, string name, out long columns, out long rows)
+    {
+        columns = rows = 0;
+        return result.TensorShapes.GetValueOrDefault(name)?.Split(',') is { Length: 2 } shape &&
+               long.TryParse(shape[0], out columns) && long.TryParse(shape[1], out rows) && columns > 0 && rows > 0;
     }
 
     private static bool IsFrozenWeightCompanion(GgufTensorReadResult native, string name)

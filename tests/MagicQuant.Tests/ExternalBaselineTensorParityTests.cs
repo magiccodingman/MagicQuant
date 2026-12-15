@@ -9,6 +9,29 @@ namespace MagicQuant.Tests;
 public class ExternalBaselineTensorParityTests
 {
     [Fact]
+    public void Fused_provider_rows_project_only_to_verified_split_shapes()
+    {
+        const string fused = "blk.0.attn_qkv_gate.weight";
+        const string qkv = "blk.0.attn_qkv.weight";
+        const string gate = "blk.0.attn_gate.weight";
+        var native = Metadata(0, qkv, gate);
+        var provider = Metadata(0, fused);
+        native.Architecture = provider.Architecture = "qwen4exp";
+        native.TensorShapes[qkv] = "2048,8192";
+        native.TensorShapes[gate] = "2048,4096";
+        provider.TensorShapes[fused] = "2048,12288";
+        provider.TensorTypes[fused] = "Q8_0";
+
+        var parity = ExternalBaselineTensorParity.ValidateOrThrow(native, provider);
+        Assert.Equal(fused, parity.ProjectedProviderTensors[qkv]);
+        Assert.Equal(fused, parity.ProjectedProviderTensors[gate]);
+        Assert.Equal(new[] { fused }, parity.ExternalMetadata.TensorNames);
+
+        provider.TensorShapes[fused] = "2048,12289";
+        Assert.Throws<InvalidOperationException>(() => ExternalBaselineTensorParity.ValidateOrThrow(native, provider));
+    }
+
+    [Fact]
     public void Protected_packed_companions_inherit_native_and_unrelated_tensor_parity_remains_strict()
     {
         const string weight = "blk.3.ffn_gate_exps.weight";
@@ -46,7 +69,9 @@ public class ExternalBaselineTensorParityTests
         const string fusedAttention = "blk.3.attn_qkv_gate.weight";
         string[] helpers =
         [
+            "blk.3.hc_attn_down.weight",
             "blk.3.hc_attn_down_inject.weight",
+            "blk.3.hc_attn_inject.weight",
             "blk.3.hc_attn_up.weight",
             "blk.3.hc_ffn_down_inject.weight",
             "blk.3.hc_ffn_up.weight",
