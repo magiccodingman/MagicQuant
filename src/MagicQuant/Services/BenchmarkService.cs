@@ -1707,15 +1707,29 @@ public class BenchmarkService
             config.Hardware.BenchmarkMaxOffloadLayers is not int layers)
             throw new InvalidOperationException("Fixed rehearsal routing requires an explicit GPU and layer count.");
 
-        var slot = new BenchmarkSlot(0, "fixed-rehearsal", [device], layers, []);
+        ConfigureFixedSingleGpuPlan(nativePath, device, layers, "fixed-rehearsal");
+    }
+
+    internal static void ConfigureFixedProductionRoute(string nativePath)
+    {
+        var hardware = Config.Current.Hardware;
+        if (hardware.BenchmarkGpuIndex is not int device || hardware.BenchmarkFixedOffloadLayers is not int layers)
+            throw new InvalidOperationException("Fixed production routing requires an explicit GPU and layer count.");
+        ConfigureFixedSingleGpuPlan(nativePath, device, layers, "fixed-production");
+    }
+
+    private static void ConfigureFixedSingleGpuPlan(string nativePath, int device, int layers, string mode)
+    {
+        var hardware = Config.Current.Hardware;
+        var slot = new BenchmarkSlot(0, mode, [device], layers, []);
         _ = BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli);
         lock (SlotSync)
         {
             _currentPlan = new BenchmarkExecutionPlan(nativePath, layers, true, 1, [slot], MaxCandidateNgl: layers);
-            _currentPlanLazyMode = config.Hardware.BenchmarkLazyMode;
-            _currentPlanOffloadCap = layers;
+            _currentPlanLazyMode = hardware.BenchmarkLazyMode;
+            _currentPlanOffloadCap = hardware.BenchmarkMaxOffloadLayers;
             _currentPlanLoadIdentity = LoadIdentity;
-            _currentPlanQuantizationKey = "fixed-rehearsal";
+            _currentPlanQuantizationKey = mode;
             _resourceScheduler = new GpuResourceScheduler();
         }
     }
@@ -2872,7 +2886,7 @@ public class BenchmarkService
         var fixedRehearsal = Config.Current.QualifiedRehearsal is { UseFixedSingleGpuRoute: true } settings ? settings : null;
         int contextLength = fixedRehearsal?.FixedContextLength ?? 2048;
         bool requireLazyComponent = Config.Current.Hardware.RequireLazyComponentPlacement;
-        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 && cap != null;
+        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 && (cap != null || Config.Current.Hardware.BenchmarkFixedOffloadLayers != null);
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
             fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), logitsPath, expectKld, Config.Current.Hardware.BenchmarkLazyMode,
             maximumChunks: fixedRehearsal?.TokenTarget / contextLength,

@@ -164,6 +164,8 @@ public sealed class CloneRepositoryQuants : ICommand
             var ingestion = new TensorInventoryIngestion(new GgufMetadataReader(pyManager), inventory);
             var source = await ingestion.RegisterLocalAsync(baseModelGgufPath, revision: null,
                 inventoryDirectory, MagicQuant.Runtime.RunCancellation.Token);
+            await new DurableTensorPayloadStore(pyManager, inventory).RecoverAsync(
+                Path.Combine(inventoryDirectory, "encoded-packs"), MagicQuant.Runtime.RunCancellation.Token);
             quantizationService.ConfigureTensorGraph(inventory, source, inventoryDirectory);
         }
 

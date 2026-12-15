@@ -154,7 +154,11 @@ public class QuantizationPipeline : ICommand
             inventory ??= new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
             sourceReceipt ??= await RegisterSourceAsync(bf16ModelGgufPath, inventory, inventoryDirectory);
             if (Config.Current.Source.PreferVerifiedTensorGraph)
+            {
+                await new DurableTensorPayloadStore(pyManager, inventory).RecoverAsync(
+                    Path.Combine(inventoryDirectory, "encoded-packs"), RunCancellation.Token);
                 quantizationService.ConfigureTensorGraph(inventory, sourceReceipt, inventoryDirectory);
+            }
         }
 
         async Task<IndexedTensorSource> RegisterSourceAsync(string path, TensorInventoryStore store, string directory)
@@ -328,13 +332,16 @@ public class QuantizationPipeline : ICommand
         bool loadedPlanFromCache;
         using (var planSpan = PipelineTrace.Begin("hardware.plan"))
         {
-            loadedPlanFromCache = !Cache.ForceRefreshHardwareProbe &&
+            bool fixedRoute = Config.Current.Hardware.BenchmarkFixedOffloadLayers.HasValue;
+            if (fixedRoute)
+                BenchmarkService.ConfigureFixedProductionRoute(bf16ModelGgufPath);
+            loadedPlanFromCache = !fixedRoute && !Cache.ForceRefreshHardwareProbe &&
                                        await benchmarkService.TryInitializeDynamicExecutionPlanFromCacheAsync(
                                            q8QuantizationKey: q8QuantizationKey,
                                            nativeModelPath: bf16ModelGgufPath,
                                            nativeQuantizationKey: baseTypeName);
 
-            if (!loadedPlanFromCache)
+            if (!fixedRoute && !loadedPlanFromCache)
             {
                 AnsiConsole.MarkupLine($"[grey]Dynamic execution-plan cache not usable; probing {q8QuantizationKey} and the evaluation reference...[/]");
                 string? retained = await quantizationService.TryFindRetainedPureProbeAsync(BaselineQuants.DiscoveryAnchor,
@@ -351,7 +358,7 @@ public class QuantizationPipeline : ICommand
                     nativeQuantizationKey: baseTypeName,
                     forceRediscovery: Cache.ForceRefreshHardwareProbe);
             }
-            planSpan?.SetOutcome(new { cacheHit = loadedPlanFromCache });
+            planSpan?.SetOutcome(new { cacheHit = loadedPlanFromCache, fixedRoute });
         }
 
         bool nativeTruthAlreadyLearned =

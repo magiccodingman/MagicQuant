@@ -22,6 +22,10 @@ public static class CommandPreflight
                 "MagicQuant", "TensorInventory");
             config.Source.PreferVerifiedTensorGraph = true;
         }
+        if (config.Hardware.BenchmarkFixedOffloadLayers is int fixedLayers &&
+            (fixedLayers <= 0 || config.Hardware.BenchmarkGpuIndex is null ||
+             config.Hardware.BenchmarkMaxOffloadLayers is int maximum && fixedLayers > maximum))
+            throw new InvalidOperationException("hardware.benchmark_fixed_offload_layers requires a positive depth, an explicit GPU index, and compliance with the configured offload ceiling.");
         if (config.Hardware.BenchmarkRocmBlasBackend is string backend &&
             backend is not ("rocblas" or "hipblaslt"))
             throw new InvalidOperationException("hardware.benchmark_rocm_blas_backend must be rocblas or hipblaslt when specified.");

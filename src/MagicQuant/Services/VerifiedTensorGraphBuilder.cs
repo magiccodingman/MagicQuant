@@ -9,18 +9,6 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
     private readonly GgufMetadataReader _primaryMetadata = new(python);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Metadata, string Geometry), TensorRecipeLayout> _nativeLayouts = new();
 
-    public async Task<(TensorRecipe Recipe, IndexedTensorSource Artifact)?> TryBuildAsync(string architecture,
-        IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames, int threads,
-        string output, string workingDirectory, CancellationToken ct, bool scratchWriterHeld = false)
-    {
-        var recipe = await TryResolveAsync(architecture, plannedTypes, protectedNames, threads, workingDirectory, ct);
-        if (recipe == null)
-            return null;
-        var artifact = await new TensorRecipeExporter(python, store)
-            .ExportAsync(recipe.Sha256, output, workingDirectory, ct, scratchWriterHeld);
-        return (recipe, artifact);
-    }
-
     public async Task<(SelectedTensorGraphLoad Load, TensorRecipeLayout Layout)> PrepareSelectedAsync(
         TensorRecipe recipe, string workingDirectory, CancellationToken ct, QualifiedGraphConstruction? construction = null,
         IReadOnlyDictionary<string, string>? preferredDonors = null, NativeTensorMetadata? nativeMetadata = null)
@@ -236,32 +224,8 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
             return null;
         }
 
-        IReadOnlyDictionary<string, string>? preferredDonors = null;
-        if (calibratedMatrix != null)
-        {
-            var expected = verified.Entries.ToDictionary(entry => entry.TensorName, StringComparer.Ordinal);
-            var effectiveTypes = expected.ToDictionary(pair => pair.Key, pair => pair.Value.Type, StringComparer.Ordinal);
-            // Admit only the independently qualified dense classes. All other exact
-            // recipes preserve their existing verified backing and scoring route.
-            if (source.Tensors.All(t => effectiveTypes[t.Name] == t.Type ||
-                (!protectedNames.Contains(t.Name) &&
-                 CalibratedDenseEncodingScope.Supports(t, effectiveTypes[t.Name]))))
-            {
-                string library = Path.Combine(Path.GetDirectoryName(executable)!, "libggml-base.so");
-                if (File.Exists(library))
-                {
-                    preferredDonors = await new CalibratedDensePackEncoder(python, store).ResolveAsync(source, "lfm3",
-                        effectiveTypes, protectedNames, library, calibratedMatrix,
-                        await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct, exactFileIdentity: true),
-                        threads, Path.Combine(inventoryDirectory, "encoded-packs"), workingDirectory, ct,
-                        expected.ToDictionary(pair => pair.Key, pair => pair.Value.PayloadSha256, StringComparer.Ordinal),
-                        cpuPermit);
-                }
-            }
-        }
-
         trace?.SetOutcome(new { route = "attested", recipe = verified.Sha256 });
-        return (verified, proof, preferredDonors);
+        return (verified, proof, null);
     }
 
     internal async Task<string?> TryResolveRetainedProbeAsync(
@@ -382,56 +346,4 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         (source.Type == "F32" && effective.Type == "F32" && source.Length == effective.Length &&
          source.Sha256 == effective.PayloadSha256 && source.Shape == effective.Shape + ",1");
 
-    public async Task<TensorRecipe?> TryResolveAsync(string architecture,
-        IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames, int threads,
-        string workingDirectory, CancellationToken ct)
-    {
-        var changed = EligibleChanges(architecture, source.Tensors, plannedTypes, protectedNames);
-        if (changed == null)
-            return null;
-
-        string revision = $"sha256:{source.Sha256}";
-        string toolchain = await BenchmarkEvidenceService.ToolchainHashAsync("llama-quantize", ct, exactFileIdentity: true);
-        var overrides = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var tensor in changed)
-        {
-            var request = NativeTensorPackEncoder.CreateRequest(source, revision, tensor, plannedTypes[tensor.Name],
-                toolchain, matrixSha256: null, threads);
-            var known = store.FindEncoding(request);
-            var encoding = known.FirstOrDefault(candidate => File.Exists(candidate.Path));
-            if (encoding == null)
-            {
-                if (known.Count == 0)
-                    return null;
-                encoding = await new NativeTensorPackEncoder(python, store).EncodeDenseAsync(source, revision,
-                    tensor.Name, plannedTypes[tensor.Name], matrixPath: null, threads,
-                    Path.Combine(inventoryDirectory, "encoded-packs"), workingDirectory, ct,
-                    expectedPayloadSha256: known[0].Tensor.Sha256);
-            }
-            overrides.Add(tensor.Name, encoding.SourceSha256);
-        }
-
-        return store.ComposeRecipe(source.Sha256, overrides, protectedNames);
-    }
-
-    internal static IReadOnlyList<IndexedTensor>? EligibleChanges(string architecture, IReadOnlyList<IndexedTensor> tensors,
-        IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames)
-    {
-        if (architecture != "lfm3" || tensors.Count != plannedTypes.Count)
-            return null;
-        var changed = new List<IndexedTensor>();
-        foreach (var tensor in tensors)
-        {
-            if (!plannedTypes.TryGetValue(tensor.Name, out string? type))
-                return null;
-            if (type == tensor.Type)
-                continue;
-            // Scope the first production route to the byte-qualified, uncalibrated witness.
-            if (tensor.Name != "blk.0.ffn_down.weight" || tensor.Type != "BF16" ||
-                tensor.Shape != "7680,2048" || type != "Q8_0" || protectedNames.Contains(tensor.Name))
-                return null;
-            changed.Add(tensor);
-        }
-        return changed.Count == 1 ? changed : null;
-    }
 }

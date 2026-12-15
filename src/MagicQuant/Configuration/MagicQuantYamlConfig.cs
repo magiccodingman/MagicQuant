@@ -535,6 +535,7 @@ public sealed class RuntimeHardwareConfig
     public string? BenchmarkRocmDeviceUuid { get; set; }
     public string? BenchmarkRocmBlasBackend { get; set; }
     public int? BenchmarkMaxOffloadLayers { get; set; }
+    public int? BenchmarkFixedOffloadLayers { get; set; }
     public string? BenchmarkLazyMode { get; set; }
     public string? BenchmarkPacedReadLibrary { get; set; }
     public string? BenchmarkSelectedPacedReadLibrary { get; set; }

@@ -100,7 +100,9 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
         }
 
         Directory.CreateDirectory(packDirectory);
-        string stage = Path.Combine(packDirectory, $".{Guid.NewGuid():N}.partial.gguf");
+        string stage = DurableTensorPayloadStore.NewStagePath(packDirectory);
+        using var stageClaim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync(
+            DurableTensorPayloadStore.StageKey(stage), ct);
         // The writer emits a minimal GGUF directory. Round each payload to
         // its alignment and allow space for UTF-8 names and metadata.
         long estimate = checked(65536 + missing.Sum(tensor =>

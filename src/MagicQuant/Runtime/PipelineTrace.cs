@@ -85,16 +85,21 @@ internal sealed class PipelineTrace : IDisposable
         {
             if (_writeFailed)
                 return;
+            var evt = JsonSerializer.SerializeToElement(value);
             try
             {
-                var evt = JsonSerializer.SerializeToElement(value);
                 _writer.WriteLine(JsonSerializer.Serialize(new { run = _run, value = evt }));
-                _metrics?.Observe(evt);
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 _writeFailed = true;
                 Console.Error.WriteLine("Pipeline trace stopped because its output could not be written.");
+                return;
+            }
+            try { _metrics?.Observe(evt); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"Could not publish the performance snapshot: {ex.Message}");
             }
         }
     }
