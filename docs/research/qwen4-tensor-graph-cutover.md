@@ -496,3 +496,12 @@ supplies an empirical prepared rate for this exact two-recipe mix. Mature
 discovery BSR still requires a matched production demand window with
 eligible slot-time observations and evidence that its request mix is
 comparable.
+
+The optional actionable-batch events mark when the learning-baseline queue
+and the deduplicated primary queue, respectively, can dispatch candidate
+evaluation. The Brrr reader matches those events to evaluation starts by
+batch and unambiguous candidate identity. This separates queue supply from
+earlier batch-wide work such as source preparation and isolation
+deduplication. Candidate evaluation may still resolve to reuse, and a
+dispatchable plan does not attest GPU capacity. The measured interval is
+therefore available independently from BFE, BS, and mature BSR.

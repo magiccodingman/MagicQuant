@@ -269,6 +269,15 @@ public class QuantizationService
         }
 
         int baselineWorkerCount = CalculateBatchWorkerCount(learnableBaselinePlans.Count);
+        if (batchTrace != null)
+        {
+            PipelineTrace.Event("brrr.batch-actionable", new
+            {
+                stage = "learning-baseline",
+                workerCount = baselineWorkerCount,
+                candidates = learnableBaselinePlans.Select(plan => TensorConfigIdentity.ToKey((TensorConfig)plan.Quant)).ToArray(),
+            });
+        }
 
         await Parallel.ForEachAsync(
             learnableBaselinePlans,
@@ -325,6 +334,15 @@ public class QuantizationService
         }
 
         int workerCount = CalculateBatchWorkerCount(primaryGroups.Count);
+        if (batchTrace != null)
+        {
+            PipelineTrace.Event("brrr.batch-actionable", new
+            {
+                stage = "remaining-primary",
+                workerCount = workerCount,
+                candidates = primaryGroups.Select(group => group.Source).Select(plan => TensorConfigIdentity.ToKey((TensorConfig)plan.Quant)).ToArray(),
+            });
+        }
 
         await Parallel.ForEachAsync(
             primaryGroups,

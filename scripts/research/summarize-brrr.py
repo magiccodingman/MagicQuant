@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Report Brrr v1.2 metrics supported by opt-in pipeline traces."""
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 from importlib.machinery import SourceFileLoader
 import json
 import statistics
@@ -72,6 +72,12 @@ def summarize(path, width, runway_path=None):
         issued[row["parent"]] = (seconds((start or row)["tick"]), Counter(outcome["candidates"]),
                                  outcome.get("sourceSha256"), set(available) if available is not None else None)
 
+    actionable = [row for row in raw if row.get("name") == "brrr.batch-actionable"]
+    actionable_candidates = defaultdict(lambda: defaultdict(list))
+    for row in actionable:
+        for key in row["outcome"]["candidates"]:
+            actionable_candidates[row["parent"]][key].append(seconds(row["tick"]))
+
     def request_boundary(candidate):
         parent = candidate["parent"]
         while parent in ids:
@@ -86,6 +92,15 @@ def summarize(path, width, runway_path=None):
         return candidate["start_seconds"] - request[0] if request is not None else None
 
     observed_queue_delays = [delay for row in candidates.values() if (delay := queued_delay(row)) is not None]
+
+    actionable_waits = []
+    for row in candidates.values():
+        parent = row["parent"]
+        while parent in ids and parent not in actionable_candidates:
+            parent = ids[parent]["parent"]
+        edges = actionable_candidates.get(parent, {}).get(row["correlation"], [])
+        if len(edges) == 1 and edges[0] <= row["start_seconds"]:
+            actionable_waits.append(row["start_seconds"] - edges[0])
 
     scorer = {}
     for row in rows:
@@ -257,6 +272,13 @@ def summarize(path, width, runway_path=None):
             "p50": statistics.median(observed_queue_delays) if observed_queue_delays else None,
             "p95": profile.percentile(observed_queue_delays, .95) if observed_queue_delays else None,
             "max": max(observed_queue_delays, default=None),
+        },
+        "actionable_batch_to_evaluation_seconds": {
+            "observed_stage_edges": len(actionable),
+            "observations": len(actionable_waits),
+            "p50": statistics.median(actionable_waits) if actionable_waits else None,
+            "p95": profile.percentile(actionable_waits, .95) if actionable_waits else None,
+            "scope": "Matched dispatchable plan to evaluation start. Capacity and fresh score eligibility are separate.",
         },
         "tensor_readiness": {
             "scope": "Calibrated encoding contracts and verified local inventory. Readiness excludes unverified locations.",
