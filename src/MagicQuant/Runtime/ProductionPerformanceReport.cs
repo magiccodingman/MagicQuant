@@ -6,6 +6,7 @@ namespace MagicQuant.Runtime;
 /// <summary>Summarizes durable process telemetry without assuming that evaluator leases are useful GPU work.</summary>
 internal sealed class ProductionPerformanceReport(string tracePath, string campaignDirectory, string campaign, string run, DateTimeOffset started)
 {
+    private readonly CampaignRequestJournal _requestJournal = new(campaignDirectory, run, started);
     private long _nextReport = 60 * Stopwatch.Frequency;
     private long _discoveryReady = -1;
     private long _finalization = -1;
@@ -25,6 +26,10 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
     private long _newEncodedBytes;
     private long _duplicateBytesAvoided;
     private long _durableGrowth;
+    private readonly Dictionary<long, BatchInventory> _batchInventories = new();
+    private int _issuanceReadinessObservations;
+    private long _issuanceReadyBytes;
+    private long _issuanceRequiredBytes;
     private long _readyBytes;
     private long _requiredBytes;
     private long _readyContracts;
@@ -59,7 +64,9 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
                     source = ReadString(outcome, "sourceIdentity"),
                     matrix = ReadString(outcome, "calibrationIdentity"),
                     profile = ReadString(outcome, "profileIdentity"),
+                    evaluation = ReadString(outcome, "evaluationIdentity"),
                 });
+                _requestJournal.Bind(_inputIdentity);
                 break;
             case "brrr.finalization-start": _finalization = tick; break;
             case "brrr.owner-review-ready": _review = tick; break;
@@ -72,23 +79,48 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
                 _gpuLeases = (int)ReadLong(outcome, "activeGpuLeases");
                 _readyDepth = (int)ReadLong(outcome, "readyDepth");
                 break;
+            case "brrr.batch-request-start":
+                if (outcome.ValueKind == JsonValueKind.Object && outcome.TryGetProperty("candidates", out var issued) &&
+                    issued.ValueKind == JsonValueKind.Array)
+                    _requestJournal.Issue(issued.EnumerateArray().Select(item => item.GetString()!).ToArray());
+                break;
             case "brrr.batch-requests-issued":
                 if (outcome.ValueKind == JsonValueKind.Object && outcome.TryGetProperty("candidates", out var candidates) &&
                     candidates.ValueKind == JsonValueKind.Array)
+                {
                     _issuedRequests += candidates.GetArrayLength();
+                    if (ReadLong(evt, "batch") is > 0 and var batch &&
+                        ReadString(outcome, "sourceSha256") is { } source &&
+                        outcome.TryGetProperty("verifiedEncodings", out var encodings) && encodings.ValueKind == JsonValueKind.Array)
+                    {
+                        var unambiguous = candidates.EnumerateArray().Select(item => item.GetString()!)
+                            .GroupBy(key => key, StringComparer.Ordinal).Where(group => group.Count() == 1)
+                            .Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+                        _batchInventories[batch] = new BatchInventory(source, unambiguous,
+                            encodings.EnumerateArray().Select(item => item.GetString()!).ToHashSet(StringComparer.Ordinal));
+                    }
+                }
+                break;
+            case "candidate.batch":
+                _batchInventories.Remove(ReadLong(evt, "batch"));
                 break;
             case "candidate.evaluate":
                 Increment(_routes, ReadString(outcome, "route") ?? "interrupted-or-unrecorded");
                 break;
             case "candidate.terminal":
-                Increment(_terminalStatuses, ReadString(outcome, "state") ?? "unrecorded");
+                string state = ReadString(outcome, "state") ?? "unrecorded";
+                Increment(_terminalStatuses, state);
+                if (ReadString(outcome, "key") is string request)
+                    _requestJournal.Finish(request, state);
                 break;
             case "benchmark.committed":
                 if (ReadBool(outcome, "candidate") && ReadString(outcome, "identity") is string identity)
                 {
                     _committed.Add(identity);
-                    if (ReadBool(outcome, "fresh"))
+                    bool fresh = ReadBool(outcome, "fresh");
+                    if (fresh)
                         _freshMeasurements.Add(identity);
+                    _requestJournal.Commit(identity, fresh);
                 }
                 break;
             case "graph.calibrated-fallback":
@@ -107,6 +139,7 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
                 _readyBytes += bytes - ReadLong(outcome, "unresolvedEncodingBytes");
                 _requiredContracts += ReadLong(outcome, "requiredEncodingContracts");
                 _readyContracts += ReadLong(outcome, "readyEncodingContracts");
+                ObserveIssuanceReadiness(evt, outcome, bytes);
                 break;
             case "encoding.calibrated-batch": _encodingSeconds.Add(duration); break;
             case "graph.compose-calibrated": _preparationSeconds.Add(duration); break;
@@ -147,6 +180,7 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
             finalizationSeconds = _finalization >= 0 ? Seconds(Math.Max(0, (_review >= 0 ? _review : tick) - _finalization)) : (double?)null,
             ownerReviewWaitSeconds = _review >= 0 ? Seconds(tick - _review) : (double?)null,
             campaignTotals = totals,
+            campaignRequestJournal = _requestJournal.Snapshot(),
             committed = _committed.Order(StringComparer.Ordinal).ToArray(),
             freshMeasurements = _freshMeasurements.Order(StringComparer.Ordinal).ToArray(),
             issuedRequests = _issuedRequests,
@@ -167,6 +201,13 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
                 readyBytes = _readyBytes, requiredBytes = _requiredBytes,
                 readyContracts = _readyContracts, requiredContracts = _requiredContracts,
             },
+            requestIssuanceReadiness = new
+            {
+                observations = _issuanceReadinessObservations,
+                verifiedReadyBytesLowerBound = _issuanceReadyBytes,
+                requiredBytes = _issuanceRequiredBytes,
+                percentLowerBound = _issuanceRequiredBytes > 0 ? 100d * _issuanceReadyBytes / _issuanceRequiredBytes : (double?)null,
+            },
             scheduler = new { gpuLeaseSeconds = Seconds(_gpuLeaseTicks), readyQueueWallSeconds = Seconds(_readyQueueTicks),
                 observedScorerInvocations = _scorerInvocations, scorerProcessSeconds = _scorerSeconds },
             unavailable = new Dictionary<string, string>
@@ -186,6 +227,33 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
         }
         File.Move(stage, path, overwrite: true);
         Console.Error.WriteLine($"[Brrr 1.2] {status}, {Seconds(tick):F0}s active, {_terminalStatuses.Values.Sum()} terminal requests, {_physicalBuilds} native builds. {path}");
+    }
+
+    private sealed record BatchInventory(string Source, HashSet<string> UnmatchedRequests, HashSet<string> Encodings);
+
+    private void ObserveIssuanceReadiness(JsonElement evt, JsonElement outcome, long requiredBytes)
+    {
+        if (!_batchInventories.TryGetValue(ReadLong(evt, "batch"), out var batch) ||
+            ReadString(evt, "correlation") is not { } request ||
+            ReadString(outcome, "sourceSha256") != batch.Source ||
+            !outcome.TryGetProperty("encodingDemands", out var demands) || demands.ValueKind != JsonValueKind.Array)
+            return;
+
+        long unchanged = ReadLong(outcome, "unchangedSourceBytes");
+        long demanded = 0;
+        long ready = unchanged;
+        foreach (var demand in demands.EnumerateArray())
+        {
+            long bytes = ReadLong(demand, "bytes");
+            demanded += bytes;
+            if (ReadString(demand, "contract") is { } contract && batch.Encodings.Contains(contract))
+                ready += bytes;
+        }
+        if (requiredBytes <= 0 || requiredBytes != unchanged + demanded || !batch.UnmatchedRequests.Remove(request))
+            return;
+        _issuanceReadinessObservations++;
+        _issuanceReadyBytes += ready;
+        _issuanceRequiredBytes += requiredBytes;
     }
 
     private object ReadSegments(DateTimeOffset ended, long tick)

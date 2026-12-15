@@ -8,6 +8,98 @@ namespace MagicQuant.Tests;
 public sealed class PipelineTraceTests
 {
     [Fact]
+    public void Production_readiness_uses_the_issuance_inventory_instead_of_the_warmer_lookup()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"mq-readiness-{Guid.NewGuid():N}");
+        try
+        {
+            using (var trace = PipelineTrace.OpenProduction(root, null, "fixture"))
+            using (trace.BeginRoot())
+            {
+                using (PipelineTrace.Begin("candidate.batch"))
+                {
+                    PipelineTrace.Event("brrr.batch-requests-issued", new
+                    {
+                        candidates = new[] { "candidate-a" },
+                        sourceSha256 = "source",
+                        verifiedEncodings = new[] { "ready" },
+                    });
+                    using (PipelineTrace.Begin("candidate.evaluate", "candidate-a"))
+                    {
+                        PipelineTrace.Event("brrr.calibrated-readiness", new
+                        {
+                            sourceSha256 = "source",
+                            requiredLogicalBytes = 100,
+                            unchangedSourceBytes = 40,
+                            unresolvedEncodingBytes = 0,
+                            encodingDemands = new[] { new { contract = "ready", bytes = 30 }, new { contract = "late", bytes = 30 } },
+                        });
+                    }
+                }
+                trace.Complete("suspended");
+            }
+
+            string report = Assert.Single(Directory.GetFiles(root, "*.metrics.json", SearchOption.AllDirectories));
+            using var json = JsonDocument.Parse(File.ReadAllText(report));
+            var issuance = json.RootElement.GetProperty("requestIssuanceReadiness");
+            Assert.Equal(70, issuance.GetProperty("verifiedReadyBytesLowerBound").GetInt64());
+            Assert.Equal(100, issuance.GetProperty("requiredBytes").GetInt64());
+            var lookup = json.RootElement.GetProperty("firstLookupReadiness");
+            Assert.Equal(100, lookup.GetProperty("readyBytes").GetInt64());
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Request_journal_recovers_without_a_terminal_report_and_preserves_committed_evidence()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"mq-journal-{Guid.NewGuid():N}");
+        try
+        {
+            using (var prior = PipelineTrace.OpenProduction(root, null, "fixture"))
+            using (prior.BeginRoot())
+            {
+                MarkDiscovery();
+                PipelineTrace.Event("brrr.batch-request-start", new { candidates = new[] { "a", "b", "c" } });
+                PipelineTrace.Event("candidate.terminal", new { key = "a", state = "Completed" });
+                PipelineTrace.Event("candidate.terminal", new { key = "b", state = "Failed" });
+                PipelineTrace.Event("benchmark.committed", new { candidate = true, identity = "same", fresh = true });
+            }
+
+            using (var next = PipelineTrace.OpenProduction(root, null, "fixture"))
+            using (next.BeginRoot())
+            {
+                MarkDiscovery();
+                PipelineTrace.Event("brrr.batch-request-start", new { candidates = new[] { "a", "b" } });
+                PipelineTrace.Event("benchmark.committed", new { candidate = true, identity = "same", fresh = false });
+                next.Complete("suspended");
+            }
+
+            string report = Assert.Single(Directory.GetFiles(root, "*.metrics.json", SearchOption.AllDirectories));
+            using var json = JsonDocument.Parse(File.ReadAllText(report));
+            var journal = json.RootElement.GetProperty("campaignRequestJournal");
+            Assert.Equal(3, journal.GetProperty("distinctRequests").GetInt32());
+            Assert.Equal(new[] { "b", "c" }, journal.GetProperty("pendingRequests")
+                .EnumerateArray().Select(item => item.GetString()).ToArray());
+            Assert.Equal(1, journal.GetProperty("distinctCommittedEvidence").GetInt32());
+            Assert.Equal(1, journal.GetProperty("distinctFreshEvidence").GetInt32());
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+
+        static void MarkDiscovery() => PipelineTrace.Event("brrr.discovery-ready", new
+        {
+            sourceIdentity = "source", calibrationIdentity = "matrix", profileIdentity = "profile",
+            evaluationIdentity = "runtime",
+        });
+    }
+
+    [Fact]
     public async Task Parallel_workers_share_a_parent_without_inheriting_each_others_correlation()
     {
         var directory = Directory.CreateTempSubdirectory();

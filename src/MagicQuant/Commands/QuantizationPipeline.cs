@@ -426,6 +426,7 @@ public class QuantizationPipeline : ICommand
             sourceIdentity = sourceReceipt?.Sha256 ?? Cache.CurrentModelId,
             calibrationIdentity = Cache.ActiveImatrixIdentityHash,
             profileIdentity = Cache.CurrentTensorGroupProfileFingerprintHash,
+            evaluationIdentity = BenchmarkService.CurrentExecutionPlanFingerprint(),
 
         });
         var isolationPlanner = new IsolationPlanningService();

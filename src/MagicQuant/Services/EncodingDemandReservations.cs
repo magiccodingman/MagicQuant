@@ -49,3 +49,56 @@ internal sealed class EncodingDemandReservations
         }
     }
 }
+
+/// <summary>Accounts for simultaneous encoder working sets before starting their Python workers.</summary>
+internal sealed class EncodingWorkingSetBudget(Func<ulong?> availableBytes)
+{
+    private readonly object _gate = new();
+    private ulong _reserved;
+    private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    internal async Task<IDisposable> AcquireAsync(ulong bytes, CancellationToken ct)
+    {
+        if (bytes == 0)
+            throw new ArgumentOutOfRangeException(nameof(bytes));
+
+        while (true)
+        {
+            Task changed;
+            lock (_gate)
+            {
+                ct.ThrowIfCancellationRequested();
+                // An isolated encoder follows the existing pipeline admission policy.
+                // Concurrent workers need enough measurable headroom for all starting reservations.
+                if (_reserved == 0 || (availableBytes() is ulong available && available >= _reserved && bytes <= available - _reserved))
+                {
+                    _reserved += bytes;
+                    return new Reservation(this, bytes);
+                }
+
+                changed = _changed.Task;
+            }
+            await changed.WaitAsync(ct);
+        }
+    }
+
+    private sealed class Reservation(EncodingWorkingSetBudget owner, ulong bytes) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+
+            TaskCompletionSource changed;
+            lock (owner._gate)
+            {
+                owner._reserved -= bytes;
+                changed = owner._changed;
+                owner._changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+            changed.TrySetResult();
+        }
+    }
+}

@@ -454,7 +454,7 @@ public class QuantizationService
             record.TensorComboId = identity.TensorComboId;
             record.BenchmarkId = identity.BenchmarkId;
 
-            PipelineTrace.Event("candidate.terminal", new { key = plan.Key, state = state.ToString(), benchmarkId = record.BenchmarkId });
+            PipelineTrace.Event("candidate.terminal", new { key = TensorConfigIdentity.ToKey((TensorConfig)plan.Quant), state = state.ToString(), benchmarkId = record.BenchmarkId });
             progress?.ReportFinished(state, record.ModelName, sw.Elapsed);
             return record;
         }
@@ -467,7 +467,7 @@ public class QuantizationService
             AnsiConsole.MarkupLine($"[red]Sample failed:[/] {Markup.Escape(record.ModelName)}");
             AnsiConsole.MarkupLine($"[grey]{Markup.Escape(ex.Message)}[/]");
 
-            PipelineTrace.Event("candidate.terminal", new { key = plan.Key, state = "Failed", reason = ex.GetType().Name });
+            PipelineTrace.Event("candidate.terminal", new { key = TensorConfigIdentity.ToKey((TensorConfig)plan.Quant), state = "Failed", reason = ex.GetType().Name });
             progress?.ReportFinished(SampleProcessState.Failed, record.ModelName, sw.Elapsed);
             return record;
         }
@@ -508,7 +508,7 @@ public class QuantizationService
                 sw.Stop();
                 PipelineTrace.Event("candidate.terminal", new
                 {
-                    key = duplicatePlan.Key, state = "Deduplicated", benchmarkId = record.BenchmarkId,
+                    key = TensorConfigIdentity.ToKey((TensorConfig)duplicatePlan.Quant), state = "Deduplicated", benchmarkId = record.BenchmarkId,
                 });
                 return record;
             }
@@ -529,6 +529,11 @@ public class QuantizationService
             AnsiConsole.MarkupLine($"[red]Sample failed:[/] {Markup.Escape(record.ModelName)}");
             AnsiConsole.MarkupLine($"[grey]{Markup.Escape(ex.Message)}[/]");
 
+            PipelineTrace.Event("candidate.terminal", new
+            {
+                key = TensorConfigIdentity.ToKey((TensorConfig)duplicatePlan.Quant),
+                state = "Failed", reason = ex.GetType().Name,
+            });
             progress?.ReportFinished(SampleProcessState.Failed, record.ModelName, sw.Elapsed);
             return record;
         }

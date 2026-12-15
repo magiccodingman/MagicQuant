@@ -48,7 +48,7 @@ internal sealed class PipelineTrace : IDisposable
         if (Current.Value is { } parent)
             parent._trace.Write(new
             {
-                eventType = "point", parent = parent.Id, correlation = parent.Correlation,
+                eventType = "point", parent = parent.Id, correlation = parent.Correlation, batch = parent.Batch,
                 name, tick = parent._trace.Tick(), outcome,
             });
     }
@@ -127,10 +127,12 @@ internal sealed class PipelineTrace : IDisposable
             _name = name;
             _correlation = correlation ?? parent?._correlation;
             _id = Interlocked.Increment(ref trace._next);
+            Batch = name == "candidate.batch" ? _id : parent?.Batch;
             _start = trace.Tick();
             Current.Value = this;
         }
 
+        internal long? Batch { get; }
         internal long Id => _id;
         internal string? Correlation => _correlation;
 
@@ -143,7 +145,7 @@ internal sealed class PipelineTrace : IDisposable
             _trace.Write(new
             {
                 eventType = "span", id = _id, parent = _parent?._id, name = _name,
-                correlation = _correlation, start = _start, end, outcome = _outcome
+                correlation = _correlation, batch = Batch, start = _start, end, outcome = _outcome
             });
         }
     }

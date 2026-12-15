@@ -7,6 +7,8 @@ namespace MagicQuant.Services;
 internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInventoryStore store)
 {
     private static readonly EncodingDemandReservations Demands = new();
+    private static readonly EncodingWorkingSetBudget WorkingSets = new(
+        () => HostEvaluatorBudget.ReadLinuxAvailableBytes(Config.Current.Hardware.SelectedHostPressureTargetPercent ?? 90));
 
     internal async Task<IReadOnlyDictionary<string, string>> ResolveAsync(IndexedTensorSource source,
         string architecture, IReadOnlyDictionary<string, string> types, IReadOnlySet<string> protectedNames,
@@ -151,7 +153,20 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
             }
             try
             {
-                await python.RunPythonScriptAsync(script, [input], ct: ct);
+                // The native worker hashes one mapped source tensor at a time and
+                // allocates its encoded output plus bounded FP32 row batches.
+                ulong workingSet = checked((ulong)missing.Max(tensor =>
+                    checked(tensor.Length + CalibratedDenseEncodingScope.PayloadBytes(tensor, types[tensor.Name])))
+                    + 192UL * 1024 * 1024);
+                IDisposable memory;
+                using (var queue = PipelineTrace.Begin("queue.encoding-host"))
+                {
+                    memory = await WorkingSets.AcquireAsync(workingSet, ct);
+                    queue?.SetOutcome(new { reservedBytes = workingSet });
+                }
+
+                using (memory)
+                    await python.RunPythonScriptAsync(script, [input], ct: ct);
             }
             finally
             {
