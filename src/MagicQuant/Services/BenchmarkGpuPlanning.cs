@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
 namespace MagicQuant.Services;
@@ -429,7 +430,7 @@ internal sealed class GpuResourceScheduler
         {
             if (_waiters.Count == 0 && TryReserveFirstAvailable(candidates, admission, out var immediate))
             {
-                TraceQueue("dispatch", immediate!.Slot);
+                TraceQueue("dispatch", immediate!);
                 return ValueTask.FromResult(immediate);
             }
 
@@ -471,7 +472,7 @@ internal sealed class GpuResourceScheduler
     }
 
     private bool TryReserveFirstAvailable(IReadOnlyList<BenchmarkSlot> candidates,
-        SameDeviceGpuAdmission? admission, out GpuResourceLease? selected)
+        SameDeviceGpuAdmission? admission, [NotNullWhen(true)] out GpuResourceLease? selected)
     {
         foreach (var slot in candidates)
         {
@@ -553,10 +554,11 @@ internal sealed class GpuResourceScheduler
         return true;
     }
 
-    private void Release(BenchmarkSlot slot, SameDeviceGpuAdmission? reservation, SameDeviceGpuAdmission? admission)
+    private void Release(GpuResourceLease lease, SameDeviceGpuAdmission? reservation, SameDeviceGpuAdmission? admission)
     {
         lock (_sync)
         {
+            BenchmarkSlot slot = lease.Slot;
             if (admission is { ReservedHostBytes: > 0 })
                 _hostReservations.Remove(admission);
             foreach (int device in ReservationKeys(slot))
@@ -567,7 +569,7 @@ internal sealed class GpuResourceScheduler
                 _activeGpuLeases--;
             else
                 _activeCpuLeases--;
-            TraceQueue("finish", slot);
+            TraceQueue("finish", lease);
             DispatchReady();
         }
     }
@@ -581,12 +583,12 @@ internal sealed class GpuResourceScheduler
             waiter.Node = null;
             // A cancellation callback can already be waiting on _sync.
             waiter.Cancellation.Unregister();
-            TraceQueue("dispatch", lease!.Slot);
+            TraceQueue("dispatch", lease!);
             waiter.Completion.TrySetResult(lease);
         }
     }
 
-    private void TraceQueue(string action, BenchmarkSlot? slot = null)
+    private void TraceQueue(string action, GpuResourceLease? lease = null)
     {
         if (MagicQuant.Runtime.PipelineTrace.Enabled)
             MagicQuant.Runtime.PipelineTrace.Event("gpu.scheduler", new
@@ -594,7 +596,9 @@ internal sealed class GpuResourceScheduler
                 action, readyDepth = _waiters.Count, reservedDevices = _devices.Count,
                 activeReservations = _devices.Values.Sum(occupants => occupants.Count),
                 activeGpuLeases = _activeGpuLeases, activeCpuLeases = _activeCpuLeases,
-                devices = slot?.DeviceIndices, usesGpu = slot?.UsesGpu,
+                devices = lease?.Slot.DeviceIndices, usesGpu = lease?.Slot.UsesGpu,
+                leaseId = lease?.TraceId, profile = lease?.Slot.ProfileName,
+                requestedVramBytes = lease?.RequestedVramBytes,
             });
     }
 
@@ -621,6 +625,8 @@ internal sealed class GpuResourceScheduler
     {
         private GpuResourceScheduler? _owner;
         public BenchmarkSlot Slot { get; }
+        internal string TraceId { get; } = Guid.NewGuid().ToString("N");
+        internal ulong? RequestedVramBytes => _admission?.ReservedBytes;
         private readonly SameDeviceGpuAdmission? _reservation;
         private readonly SameDeviceGpuAdmission? _admission;
 
@@ -635,7 +641,7 @@ internal sealed class GpuResourceScheduler
 
         public ValueTask DisposeAsync()
         {
-            Interlocked.Exchange(ref _owner, null)?.Release(Slot, _reservation, _admission);
+            Interlocked.Exchange(ref _owner, null)?.Release(this, _reservation, _admission);
             return ValueTask.CompletedTask;
         }
     }

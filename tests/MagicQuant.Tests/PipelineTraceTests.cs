@@ -8,6 +8,53 @@ namespace MagicQuant.Tests;
 public sealed class PipelineTraceTests
 {
     [Fact]
+    public void Runtime_report_separates_sustained_readiness_and_prospective_single_slot_release()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"mq-release-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        long clock = System.Diagnostics.Stopwatch.Frequency;
+        try
+        {
+            var report = new ProductionPerformanceReport(Path.Combine(root, "segment.jsonl"), root, "case", "run", DateTimeOffset.UtcNow);
+            void Observe(string name, int second, object outcome) =>
+                report.Observe(JsonSerializer.SerializeToElement(new { name, tick = second * clock, outcome }));
+
+            Observe("brrr.discovery-ready", 1, new { sourceIdentity = "source" });
+            foreach (int seconds in new[] { 2, 22, 42 })
+                Observe("brrr.calibrated-readiness", seconds, new { requiredLogicalBytes = 100, unresolvedEncodingBytes = 0 });
+
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                var cohort = new { devices = new[] { 1 }, usesGpu = true, profile = "shared", requestedVramBytes = 100, leaseId = $"lease-{attempt}" };
+                int start = 3 + attempt * 5;
+                Observe("gpu.scheduler", start, new
+                {
+                    cohort.devices, cohort.usesGpu, cohort.profile, cohort.requestedVramBytes, cohort.leaseId,
+                    action = "dispatch", activeGpuLeases = 1,
+                });
+                Observe("gpu.scheduler", start + 3, new
+                {
+                    cohort.devices, cohort.usesGpu, cohort.profile, cohort.requestedVramBytes, cohort.leaseId,
+                    action = "finish", activeGpuLeases = 0,
+                });
+            }
+
+            report.Publish("complete", 61 * clock);
+            using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "segment.metrics.json")));
+            var runway = json.RootElement.GetProperty("runwayForecast");
+            Assert.Equal(1, runway.GetProperty("issued").GetInt32());
+            var errors = runway.GetProperty("validatedAbsoluteErrorSeconds");
+            Assert.Equal(1, errors.GetProperty("count").GetInt32());
+            Assert.Equal(0, errors.GetProperty("sum").GetDouble());
+            Assert.Equal(1, json.RootElement.GetProperty("matureReadiness").GetProperty("sustainedHighReadinessWindows").GetInt32());
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Production_readiness_uses_the_issuance_inventory_instead_of_the_warmer_lookup()
     {
         string root = Path.Combine(Path.GetTempPath(), $"mq-readiness-{Guid.NewGuid():N}");

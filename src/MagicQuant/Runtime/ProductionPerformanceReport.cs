@@ -7,10 +7,17 @@ namespace MagicQuant.Runtime;
 internal sealed class ProductionPerformanceReport(string tracePath, string campaignDirectory, string campaign, string run, DateTimeOffset started)
 {
     private readonly CampaignRequestJournal _requestJournal = new(campaignDirectory, run, started);
+    private static readonly long WindowTicks = 20 * Stopwatch.Frequency;
+    private readonly SortedDictionary<long, ReadinessWindow> _windows = new();
+    private readonly Dictionary<string, ReleaseObservation> _activeReleases = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Queue<long>> _releaseHistory = new(StringComparer.Ordinal);
+    private readonly List<double> _releaseForecastErrors = [];
+    private int _releaseForecasts;
     private long _nextReport = 60 * Stopwatch.Frequency;
     private long _discoveryReady = -1;
     private long _finalization = -1;
     private long _review = -1;
+    private long _reviewReleased = -1;
     private long _schedulerTick;
     private long _gpuLeaseTicks;
     private long _readyQueueTicks;
@@ -69,7 +76,11 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
                 _requestJournal.Bind(_inputIdentity);
                 break;
             case "brrr.finalization-start": _finalization = tick; break;
-            case "brrr.owner-review-ready": _review = tick; break;
+            case "brrr.owner-review-ready":
+                _review = tick;
+                Publish("awaiting-owner", tick);
+                return;
+            case "brrr.owner-review-released": _reviewReleased = tick; break;
             case "brrr.startup-inventory":
                 _startupPayloadBytes = ReadLong(outcome, "encodedBytes");
                 _startupPayloadTensors = (int)ReadLong(outcome, "encodedTensors");
@@ -78,6 +89,7 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
                 IntegrateScheduler(tick);
                 _gpuLeases = (int)ReadLong(outcome, "activeGpuLeases");
                 _readyDepth = (int)ReadLong(outcome, "readyDepth");
+                ObserveReleaseForecast(outcome, tick);
                 break;
             case "brrr.batch-request-start":
                 if (outcome.ValueKind == JsonValueKind.Object && outcome.TryGetProperty("candidates", out var issued) &&
@@ -118,14 +130,16 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
                 {
                     _committed.Add(identity);
                     bool fresh = ReadBool(outcome, "fresh");
-                    if (fresh)
-                        _freshMeasurements.Add(identity);
+                    if (fresh && _freshMeasurements.Add(identity) && DiscoveryWindow(tick) is { } scoredWindow)
+                        scoredWindow.FreshScores++;
                     _requestJournal.Commit(identity, fresh);
                 }
                 break;
             case "graph.calibrated-fallback":
                 Increment(_fallbacks, ReadString(outcome, "reason") ?? "unrecorded");
                 _uncoveredReadiness++;
+                if (DiscoveryWindow(tick) is { } unsupportedWindow)
+                    unsupportedWindow.UnresolvedRoutes++;
                 break;
             case "inventory.retain-unique-payloads":
                 _newEncodedBytes += ReadLong(outcome, "uniqueEncodedBytes");
@@ -135,8 +149,15 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
             case "brrr.calibrated-readiness":
                 _readinessObservations++;
                 long bytes = ReadLong(outcome, "requiredLogicalBytes");
+                long unreadyBytes = ReadLong(outcome, "unresolvedEncodingBytes");
                 _requiredBytes += bytes;
-                _readyBytes += bytes - ReadLong(outcome, "unresolvedEncodingBytes");
+                _readyBytes += bytes - unreadyBytes;
+                if (DiscoveryWindow(tick) is { } readinessWindow)
+                {
+                    readinessWindow.ObservedRequests++;
+                    readinessWindow.RequiredBytes += bytes;
+                    readinessWindow.UnreadyBytes += unreadyBytes;
+                }
                 _requiredContracts += ReadLong(outcome, "requiredEncodingContracts");
                 _readyContracts += ReadLong(outcome, "readyEncodingContracts");
                 ObserveIssuanceReadiness(evt, outcome, bytes);
@@ -163,7 +184,23 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
         IntegrateScheduler(tick);
         var ended = DateTimeOffset.UtcNow;
         long discoveryEnd = _finalization >= 0 ? _finalization : tick;
-        var totals = ReadSegments(ended, tick);
+        long reviewWait = _review >= 0 ? Math.Max(0, (_reviewReleased >= 0 ? _reviewReleased : tick) - _review) : 0;
+        long activeTicks = tick - reviewWait;
+        var totals = ReadSegments(ended, activeTicks);
+        long completeWindows = _discoveryReady >= 0 ? Math.Max(0, discoveryEnd - _discoveryReady) / WindowTicks : 0;
+        var readinessWindows = _windows.Select(entry => new
+        {
+            index = entry.Key,
+            startSecondsFromDiscovery = Seconds(entry.Key * WindowTicks),
+            complete = entry.Key < completeWindows,
+            entry.Value.ObservedRequests,
+            entry.Value.RequiredBytes,
+            entry.Value.UnreadyBytes,
+            entry.Value.UnresolvedRoutes,
+            entry.Value.FreshScores,
+            sustainedHighReadiness = entry.Key < completeWindows && new[] { entry.Key - 2, entry.Key - 1, entry.Key }
+                .All(index => _windows.TryGetValue(index, out var sample) && sample.AllBytesReady),
+        }).ToArray();
         var report = new
         {
             standardVersion = "1.2",
@@ -174,11 +211,13 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
             trace = Path.GetFileName(tracePath),
             startedUtc = started,
             updatedUtc = ended,
-            activeElapsedSeconds = Seconds(tick),
+            elapsedSeconds = Seconds(tick),
+            activeElapsedSeconds = Seconds(activeTicks),
             startupSeconds = Seconds(_discoveryReady >= 0 ? _discoveryReady : tick),
             discoverySeconds = _discoveryReady >= 0 ? Seconds(Math.Max(0, discoveryEnd - _discoveryReady)) : (double?)null,
             finalizationSeconds = _finalization >= 0 ? Seconds(Math.Max(0, (_review >= 0 ? _review : tick) - _finalization)) : (double?)null,
-            ownerReviewWaitSeconds = _review >= 0 ? Seconds(tick - _review) : (double?)null,
+            ownerReviewWaitSeconds = _review >= 0 ? Seconds(reviewWait) : (double?)null,
+            exportAfterReviewSeconds = _reviewReleased >= 0 ? Seconds(Math.Max(0, tick - _reviewReleased)) : (double?)null,
             campaignTotals = totals,
             campaignRequestJournal = _requestJournal.Snapshot(),
             committed = _committed.Order(StringComparer.Ordinal).ToArray(),
@@ -208,12 +247,27 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
                 requiredBytes = _issuanceRequiredBytes,
                 percentLowerBound = _issuanceRequiredBytes > 0 ? 100d * _issuanceReadyBytes / _issuanceRequiredBytes : (double?)null,
             },
+            discoveryReadinessWindows = readinessWindows,
+            matureReadiness = new
+            {
+                completeWindows,
+                observedWindows = readinessWindows.Count(window => window.complete),
+                sustainedHighReadinessWindows = readinessWindows.Count(window => window.sustainedHighReadiness),
+                windowSeconds = Seconds(WindowTicks),
+                rule = "Three consecutive complete windows with observed requests, 100% first-lookup byte readiness and no unresolved routes.",
+            },
             scheduler = new { gpuLeaseSeconds = Seconds(_gpuLeaseTicks), readyQueueWallSeconds = Seconds(_readyQueueTicks),
                 observedScorerInvocations = _scorerInvocations, scorerProcessSeconds = _scorerSeconds },
+            runwayForecast = new
+            {
+                issued = _releaseForecasts,
+                validatedAbsoluteErrorSeconds = Samples(_releaseForecastErrors),
+                scope = "Single-device single-lease release-time prediction from recent same-profile and reservation observations. Includes loading and teardown. It does not predict eligible replacement capacity.",
+            },
             unavailable = new Dictionary<string, string>
             {
                 ["usefulGpuDutyCycle"] = "Native evaluator process time includes load, CPU work and teardown.",
-                ["matureRunwayAndEfficiency"] = "No compatible feasible-capacity, prospective demand and useful-work denominators were measured.",
+                ["preparationDemandAndSaturationEfficiency"] = "Release forecasts and readiness windows do not establish feasible replacement capacity, preparation critical path or useful accelerator work.",
                 ["exactRequestIssuanceReadiness"] = "Inventory snapshots and resolved native plans occur at separate request boundaries.",
             },
         };
@@ -226,7 +280,67 @@ internal sealed class ProductionPerformanceReport(string tracePath, string campa
             output.Flush(flushToDisk: true);
         }
         File.Move(stage, path, overwrite: true);
-        Console.Error.WriteLine($"[Brrr 1.2] {status}, {Seconds(tick):F0}s active, {_terminalStatuses.Values.Sum()} terminal requests, {_physicalBuilds} native builds. {path}");
+        Console.Error.WriteLine($"[Brrr 1.2] {status}, {Seconds(activeTicks):F0}s active, {_terminalStatuses.Values.Sum()} terminal requests, {_physicalBuilds} native builds. {path}");
+    }
+
+    private sealed record ReleaseObservation(string Bucket, long Start, long? Forecast);
+
+    private void ObserveReleaseForecast(JsonElement outcome, long tick)
+    {
+        if (_gpuLeases > 1)
+            _activeReleases.Clear();
+        if (!ReadBool(outcome, "usesGpu") || ReadString(outcome, "leaseId") is not { } lease ||
+            !outcome.TryGetProperty("devices", out var devices) || devices.GetArrayLength() != 1)
+            return;
+
+        switch (ReadString(outcome, "action"))
+        {
+            case "dispatch" when _gpuLeases == 1:
+                // Avoid comparing admission based on incompatible or unknown model footprints.
+                long bytes = ReadLong(outcome, "requestedVramBytes");
+                if (bytes <= 0)
+                    return;
+                string bucket = $"{devices[0].GetInt32()}/{ReadString(outcome, "profile")}/{bytes}";
+                long? forecast = null;
+                if (_releaseHistory.TryGetValue(bucket, out var history) && history.Count >= 3)
+                {
+                    forecast = tick + history.Order().ElementAt(history.Count / 2);
+                    _releaseForecasts++;
+                }
+                _activeReleases[lease] = new ReleaseObservation(bucket, tick, forecast);
+                break;
+            case "finish" when _activeReleases.Remove(lease, out var observed) && tick > observed.Start:
+                if (!_releaseHistory.TryGetValue(observed.Bucket, out var samples))
+                    _releaseHistory[observed.Bucket] = samples = new Queue<long>();
+                samples.Enqueue(tick - observed.Start);
+                if (samples.Count > 8)
+                    samples.Dequeue();
+                if (observed.Forecast is long predicted)
+                    _releaseForecastErrors.Add(Seconds(Math.Abs(tick - predicted)));
+                break;
+        }
+    }
+
+    private sealed class ReadinessWindow
+    {
+        public int ObservedRequests;
+        public int UnresolvedRoutes;
+        public int FreshScores;
+        public long RequiredBytes;
+        public long UnreadyBytes;
+
+        public bool AllBytesReady => ObservedRequests > 0 && RequiredBytes > 0 && UnreadyBytes == 0 && UnresolvedRoutes == 0;
+    }
+
+    private ReadinessWindow? DiscoveryWindow(long tick)
+    {
+        if (_discoveryReady < 0 || tick < _discoveryReady || (_finalization >= 0 && tick >= _finalization))
+            return null;
+
+        long index = (tick - _discoveryReady) / WindowTicks;
+        if (!_windows.TryGetValue(index, out var window))
+            _windows[index] = window = new ReadinessWindow();
+        return window;
     }
 
     private sealed record BatchInventory(string Source, HashSet<string> UnmatchedRequests, HashSet<string> Encodings);

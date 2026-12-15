@@ -14,7 +14,7 @@ namespace MagicQuant.Tests;
 public sealed class BenchmarkEvidenceTests
 {
     [Fact]
-    public async Task Opt_in_reference_receipt_rechecks_same_length_edits_with_restored_mtime()
+    public async Task Reference_digest_receipt_rechecks_same_length_edits_with_restored_mtime()
     {
         if (!OperatingSystem.IsLinux())
             return;

@@ -55,6 +55,7 @@ public class BenchmarkService
     private static int? _currentPlanOffloadCap;
     private static string _currentPlanLoadIdentity = string.Empty;
     private static string LoadIdentity => BenchmarkCommands.WithLoadIdentity(string.Empty, Config.Current.Hardware);
+    private static string PlanLoadIdentity => BenchmarkCommands.WithInheritedRocmBlasIdentity(LoadIdentity);
     private static string _currentPlanQuantizationKey = "Q8_0";
     private static GpuResourceScheduler _resourceScheduler = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Class, bool WitnessRecipe), byte> _verifiedClassSamples = new();
@@ -69,7 +70,7 @@ public class BenchmarkService
             string? mode = Config.Current.Hardware.BenchmarkLazyMode;
             string plan = _currentPlan == null || _currentPlanLazyMode != mode ||
                           _currentPlanOffloadCap != Config.Current.Hardware.BenchmarkMaxOffloadLayers ||
-                          _currentPlanLoadIdentity != LoadIdentity
+                          _currentPlanLoadIdentity != PlanLoadIdentity
                 ? "undiscovered" : _currentPlan.MeasurementFingerprint();
             if (SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(Config.Current.Hardware) is string uuid)
                 plan += $"|rocm-device:{uuid}";
@@ -186,7 +187,7 @@ public class BenchmarkService
             _currentPlan != null &&
             _currentPlanLazyMode == Config.Current.Hardware.BenchmarkLazyMode &&
             _currentPlanOffloadCap == Config.Current.Hardware.BenchmarkMaxOffloadLayers &&
-            _currentPlanLoadIdentity == LoadIdentity &&
+            _currentPlanLoadIdentity == PlanLoadIdentity &&
             string.Equals(_currentPlanQuantizationKey, normalizedQuantizationKey, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(_currentPlan.PlanModelPath, normalizedPath, StringComparison.OrdinalIgnoreCase))
         {
@@ -200,7 +201,7 @@ public class BenchmarkService
                 _currentPlan != null &&
                 _currentPlanLazyMode == Config.Current.Hardware.BenchmarkLazyMode &&
                 _currentPlanOffloadCap == Config.Current.Hardware.BenchmarkMaxOffloadLayers &&
-                _currentPlanLoadIdentity == LoadIdentity &&
+                _currentPlanLoadIdentity == PlanLoadIdentity &&
                 string.Equals(_currentPlanQuantizationKey, normalizedQuantizationKey, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(_currentPlan.PlanModelPath, normalizedPath, StringComparison.OrdinalIgnoreCase))
             {
@@ -238,7 +239,7 @@ public class BenchmarkService
                 _currentPlan = plan;
                 _currentPlanLazyMode = Config.Current.Hardware.BenchmarkLazyMode;
                 _currentPlanOffloadCap = Config.Current.Hardware.BenchmarkMaxOffloadLayers;
-                _currentPlanLoadIdentity = LoadIdentity;
+                _currentPlanLoadIdentity = PlanLoadIdentity;
                 _currentPlanQuantizationKey = normalizedQuantizationKey;
                 _resourceScheduler = new GpuResourceScheduler();
             }
@@ -337,7 +338,7 @@ public class BenchmarkService
             _currentPlan = plan;
             _currentPlanLazyMode = Config.Current.Hardware.BenchmarkLazyMode;
             _currentPlanOffloadCap = Config.Current.Hardware.BenchmarkMaxOffloadLayers;
-            _currentPlanLoadIdentity = LoadIdentity;
+            _currentPlanLoadIdentity = PlanLoadIdentity;
             _currentPlanQuantizationKey = normalizedQuantizationKey;
             _resourceScheduler = new GpuResourceScheduler();
         }
@@ -1730,7 +1731,7 @@ public class BenchmarkService
             _currentPlan = new BenchmarkExecutionPlan(nativePath, layers, true, 1, [slot], MaxCandidateNgl: layers);
             _currentPlanLazyMode = hardware.BenchmarkLazyMode;
             _currentPlanOffloadCap = hardware.BenchmarkMaxOffloadLayers;
-            _currentPlanLoadIdentity = LoadIdentity;
+            _currentPlanLoadIdentity = PlanLoadIdentity;
             _currentPlanQuantizationKey = mode;
             _resourceScheduler = new GpuResourceScheduler();
         }
@@ -1776,7 +1777,7 @@ public class BenchmarkService
         {
             if (_currentPlan == null || _currentPlanLazyMode != Config.Current.Hardware.BenchmarkLazyMode ||
                 _currentPlanOffloadCap != Config.Current.Hardware.BenchmarkMaxOffloadLayers ||
-                _currentPlanLoadIdentity != LoadIdentity ||
+                _currentPlanLoadIdentity != PlanLoadIdentity ||
                 _currentPlan.SharedProfile.Slots.Count == 0 ||
                 _currentPlan.SharedProfile.Slots.Any(slot =>
                     slot.DeviceIndices.Length != 1 || slot.DeviceIndices[0] != device))

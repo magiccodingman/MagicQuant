@@ -534,13 +534,14 @@ public sealed class RuntimeHardwareConfig
     public int? BenchmarkGpuIndex { get; set; }
     public string? BenchmarkRocmDeviceUuid { get; set; }
     public string? BenchmarkRocmBlasBackend { get; set; }
+    internal string? PlannedBenchmarkRocmBlasBackend { get; set; }
     public int? BenchmarkMaxOffloadLayers { get; set; }
     public int? BenchmarkFixedOffloadLayers { get; set; }
     public string? BenchmarkLazyMode { get; set; }
     public string? BenchmarkPacedReadLibrary { get; set; }
     public string? BenchmarkSelectedPacedReadLibrary { get; set; }
     public int? BenchmarkPacedReadMib { get; set; }
-    public bool RetainBenchmarkReferenceDigests { get; set; }
+    public bool RetainBenchmarkReferenceDigests { get; set; } = true;
     public bool UncapBenchmarkReferenceHashReads { get; set; }
     public int? BenchmarkSelectedPacedReadMib { get; set; }
     public bool RequireLazyComponentPlacement { get; set; }

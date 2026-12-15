@@ -65,7 +65,8 @@ internal static class BenchmarkCommands
         ConfiguredRocmBlasValue ?? Environment.GetEnvironmentVariable("ROCBLAS_USE_HIPBLASLT"),
         ConfiguredRocmBlasValue ?? Environment.GetEnvironmentVariable("ROCBLAS_USE_HIPBLASLT_BATCHED"));
 
-    private static string? ConfiguredRocmBlasValue => Config.Current.Hardware.BenchmarkRocmBlasBackend switch
+    private static string? ConfiguredRocmBlasValue => (Config.Current.Hardware.BenchmarkRocmBlasBackend ??
+        Config.Current.Hardware.PlannedBenchmarkRocmBlasBackend) switch
     {
         "rocblas" => "0",
         "hipblaslt" => "1",

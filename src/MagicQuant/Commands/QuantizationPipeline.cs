@@ -329,6 +329,8 @@ public class QuantizationPipeline : ICommand
         }
 
         string baseTypeName = (Cache.TorchType ?? Cache.MainTorchType.BF16).ToString();
+        await RocmBackendPlanning.PrepareAsync(Config.Current.Hardware, bf16ModelGgufPath, sourceReceipt, Cache.OutputDirectory!,
+            Cache.ActiveImatrixIdentityHash, q8QuantizationKey, RunCancellation.Token);
         bool loadedPlanFromCache;
         using (var planSpan = PipelineTrace.Begin("hardware.plan"))
         {

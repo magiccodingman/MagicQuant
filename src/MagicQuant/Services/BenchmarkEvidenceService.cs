@@ -1,3 +1,4 @@
+using MagicQuant.Runtime;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
@@ -175,28 +176,47 @@ public static class BenchmarkEvidenceService
 
         if (File.Exists(receiptPath) &&
             (new FileInfo(receiptPath).Length > 64 * 1024 || await ReadLinuxFileStampAsync(receiptPath, ct) == stamp))
+        {
+            if (referenceLogits)
+                return await HashFileWithStampAsync(path, null, ct, requireFreshIdentity: true, referenceLogits: true);
             throw new IOException("The configured digest receipt location is occupied by a non-receipt file.");
+        }
 
         try
         {
             if (File.Exists(receiptPath))
             {
                 var receipt = JsonSerializer.Deserialize<AuthoritativeDigestReceipt>(await File.ReadAllTextAsync(receiptPath, ct));
-                if (receipt is { SchemaVersion: 1 } && receipt.FullPath == path && receipt.FileStamp == stamp &&
-                    IsSha256(receipt.Sha256) && await ReadLinuxFileStampAsync(path, ct) == stamp)
-                    return receipt.Sha256;
+                if (receipt is { SchemaVersion: 1 } && receipt.FullPath == path && IsSha256(receipt.Sha256))
+                {
+                    if (receipt.FileStamp == stamp && await ReadLinuxFileStampAsync(path, ct) == stamp)
+                        return receipt.Sha256;
+                }
+                else if (referenceLogits)
+                {
+                    return await HashFileWithStampAsync(path, null, ct, requireFreshIdentity: true, referenceLogits: true);
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            // A missing or unreadable receipt cannot supply evidence.
+            // An unreadable reference cache must not prevent scoring or be overwritten.
+            if (referenceLogits)
+                return await HashFileWithStampAsync(path, null, ct, requireFreshIdentity: true, referenceLogits: true);
         }
 
         string hash = await HashFileWithStampAsync(path, stamp, ct, requireFreshIdentity: referenceLogits,
             referenceLogits: referenceLogits);
         if (await ReadLinuxFileStampAsync(path, ct) != stamp)
             throw new IOException("The authoritative source changed while hashing.");
-        await AtomicWriteAsync(receiptPath, new AuthoritativeDigestReceipt(1, path, stamp, hash), ct);
+        try
+        {
+            await AtomicWriteAsync(receiptPath, new AuthoritativeDigestReceipt(1, path, stamp, hash), ct);
+        }
+        catch (Exception ex) when (referenceLogits && (ex is IOException or UnauthorizedAccessException))
+        {
+            PipelineTrace.Event("benchmark.reference-digest-cache-unavailable", new { reason = ex.GetType().Name });
+        }
         return hash;
     }
 
