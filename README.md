@@ -134,7 +134,7 @@ Use the full pipeline when you want to learn a model's own trade-offs. Standard 
 To measure a discovery run, enable [pipeline tracing](docs/commands.md#opt-in-pipeline-performance-tracing).
 The throughput report separates fresh evaluations from reused results and
 shows how much time evaluators spend loaded or running. Independent
-same-GPU evaluation requires a matching [device qualification receipt](docs/configuration.md).
+same-GPU evaluation in the current release requires a matching [device receipt](docs/configuration.md); resource-based admission without research receipts is the intended replacement.
 
 ### Clone an existing release onto compatible weights
 
@@ -169,11 +169,11 @@ Some architectures store a large component separately from the GPU weights. Qwen
 
 ### Tensor graphing: reuse the weights, not just the recipe
 
-If a candidate changes one group in a 30 GB model, why write another 30 GB file just to test it? MagicQuant can index the source in place, retain verified tensor encodings, and compose new recipes from those exact bytes. Qualified selected-loader routes can benchmark a candidate without first serializing a standalone GGUF. Other requests use verified standalone assembly or the ordinary native quantizer. Finalists still receive independent measurements, and the published models remain ordinary GGUFs.
+If a candidate changes one group in a 30 GB model, why write another 30 GB file just to test it? MagicQuant can index the source in place, retain verified tensor encodings, and compose new recipes from those exact bytes. The construction design reuses existing encodings, generates missing ones and retains unique payloads so later candidates need less work. Selected loading avoids temporary full GGUFs; ordinary assembly remains available when needed. The general-purpose integration is in progress; see the configuration reference for current release restrictions. Finalists still receive independent measurements, and the published models remain ordinary GGUFs.
 
 In a matched LFM3 rehearsal, graph-first discovery reduced full native build requests from 25 to 5 while retaining the same measured frontier and curated survivors. Fresh-score lifecycle time did not improve in that initial comparison; later preparation and scheduling research targeted the remaining bottlenecks.
 
-[Learn how tensor graphing works](wiki/docs/Tensor-Graphing.md) · [Configure graphing](docs/configuration.md#tensor-graphing) · [Qualification evidence](docs/research/tensor-graphing.md)
+[Learn how tensor graphing works](wiki/docs/Tensor-Graphing.md) · [Configure graphing](docs/configuration.md#tensor-graphing) · [Research and measured results](docs/research/tensor-graphing.md)
 
 ## Documentation: start simple, go as deep as you like
 
