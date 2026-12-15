@@ -12,7 +12,7 @@ public sealed class EncodingDemandReservationsTests
         var budget = new EncodingWorkingSetBudget(() => available);
         using var first = await budget.AcquireAsync(40, default);
         using var second = await budget.AcquireAsync(35, default);
-        var waiting = budget.AcquireAsync(30, default).AsTask();
+        var waiting = budget.AcquireAsync(30, default);
         Assert.False(waiting.IsCompleted);
 
         available = null;
@@ -21,7 +21,7 @@ public sealed class EncodingDemandReservationsTests
         first.Dispose();
         using var exclusive = await waiting.WaitAsync(TimeSpan.FromSeconds(2));
         using var cancelled = new CancellationTokenSource();
-        var blocked = budget.AcquireAsync(1, cancelled.Token).AsTask();
+        var blocked = budget.AcquireAsync(1, cancelled.Token);
         cancelled.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => blocked);
     }
