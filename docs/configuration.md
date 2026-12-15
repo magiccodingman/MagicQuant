@@ -292,7 +292,7 @@ Use `source.expected_frozen_tensor_types` to pin the encoded type of a named pro
 
 Set `discovery.serial_candidate_preparation: true` to prepare and evaluate one planned baseline or candidate group at a time. This preserves plan order during targeted recovery. Provider directory prefetch remains independent. The default is `false`.
 
-For a bounded ordinary-pipeline rehearsal, `discovery.maximum_physical_quantizations` caps native quantizer launch attempts per invocation. Failed launches consume a slot. Reused evidence and existing artifacts that bypass native construction do not. The limit does not cap conversion, calibration or benchmark time. Use the workstation watchdog and an overall deadline for those stages.
+For a bounded ordinary-pipeline rehearsal, `discovery.maximum_physical_quantizations` caps native quantizer launch attempts per invocation. Use zero to allow only routes that avoid launching the native quantizer. Failed launches consume a slot. Reused evidence and existing artifacts that bypass native construction do not. The limit does not cap conversion, calibration or benchmark time. Use the workstation watchdog and an overall deadline for those stages.
 
 Set `imatrix.required_existing_sha256` to a qualified matrix digest when the ordinary discovery run must use existing calibration. The matrix must pass the existing corpus and source compatibility checks. The pipeline refuses missing or mismatched calibration before targeted relearning and cannot silently regenerate it. Enable `flags.use_imatrix` and leave force rebuild disabled.
 

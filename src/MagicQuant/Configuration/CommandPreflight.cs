@@ -48,8 +48,8 @@ public static class CommandPreflight
             (config.Source.FreezeTensorNames is not { Count: > 0 } || config.QualifiedRehearsal != null))
             throw new InvalidOperationException("Component-excluded size percentages require source.freeze_tensor_names on the ordinary pipeline.");
         if (config.Discovery.MaximumPhysicalQuantizations is int buildLimit &&
-            (buildLimit < 1 || !command.Equals("pipeline", StringComparison.OrdinalIgnoreCase) || config.QualifiedRehearsal != null))
-            throw new InvalidOperationException("discovery.maximum_physical_quantizations requires a positive limit on the ordinary pipeline.");
+            (buildLimit < 0 || !command.Equals("pipeline", StringComparison.OrdinalIgnoreCase) || config.QualifiedRehearsal != null))
+            throw new InvalidOperationException("discovery.maximum_physical_quantizations requires a nonnegative limit on the ordinary pipeline.");
         ImatrixService.ValidateExecutionConfiguration(config.Imatrix);
         bool supportsPinnedClone = command.Equals("clone-repository-quants", StringComparison.OrdinalIgnoreCase) &&
             config.Imatrix.RequiredExistingPath != null;
