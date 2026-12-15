@@ -5,6 +5,8 @@ on:
       - 'src/MagicQuant/NativeRuntime/**'
       - 'src/MagicQuant/Helpers/LlamaBuilder.cs'
       - 'scripts/test_native_imatrix_checkpoint.py'
+      - 'scripts/research/llama-selected-fresh.patch'
+      - 'scripts/research/llama-graph-native-header.patch'
       - '.github/workflows/native-runtime.yml'
   push:
     branches: [main]
@@ -12,6 +14,8 @@ on:
       - 'src/MagicQuant/NativeRuntime/**'
       - 'src/MagicQuant/Helpers/LlamaBuilder.cs'
       - 'scripts/test_native_imatrix_checkpoint.py'
+      - 'scripts/research/llama-selected-fresh.patch'
+      - 'scripts/research/llama-graph-native-header.patch'
       - '.github/workflows/native-runtime.yml'
   workflow_dispatch:
 permissions:
@@ -31,14 +35,17 @@ jobs:
           runtime="$PWD/src/MagicQuant/NativeRuntime"
           revision=$(jq -er .revision "$runtime/manifest.json")
           digest=$(jq -er .patchSha256 "$runtime/manifest.json")
-          echo "$digest  $runtime/imatrix-durable.patch" | sha256sum -c -
+          patch="$RUNNER_TEMP/magicquant-runtime.patch"
+          cat "$runtime/imatrix-durable.patch" scripts/research/llama-selected-fresh.patch \
+            scripts/research/llama-graph-native-header.patch > "$patch"
+          echo "$digest  $patch" | sha256sum -c -
           git init llama.cpp
           git -C llama.cpp remote add origin https://github.com/ggml-org/llama.cpp.git
           git -C llama.cpp fetch --depth 1 origin "$revision"
           GIT_LFS_SKIP_SMUDGE=1 git -C llama.cpp checkout --detach FETCH_HEAD
           test "$(git -C llama.cpp rev-parse HEAD)" = "$revision"
-          git -C llama.cpp apply --check "$runtime/imatrix-durable.patch"
-          git -C llama.cpp apply "$runtime/imatrix-durable.patch"
+          git -C llama.cpp apply --check "$patch"
+          git -C llama.cpp apply "$patch"
       - name: Build CPU collector
         run: |
           cmake -S llama.cpp -B llama.cpp/build -G Ninja -DCMAKE_BUILD_TYPE=Release \

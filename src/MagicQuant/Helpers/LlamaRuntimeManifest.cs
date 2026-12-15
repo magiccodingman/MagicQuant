@@ -14,6 +14,8 @@ internal sealed record LlamaRuntimeManifest(string Revision, string PatchSha256)
     internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private static readonly Assembly Assembly = typeof(LlamaRuntimeManifest).Assembly;
     private const string ResourcePrefix = "MagicQuant.NativeRuntime.";
+    private static readonly string[] ManagedPatches =
+        ["imatrix-durable.patch", "llama-selected-fresh.patch", "llama-graph-native-header.patch"];
 
     internal static string NormalizeMode(string? value) => value?.Trim().ToLowerInvariant() switch
     {
@@ -30,9 +32,20 @@ internal sealed record LlamaRuntimeManifest(string Revision, string PatchSha256)
         using Stream stream = OpenResource("manifest.json");
         var manifest = JsonSerializer.Deserialize<LlamaRuntimeManifest>(stream, JsonOptions);
         if (manifest is null || !IsRevision(manifest.Revision) ||
-            !string.Equals(Hash(OpenResource("imatrix-durable.patch")), manifest.PatchSha256, StringComparison.Ordinal))
+            !string.Equals(Convert.ToHexStringLower(SHA256.HashData(ReadManagedPatch())), manifest.PatchSha256, StringComparison.Ordinal))
             throw new InvalidDataException("The embedded llama.cpp patch manifest is invalid.");
         return manifest;
+    }
+
+    internal static byte[] ReadManagedPatch()
+    {
+        using var output = new MemoryStream();
+        foreach (string name in ManagedPatches)
+        {
+            using var patch = OpenResource(name);
+            patch.CopyTo(output);
+        }
+        return output.ToArray();
     }
 
     internal static Stream OpenResource(string filename) =>

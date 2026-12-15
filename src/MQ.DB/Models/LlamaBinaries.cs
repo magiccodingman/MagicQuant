@@ -22,6 +22,11 @@ public class LlamaBinaries
         {
             Bench += ".exe"; Ppl += ".exe"; Cli += ".exe";
         }
+
+        string completion = Path.Combine(binDir, "llama-completion" +
+            (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? ".exe" : string.Empty));
+        if (!File.Exists(Cli) && File.Exists(completion))
+            Cli = completion;
     }
 
     public void Validate() => ValidateRequiredTools(includeCli: true);
