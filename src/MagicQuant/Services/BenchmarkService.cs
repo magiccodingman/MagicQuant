@@ -1808,7 +1808,7 @@ public class BenchmarkService
         bool allowIndependentGpuTopology, CancellationToken ct, ModelResourceFootprint? footprint = null,
         SelectedGraphClassCandidate? composition = null,
         Func<BenchmarkEvidenceManifest, (TensorGraphEvaluationContract Route, GraphPositionTrace Trace)?, CancellationToken,
-            Task<BenchmarkResult>>? measureOrdinaryControl = null)
+            Task<BenchmarkResult>>? measureOrdinaryControl = null, ProductionGraphConstruction? production = null)
     {
         if (Config.Current.Hardware.BenchmarkPacedReadLibrary != null &&
             Config.Current.Hardware.BenchmarkSelectedPacedReadLibrary == null)
@@ -1816,7 +1816,7 @@ public class BenchmarkService
 
         string? qualificationPath = Config.Current.Source.SelectedGraphQualificationPath;
         string? classPath = Config.Current.Source.SelectedGraphClassQualificationPath;
-        if ((composition == null ? qualificationPath == null : classPath == null) ||
+        if ((production == null && (composition == null ? qualificationPath == null : classPath == null)) ||
             Config.Current.Source.TensorInventoryDirectory is not string inventoryDirectory ||
             (Config.Current.RequiresVerifiedComponentFootprints && footprint == null) || Cache.SuppressBenchmarkPersistence)
             return null;
@@ -1859,9 +1859,9 @@ public class BenchmarkService
         {
             IReadOnlyList<SelectedGraphQualification> qualifications = [];
             using (PipelineTrace.Begin("benchmark.selected-qualification-read"))
-                if (composition == null)
+                if (production == null && composition == null)
                     qualifications = await SelectedGraphQualification.ReadSetAsync(qualificationPath!, ct);
-            if (composition == null && !qualifications.Any(item => item.Selected.RecipeSha256 == load.RecipeSha256))
+            if (production == null && composition == null && !qualifications.Any(item => item.Selected.RecipeSha256 == load.RecipeSha256))
             {
                 trace?.SetOutcome(new { reason = "no-paired-recipe" });
                 return null;
@@ -1890,7 +1890,7 @@ public class BenchmarkService
             ulong modelBytes = checked((ulong)layout.SerializedBytes);
             var slot = ResolveBenchmarkSlots(modelBytes, allowIndependentGpuTopology).FirstOrDefault(candidate =>
                 candidate.DeviceIndices is [int device] && device == Config.Current.Hardware.BenchmarkGpuIndex);
-            if (slot == null)
+            if (slot == null || Config.Current.Hardware.BenchmarkRocmDeviceUuid is not string deviceUuid)
                 return null;
             int ngl = ResolveDynamicNglForModel(modelBytes, slot);
             var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, load.Primary, corpus, gpu: true, ngl,
@@ -1898,7 +1898,7 @@ public class BenchmarkService
                 lazyMode: Config.Current.Hardware.BenchmarkLazyMode, reportPlacement: true);
             var environment = new Dictionary<string, string>
             {
-                ["ROCR_VISIBLE_DEVICES"] = Config.Current.Hardware.BenchmarkRocmDeviceUuid!,
+                ["ROCR_VISIBLE_DEVICES"] = deviceUuid,
             };
             string? pacedOrdinarySettings = Config.Current.Hardware.BenchmarkSelectedPacedReadLibrary != null
                 ? BenchmarkCommands.IdentifyOrdinaryRoute(cmd, environment, Config.Current.Hardware)
@@ -1916,7 +1916,20 @@ public class BenchmarkService
                 SelectedGraphQualification.WithoutPlacement(item.Selected) == contract)
                 ?? qualifications.SingleOrDefault(item =>
                     SelectedGraphQualification.WithoutPlacement(item.Selected) == portableContract);
-            if (composition != null)
+            if (production != null)
+            {
+                string? placement = SelectedTensorGraphBenchmark.ResolveRocmPlacement(deviceUuid);
+                if (placement == null || production.NativeSourceSha256 != evidence.NativeSourceSha256 ||
+                    production.NativeMetadataSha256 != layout.ProjectedMetadataSha256 ||
+                    store.ReadRecipe(load.RecipeSha256) is not { } recipe ||
+                    recipe.PrimarySourceSha256 != production.NativeSourceSha256)
+                {
+                    trace?.SetOutcome(new { reason = "native-construction-or-live-device-identity-unavailable" });
+                    return null;
+                }
+                contract = portableContract with { ExecutionPlacement = placement };
+            }
+            else if (composition != null)
             {
                 using var check = PipelineTrace.Begin("benchmark.selected-verify-class");
                 var manifest = await SelectedGraphClassManifest.ReadAsync(classPath!, ct);
@@ -1982,7 +1995,11 @@ public class BenchmarkService
             }
             else
             {
-                SameDeviceGpuAdmission? admission = null;
+                SameDeviceGpuAdmission? admission = production == null ? null :
+                    LiveEvaluatorAdmission.TryCreate(contract.ExecutionPlacement, deviceUuid, modelBytes,
+                        Config.Current.Hardware.SelectedHostPressureTargetPercent ?? 90);
+                if (admission != null)
+                    Volatile.Write(ref _selectedPreparationAdmission, admission);
                 if (composition != null &&
                     _verifiedClassSamples.ContainsKey((composition.ClassSha256, true)) &&
                     _verifiedClassSamples.ContainsKey((composition.ClassSha256, false)))
@@ -2028,7 +2045,7 @@ public class BenchmarkService
                 tokens, saveLogits: false, allowIndependentGpuTopology, corpusOverrides: null);
             if (evidence.IdentityHash != completed.IdentityHash)
                 throw new InvalidDataException("Selected benchmark inputs changed during the measurement.");
-            receipt = new GraphBenchmarkReceipt(contract, observation.ObservationId, layout, qualification?.Construction, composition);
+            receipt = new GraphBenchmarkReceipt(contract, observation.ObservationId, layout, qualification?.Construction, composition, production);
             evidence.SelectedGraph = receipt.Bind(evidence, domain);
             evidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(evidence);
             if (!reused && controlKey is { } key && !_verifiedClassSamples.ContainsKey(key))
@@ -2584,6 +2601,12 @@ public class BenchmarkService
             await ReplaceBenchmarkLearnedSourcesAsync(db, bench, combo, architectureFamilyId, tensorGroupProfileId);
 
             await transaction.CommitAsync();
+            PipelineTrace.Event("benchmark.committed", new
+            {
+                identity = res.Evidence.IdentityHash, benchmarkId = bench.Id,
+                selected = res.Evidence.SelectedGraph != null, candidate = res.Evidence.CompareLogits,
+                fresh = executedRunTimings.Any(timing => timing.Succeeded),
+            });
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

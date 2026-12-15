@@ -92,78 +92,105 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         IReadOnlyList<string> options, int threads, CancellationToken ct) =>
         QualifiedGraphConstruction.IdentifyAsync(source.Sha256, policy, options, threads, ct);
 
-    internal async Task<(TensorRecipe Recipe, IReadOnlyDictionary<string, string> Donors)?> TryComposeCalibratedAsync(string architecture,
-        IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames,
-        string quantizer, string matrix, int threads, string workingDirectory, CancellationToken ct,
-        SemaphoreSlim? cpuPermit = null, SelectedGraphExecutionClass? executionClass = null)
+    internal async Task RetainNativeOutputAsync(string path, QualifiedGraphConstruction construction,
+        GgufTensorReadResult authoritative, string work, CancellationToken ct)
+    {
+        using var trace = PipelineTrace.Begin("graph.retain-native-fallback");
+        var metadata = await new GgufMetadataReader(python).ReadAsync(path, work, ct, fingerprintProtectedPayloads: false);
+        var indexed = await TensorInventorySourceReader.ReadAsync(path, metadata, ct);
+        var original = source.Tensors.ToDictionary(tensor => tensor.Name, StringComparer.Ordinal);
+        bool Changed(IndexedTensor tensor) =>
+            !original.TryGetValue(tensor.Name, out var initial) ||
+            (initial.Type, initial.Shape, initial.Sha256) != (tensor.Type, tensor.Shape, tensor.Sha256);
+        var changed = indexed.Tensors.Where(Changed).ToArray();
+        if (changed.Any(tensor => authoritative.ProtectedTensors.ContainsKey(tensor.Name)))
+            throw new InvalidDataException("Native fallback changed a source-immutable tensor.");
+        if (changed.Length == 0)
+            return;
+        var backing = await new DurableTensorPayloadStore(python, store).RetainAsync(indexed, changed,
+            Path.Combine(inventoryDirectory, "encoded-packs"), work, ct);
+        if (indexed.Tensors.Count != original.Count ||
+            indexed.Tensors.Any(tensor => !original.TryGetValue(tensor.Name, out var prior) || prior.Shape != tensor.Shape))
+        {
+            trace?.SetOutcome(new { recipe = false, reason = "native-output-changed-inventory-or-shape", tensors = changed.Length });
+            return;
+        }
+
+        var recipe = store.ComposeRecipe(source.Sha256, backing,
+            authoritative.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal));
+        string receipt = ConstructionRecipePath(construction);
+        Directory.CreateDirectory(Path.GetDirectoryName(receipt)!);
+        using var claim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync($"native-construction:{receipt}", ct);
+        if (File.Exists(receipt))
+        {
+            if (System.Text.Json.JsonSerializer.Deserialize<string>(await File.ReadAllTextAsync(receipt, ct)) != recipe.Sha256)
+                throw new InvalidDataException("The same native construction produced a different retained recipe.");
+        }
+        else
+        {
+            await BenchmarkEvidenceService.AtomicWriteAsync(receipt, recipe.Sha256, ct);
+            DurablePublication.SyncDirectory(Path.GetDirectoryName(receipt)!);
+        }
+        trace?.SetOutcome(new { recipe = recipe.Sha256, tensors = changed.Length });
+    }
+
+    internal async Task<TensorRecipe?> FindRetainedConstructionAsync(QualifiedGraphConstruction construction,
+        IReadOnlyDictionary<string, string> plannedTypes, CancellationToken ct)
+    {
+        string receipt = ConstructionRecipePath(construction);
+        if (!File.Exists(receipt))
+            return null;
+        string? key = System.Text.Json.JsonSerializer.Deserialize<string>(await File.ReadAllTextAsync(receipt, ct));
+        var recipe = key == null ? null : store.ReadRecipe(key);
+        if (recipe?.PrimarySourceSha256 != source.Sha256 || recipe.Entries.Count != plannedTypes.Count ||
+            recipe.Entries.Any(entry => plannedTypes.GetValueOrDefault(entry.TensorName) != entry.Type))
+            return null;
+        return recipe;
+    }
+
+    private string ConstructionRecipePath(QualifiedGraphConstruction construction) =>
+        Path.Combine(inventoryDirectory, "native-constructions", construction.NativeInvocationSha256 + ".recipe");
+
+    internal async Task<(TensorRecipe Recipe, IReadOnlyDictionary<string, string> Donors)?> TryComposeCalibratedAsync(
+        string architecture, IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames,
+        string quantizer, string? matrix, int threads, string workingDirectory, CancellationToken ct,
+        SemaphoreSlim? cpuPermit = null, string? nativePolicy = null)
     {
         using var trace = PipelineTrace.Begin("graph.compose-calibrated");
-        if (architecture == "qwen4exp" && executionClass != null &&
-            (!protectedNames.Contains("per_layer_token_embd.weight") ||
-             source.Tensors.Any(tensor =>
-                 (tensor.Name.Contains(".ple_conv1d.", StringComparison.Ordinal) ||
-                  tensor.Name.Contains(".ple_norm_", StringComparison.Ordinal)) &&
-                 !protectedNames.Contains(tensor.Name))))
+        if (!OperatingSystem.IsLinux() || plannedTypes.Count != source.Tensors.Count ||
+            source.Tensors.Any(tensor => !plannedTypes.ContainsKey(tensor.Name)))
         {
-            trace?.SetOutcome(new { reason = "missing-qwen4-component-protection" });
+            trace?.SetOutcome(new { reason = "unsupported-runtime-or-incomplete-native-plan" });
             return null;
         }
 
-        var expectedPayloads = executionClass?.ResolveExpectedPayloads(source, plannedTypes, protectedNames);
-        if (executionClass != null && expectedPayloads == null)
+        var changes = source.Tensors.Where(tensor => plannedTypes[tensor.Name] != tensor.Type).ToArray();
+        var rejected = changes.FirstOrDefault(tensor => protectedNames.Contains(tensor.Name) ||
+            !CalibratedDenseEncodingScope.Supports(tensor, plannedTypes[tensor.Name]));
+        if (rejected != null)
         {
-            trace?.SetOutcome(new { reason = "unwitnessed-native-tensor-plan" });
-            return null;
-        }
-        if (!OperatingSystem.IsLinux() || architecture is not ("lfm3" or "qwen4exp") ||
-            plannedTypes.Count != source.Tensors.Count ||
-            source.Tensors.Any(tensor => !plannedTypes.TryGetValue(tensor.Name, out string? target) ||
-                (target != tensor.Type && (protectedNames.Contains(tensor.Name) ||
-                    !CalibratedDenseEncodingScope.Supports(architecture, tensor, target,
-                        hasWitnessedPayload: expectedPayloads?.ContainsKey(tensor.Name) == true)))))
-        {
-            trace?.SetOutcome(new { reason = "unsupported-calibrated-plan" });
+            string reason = protectedNames.Contains(rejected.Name) ? "protected-tensor-changed" : "unsupported-native-row-geometry";
+            trace?.SetOutcome(new { reason, tensor = rejected.Name, type = plannedTypes[rejected.Name] });
             return null;
         }
 
         string library = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(quantizer))!, "libggml-base.so");
-        if (!File.Exists(library))
+        if (changes.Length > 0 && !File.Exists(library))
         {
             trace?.SetOutcome(new { reason = "missing-native-encoder-library" });
             return null;
         }
 
-        var singletonDonors = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (architecture == "qwen4exp" && executionClass != null)
-        {
-            foreach (var tensor in source.Tensors)
-            {
-                if (protectedNames.Contains(tensor.Name) || plannedTypes[tensor.Name] != tensor.Type ||
-                    executionClass.NativeSingletonEntry(tensor, source.Sha256) is not { } alias)
-                    continue;
-                var backing = await NativeTensorPackEncoder.FindVerifiedEncodingAsync(store.LocatePayload(alias), ct);
-                if (backing == null)
-                {
-                    trace?.SetOutcome(new { reason = "missing-verified-native-singleton", tensor = tensor.Name });
-                    return null;
-                }
-                singletonDonors.Add(tensor.Name, backing.SourceSha256);
-            }
-        }
-
-        var encodings = await new CalibratedDensePackEncoder(python, store).ResolveAsync(source, architecture,
-            plannedTypes, protectedNames, library, matrix,
-            await BenchmarkEvidenceService.ToolchainHashAtPathAsync(quantizer, ct, exactFileIdentity: true),
-            threads, Path.Combine(inventoryDirectory, "encoded-packs"), workingDirectory, ct,
-            expectedPayloads: expectedPayloads, cpuPermit: cpuPermit);
-        var overrides = encodings.Concat(singletonDonors).ToDictionary(pair => pair.Key, pair => pair.Value,
-            StringComparer.Ordinal);
-        var recipe = store.ComposeRecipe(source.Sha256, overrides, protectedNames,
-            allowQwen4NativeSingletons: singletonDonors.Count > 0);
-        if (executionClass != null && !executionClass.CoversRecipe(recipe))
-            throw new InvalidDataException("Calibrated recipe differs from the witnessed execution class.");
-        trace?.SetOutcome(new { recipe = recipe.Sha256, encoded = overrides.Count });
-        return (recipe, overrides);
+        IReadOnlyDictionary<string, string> encodings = changes.Length == 0
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : await new CalibratedDensePackEncoder(python, store).ResolveAsync(source, architecture,
+                plannedTypes, protectedNames, library, matrix,
+                await BenchmarkEvidenceService.ToolchainHashAtPathAsync(quantizer, ct, exactFileIdentity: true),
+                threads, Path.Combine(inventoryDirectory, "encoded-packs"), workingDirectory, ct,
+                cpuPermit: cpuPermit, nativePolicy: nativePolicy);
+        var recipe = store.ComposeRecipe(source.Sha256, encodings, protectedNames);
+        trace?.SetOutcome(new { recipe = recipe.Sha256, encoded = encodings.Count });
+        return (recipe, encodings);
     }
 
     public async Task<(TensorRecipe Recipe, QualifiedGraphConstruction Proof, IReadOnlyDictionary<string, string>? PreferredDonors)?> TryResolveQualifiedAsync(IReadOnlyList<SelectedGraphQualification> qualifications,
@@ -218,7 +245,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
             // recipes preserve their existing verified backing and scoring route.
             if (source.Tensors.All(t => effectiveTypes[t.Name] == t.Type ||
                 (!protectedNames.Contains(t.Name) &&
-                 CalibratedDenseEncodingScope.Supports("lfm3", t, effectiveTypes[t.Name]))))
+                 CalibratedDenseEncodingScope.Supports(t, effectiveTypes[t.Name]))))
             {
                 string library = Path.Combine(Path.GetDirectoryName(executable)!, "libggml-base.so");
                 if (File.Exists(library))

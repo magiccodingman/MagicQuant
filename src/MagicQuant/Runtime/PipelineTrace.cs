@@ -13,6 +13,7 @@ internal sealed class PipelineTrace : IDisposable
     private readonly string _run = Guid.NewGuid().ToString("N");
     private long _next;
     private bool _writeFailed;
+    private ProductionPerformanceReport? _metrics;
 
     private PipelineTrace(string path)
     {
@@ -26,15 +27,18 @@ internal sealed class PipelineTrace : IDisposable
     internal static PipelineTrace? Open(string? path) =>
         string.IsNullOrWhiteSpace(path) ? null : new PipelineTrace(path);
 
-    internal static PipelineTrace OpenProduction(string modelDirectory, string? overridePath)
+    internal static PipelineTrace OpenProduction(string modelDirectory, string? overridePath, string campaign)
     {
-        if (!string.IsNullOrWhiteSpace(overridePath))
-            return new PipelineTrace(overridePath);
-
-        string directory = Path.Combine(modelDirectory, "MagicQuant", "Metrics");
+        string directory = Path.Combine(modelDirectory, "MagicQuant", "Metrics", campaign);
         Directory.CreateDirectory(directory);
-        string path = Path.Combine(directory, $"pipeline-{DateTimeOffset.UtcNow:yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}.jsonl");
-        return new PipelineTrace(path);
+        var started = DateTimeOffset.UtcNow;
+        string path = string.IsNullOrWhiteSpace(overridePath)
+            ? Path.Combine(directory, $"pipeline-{started:yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}.jsonl")
+            : Path.GetFullPath(overridePath);
+        var trace = new PipelineTrace(path);
+        trace._metrics = new ProductionPerformanceReport(path, directory, campaign, trace._run, started);
+        trace.Write(new { eventType = "campaign", campaign, startedUtc = started });
+        return trace;
     }
 
     internal static bool Enabled => Current.Value != null;
@@ -63,7 +67,15 @@ internal sealed class PipelineTrace : IDisposable
         return await action();
     }
 
-    internal void Complete(string status) => Write(new { eventType = "status", status, tick = Tick() });
+    internal void Complete(string status)
+    {
+        Write(new { eventType = "status", status, tick = Tick() });
+        try { _metrics?.Publish(status, Tick()); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"Could not publish the final performance report: {ex.Message}");
+        }
+    }
 
     private long Tick() => Stopwatch.GetTimestamp() - _origin;
 
@@ -75,7 +87,9 @@ internal sealed class PipelineTrace : IDisposable
                 return;
             try
             {
-                _writer.WriteLine(JsonSerializer.Serialize(new { run = _run, value }));
+                var evt = JsonSerializer.SerializeToElement(value);
+                _writer.WriteLine(JsonSerializer.Serialize(new { run = _run, value = evt }));
+                _metrics?.Observe(evt);
             }
             catch (IOException)
             {

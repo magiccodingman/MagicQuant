@@ -365,7 +365,7 @@ public sealed class ImatrixService
         if (checkpoint != null)
         {
             string directory = Path.GetDirectoryName(datPath)!;
-            SyncPublishedCheckpointDirectory(directory);
+            DurablePublication.SyncDirectory(directory);
             CleanupPublishedCheckpoint(directory);
         }
     }
@@ -737,30 +737,6 @@ with open(args.out, 'w', encoding='utf-8') as f:
             File.Delete(staging);
         }
     }
-
-    private static void SyncPublishedCheckpointDirectory(string directory)
-    {
-        // Checkpoint mode is Linux-only. Sync the final artifact and receipt
-        // directory entries before reclaiming their recovery snapshots.
-        int fd = OpenDirectoryForSync(directory, 0);
-        if (fd < 0)
-            throw new IOException($"Could not open the imatrix publication directory for sync (errno {Marshal.GetLastPInvokeError()}).");
-        try
-        {
-            if (SyncDirectoryHandle(fd) != 0)
-                throw new IOException($"Could not sync the imatrix publication directory (errno {Marshal.GetLastPInvokeError()}).");
-        }
-        finally { CloseDirectoryHandle(fd); }
-    }
-
-    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
-    private static extern int OpenDirectoryForSync([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
-
-    [DllImport("libc", EntryPoint = "fsync", SetLastError = true)]
-    private static extern int SyncDirectoryHandle(int fd);
-
-    [DllImport("libc", EntryPoint = "close")]
-    private static extern int CloseDirectoryHandle(int fd);
 
     private static void CleanupPublishedCheckpoint(string imatrixDirectory)
     {

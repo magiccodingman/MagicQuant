@@ -348,6 +348,45 @@ internal static class BenchmarkGpuPlanner
 internal sealed record SameDeviceGpuAdmission(string Cohort, int MaximumSlots, ulong ReservedBytes,
     Func<ulong?> ReadAvailableBytes, ulong ReservedHostBytes = 0, Func<ulong?>? ReadAvailableHostBytes = null);
 
+internal static class LiveEvaluatorAdmission
+{
+    private const ulong GiB = 1024UL * 1024 * 1024;
+
+    internal static SameDeviceGpuAdmission? TryCreate(string placement, string uuid, ulong serializedBytes,
+        int hostPressureTargetPercent)
+    {
+        if (!OperatingSystem.IsLinux() || serializedBytes == 0 || serializedBytes > (ulong.MaxValue - 2 * GiB) / 2)
+            return null;
+        string device = Path.Combine("/sys/bus/pci/devices", placement);
+        // Reserve the entire serialized model, even for partial offload. The
+        // remainder covers the standard scorer's compute and context buffers.
+        ulong vramReservation = serializedBytes + Math.Max(2 * GiB, serializedBytes / 4);
+        ulong hostReservation = 2 * serializedBytes + 2 * GiB;
+        return new SameDeviceGpuAdmission(uuid, Math.Max(2, Environment.ProcessorCount), vramReservation,
+            ReadAvailable, hostReservation, () => HostEvaluatorBudget.ReadLinuxAvailableBytes(hostPressureTargetPercent));
+
+        ulong? ReadAvailable()
+        {
+            try
+            {
+                if (!string.Equals("GPU-" + File.ReadAllText(Path.Combine(device, "unique_id")).Trim(),
+                       uuid, StringComparison.OrdinalIgnoreCase) ||
+                    !ulong.TryParse(File.ReadAllText(Path.Combine(device, "mem_info_vram_total")), out ulong total) ||
+                    !ulong.TryParse(File.ReadAllText(Path.Combine(device, "mem_info_vram_used")), out ulong used) ||
+                    used >= total)
+                    return null;
+                ulong free = total - used;
+                ulong margin = Math.Max(GiB, total / 16);
+                return free > margin ? free - margin : 0;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+    }
+}
+
 internal sealed class GpuResourceScheduler
 {
     private readonly object _sync = new();

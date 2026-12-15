@@ -313,7 +313,12 @@ public sealed class ScratchStorageService
                     try
                     {
                         if (lease.OwnsGgufLifecycle && Directory.Exists(lease.LeaseDirectory))
+                        {
+                            long? bytes = LinuxEvidenceFileStamp.AllocatedBytes(lease.GgufPath);
                             await HardDeleteHelper.DeleteDirectoryIfExistsAsync(lease.LeaseDirectory);
+                            if (!File.Exists(lease.GgufPath) && bytes is > 0)
+                                MagicQuant.Runtime.PipelineTrace.Event("scratch.reclaimed", new { allocatedBytes = bytes });
+                        }
                     }
                     finally
                     {

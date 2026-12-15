@@ -533,6 +533,7 @@ public sealed class RuntimeHardwareConfig
 {
     public int? BenchmarkGpuIndex { get; set; }
     public string? BenchmarkRocmDeviceUuid { get; set; }
+    public string? BenchmarkRocmBlasBackend { get; set; }
     public int? BenchmarkMaxOffloadLayers { get; set; }
     public string? BenchmarkLazyMode { get; set; }
     public string? BenchmarkPacedReadLibrary { get; set; }

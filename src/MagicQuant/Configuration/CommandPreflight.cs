@@ -14,20 +14,26 @@ public static class CommandPreflight
         string? Get(string name) => args.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase))?.Value;
         if (!new[] { "all", "none", "selected" }.Contains(config.Baselines.StandardBaselinesMode.Trim(), StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException("baselines.standard_baselines_mode must be all, selected, or none.");
+        if (OperatingSystem.IsLinux() &&
+            new[] { "pipeline", "evolution", "build-hybrids", "clone-repository-quants" }.Contains(command, StringComparer.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(config.Paths.ModelDir))
+        {
+            config.Source.TensorInventoryDirectory ??= Path.Combine(Path.GetFullPath(config.Paths.ModelDir),
+                "MagicQuant", "TensorInventory");
+            config.Source.PreferVerifiedTensorGraph = true;
+        }
+        if (config.Hardware.BenchmarkRocmBlasBackend is string backend &&
+            backend is not ("rocblas" or "hipblaslt"))
+            throw new InvalidOperationException("hardware.benchmark_rocm_blas_backend must be rocblas or hipblaslt when specified.");
         if (config.Source.PreferVerifiedTensorGraph && string.IsNullOrWhiteSpace(config.Source.TensorInventoryDirectory))
             throw new InvalidOperationException("source.prefer_verified_tensor_graph requires source.tensor_inventory_directory.");
         if (config.Source.SelectedGraphQualificationPath is string graphQualification &&
             (!config.Source.PreferVerifiedTensorGraph || !File.Exists(graphQualification) ||
              config.Hardware.BenchmarkRocmDeviceUuid == null))
             throw new InvalidOperationException("Selected graph qualification requires an existing receipt, tensor graphing and an explicit ROCm device UUID.");
-        if (config.Source.CalibratedDenseGraph &&
-            (!OperatingSystem.IsLinux() || !config.Flags.UseImatrix ||
-             !config.Source.PreferVerifiedTensorGraph))
-            throw new InvalidOperationException("source.calibrated_dense_graph requires Linux, an imatrix and tensor graphing.");
         if (config.Source.SelectedGraphClassQualificationPath is string classQualification &&
-            (!config.Source.CalibratedDenseGraph || !File.Exists(classQualification) ||
-             config.Hardware.BenchmarkRocmDeviceUuid == null))
-            throw new InvalidOperationException("Selected execution class qualification requires a manifest, calibrated graphing and an explicit ROCm device UUID.");
+            (!File.Exists(classQualification) || config.Hardware.BenchmarkRocmDeviceUuid == null))
+            throw new InvalidOperationException("An explicitly configured legacy execution class requires a manifest and an explicit ROCm device UUID.");
         if (Get("ensure-qualified-tensor-config") is not null &&
             (config.Source.SelectedGraphQualificationPath == null ||
              !new[] { "pipeline", "evolution", "build-hybrids" }.Contains(command, StringComparer.OrdinalIgnoreCase)))

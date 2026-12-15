@@ -406,10 +406,20 @@ public class QuantizationPipeline : ICommand
 
         AnsiConsole.Write(new Rule("[yellow]Initial Isolation Startup Samples[/]") { Justification = Justify.Left });
 
+        if (inventory != null)
+        {
+            var prior = inventory.CountEncodedPayloads();
+            PipelineTrace.Event("brrr.startup-inventory", new { encodedTensors = prior.Tensors, encodedBytes = prior.Bytes });
+        }
+
         PipelineTrace.Event("brrr.discovery-ready", new
         {
             boundary = "source-reference-hardware-and-compatibility-ready",
             configuredAnchorBitRange = Config.Current.Discovery.AnchorBitRange,
+            sourceIdentity = sourceReceipt?.Sha256 ?? Cache.CurrentModelId,
+            calibrationIdentity = Cache.ActiveImatrixIdentityHash,
+            profileIdentity = Cache.CurrentTensorGroupProfileFingerprintHash,
+
         });
         var isolationPlanner = new IsolationPlanningService();
         var initialPlan = isolationPlanner.BuildInitialPlan(Cache.UnusedTensorGroups);

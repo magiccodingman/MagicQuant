@@ -170,7 +170,7 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
 
         return BenchmarkEvidenceService.HashJson(new
         {
-            Version = "content-addressed-graph-settings-v1",
+            Version = BenchmarkCommands.WithInheritedRocmBlasIdentity("content-addressed-graph-settings-v1"),
             Arguments = arguments,
             Environment = environment.OrderBy(pair => pair.Key, StringComparer.Ordinal),
         });
@@ -187,6 +187,37 @@ internal sealed class SelectedTensorGraphBenchmark(IProcessRunner runner)
             command.Arguments.Any(argument => names.Any(name => argument.StartsWith(name + "=", StringComparison.Ordinal))))
             throw new InvalidDataException("Selected benchmark requires explicit, unique corpus and reference arguments.");
         return command.Arguments[positions[0] + 1];
+    }
+
+    internal static string? ResolveRocmPlacement(string? uuid, string devices = "/sys/class/drm")
+    {
+        if (!OperatingSystem.IsLinux() || uuid == null || !uuid.StartsWith("GPU-", StringComparison.OrdinalIgnoreCase) ||
+            !Directory.Exists(devices))
+            return null;
+
+        var addresses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string card in Directory.EnumerateDirectories(devices, "card*"))
+        {
+            string device = Path.Combine(card, "device");
+            string id = Path.Combine(device, "unique_id");
+            if (!File.Exists(id))
+                continue;
+            try
+            {
+                if (!string.Equals(File.ReadAllText(id).Trim(), uuid[4..], StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var target = Directory.ResolveLinkTarget(device, returnFinalTarget: true);
+                if (target != null && Regex.IsMatch(target.Name, @"^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$",
+                        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                    addresses.Add(target.Name);
+            }
+            catch (IOException)
+            {
+                // A disappearing device cannot attest placement.
+            }
+        }
+
+        return addresses.Count == 1 ? addresses.Single() : null;
     }
 
     internal static void VerifyPlacement(string log, TensorGraphEvaluationContract contract)

@@ -183,7 +183,11 @@ internal sealed partial class TensorInventoryStore
         transaction.Commit();
     }
 
-    public void RegisterSource(IndexedTensorSource source, string revision, string? verifiedStamp = null)
+    public void RegisterSource(IndexedTensorSource source, string revision, string? verifiedStamp = null) =>
+        RegisterPack(source, revision, verifiedStamp, []);
+
+    internal void RegisterPack(IndexedTensorSource source, string revision, string? verifiedStamp,
+        IReadOnlyList<(TensorEncodingContract Request, string OutputTensorName)> encodings)
     {
         using var trace = MagicQuant.Runtime.PipelineTrace.Begin("sqlite.inventory.register-source");
         if (string.IsNullOrWhiteSpace(revision))
@@ -231,7 +235,21 @@ internal sealed partial class TensorInventoryStore
                 INSERT INTO verified_file(path, stamp, source_sha) VALUES ($path, $stamp, $sha)
                 ON CONFLICT(path) DO UPDATE SET stamp = excluded.stamp, source_sha = excluded.source_sha;
                 """, ("$path", source.Path), ("$stamp", verifiedStamp), ("$sha", source.Sha256));
+        foreach (var (request, outputName) in encodings)
+            RegisterEncoding(connection, transaction, request, source.Sha256, outputName);
         transaction.Commit();
+    }
+
+    internal (long Tensors, long Bytes) CountEncodedPayloads()
+    {
+        using var connection = Open();
+        using var command = Command(connection, null, """
+            SELECT count(*), COALESCE(sum(byte_count), 0) FROM payload p
+            WHERE EXISTS (SELECT 1 FROM encoding e JOIN tensor t
+                ON t.source_sha = e.output_source AND t.name = e.output_name WHERE t.payload_id = p.id);
+            """);
+        using var rows = command.ExecuteReader();
+        return rows.Read() ? (rows.GetInt64(0), rows.GetInt64(1)) : (0, 0);
     }
 
     internal bool IsVerifiedLocation(string path, string stamp, string sourceSha256)

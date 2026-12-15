@@ -554,9 +554,10 @@ public static class BenchmarkEvidenceService
                         await ToolchainHashAtPathAsync(binary, ct, exactFileIdentity: true) != receipt.Contract.RuntimeToolchainSha256)
                         return null;
                     var hardware = Config.Current.Hardware;
-                    if (hardware.BenchmarkPacedReadLibrary != null)
+                    if (hardware.BenchmarkPacedReadLibrary != null || receipt.Production != null)
                     {
-                        if (hardware.BenchmarkSelectedPacedReadLibrary == null || hardware.BenchmarkRocmDeviceUuid == null)
+                        if ((hardware.BenchmarkPacedReadLibrary != null && hardware.BenchmarkSelectedPacedReadLibrary == null) ||
+                            hardware.BenchmarkRocmDeviceUuid == null)
                             return null;
                         var environment = new Dictionary<string, string> { ["ROCR_VISIBLE_DEVICES"] = hardware.BenchmarkRocmDeviceUuid };
                         var command = BenchmarkCommands.Perplexity(binary, "selected-identity.gguf",
@@ -564,12 +565,29 @@ public static class BenchmarkEvidenceService
                             Path.Combine(paths.GetBaseLogitsDirectory(), "kld_logits_general.bin"), compareLogits: true,
                             lazyMode: hardware.BenchmarkLazyMode, reportPlacement: true);
                         command = await BenchmarkCommands.ApplySelectedPacedLoadAsync(command, environment, hardware, ct);
-                        if (SelectedTensorGraphBenchmark.IdentifyPortableSettings(command, environment) != receipt.Contract.SettingsSha256)
+                        if (SelectedTensorGraphBenchmark.IdentifyPortableSettings(command, environment) != receipt.Contract.SettingsSha256 ||
+                            (receipt.Production != null && SelectedTensorGraphBenchmark.ResolveRocmPlacement(hardware.BenchmarkRocmDeviceUuid) != receipt.Contract.ExecutionPlacement))
                             return null;
                     }
                 }
                 var store = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
-                if (receipt.Composition is { } composition)
+                if (receipt.Production is { } production)
+                {
+                    if (store.ReadRecipe(receipt.Contract.RecipeSha256) is not { } recipe ||
+                        recipe.PrimarySourceSha256 != production.NativeSourceSha256)
+                        return null;
+                    if (!RecordedDiagnosticRead.Value)
+                    {
+                        if (production.Invocation.Toolchain != await ToolchainHashAsync("llama-quantize", ct, exactFileIdentity: true))
+                            return null;
+                        int matrixIndex = production.Invocation.Arguments.ToList().IndexOf("--imatrix");
+                        if (matrixIndex >= 0 && (matrixIndex + 1 >= production.Invocation.Arguments.Count ||
+                            Cache.ActiveImatrixPath is not string activeMatrix ||
+                            await HashGraphInputAsync(activeMatrix, ct) != production.Invocation.Arguments[matrixIndex + 1]))
+                            return null;
+                    }
+                }
+                else if (receipt.Composition is { } composition)
                 {
                     if (Config.Current.Source.SelectedGraphClassQualificationPath is not string classPath ||
                         store.ReadRecipe(receipt.Contract.RecipeSha256) is not { } recipe)

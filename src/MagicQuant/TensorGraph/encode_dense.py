@@ -1,7 +1,8 @@
-"""Encode a batch of independently qualified BF16 tensors into a GGUF pack."""
+"""Encode a batch of native row-local tensors into a GGUF pack."""
 import ctypes
 import hashlib
 import json
+import math
 import os
 import shutil
 import sys
@@ -47,7 +48,10 @@ def quantizer(path):
     encode.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p,
                        ctypes.c_int64, ctypes.c_int64, ctypes.c_int64, ctypes.c_void_p]
     encode.restype = ctypes.c_size_t
-    return encode
+    requires_matrix = library.ggml_quantize_requires_imatrix
+    requires_matrix.argtypes = [ctypes.c_int]
+    requires_matrix.restype = ctypes.c_bool
+    return encode, requires_matrix
 
 
 def encode_rows(encode, pool, threads, kind, width, rows, values, weights, payload):
@@ -69,18 +73,20 @@ def encode_rows(encode, pool, threads, kind, width, rows, values, weights, paylo
 def main(request):
     source_path = request["Source"]
     matrix_path = request["Matrix"]
-    initial = stamp(source_path), stamp(matrix_path), stamp(request["Library"])
+    def input_stamps():
+        return stamp(source_path), stamp(matrix_path) if matrix_path else None, stamp(request["Library"])
+
+    initial = input_stamps()
     source = gguf.GGUFReader(source_path)
-    matrix = gguf.GGUFReader(matrix_path)
+    matrix = gguf.GGUFReader(matrix_path) if matrix_path else None
     architecture = request.get("Architecture", "lfm3")
-    if (architecture not in ("lfm3", "qwen4exp")
-            or source.byte_order != "I" or matrix.byte_order != "I"
+    if (source.byte_order != "I" or (matrix is not None and matrix.byte_order != "I")
             or source.fields["general.architecture"].contents() != architecture
             or any(key.startswith("split.") for key in source.fields)
-            or any(key.startswith("split.") for key in matrix.fields)):
+            or (matrix is not None and any(key.startswith("split.") for key in matrix.fields))):
         raise ValueError("Unsplit little-endian source and imatrix of the requested architecture are required")
     tensors = {tensor.name: tensor for tensor in source.tensors}
-    matrix_tensors = {tensor.name: tensor for tensor in matrix.tensors}
+    matrix_tensors = {tensor.name: tensor for tensor in matrix.tensors} if matrix else {}
     jobs = []
     timings = []
     trace = request.get("Timing")
@@ -92,21 +98,12 @@ def main(request):
             tensor = tensors[name]
             kind = gguf.GGMLQuantizationType[entry["Type"]]
             shape = tuple(map(int, tensor.shape))
-            if architecture == "lfm3":
-                supported = len(shape) == 2
-            else:
-                supported = kind.name in ("Q8_0", "Q6_K") and (len(shape) == 2 or (len(shape) == 3 and shape[2] == 256
-                             and name.split(".")[0] == "blk"
-                             and len(name.split(".")) == 4
-                             and name.split(".")[1].isdigit()
-                             and name.split(".")[2:] in (
-                                 ["ffn_gate_exps", "weight"], ["ffn_up_exps", "weight"],
-                                 ["ffn_down_exps", "weight"])))
-            if not supported or name in names or tensor.tensor_type != gguf.GGMLQuantizationType.BF16:
-                raise ValueError(f"Invalid BF16 encoding request for {name}")
+            if (not 1 <= len(shape) <= 4 or name in names
+                    or tensor.tensor_type.name not in ("F32", "F16", "BF16")):
+                raise ValueError(f"Invalid native row encoding request for {name}")
             names.add(name)
-            width, rows = shape[:2]
-            experts = shape[2] if len(shape) == 3 else 1
+            width, rows = shape[0], shape[1] if len(shape) > 1 else 1
+            experts = math.prod(shape[2:])
             byte_shape = gguf.quant_shape_to_byte_shape(shape[::-1], kind)
             writer.add_tensor_info(name, byte_shape, np.dtype(np.uint8), int(np.prod(byte_shape)), kind)
             jobs.append((entry, tensor, kind, width, rows, experts, byte_shape))
@@ -121,7 +118,7 @@ def main(request):
         writer.write_header_to_file()
         writer.write_kv_data_to_file()
         writer.write_ti_data_to_file()
-        encode = quantizer(request["Library"])
+        encode, requires_matrix = quantizer(request["Library"])
         threads = request["Threads"]
         with ThreadPoolExecutor(max_workers=threads) as pool:
             for entry, tensor, kind, width, rows, experts, byte_shape in jobs:
@@ -130,15 +127,20 @@ def main(request):
                     raise ValueError(f"Source payload changed for {tensor.name}")
                 verified = time.monotonic_ns() if trace else 0
                 weights = weights_for(matrix_tensors, tensor.name, width, experts)
+                needs_matrix = (
+                    requires_matrix(int(kind))
+                    or tensor.name not in ("token_embd.weight", "output.weight")
+                    and (kind.name in ("IQ1_M", "IQ2_S", "IQ3_XXS")
+                         or kind.name == "Q2_K" and request.get("RequireQ2KMatrix", False))
+                )
+                if weights is None and needs_matrix:
+                    raise ValueError(f"Missing importance matrix for {tensor.name} ({kind.name})")
                 normalized = time.monotonic_ns() if trace else 0
                 payload = np.empty(byte_shape, dtype=np.uint8)
                 expert_payload = payload.reshape(experts, rows, -1)
                 source_rows = tensor.data.reshape(experts, rows, -1)
-                # Bound the FP32 expansion of the two large revised Qwen4
-                # matrices. They are row-independent and byte-qualified
-                # against the native Q8_0 carrier in bounded batches.
-                rows_per_batch = 512 if architecture == "qwen4exp" and tensor.name in (
-                    "token_embd.weight", "output.weight") and experts == 1 else rows
+                # Keep FP32 conversion bounded independently of model and tensor names.
+                rows_per_batch = max(1, min(rows, (32 * 1024 * 1024) // (4 * width)))
                 decode_ns = 0
                 for index, source_expert in enumerate(source_rows):
                     for first in range(0, rows, rows_per_batch):
@@ -160,7 +162,7 @@ def main(request):
                     })
     finally:
         writer.close()
-    if initial != (stamp(source_path), stamp(matrix_path), stamp(request["Library"])):
+    if initial != input_stamps():
         raise ValueError("An encoding input changed during the batch")
     sync_start = time.monotonic_ns() if trace else 0
     with open(request["Output"], "rb") as pack:
