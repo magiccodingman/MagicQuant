@@ -2760,7 +2760,8 @@ public class QuantizationService
     }
 
     private async Task<ModelResourceFootprint?> VerifyProtectedOutputAsync(
-        GgufTensorReadResult source, string output, string workingDirectory, string logPath, CancellationToken ct)
+        GgufTensorReadResult source, string output, string workingDirectory, string logPath, CancellationToken ct,
+        GgufTensorReadResult? verifiedReadback = null)
     {
         var expected = source.ProtectedTensors;
         if (expected.Count == 0)
@@ -2768,7 +2769,8 @@ public class QuantizationService
 
         try
         {
-            var actual = await _ggufMetadataReader.ReadAsync(output, workingDirectory, ct, protectedNames: expected.Keys.ToArray());
+            var actual = verifiedReadback ??
+                await _ggufMetadataReader.ReadAsync(output, workingDirectory, ct, protectedNames: expected.Keys.ToArray());
             EnsureProtectedOutputMatches(source, actual);
 
             await File.WriteAllTextAsync(logPath + ".preservation.json",
@@ -4228,7 +4230,8 @@ public class QuantizationService
         {
             (artifact, metadata) = await new TensorRecipeExporter(_python, _tensorInventory)
                 .ExportWithMetadataAsync(recipeSha, outputPath, workingDirectory, ct,
-                    scratchWriterHeld: true, expectedArtifactSha256: expected, nativeMetadata: prepared.PreparedNativeMetadata);
+                    scratchWriterHeld: true, expectedArtifactSha256: expected, nativeMetadata: prepared.PreparedNativeMetadata,
+                    protectedNames: prepared.PreparedSourceMetadata?.ProtectedTensors.Keys);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
         {
@@ -4237,7 +4240,7 @@ public class QuantizationService
         }
 
         var footprint = prepared.PreparedSourceMetadata is { } sourceMetadata
-            ? await VerifyProtectedOutputAsync(sourceMetadata, outputPath, workingDirectory, logPath, ct)
+            ? await VerifyProtectedOutputAsync(sourceMetadata, outputPath, workingDirectory, logPath, ct, metadata)
             : prepared.SourcePreservationFootprint;
         var identity = StandaloneTensorIdentity.Create(artifact, metadata);
         await BenchmarkEvidenceService.AtomicWriteAsync(logPath + ".tensor-graph.json",

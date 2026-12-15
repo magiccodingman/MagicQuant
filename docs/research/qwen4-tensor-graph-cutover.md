@@ -526,3 +526,14 @@ observed waiting on a folio. These are contemporaneous device observations,
 not an isolation test of competing workloads or a universal SSD rate. At
 this point the retained score still required standalone byte readback and
 ordinary-PPL/KLD parity before becoming production evidence.
+
+The live control exposed a redundant protected-payload scan immediately
+after the full standalone readback. The full readback already computes
+every tensor's SHA-256 and verifies it against the recipe. Graph
+reconstruction now reads the protected options from the written directory
+and binds its protected tensor records to the verified full-readback
+digests. The usual comparison against authoritative source type, shape,
+length, digest and options still runs. Native constructions still use their
+independent protected-payload scan. This removes the extra 40.96 GB Engram
+payload read for this graph fallback. The active control used the previous
+binary, so no wall-time savings have been measured on Qwen4.

@@ -18,19 +18,21 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
 
     internal Task<(IndexedTensorSource Artifact, GgufTensorReadResult Metadata)> ExportWithMetadataAsync(
         string recipeSha256, string outputPath, string workingDirectory, CancellationToken ct,
-        bool scratchWriterHeld, string? expectedArtifactSha256, NativeTensorMetadata? nativeMetadata) =>
+        bool scratchWriterHeld, string? expectedArtifactSha256, NativeTensorMetadata? nativeMetadata,
+        IReadOnlyCollection<string>? protectedNames) =>
         ExportCoreAsync(recipeSha256, outputPath, workingDirectory, ct, scratchWriterHeld,
-            expectedArtifactSha256, nativeMetadata, fingerprintMetadata: true);
+            expectedArtifactSha256, nativeMetadata, fingerprintMetadata: true, protectedNames);
 
     private async Task<(IndexedTensorSource Artifact, GgufTensorReadResult Metadata)> ExportCoreAsync(
         string recipeSha256, string outputPath, string workingDirectory, CancellationToken ct, bool scratchWriterHeld,
-        string? expectedArtifactSha256, NativeTensorMetadata? nativeMetadata, bool fingerprintMetadata)
+        string? expectedArtifactSha256, NativeTensorMetadata? nativeMetadata, bool fingerprintMetadata,
+        IReadOnlyCollection<string>? protectedNames = null)
     {
         using var trace = PipelineTrace.Begin("graph.standalone-export");
         using var claim = scratchWriterHeld ? null : await ScratchDeviceWriterLease.AcquireAsync(
             Path.GetDirectoryName(Path.GetFullPath(outputPath))!, ct);
         var result = await WriteAsync(ResolveRecipe(recipeSha256), outputPath, workingDirectory, pack: false, ct,
-            expectedArtifactSha256, nativeMetadata, fingerprintMetadata);
+            expectedArtifactSha256, nativeMetadata, fingerprintMetadata, protectedNames);
         trace?.SetOutcome(new { recipe = recipeSha256, bytes = result.Artifact.Length });
         return result;
     }
@@ -129,7 +131,8 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
 
     private async Task<(IndexedTensorSource Artifact, GgufTensorReadResult Metadata)> WriteAsync(TensorRecipe recipe,
         string outputPath, string workingDirectory, bool pack, CancellationToken ct, string? expectedArtifactSha256 = null,
-        NativeTensorMetadata? nativeMetadata = null, bool fingerprintMetadata = false)
+        NativeTensorMetadata? nativeMetadata = null, bool fingerprintMetadata = false,
+        IReadOnlyCollection<string>? protectedNames = null)
     {
         outputPath = Path.GetFullPath(outputPath);
         if (File.Exists(outputPath))
@@ -152,9 +155,12 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
             using (var verify = PipelineTrace.Begin("graph.standalone-readback"))
             {
                 metadata = await new GgufMetadataReader(python).ReadAsync(stage, workingDirectory, ct,
-                    fingerprintProtectedPayloads: false, fingerprintMetadata: fingerprintMetadata);
+                    protectedNames: protectedNames, fingerprintProtectedPayloads: false,
+                    fingerprintMetadata: fingerprintMetadata, readProtectedOptions: protectedNames is { Count: > 0 });
                 verified = await TensorInventorySourceReader.ReadAsync(stage, metadata, ct);
                 VerifyPayloads(recipe, verified);
+                if (protectedNames is { Count: > 0 })
+                    PopulateProtectedReadback(metadata, verified, protectedNames);
                 if (expectedArtifactSha256 != null && verified.Sha256 != expectedArtifactSha256)
                     throw new InvalidDataException("Graph reconstruction differs from the qualified standalone artifact.");
                 verify?.SetOutcome(new { bytes = verified.Length, pack });
@@ -283,6 +289,21 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
 
     internal static string LocatePrimary(TensorInventoryStore store, TensorRecipe recipe) =>
         GetLocation(store.Locate(recipe.PrimarySourceSha256, recipe.Entries[0].TensorName), recipe.Entries[0].TensorName).Path;
+
+    internal static void PopulateProtectedReadback(GgufTensorReadResult metadata, IndexedTensorSource artifact,
+        IReadOnlyCollection<string> names)
+    {
+        var readback = artifact.Tensors.ToDictionary(tensor => tensor.Name, StringComparer.Ordinal);
+        foreach (string name in names)
+        {
+            if (!metadata.ProtectedTensors.TryGetValue(name, out var directory) ||
+                !readback.TryGetValue(name, out var tensor) ||
+                directory.Scheme != tensor.Type || directory.Shape != tensor.Shape ||
+                directory.ByteCount != tensor.Length || string.IsNullOrEmpty(tensor.Sha256))
+                throw new InvalidDataException($"Protected tensor '{name}' is missing or inconsistent in the standalone readback.");
+            metadata.ProtectedTensors[name] = directory with { Sha256 = tensor.Sha256 };
+        }
+    }
 
     internal static void VerifyPayloads(TensorRecipe recipe, IndexedTensorSource export)
     {

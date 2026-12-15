@@ -42,4 +42,26 @@ public sealed class TensorRecipeExporterTests
         Assert.Throws<InvalidDataException>(() => TensorRecipeExporter.VerifyPayloads(recipe,
             output with { Tensors = [output.Tensors[0] with { Type = "F16" }] }));
     }
+
+    [Fact]
+    public void Protected_readback_reuses_only_matching_tensor_extents_and_preserves_options()
+    {
+        var metadata = new GgufTensorReadResult
+        {
+            ProtectedOptions = System.Text.Json.JsonSerializer.SerializeToElement(new { group = "protected" }),
+            ProtectedTensors = new() { ["weight"] = new("BF16", "2", 4, "") },
+        };
+        var readback = new IndexedTensorSource("output", 128, DateTime.UnixEpoch, "output", "directory",
+            [new("weight", "BF16", "2", 112, 4, "verified")]);
+
+        TensorRecipeExporter.PopulateProtectedReadback(metadata, readback, ["weight"]);
+        Assert.Equal("verified", metadata.ProtectedTensors["weight"].Sha256);
+        Assert.Equal("protected", metadata.ProtectedOptions.GetProperty("group").GetString());
+
+        Assert.Throws<InvalidDataException>(() =>
+            TensorRecipeExporter.PopulateProtectedReadback(metadata, readback, ["missing"]));
+        Assert.Throws<InvalidDataException>(() =>
+            TensorRecipeExporter.PopulateProtectedReadback(metadata,
+                readback with { Tensors = [readback.Tensors[0] with { Shape = "1,2" }] }, ["weight"]));
+    }
 }
