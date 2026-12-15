@@ -4,6 +4,10 @@ The [MagicQuant collection](https://huggingface.co/collections/magiccodingman/ma
 
 Sizes use decimal GB (1,000,000,000 bytes), rounded to two decimals. KLD values describe output-distribution divergence on each release's evaluation. They are not task-accuracy scores, and scores from different reference models or evaluation setups are not directly comparable.
 
+## Release naming and maintainer policy
+
+New precision-optimized source releases use the recommended **MagicQuant-QO** designation (Quantization-Optimized), followed by the source format when applicable, such as `MagicQuant-QO-NVFP4-GGUF`. The designation means that designated optimized source tensors are preserved while eligible tensors undergo further discovery. The maintainer generally selects one preferred optimized foundation per generation rather than publishing every format variant. This is a publishing preference, not a restriction on other users. Historical repository names below remain unchanged. See the [canonical naming and model-card guidance](../docs/manifests-and-cloning.md#recommended-release-naming).
+
 ## Discovery: a 35B MoE release
 
 Qwen3.6-35B-A3B's ten-entry selection contains eight MagicQuant hybrids, a llama.cpp baseline, and an Unsloth-derived baseline. The complete survivor list shows both the low-divergence end and the storage savings that require larger fidelity sacrifices.
