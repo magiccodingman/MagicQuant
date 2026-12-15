@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using MagicQuant.Helpers;
+using MagicQuant.Runtime;
 
 namespace MagicQuant.Services;
 
@@ -25,7 +26,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
         string recipeSha256, string outputPath, string workingDirectory, CancellationToken ct, bool scratchWriterHeld,
         string? expectedArtifactSha256, NativeTensorMetadata? nativeMetadata, bool fingerprintMetadata)
     {
-        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("graph.standalone-export");
+        using var trace = PipelineTrace.Begin("graph.standalone-export");
         using var claim = scratchWriterHeld ? null : await ScratchDeviceWriterLease.AcquireAsync(
             Path.GetDirectoryName(Path.GetFullPath(outputPath))!, ct);
         var result = await WriteAsync(ResolveRecipe(recipeSha256), outputPath, workingDirectory, pack: false, ct,
@@ -37,7 +38,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
     public async Task<TensorRecipeLayout> MeasureLayoutAsync(string recipeSha256, string workingDirectory,
         CancellationToken ct, NativeTensorMetadata? nativeMetadata = null)
     {
-        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("graph.measure-layout");
+        using var trace = PipelineTrace.Begin("graph.measure-layout");
         var recipe = ResolveRecipe(recipeSha256);
         Directory.CreateDirectory(workingDirectory);
         string prefix = Path.Combine(workingDirectory, $"recipe-layout-{Guid.NewGuid():N}");
@@ -140,15 +141,28 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
         string stage = Path.Combine(outputDirectory, $".{Guid.NewGuid():N}.partial.gguf");
         try
         {
-            await RunWriterAsync(recipe, stage, workingDirectory, pack, measurement: null, ct, nativeMetadata);
-            var metadata = await new GgufMetadataReader(python).ReadAsync(stage, workingDirectory, ct,
-                fingerprintProtectedPayloads: false, fingerprintMetadata: fingerprintMetadata);
-            var verified = await TensorInventorySourceReader.ReadAsync(stage, metadata, ct);
-            VerifyPayloads(recipe, verified);
-            if (expectedArtifactSha256 != null && verified.Sha256 != expectedArtifactSha256)
-                throw new InvalidDataException("Graph reconstruction differs from the qualified standalone artifact.");
+            using (var write = PipelineTrace.Begin("graph.standalone-write"))
+            {
+                await RunWriterAsync(recipe, stage, workingDirectory, pack, measurement: null, ct, nativeMetadata);
+                write?.SetOutcome(new { bytes = new FileInfo(stage).Length, pack });
+            }
+
+            GgufTensorReadResult metadata;
+            IndexedTensorSource verified;
+            using (var verify = PipelineTrace.Begin("graph.standalone-readback"))
+            {
+                metadata = await new GgufMetadataReader(python).ReadAsync(stage, workingDirectory, ct,
+                    fingerprintProtectedPayloads: false, fingerprintMetadata: fingerprintMetadata);
+                verified = await TensorInventorySourceReader.ReadAsync(stage, metadata, ct);
+                VerifyPayloads(recipe, verified);
+                if (expectedArtifactSha256 != null && verified.Sha256 != expectedArtifactSha256)
+                    throw new InvalidDataException("Graph reconstruction differs from the qualified standalone artifact.");
+                verify?.SetOutcome(new { bytes = verified.Length, pack });
+            }
+
             ct.ThrowIfCancellationRequested();
-            File.Move(stage, outputPath, overwrite: false);
+            using (PipelineTrace.Begin("graph.standalone-publish"))
+                File.Move(stage, outputPath, overwrite: false);
             return (verified with { Path = outputPath }, metadata);
         }
         finally

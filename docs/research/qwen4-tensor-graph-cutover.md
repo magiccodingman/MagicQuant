@@ -505,3 +505,9 @@ earlier batch-wide work such as source preparation and isolation
 deduplication. Candidate evaluation may still resolve to reuse, and a
 dispatchable plan does not attest GPU capacity. The measured interval is
 therefore available independently from BFE, BS, and mature BSR.
+
+Standalone graph exports now trace writer work, verified readback, and
+publication separately. The writer interval includes donor resolution and the
+Python GGUF writer. The readback checks the serialized directory,
+every payload, and the expected whole-artifact digest when supplied. Optional
+timing leaves the same verification and atomic promotion in force.
