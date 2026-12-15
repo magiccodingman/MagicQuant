@@ -10,7 +10,7 @@ MagicQuant can also repeat a bounded number of useful comparisons inside control
 
 The prediction engine is allowed to be approximate because it is not the final judge. Its job is to decide where compute should be spent. The real benchmark remains the final authority.
 
-[Tensor graphing](Tensor-Graphing.md) changes the construction and loading path, not this decision process. References below to physically building a candidate describe the ordinary standalone route; qualified graph recipes may be evaluated with exact payloads without first writing a standalone GGUF. Final calibrated-graph release selection still requires independent ordinary measurements.
+[Tensor graphing](Tensor-Graphing.md) changes the construction and loading path, not this decision process. References below to physically building a candidate describe the ordinary standalone route. Tensor Graphing separates construction from measurement: a recipe may be evaluated without writing a temporary GGUF when the loader supports it. Current release route settings are documented in the configuration reference.
 
 The system is built around a practical belief:
 
@@ -122,7 +122,7 @@ Publish only survivors.
 
 ## Real benchmark truth
 
-A physically evaluated GGUF model, either an ordinary standalone file or an exactly resolved recipe on a qualified selected-loader route. This includes real KLD, PPL, size, and metadata. Real benchmark truth is authoritative within its compatible evaluation scope.
+A physically evaluated GGUF model, either an ordinary standalone file or an exactly resolved recipe evaluated by the selected loader. This includes real KLD, PPL, size, and metadata. Real benchmark truth is authoritative within its compatible evaluation scope.
 
 ## Prediction space
 

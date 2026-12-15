@@ -14,6 +14,7 @@ New to MagicQuant? Start with [Understanding MagicQuant](understanding-magicquan
 - [Manifests and cloning](manifests-and-cloning.md): publish a release, interpret its JSON evidence, or reuse compatible tensor recipes.
 - [Guarded Linux execution](operations/guarded-linux-execution.md) supervises bounded single-GPU jobs on shared hosts.
 - [Tensor graphing](../wiki/docs/Tensor-Graphing.md): learn how MagicQuant reuses exact tensor payloads and evaluates new recipes without redundant full builds.
+- [Brrr performance accounting](../wiki/docs/Brrr-Performance.md): understand preparation, benchmark throughput, readiness and campaign timing.
 - [Storage](storage.md): model directories, cached evidence, temporary artifacts and provenance.
 - [Measured model showcase](../wiki/showcase.md): published releases and pinned evidence.
 

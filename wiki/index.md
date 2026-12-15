@@ -20,7 +20,7 @@ If you are new to quantization or just want to run MagicQuant, start with the [p
 
 ## Level 3 — Operations, evidence and reproducibility
 
-- [Tensor graphing: stop rebuilding the same model](docs/Tensor-Graphing.md) — learn the idea, see worked examples and understand construction, numerical qualification and throughput.
+- [Tensor graphing: stop rebuilding the same model](docs/Tensor-Graphing.md) — learn the idea, see worked examples and understand construction, deduplicated reuse and measured throughput.
 - [GPU benchmark scheduling and measured topology planning](docs/GPU-Benchmark-Scheduling.md).
 - [Pareto archives, release curation and reproducibility](docs/Pareto-Archives-And-Reproducibility.md).
 - [Independently qualified components and resource-aware discovery](qualified-components.md) explains component fidelity, external recipe normalization, calibration, and deployment footprints.
@@ -39,4 +39,4 @@ The [campaign research index](../docs/research/README.md) is the canonical entry
 - [Contextual selection](../docs/research/anchors-preservation-phase4.md) — rejected candidates, near-miss confirmation and independent reference scoring.
 - [Final qualification and historical measurement dispositions](../docs/research/anchors-preservation-closure.md) — exact preservation audit and the limits of historical official-Gemma reference comparisons.
 
-The [ledger](../docs/research/ledger.md) and [mechanism rationale](../docs/research/mechanisms.md) preserve the accumulated knowledge for future work. Read the latest qualification before generalizing a historical result; production, experimental and research-only mechanisms are deliberately distinct.
+The [ledger](../docs/research/ledger.md) and [mechanism rationale](../docs/research/mechanisms.md) preserve the accumulated knowledge for future work. The records preserve the conditions and results of experiments; the application documentation describes current runtime behavior. Historical research gates are not the intended general-purpose architecture.

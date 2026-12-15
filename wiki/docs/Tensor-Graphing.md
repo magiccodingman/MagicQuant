@@ -2,6 +2,8 @@
 
 ## Reusable tensor payloads, real benchmarks, and ordinary GGUFs
 
+> **Implementation transition:** This page explains the general-purpose architecture being integrated. Current releases still have selected-loader admission restrictions; the [configuration reference](../../docs/configuration.md#tensor-graphing) describes those releases until the integration lands.
+
 MagicQuant spends a lot of its time asking variations of one question:
 
 > What happens if we change this part of the model and leave everything else alone?
@@ -73,7 +75,7 @@ A normal quantization job might create Q8, Q6, Q5 and Q4 once each. MagicQuant d
 
 It discovers individual group behavior, recombines learned assignments, checks contextual interactions, and measures candidates that might improve the size/fidelity frontier. Many of those requests deliberately leave most of the model unchanged.
 
-Consider an isolation measurement with a Q8 carrier:
+Consider this simplified example of several candidate recipes sharing a Q8 carrier:
 
 ```text
                         Attention    FFN-down    Everything else
@@ -111,13 +113,13 @@ Not necessarily. The original weights might differ, the importance matrix might 
 
 MagicQuant indexes actual payloads from the prepared native GGUF in place, along with eligible retained GGUFs and generated packs. An encoding contract identifies the source, calibration, native encoding and applicable tensor geometry. A verified payload digest identifies the resulting bytes. Together, these allow MagicQuant to find work it can safely reuse rather than assume equivalent names mean equivalent weights.
 
-When an eligible variant is missing, the qualified encoder can create just the missing tensor representation from the authoritative source (with the active imatrix where applicable). It retains the result in a verified pack for later requests. Unsupported encodings fall back to ordinary native quantization.
+The graph-first construction design resolves missing variants from the authoritative source using the native encoder and active imatrix where applicable. It stores each distinct compatible payload once, and later recipes refer to those bytes. An empty inventory is a normal starting point for a new model, not an admission failure. When a native encoding genuinely requires standalone construction, its reusable output belongs in the same inventory. Temporary builds can be removed after durable ingestion and measurement, once no consumer needs them.
 
 This is not a way to freely substitute weights from a different model. Cloning a recipe to a fine-tune still requires constructing and measuring against the new source. [Learning from existing quantizations](Learning-From-Existing-Quantizations.md) explains that distinction.
 
 ### Protected tensors are part of the recipe too
 
-Suppose we have an already optimized packed tensor, or a large independently qualified component such as Qwen4's Engram table. We want to keep those exact authoritative bytes while searching around them.
+Suppose we have an already optimized packed tensor, or a large protected component such as Qwen4's Engram table. We want to keep those exact authoritative bytes while searching around them.
 
 The recipe resolves the source preservation policy before construction. A protected tensor keeps its original payload even if an otherwise eligible group override requests another representation. A graph can therefore reuse a protected payload across many candidates without re-encoding it. That does not prove that changes to surrounding weights are harmless: the complete candidate still needs to be measured.
 
@@ -127,55 +129,41 @@ See [independently qualified components](../qualified-components.md) and [prepar
 
 ## From a prediction to a real benchmark
 
-There are several ways MagicQuant can reach the same real measurement. They are not all the same optimization.
+The discovery engine requests a complete tensor map. The construction layer handles the storage and encoding work, independently of whether that request came from baseline learning, isolation, a predicted hybrid or a contextual probe.
 
 ```text
-                Candidate chosen for measurement
-                              |
-                    Resolve exact tensor map
-                              |
-                   Try verified graph preparation
-                         /             \
-                   Eligible          Unsupported
-                       |                  |
-                 Verified recipe      Native quantizer
-                       |                  |
-            +----------+----------+       |
-            |                     |       |
-     Qualified selected      Assemble ordinary GGUF
-          loader                  |       |
-            |                     +---+---+
-            |                         |
-       Real evaluation         Ordinary evaluation
-            |                         |
-            +------------+------------+
-                         |
-                 Measured candidate
-                         |
-              Independent finalist checks
-                         |
-                 Ordinary GGUF export
+Resolve exact tensor map
+          |
+     Look up payloads
+       /       \
+     Hit       Miss
+      |         |
+      |    Encode missing weights
+      |    Store unique payloads
+       \       /
+        Compose recipe
+              |
+       Benchmark complete model
+              |
+     Retain score and recipe
+     Release temporary artifacts
+              |
+     Export ordinary GGUF for winners
 ```
 
-- **Graph assembly:** instead of re-encoding the entire candidate, assemble the verified payloads into a standalone GGUF. The ordinary llama.cpp loader can score it. Full-file writes are still involved.
-- **Selected loading:** when the supported loader and construction/evaluation qualification match, load the exact recipe's payloads from their existing backing files. Score the complete model without writing a full temporary GGUF first.
-- **Ordinary construction:** when graph preparation cannot establish compatibility, build with the native quantizer and benchmark using the ordinary route.
+Selected loading reads the recipe directly from existing backing files. If the ordinary loader is required, graph assembly serializes those same bytes into a GGUF. A native full build is a separate operation, needed only when construction cannot be completed incrementally. The architecture retains compatible unique payloads from that work too.
 
-If a selected evaluation cannot be admitted or fails its checks, MagicQuant can fall back to a verified standalone reconstruction or conventional build. The engine does not need to give up on a promising candidate just because the faster path is unavailable.
+Compatible measurement reuse is separate: a new combination may need no new encoding but still needs a real benchmark. See [measurement evidence](../../docs/measurement-evidence.md).
 
-There is also a fourth opportunity: compatible, already-measured evidence can sometimes avoid a repeated evaluation entirely. It has its own stricter identity and verification requirements. A warm tensor inventory does **not** automatically mean a warm score cache. The [measurement evidence guide](../../docs/measurement-evidence.md) goes deeper into the distinction.
+### Why we trust Tensor Graphing
 
-### How can we trust a graph benchmark?
+The underlying idea is simple: reusing an identical encoded tensor does not change its numerical contents. Correct reuse depends on the source weights, encoding options, calibration, geometry and byte identity, not whether somebody has previously benchmarked the combination.
 
-A recipe's exact payload identity is necessary, but is not enough on its own. To qualify selected loading, MagicQuant compares it against an independently constructed ordinary GGUF under matched numerical conditions.
+Our experiments compared exact tensor bytes, reconstructed artifacts and model outputs across dense and mixture-of-experts workloads. The examples below show what those comparisons established and how they translated into less redundant work. These experiments support the construction mechanism; they are not a list of combinations a user must reproduce before exploring a new model.
 
-That includes the reference logits, scored positions, corpus, runtime and libraries, relevant evaluation settings, and actual hardware placement. Independently qualified composition classes can cover new combinations of witnessed payloads within the admitted encoder and runtime conditions; they cannot give arbitrary tensor combinations a blanket pass.
+The complete candidate still needs real measurement: tensor interactions can affect quality even if every constituent encoding is already in the inventory. Tensor Graphing changes construction, not the prediction engine or the quality objective.
 
-The first fresh witness score and the first fresh novel composition in a class get paired ordinary checks in a campaign. A failure suspends further fresh selected scoring for that class. Finalists in calibrated graph discovery are independently reconstructed and scored through the ordinary path before release selection.
-
-An exact tensor and metadata match can establish structural equivalence even when file layout produces a different whole-file hash. The two artifact identities are still recorded separately.
-
-**Predictions remain predictions. Graph evaluations are real evaluations. Final release truth is independently measured.**
+Source: [Tensor Graphing research record](../../docs/research/tensor-graphing.md) and [throughput research](../../docs/research/throughput-saturation.md).
 
 ---
 
@@ -234,11 +222,11 @@ Sources: [Throughput and preparation research](../../docs/research/throughput-sa
 
 The official revised Qwen4 BF16 source indexed in the research is over 112.81 GB with 912 tensors. Its BF16 Engram table alone is about 40.96 GB.
 
-On the qualified lazy-placement route, the table is a host-side lookup component rather than ordinary GPU-resident model weights. If we keep it unchanged, writing another copy of those bytes for each candidate is a particularly expensive way to test a change somewhere else.
+In the measured lazy-placement experiment, the table is a host-side lookup component rather than ordinary GPU-resident model weights. If we keep it unchanged, writing another copy of those bytes for each candidate is a particularly expensive way to test a change somewhere else.
 
 A matched four-recipe selected archival replay achieved 13.49 fresh evaluations/hour through the production scheduler versus 13.60/hour in an independently prepared replay. All four full positional digests matched. Neither window produced a native build or GGUF output. That's about 99.2% of the observed prepared rate for that specific recipe mix and physical route.
 
-It is not a measurement of an entire Qwen4 discovery campaign or a claim of 99.2% GPU utilization. The detailed study also found expensive ordinary control writes and variable load times. Qualification and recovery remain part of the cost of getting a trustworthy result.
+It is not a measurement of an entire Qwen4 discovery campaign or a claim of 99.2% GPU utilization. The detailed study also found expensive ordinary control writes and variable load times. The study separates construction, loading and evaluation so the source of each cost is visible.
 
 Sources: [Indexed native source](../../docs/research/tensor-graphing.md#restartable-source-inventory) · [Qwen4 matched selected archival replay](../../docs/research/qwen4-tensor-graph-cutover.md#matched-selected-archival-replay).
 
@@ -248,7 +236,7 @@ Sources: [Indexed native source](../../docs/research/tensor-graphing.md#restarta
 
 **For researchers and model builders:**
 
-- Less redundant native encoding and temporary full-model writing for eligible requests.
+- Less redundant native encoding and temporary full-model writing as compatible payloads accumulate.
 - Reusable exact tensor variants, including across restarts when the backing bytes and inventory remain available.
 - The ability to investigate new combinations of existing encodings without necessarily rebuilding the entire model.
 - Exact projected standalone size from a resolved recipe, including container alignment and metadata.
@@ -260,18 +248,18 @@ Sources: [Indexed native source](../../docs/research/tensor-graphing.md#restarta
 
 The graph is not an ONNX graph, a neural network computation graph, or a technique that guarantees shared VRAM across inference processes. The graph does not eliminate the model's actual evaluation workload. Distinct encodings can still occupy substantial disk space; storage savings during discovery are not the same as final download size, model-buffer memory or total inference memory.
 
-Support is deliberately qualified: the calibrated dense LFM3 path and witnessed Qwen4 routes have specific encoder, runtime and placement contracts. Persistent evidence reuse is route-specific; do not extrapolate availability from one model or test to another.
+The architecture is designed for new supported models and new combinations. Actual encoder and loader capabilities determine the available construction route; previous research experiments are not intended as runtime prerequisites.
 
 ---
 
 ## Using and preserving the graph
 
-Tensor graphing is opt-in. Start with the [tensor graph configuration](../../docs/configuration.md#tensor-graphing) for the current settings, compatible toolchain and qualification requirements. An inventory alone indexes reusable state; enabling it is not sufficient to enable every selected evaluator route.
+For settings available in the current release, see the [configuration reference](../../docs/configuration.md#tensor-graphing). The general-purpose integration is in progress; the release-specific settings there remain authoritative until it lands.
 
 Keep the inventory directory durable. The database knows where the payloads are, but it does not contain all their weight bytes. Retain the authoritative GGUF, necessary packs, calibration and evidence, including evaluation logs required for compatible score reuse. Don't put this state in disposable scratch or assume that backing files are safe to delete because a campaign finished. Use the [storage and retention guide](../../docs/storage.md#tensor-inventory-and-donor-packs) and [inventory backup command](../../docs/commands.md#back-up-a-tensor-inventory) before maintenance.
 
 To understand performance on your own machine, look at new encodings versus hits, native builds, evaluator work, resource waits, final verification and complete elapsed time. [Pipeline performance tracing](../../docs/commands.md#opt-in-pipeline-performance-tracing) exposes these separately.
 
-For the full numerical protocols, source identities, failed attempts and admission boundaries, see the [tensor graph research record](../../docs/research/tensor-graphing.md), [Qwen4 expert pack qualification](../../docs/research/qwen4-expert-encoder.md) and [campaign research index](../../docs/research/README.md).
+For the full experimental protocols, source identities, measured results and negative findings, see the [tensor graph research record](../../docs/research/tensor-graphing.md), [Qwen4 expert pack qualification](../../docs/research/qwen4-expert-encoder.md) and [campaign research index](../../docs/research/README.md).
 
 The philosophy remains the same: **MagicQuant learns from the evidence, spends compute where it matters, and publishes what actually survives.** Tensor graphing just means we don't have to keep doing the same expensive work to get there.
