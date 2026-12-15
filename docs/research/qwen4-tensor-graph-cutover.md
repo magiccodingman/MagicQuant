@@ -344,3 +344,41 @@ measured comparison.
 The Qwen4 Q8 clone reconstructed and scored the exact 912-tensor assignment map. Its preservation receipt matched the original export for the authoritative BF16 Engram and four companion tensors. The clone reported KLD 0.021908 and perplexity 6.318137 on the general cohort. README generation then rejected the measured component footprint because the card checked only the independently qualified manifest policy. Clone cards now expect that footprint for either independently qualified components or exact-source preservation. A regression also checks that a missing exact-source measurement still fails validation.
 
 The 79,193,661,760-byte temporary clone was released after preserving its recipe, benchmark, and preservation receipts and retaining the original Q8 export. The serialized files differed, so this cleanup does not establish full-file or all-tensor byte parity.
+
+### Bounded cross-anchor selection and standalone export
+
+The first two-anchor attempt used a four-build ceiling. Its four missing Q6_K
+isolation lookups prevented projection of the staged Q6_K virtual anchor. The
+selector consequently skipped cross-anchor comparisons. A continuation with
+compatible restart reuse completed all twelve startup requests with four new
+builds, eight reuses and no startup failures. It ranked 514 of 514 remaining
+rows with two usable virtual anchors. Strict and near-anchor phases selected
+no candidate under their filters. Two physical interior variants measured
+0.023978 KLD, beating the 0.028878 line at that size. Eight backup requests
+exceeded the six-build quota before construction. One of the two variants
+survived the measured frontier together with Q8 and Q6_K.
+
+A separate one-window, one-attempt finalist profile reused all twelve startup
+requests and submitted the first interior candidate. Its evaluation cohort
+required the shared route, whereas the earlier batch permitted independent GPU
+topology. The restart correctly treated the different allowance as a distinct
+identity. The fresh score reproduced the same artifact SHA-256, KLD and
+perplexity. The artifact SHA-256 is
+`182545f8f5f03ec495a46a0ce0fe5d03b3b30308cfae6e108a5a92546e196814`
+for the scored interior reconstruction. Independent standalone measurements
+then confirmed the same three survivors.
+
+| Survivor | General KLD | General PPL | Serialized bytes | Bytes excluding Engram |
+| --- | ---: | ---: | ---: | ---: |
+| Built-in Q8_0 | 0.021908 | 6.318137 | 79,193,661,760 | 38,232,744,256 |
+| Interior hybrid | 0.023978 | 6.328324 | 73,128,132,928 | 32,167,215,424 |
+| Built-in Q6_K | 0.031888 | 6.341402 | 70,509,185,856 | 29,548,268,352 |
+
+The ordinary command exited successfully after exporting the representative
+interior hybrid and its README, clone manifest and component manifest. The
+export verified the exact original 40,960,917,504-byte BF16 Engram payload and
+four additional protected companion tensors. The clone manifest enumerates 912
+resolved tensor assignments. The encoded size columns are distinct from
+runtime GPU allocations. This rehearsal used the tested class, single-GPU
+native route and bounded built-in anchors. It does not qualify a normalized
+external baseline or persistent ranking for production use.
