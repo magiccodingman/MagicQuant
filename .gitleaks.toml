@@ -66,3 +66,10 @@ condition = "AND"
 paths = ['''^docs/research/evidence/qwen4-balanced-code-reference\.json$''']
 regexTarget = "line"
 regexes = ['''^\s*"ordered_token_bytes_sha256": "13af273e032a73866b127cce36a2efdef38ff996ec5cb80e4628089ec2b5de3d",?\s*$''']
+
+[[allowlists]]
+description = "Exact public Qwen4 tensor names in the frozen-component preflight fixture"
+condition = "AND"
+paths = ['''^tests/MagicQuant\.Tests/PreflightTests\.cs$''']
+regexTarget = "line"
+regexes = ['''^\s*_config\.Source\.FreezeTensorNames = \["per_layer_token_embd\.weight", "blk\.1\.ple_conv1d\.weight"\];\s*$''']
