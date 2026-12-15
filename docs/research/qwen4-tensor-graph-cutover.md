@@ -537,3 +537,14 @@ length, digest and options still runs. Native constructions still use their
 independent protected-payload scan. This removes the extra 40.96 GB Engram
 payload read for this graph fallback. The active control used the previous
 binary, so no wall-time savings have been measured on Qwen4.
+
+The non-witness continuation recipe `250d6b532078648c` passed the independent
+ordinary control with exact positional agreement at KLD 0.021933. The
+101,872,394,560-byte verified standalone consumed 1,437.81 seconds for
+assembly and full readback. The interval from that readback to ordinary
+dispatch was 399.85 seconds, including a 161.81-second protected-payload scan
+on the previous binary. The standalone lease was reclaimed after scoring.
+The protected-readback change passed a generated MXFP4/NVFP4 GGUF export
+fixture with the pinned GGUF reader, including the NVFP4 scale companion and
+per-tensor options. An independent payload scan of the fixture output agreed
+with the new readback-derived records.

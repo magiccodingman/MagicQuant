@@ -65,6 +65,18 @@ public sealed class PackedSourceSmokeTests
             reader.ReadAsync(Path.Combine(root, name + ".gguf"), root, freezeFormats: formats);
         var expected = await Read("source", "NVFP4", "MXFP4");
         Assert.Equal(3, expected.ProtectedTensors.Count);
+        var store = new TensorInventoryStore(Path.Combine(root, "inventory.sqlite"));
+        var source = await TensorInventorySourceReader.ReadAsync(Path.Combine(root, "source.gguf"), expected);
+        store.RegisterSource(source, "packed test source");
+        var recipe = store.ComposeRecipe(source.Sha256, new Dictionary<string, string>(), expected.ProtectedTensors.Keys.ToHashSet());
+        var exported = await new TensorRecipeExporter(python, store).ExportWithMetadataAsync(
+            recipe.Sha256, Path.Combine(root, "reconstructed.gguf"), root, default,
+            scratchWriterHeld: false, expectedArtifactSha256: null, nativeMetadata: null,
+            protectedNames: expected.ProtectedTensors.Keys);
+        QuantizationService.EnsureProtectedOutputMatches(expected, exported.Metadata);
+        var independent = await Read("reconstructed", "NVFP4", "MXFP4");
+        QuantizationService.EnsureProtectedOutputMatches(independent, exported.Metadata);
+
         Assert.True(expected.HasUnprotectedMultidimensionalTensors);
         Assert.Empty((await Read("source", "Q8_0")).ProtectedTensors);
         Assert.False((await Read("source", "NVFP4", "MXFP4", "F16", "Q4_0")).HasUnprotectedMultidimensionalTensors);
