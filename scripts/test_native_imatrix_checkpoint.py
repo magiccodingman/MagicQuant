@@ -116,7 +116,7 @@ def qualify(binary, model, root):
     assert targeted_count == stock_count
     original = {tensor.name: tensor for tensor in stock_metadata.tensors}
     with_extra = {tensor.name: tensor for tensor in targeted_metadata.tensors}
-    assert with_extra.keys() - original.keys() == {"output.weight.in_sum2", "output.weight.counts"}
+    assert with_extra.keys() - original.keys() == {"output.weight." + suffix for suffix in ("in_sum", "in_sum2", "counts", "stats")}
     assert np.sum(with_extra["output.weight.counts"].data) > 0
     for name, tensor in original.items():
         assert np.array_equal(tensor.data, with_extra[name].data, equal_nan=True), name
