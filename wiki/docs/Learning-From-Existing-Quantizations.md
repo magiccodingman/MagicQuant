@@ -179,6 +179,8 @@ It is **directly extracted** from real quantized models.
 
 ---
 
+> [Tensor graphing](Tensor-Graphing.md) can now replace repeated full builds with verified payload reuse and, for qualified routes, selected evaluation. A pinned external GGUF directory can also supply assignments without downloading its complete weights when range reads are supported. External recipe normalization and the requirement for real benchmark evidence remain the same.
+
 ## Step 3: Normalization (Equal-Footing Comparison)
 
 External baselines (e.g. Unsloth) are not compared as-is.
