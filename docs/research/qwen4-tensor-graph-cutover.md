@@ -563,3 +563,21 @@ reused score in 1,311.92 seconds, with 1,306.09 GPU-lease seconds and a
 nonempty ready queue for 1,052.14 seconds. Archive results fill historical
 coverage and do not feed the current pruning decisions. The trace reports
 this window separately while retaining the full discovery lifecycle.
+
+### Matched selected archival replay
+
+Four fresh archival recipes had complete captured native commands, verified
+catalog tensor assignments, matching runtime settings, and position traces.
+Their one-slot production window took 1,067.82 seconds for 13.49 scores per
+hour. The independently prepared replay on the same physical GPU, runtime,
+selected placement, reference, corpus and recipe order took 1,058.97 seconds
+for 13.60 scores per hour. All four replayed full positional digests matched.
+No native builds or GGUF outputs were produced. Production delivered 99.2%
+of the observed prepared rate for this four-recipe archival window. The
+absolute timing difference was 8.86 seconds, while individual scores varied
+by substantially more, so it provides no precise estimate of scheduling
+overhead. Storage and host conditions were observational. This is a
+route-matched archival comparison. Representative mature discovery BSR,
+continuous resource-feasible eligibility and native useful inference
+duty cycle require separate evidence. The physical GPU 1 lock was verified
+free after the replay.
