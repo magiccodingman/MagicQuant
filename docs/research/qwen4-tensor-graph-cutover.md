@@ -554,3 +554,12 @@ queue and cumulative waiter-seconds. Queue length is observed after each
 scheduler transition under its lock. A terminal trace with outstanding
 waiters or leases cannot supply a complete occupancy record. Queued demand
 remains separate from eligible slot capacity and useful inference time.
+
+The zero-native-launch rehearsal ended at the armed finalization checkpoint
+with 12 startup, two continuation and six archival requests completed.
+Its discovery lifecycle recorded nine fresh scores, 12 reuses and zero
+failed requests. The archival window separately recorded five fresh and one
+reused score in 1,311.92 seconds, with 1,306.09 GPU-lease seconds and a
+nonempty ready queue for 1,052.14 seconds. Archive results fill historical
+coverage and do not feed the current pruning decisions. The trace reports
+this window separately while retaining the full discovery lifecycle.

@@ -253,6 +253,12 @@ def summarize(path, width, runway_path=None):
             phase = item["performance"]
             item["runway_forecast_outcomes"] = [row for row in paired if phase["start_seconds"] <= seconds(
                 (row["model_issued_ns"] - clock["origin"]) * frequency / 1e9) < phase["end_seconds"]]
+    archival_windows = [
+        window(row["start_seconds"], row["end_seconds"])
+        for row in rows
+        if row["stage"] == "candidate.batch"
+        and (row.get("outcome") or {}).get("phase") == "Archival isolation coverage samples"
+    ]
     full_tensor_window = tensor_window(0, complete) if complete is not None else None
     issuance_observed = (full_tensor_window is not None and
                          full_tensor_window["request_issuance_inventory_readiness"]["observations"] > 0)
@@ -268,6 +274,7 @@ def summarize(path, width, runway_path=None):
         "full_lifecycle": window(0, complete),
         "bootstrap": window(0, ready),
         "discovery": window(ready, last_score),
+        "archival_isolation_coverage": archival_windows,
         "finalization": window(finalization, ordinary_end),
         "ordinary_invocation": window(0, ordinary_end),
         "experimental_panel": window(research["start_seconds"], research["end_seconds"]) if research else None,
@@ -313,6 +320,7 @@ def summarize(path, width, runway_path=None):
             "Fresh requests need candidate completion and a successful scorer child. Ordinary proof controls are excluded.",
             "Distinct reported identities are recipe hashes or candidate keys, not proven distinct scientific identities.",
             "Repeat and failure counts cover observable candidate requests, not all lower-level evaluator retries.",
+            "Archival isolation coverage has its own windows and is also included in the discovery lifecycle.",
             "Legacy traces may lack explicit readiness and finalization boundaries.",
         ],
     }
