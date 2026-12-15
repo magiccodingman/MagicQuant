@@ -12,14 +12,15 @@ using MQ.DB.Models.DbModels;
 namespace MagicQuant.Services;
 
 /// <summary>
-/// Fail-closed, content-based benchmark reuse. File hashes are memoized only in this process,
-/// by path/length/write/creation time, after reading the complete contents once. Artifacts
+/// Fail-closed, content-based benchmark reuse. General file hashes are memoized in this process,
+/// by path/length/write/creation time. Bounded rehearsals can opt into a retained authoritative digest. Artifacts
 /// must not be modified in place while a campaign is running.
 /// </summary>
 public static class BenchmarkEvidenceService
 {
     public const int SchemaVersion = 1;
     public const int DefaultTokenTarget = 32768;
+    internal const string AuthoritativeDigestReceiptFileName = "authoritative-source-digest.json";
     // Bump when tensor resolution, quantizer arguments or materialization semantics change.
     // Predictor/CLI-only rebuilds must not invalidate expensive inference evidence.
     private const string QuantizationRecipeContract = "mq-quantization-recipe-v1";
@@ -47,56 +48,358 @@ public static class BenchmarkEvidenceService
         }
     }
 
-    public static async Task<string> HashFileAsync(string path, CancellationToken ct = default)
+    public static Task<string> HashFileAsync(string path, CancellationToken ct = default) =>
+        HashFileWithStampAsync(path, null, ct);
+
+    internal static Task<string> HashGraphInputAsync(string path, CancellationToken ct = default) =>
+        HashFileWithStampAsync(path, null, ct, requireFreshIdentity: true);
+
+    internal static async Task<string> HashBenchmarkArtifactAsync(string path, CancellationToken ct)
+    {
+        if (Config.Current.Source.TensorInventoryDirectory != null &&
+            await TryReadVerifiedInventoryDigestAsync(path, ct) is string digest)
+            return digest;
+        return await HashFileWithStampAsync(path, null, ct, benchmarkArtifact: true);
+    }
+
+    internal static async Task<string> HashConfiguredAuthoritativeSourceAsync(string path, CancellationToken ct)
+    {
+        if (Config.Current.QualifiedRehearsal?.RetainAuthoritativeDigest == true && Cache.OutputDirectory is string output)
+            return await HashAuthoritativeWithReceiptAsync(path, Path.Combine(output, AuthoritativeDigestReceiptFileName), ct);
+
+        if (Config.Current.Source.TensorInventoryDirectory == null)
+            return await HashFileAsync(path, ct);
+        return await TryReadVerifiedInventoryDigestAsync(path, ct) ?? await HashGraphInputAsync(path, ct);
+    }
+
+    private static async Task<string?> TryReadVerifiedInventoryDigestAsync(string path, CancellationToken ct)
+    {
+        string directory = Config.Current.Source.TensorInventoryDirectory!;
+        path = Path.GetFullPath(path);
+        string database = Path.Combine(directory, "tensor-inventory.sqlite");
+        if (File.Exists(database) && await ReadLinuxFileStampAsync(path, ct) is { } stamp)
+        {
+            var store = new TensorInventoryStore(database);
+            if (store.ReadVerifiedSource(path, stamp) is { } source &&
+                await TensorInventorySourceReader.HashPrefixAsync(path, source.Tensors[0].Offset, ct) == source.DirectorySha256 &&
+                await ReadLinuxFileStampAsync(path, ct) == stamp)
+                return source.Sha256;
+        }
+
+        return null;
+    }
+
+    internal static Task<string> HashReferenceLogitsAsync(string path, CancellationToken ct) =>
+        Config.Current.Hardware.RetainBenchmarkReferenceDigests
+            ? HashAuthoritativeWithReceiptAsync(path, path + ".digest.json", ct, referenceLogits: true)
+            : HashFileWithStampAsync(path, null, ct, requireFreshIdentity: true, referenceLogits: true);
+
+    private static async Task<string> HashFileWithStampAsync(string path, string? identityStamp, CancellationToken ct,
+        bool benchmarkArtifact = false, bool requireFreshIdentity = false, bool referenceLogits = false)
     {
         string fullPath = Path.GetFullPath(path);
         var before = new FileInfo(fullPath);
         if (!before.Exists || before.Length == 0)
             throw new FileNotFoundException("Evidence input is absent or empty.", fullPath);
         string stamp = $"{fullPath}|{before.Length}|{before.LastWriteTimeUtc.Ticks}|{before.CreationTimeUtc.Ticks}";
-        var task = FileHashes.GetOrAdd(stamp, _ => new Lazy<Task<string>>(async () =>
+        if (identityStamp != null)
+            stamp += $"|{identityStamp}";
+        string? graphStamp = requireFreshIdentity ? await ReadLinuxFileStampAsync(fullPath, ct) : null;
+        if (graphStamp != null)
+            stamp += $"|graph:{graphStamp}";
+        bool largeFile = before.Length >= 1024L * 1024 * 1024;
+        int? pacedReferenceCap = referenceLogits ? Config.Current.Hardware.BenchmarkPacedReadMib : null;
+        bool uncapReference = referenceLogits && Config.Current.Hardware.UncapBenchmarkReferenceHashReads;
+        bool directRead = (OperatingSystem.IsLinux() && largeFile && (pacedReferenceCap.HasValue || uncapReference)) ||
+            (Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true &&
+             (identityStamp != null || (benchmarkArtifact && largeFile)));
+        if (directRead)
+            stamp += "|direct";
+        async Task<string> ReadDigestAsync()
         {
-            await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read,
-                1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            var hash = await SHA256.HashDataAsync(stream, ct);
+            int? readLimit = Config.Current.QualifiedRehearsal?.MaximumHashReadMibPerSecond;
+            if (pacedReferenceCap is int benchmarkCap)
+                readLimit = Math.Min(readLimit ?? benchmarkCap, Math.Min(benchmarkCap, 32));
+            byte[] hash;
+            if (directRead)
+            {
+                hash = await HashDirectAsync(fullPath, before.Length,
+                    uncapReference ? null : readLimit ?? throw new InvalidOperationException("Direct evidence hashing requires a read limit."), ct);
+            }
+            else
+            {
+                await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                hash = readLimit is int limit && before.Length >= 1024L * 1024 * 1024
+                    ? await HashWithReadLimitAsync(stream, limit, ct)
+                    : await SHA256.HashDataAsync(stream, ct);
+            }
             var after = new FileInfo(fullPath);
             if (!after.Exists || after.Length != before.Length || after.LastWriteTimeUtc != before.LastWriteTimeUtc)
                 throw new IOException($"Evidence input changed while hashing: {fullPath}");
             return Convert.ToHexString(hash).ToLowerInvariant();
-        })).Value;
-        try { return await task.WaitAsync(ct); }
+        }
+
+        if (requireFreshIdentity && graphStamp == null)
+            return await ReadDigestAsync();
+
+        var task = FileHashes.GetOrAdd(stamp, _ => new Lazy<Task<string>>(ReadDigestAsync)).Value;
+        try
+        {
+            string digest = await task.WaitAsync(ct);
+            if (graphStamp != null && await ReadLinuxFileStampAsync(fullPath, ct) != graphStamp)
+                throw new IOException($"Graph evidence input changed while hashing: {fullPath}");
+            return digest;
+        }
         catch { FileHashes.TryRemove(stamp, out _); throw; }
+    }
+
+    private sealed record AuthoritativeDigestReceipt(int SchemaVersion, string FullPath, string FileStamp, string Sha256);
+
+    internal static async Task<string> HashAuthoritativeWithReceiptAsync(string path, string receiptPath,
+        CancellationToken ct, bool requireReceipt = false, bool referenceLogits = false)
+    {
+        path = Path.GetFullPath(path);
+        receiptPath = Path.GetFullPath(receiptPath);
+        if (path == receiptPath)
+            throw new InvalidOperationException("An authoritative digest receipt must be separate from the source model.");
+        string? stamp = await ReadLinuxFileStampAsync(path, ct);
+        if (stamp == null)
+        {
+            if (referenceLogits)
+                return await HashFileWithStampAsync(path, null, ct, requireFreshIdentity: true, referenceLogits: true);
+            if (requireReceipt || Config.Current.QualifiedRehearsal?.UseDirectAuthoritativeHashReads == true)
+                throw new IOException("Unable to identify the local source file for a retained digest.");
+            return await HashFileAsync(path, ct);
+        }
+
+        if (File.Exists(receiptPath) &&
+            (new FileInfo(receiptPath).Length > 64 * 1024 || await ReadLinuxFileStampAsync(receiptPath, ct) == stamp))
+            throw new IOException("The configured digest receipt location is occupied by a non-receipt file.");
+
+        try
+        {
+            if (File.Exists(receiptPath))
+            {
+                var receipt = JsonSerializer.Deserialize<AuthoritativeDigestReceipt>(await File.ReadAllTextAsync(receiptPath, ct));
+                if (receipt is { SchemaVersion: 1 } && receipt.FullPath == path && receipt.FileStamp == stamp &&
+                    IsSha256(receipt.Sha256) && await ReadLinuxFileStampAsync(path, ct) == stamp)
+                    return receipt.Sha256;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // A missing or unreadable receipt cannot supply evidence.
+        }
+
+        string hash = await HashFileWithStampAsync(path, stamp, ct, requireFreshIdentity: referenceLogits,
+            referenceLogits: referenceLogits);
+        if (await ReadLinuxFileStampAsync(path, ct) != stamp)
+            throw new IOException("The authoritative source changed while hashing.");
+        await AtomicWriteAsync(receiptPath, new AuthoritativeDigestReceipt(1, path, stamp, hash), ct);
+        return hash;
+    }
+
+    internal static async Task<string?> ReadLinuxFileStampAsync(string path, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+            return null;
+        ct.ThrowIfCancellationRequested();
+        if (LinuxEvidenceFileStamp.Read(path) is { } stamp)
+            return stamp;
+        var start = new System.Diagnostics.ProcessStartInfo("stat")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+        foreach (string argument in new[] { "--dereference", "--format=%d:%i:%s:%y:%z", "--", path })
+            start.ArgumentList.Add(argument);
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(start);
+            if (process == null)
+                return null;
+            string result = await process.StandardOutput.ReadToEndAsync(ct);
+            await process.WaitForExitAsync(ct);
+            return process.ExitCode == 0 && !string.IsNullOrWhiteSpace(result) ? result.Trim() : null;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    internal static async Task<byte[]> HashDirectAsync(string path, long expectedLength, int? mibPerSecond, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        // Ubuntu can ship GNU dd alongside uutils releases with unaligned O_DIRECT buffers.
+        string directReader = File.Exists("/usr/bin/gnudd") ? "/usr/bin/gnudd" : "dd";
+        var start = new System.Diagnostics.ProcessStartInfo(directReader)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+        foreach (string argument in new[] { $"if={Path.GetFullPath(path)}", "iflag=direct", "bs=1M", "status=none" })
+            start.ArgumentList.Add(argument);
+
+        using var process = System.Diagnostics.Process.Start(start)
+            ?? throw new IOException("Unable to start the direct file reader.");
+        using var cancel = ct.Register(() =>
+        {
+            try { process.Kill(); }
+            catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }
+        });
+        var stderr = process.StandardError.ReadToEndAsync(ct);
+        try
+        {
+            var (digest, bytesRead) = await HashPacedStreamAsync(process.StandardOutput.BaseStream, mibPerSecond, ct);
+            await process.WaitForExitAsync(ct);
+            string diagnostics = await stderr;
+            if (process.ExitCode != 0 || bytesRead != expectedLength)
+                throw new IOException(
+                    $"Direct file read with {directReader} failed or had unexpected length ({bytesRead} of {expectedLength} bytes). " +
+                    $"{diagnostics.Trim()} Direct hashing requires a dd implementation and filesystem that support aligned direct reads.");
+            return digest;
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                try { process.Kill(); }
+                catch (InvalidOperationException) { }
+                await process.WaitForExitAsync();
+            }
+        }
+    }
+
+    internal static async Task<byte[]> HashWithReadLimitAsync(Stream stream, int mibPerSecond, CancellationToken ct) =>
+        (await HashPacedStreamAsync(stream, mibPerSecond, ct)).Digest;
+
+    private static async Task<(byte[] Digest, long BytesRead)> HashPacedStreamAsync(
+        Stream stream, int? mibPerSecond, CancellationToken ct)
+    {
+        if (mibPerSecond is int limit)
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
+        double bytesPerSecond = mibPerSecond * (1024d * 1024) ?? double.PositiveInfinity;
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = new byte[1024 * 1024];
+        int read;
+        long bytesRead = 0;
+        while ((read = await stream.ReadAtLeastAsync(buffer, buffer.Length, false, ct)) != 0)
+        {
+            bytesRead += read;
+            hasher.AppendData(buffer, 0, read);
+            double delaySeconds = read / bytesPerSecond - stopwatch.Elapsed.TotalSeconds;
+            if (delaySeconds > 0)
+                await Task.Delay(TimeSpan.FromSeconds(delaySeconds), ct);
+            stopwatch.Restart();
+        }
+        return (hasher.GetHashAndReset(), bytesRead);
     }
 
     internal static string HashJson<T>(T value) => Convert.ToHexString(
         SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value)))).ToLowerInvariant();
 
-    public static string ComputeIdentityHash(BenchmarkEvidenceManifest manifest) => HashJson(new
+    internal static string BindQualifiedRecipe(string recipeHash, string? payloadIdentity)
     {
-        manifest.SchemaVersion, manifest.RecipeHash, manifest.NativeSourceSha256,
-        manifest.EvaluatorHash, manifest.ExecutionPolicyHash, manifest.ModelSha256, manifest.TokenTarget, manifest.SaveLogits, manifest.CompareLogits,
-        manifest.QuantizerThreadCount, manifest.ScratchWriterCapacity, manifest.ImatrixApplied,
-        manifest.AllowIndependentGpuTopology, manifest.EquivalentSourceEvidenceHash,
-        Domains = manifest.Domains.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new
+        if (payloadIdentity == null)
+            return recipeHash;
+        if (!IsSha256(payloadIdentity))
+            throw new InvalidDataException("Qualified benchmark payload identity is invalid.");
+        return HashJson(new { Recipe = recipeHash, QualifiedPayload = payloadIdentity });
+    }
+
+    internal static string BindNormalizedRecipe(string recipeIdentity, string carrierCanonicalKey, string? payloadIdentity,
+        string? constructionPolicyHash = null)
+    {
+        if (!IsSha256(recipeIdentity) || payloadIdentity == null)
+            throw new InvalidDataException("Normalized recipe evidence requires the exact recipe and qualified payload identities.");
+        string identity = HashJson(new { Recipe = recipeIdentity, Carrier = carrierCanonicalKey });
+        if (constructionPolicyHash != null)
         {
-            Domain = x.Key, x.Value.CorpusSha256, x.Value.ReferenceDefinitionHash, x.Value.ReferenceLogitsSha256
-        }).ToArray()
-    });
+            if (!IsSha256(constructionPolicyHash))
+                throw new InvalidDataException("The normalized construction policy identity must be a SHA-256 digest.");
+            identity = HashJson(new { Recipe = identity, ConstructionPolicy = constructionPolicyHash });
+        }
+        return BindQualifiedRecipe(identity, payloadIdentity);
+    }
+
+    internal static string? GetQualifiedRestorationIdentity(HybridQuant candidate)
+    {
+        if (candidate.Tensors.Count == 0)
+            return null;
+        if (candidate.Tensors.Count > 1)
+            return HashJson(new
+            {
+                Carrier = candidate.BaseQuant.CanonicalKey,
+                Restorations = candidate.Tensors.OrderBy(tensor => tensor.TGroup.Name, StringComparer.Ordinal)
+                    .Select(tensor => new { Group = tensor.TGroup.Name, Scheme = tensor.ExactTensorScheme!.Names[0] })
+                    .ToArray()
+            });
+        var restoration = candidate.Tensors.Single();
+        return HashJson(new
+        {
+            Carrier = candidate.BaseQuant.CanonicalKey,
+            Group = restoration.TGroup.Name,
+            Scheme = restoration.ExactTensorScheme!.Names[0]
+        });
+    }
+
+    public static string ComputeIdentityHash(BenchmarkEvidenceManifest manifest)
+    {
+        string identity = HashJson(new
+        {
+            manifest.SchemaVersion, manifest.RecipeHash, manifest.NativeSourceSha256,
+            manifest.EvaluatorHash, manifest.ExecutionPolicyHash, manifest.ModelSha256, manifest.TokenTarget, manifest.SaveLogits, manifest.CompareLogits,
+            manifest.QuantizerThreadCount, manifest.ScratchWriterCapacity, manifest.ImatrixApplied,
+            manifest.AllowIndependentGpuTopology, manifest.EquivalentSourceEvidenceHash,
+            Domains = manifest.Domains.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new
+            {
+                Domain = x.Key, x.Value.CorpusSha256, x.Value.ReferenceDefinitionHash, x.Value.ReferenceLogitsSha256
+            }).ToArray()
+        });
+        if (manifest.SelectedGraph != null)
+            identity = HashJson(new { Evidence = identity, Graph = manifest.SelectedGraph });
+        if (manifest.QualifiedPayloadIdentity != null)
+            identity = HashJson(new { Evidence = identity, QualifiedPayload = manifest.QualifiedPayloadIdentity });
+        if (manifest.NormalizedConstructionPolicyHash != null)
+            identity = HashJson(new { Evidence = identity, NormalizedConstructionPolicy = manifest.NormalizedConstructionPolicyHash });
+        return manifest.QualifiedRestorationIdentity == null ? identity
+            : HashJson(new { Evidence = identity, Restoration = manifest.QualifiedRestorationIdentity });
+    }
 
     /// <summary>Subset domains may reuse a completed superset; an output digest is checked whenever
     /// the output exists. Missing identity, changed budget or changed contents always miss.</summary>
-    public static bool IsCompatible(BenchmarkEvidenceManifest? stored, BenchmarkEvidenceManifest expected)
+    public static bool IsCompatible(BenchmarkEvidenceManifest? stored, BenchmarkEvidenceManifest expected) =>
+        IsCompatible(stored, expected, equivalentArtifacts: null);
+
+    internal static bool IsCompatible(BenchmarkEvidenceManifest? stored, BenchmarkEvidenceManifest expected,
+        (StandaloneTensorIdentity Original, StandaloneTensorIdentity Rebuilt)? equivalentArtifacts,
+        string? verifiedGraphRecipe = null)
     {
+        bool matchedGraph = verifiedGraphRecipe != null && stored?.SelectedGraph?.RecipeSha256 == verifiedGraphRecipe &&
+            expected.SelectedGraph == null && IsSha256(expected.ModelSha256);
+        bool sameArtifact = stored?.ModelSha256 == expected.ModelSha256 || string.IsNullOrEmpty(expected.ModelSha256) ||
+            equivalentArtifacts is { } pair && pair.Original.ArtifactSha256 == stored?.ModelSha256 &&
+            pair.Rebuilt.ArtifactSha256 == expected.ModelSha256 && pair.Original.HasSameEffectiveContent(pair.Rebuilt);
         if (stored == null || stored.Domains == null || stored.Domains.Values.Any(x => x == null) || stored.SchemaVersion != SchemaVersion ||
-            !IsSha256(stored.ModelSha256) || !IsSha256(stored.RecipeHash) ||
+            !HasValidArtifactIdentity(stored) || !IsSha256(stored.RecipeHash) ||
+            (!matchedGraph && stored.SelectedGraph != expected.SelectedGraph) ||
             stored.IdentityHash != ComputeIdentityHash(stored) ||
-            stored.RecipeHash != expected.RecipeHash || stored.NativeSourceSha256 != expected.NativeSourceSha256 ||
+            stored.RecipeHash != expected.RecipeHash || stored.QualifiedPayloadIdentity != expected.QualifiedPayloadIdentity ||
+            stored.QualifiedRestorationIdentity != expected.QualifiedRestorationIdentity ||
+            stored.NormalizedConstructionPolicyHash != expected.NormalizedConstructionPolicyHash ||
+            stored.NativeSourceSha256 != expected.NativeSourceSha256 ||
             stored.EvaluatorHash != expected.EvaluatorHash || stored.TokenTarget != expected.TokenTarget ||
             stored.ExecutionPolicyHash != expected.ExecutionPolicyHash ||
             stored.SaveLogits != expected.SaveLogits ||
             stored.CompareLogits != expected.CompareLogits ||
             stored.AllowIndependentGpuTopology != expected.AllowIndependentGpuTopology ||
-            (!string.IsNullOrEmpty(expected.ModelSha256) && stored.ModelSha256 != expected.ModelSha256))
+            (!matchedGraph && !sameArtifact))
             return false;
         return expected.Domains.All(x => stored.Domains.TryGetValue(x.Key, out var actual) &&
             actual.CorpusSha256 == x.Value.CorpusSha256 &&
@@ -104,10 +407,42 @@ public static class BenchmarkEvidenceService
             actual.ReferenceLogitsSha256 == x.Value.ReferenceLogitsSha256);
     }
 
+    internal static bool HasValidArtifactIdentity(BenchmarkEvidenceManifest manifest) =>
+        manifest.SelectedGraph is { } graph
+            ? string.IsNullOrEmpty(manifest.ModelSha256) && manifest.CompareLogits && !manifest.SaveLogits &&
+              IsSha256(graph.RecipeSha256) && IsSha256(graph.EvaluationSha256) &&
+              (graph.ConstructionSha256 == null || IsSha256(graph.ConstructionSha256)) &&
+              graph.ObservationId != Guid.Empty && graph.ProjectedSerializedBytes > 0
+            : IsSha256(manifest.ModelSha256);
+
     public static bool HasValidMetrics(BenchmarkResult result, IEnumerable<string> domains, bool requireKld) =>
-        result.ModelSizeBytes > 0 && result.Perplexity != null && domains.All(domain => result.Perplexity.TryGetValue(domain, out var p) && p != null &&
+        result.ModelSizeBytes > 0 &&
+        (result.Evidence?.SelectedGraph is not { } projected ||
+         (projected.ProjectedSerializedBytes > 0 && result.ModelSizeBytes == (ulong)projected.ProjectedSerializedBytes)) &&
+        result.Perplexity != null && domains.All(domain => result.Perplexity.TryGetValue(domain, out var p) && p != null &&
             double.IsFinite(p.Ppl) && p.Ppl > 0 && double.IsFinite(p.PplError) && p.PplError >= 0 &&
             (!requireKld || p.Kld is { } kld && double.IsFinite(kld) && kld >= 0));
+
+    internal static bool HasConsistentRetainedKld(BenchmarkResult result, string directory, IEnumerable<string> domains)
+    {
+        // Selected graph envelopes verify the full positional observation separately.
+        if (result.Evidence?.SelectedGraph != null)
+            return true;
+        foreach (string domain in domains)
+        {
+            var metric = result.Perplexity[domain];
+            if (metric.Kld is not double kld || string.IsNullOrEmpty(metric.LogPath) ||
+                Path.GetFileName(metric.LogPath) != metric.LogPath)
+                continue;
+            string log = Path.Combine(directory, metric.LogPath);
+            if (!File.Exists(log))
+                continue;
+            var parsed = BenchmarkLogParser.ParsePerplexity(log, allowMissingKld: false);
+            if (parsed.Kld != kld)
+                return false;
+        }
+        return true;
+    }
 
     public static bool RequiresComparison(HybridQuant quant, string? logitsDir, bool saveLogits)
         => !saveLogits && (quant.BaseQuant.UniqueId != BaselineQuants.NativeSourceUniqueId ||
@@ -126,7 +461,8 @@ public static class BenchmarkEvidenceService
             if (!File.Exists(metricsPath)) return null;
             var result = JsonSerializer.Deserialize<BenchmarkResult>(await File.ReadAllTextAsync(metricsPath, ct));
             if (result?.Evidence == null || !HasValidMetrics(result, domains,
-                    RequiresComparison(quant, klLogitsDir, saveLogits))) return null;
+                    RequiresComparison(quant, klLogitsDir, saveLogits)) ||
+                !HasConsistentRetainedKld(result, benchDir, domains)) return null;
             var expected = await CreateAsync(quant, modelPath, benchDir, klLogitsDir, domains,
                 tokenTarget, saveLogits, allowIndependentGpuTopology, ct, corpusOverrides);
             if (!IsCompatible(result.Evidence, expected)) return null;
@@ -139,12 +475,46 @@ public static class BenchmarkEvidenceService
         }
     }
 
+    internal static async Task<BenchmarkResult?> TryReadCompatibleSelectedResultAsync(HybridQuant quant,
+        string benchmarkDirectory, IReadOnlyCollection<string> domains, bool allowIndependentGpuTopology, CancellationToken ct)
+    {
+        if ((Config.Current.Source.SelectedGraphQualificationPath == null && Config.Current.Source.SelectedGraphClassQualificationPath == null) ||
+            BenchmarkService.CurrentExecutionPlanFingerprint().StartsWith("undiscovered", StringComparison.Ordinal) ||
+            domains.Count != 1 || !domains.Contains("general", StringComparer.Ordinal))
+            return null;
+
+        try
+        {
+            string path = Path.Combine(benchmarkDirectory, "bench_metrics.json");
+            var stored = JsonSerializer.Deserialize<BenchmarkResult>(await File.ReadAllTextAsync(path, ct));
+            if (stored?.Evidence is not { SelectedGraph: not null } evidence ||
+                evidence.TokenTarget != DefaultTokenTarget || evidence.AllowIndependentGpuTopology != allowIndependentGpuTopology)
+                return null;
+            var current = await ReadCurrentAsync(quant, evidence.IdentityHash, ct, domains);
+            return current is { } result && Path.GetFullPath(result.BenchmarkDirectory) == Path.GetFullPath(benchmarkDirectory)
+                ? result.Result : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Gate for DB snapshots/training. The DB hash must point at an independently compatible
     /// disk envelope; nullable legacy hashes and missing artifacts never become current evidence.</summary>
     public static async Task<bool> IsCurrentAsync(HybridQuant quant, string? evidenceIdentityHash,
         CancellationToken ct = default, IReadOnlyCollection<string>? domains = null)
     {
-        if (!IsSha256(evidenceIdentityHash)) return false;
+        var current = await ReadCurrentAsync(quant, evidenceIdentityHash, ct, domains);
+        return current is { } measured && (RecordedDiagnosticRead.Value || !SourcePreservationResourceReceipt.RequiredForDiscovery ||
+            await SourcePreservationResourceReceipt.TryReadAsync(measured.BenchmarkDirectory, measured.Result, ct) != null);
+    }
+
+    internal static async Task<(BenchmarkResult Result, string BenchmarkDirectory)?> ReadCurrentAsync(
+        HybridQuant quant, string? evidenceIdentityHash, CancellationToken ct,
+        IReadOnlyCollection<string>? domains = null)
+    {
+        if (!IsSha256(evidenceIdentityHash)) return null;
         var requestedDomains = domains ?? new[] { "general" };
         var paths = new ModelArtifactPathService();
         bool native = quant.BaseQuant.UniqueId == BaselineQuants.NativeSourceUniqueId && quant.Tensors.Count == 0;
@@ -154,27 +524,106 @@ public static class BenchmarkEvidenceService
         try
         {
             string metricsPath = Path.Combine(benchDir, "bench_metrics.json");
-            if (!File.Exists(metricsPath)) return false;
+            if (!File.Exists(metricsPath)) return null;
             var stored = JsonSerializer.Deserialize<BenchmarkResult>(await File.ReadAllTextAsync(metricsPath, ct));
             if (stored?.Evidence is not { } recorded || recorded.IdentityHash != evidenceIdentityHash ||
-                !HasValidMetrics(stored, requestedDomains, requireKld: !native)) return false;
+                !HasValidMetrics(stored, requestedDomains, requireKld: !native) ||
+                !HasConsistentRetainedKld(stored, benchDir, requestedDomains)) return null;
             // Offline queries do not need to discover hardware or recreate the old CPU
             // allocation. Live selection with a known plan requires current routing.
             var expected = await CreateCoreAsync(quant, string.Empty, benchDir, paths.GetBaseLogitsDirectory(),
                 requestedDomains, DefaultTokenTarget, native, recorded.AllowIndependentGpuTopology, ct, null, recorded);
+            if (recorded.SelectedGraph != null)
+            {
+                if (!Config.Current.Source.PreferVerifiedTensorGraph ||
+                    Config.Current.Source.TensorInventoryDirectory is not string inventoryDirectory ||
+                    (requestedDomains.Count != 1 || !requestedDomains.Contains("general", StringComparer.Ordinal)))
+                    return null;
+                string receiptPath = Path.Combine(benchDir, GraphBenchmarkReceipt.FileName);
+                var receipt = JsonSerializer.Deserialize<GraphBenchmarkReceipt>(await File.ReadAllTextAsync(receiptPath, ct));
+                if (receipt == null || receipt.Bind(expected, "general") != recorded.SelectedGraph)
+                    return null;
+                if (!RecordedDiagnosticRead.Value)
+                {
+                    string binaryRoot = Cache.LlamaBin ?? Path.Combine(Cache.LlamaRoot!, "build", "bin");
+                    string binary = Path.Combine(binaryRoot, OperatingSystem.IsWindows()
+                        ? "llama-perplexity.exe" : "llama-perplexity");
+                    if (await HashGraphInputAsync(ResolveCorpusPath(benchDir, "general"), ct) != receipt.Contract.CorpusSha256 ||
+                        await HashReferenceLogitsAsync(Path.Combine(paths.GetBaseLogitsDirectory(), "kld_logits_general.bin"), ct)
+                            != receipt.Contract.ReferenceSha256 ||
+                        await ToolchainHashAtPathAsync(binary, ct, exactFileIdentity: true) != receipt.Contract.RuntimeToolchainSha256)
+                        return null;
+                    var hardware = Config.Current.Hardware;
+                    if (hardware.BenchmarkPacedReadLibrary != null)
+                    {
+                        if (hardware.BenchmarkSelectedPacedReadLibrary == null || hardware.BenchmarkRocmDeviceUuid == null)
+                            return null;
+                        var environment = new Dictionary<string, string> { ["ROCR_VISIBLE_DEVICES"] = hardware.BenchmarkRocmDeviceUuid };
+                        var command = BenchmarkCommands.Perplexity(binary, "selected-identity.gguf",
+                            ResolveCorpusPath(benchDir, "general"), true, receipt.Contract.ActualOffloadLayers, string.Empty,
+                            Path.Combine(paths.GetBaseLogitsDirectory(), "kld_logits_general.bin"), compareLogits: true,
+                            lazyMode: hardware.BenchmarkLazyMode, reportPlacement: true);
+                        command = await BenchmarkCommands.ApplySelectedPacedLoadAsync(command, environment, hardware, ct);
+                        if (SelectedTensorGraphBenchmark.IdentifyPortableSettings(command, environment) != receipt.Contract.SettingsSha256)
+                            return null;
+                    }
+                }
+                var store = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
+                if (receipt.Composition is { } composition)
+                {
+                    if (Config.Current.Source.SelectedGraphClassQualificationPath is not string classPath ||
+                        store.ReadRecipe(receipt.Contract.RecipeSha256) is not { } recipe)
+                        return null;
+                    var manifest = await SelectedGraphClassManifest.ReadAsync(classPath, ct);
+                    if (manifest.Identify() != composition.ClassSha256 || !manifest.MatchesEncoder(composition.Invocation) ||
+                        !manifest.Qualify(store).Admits(recipe, receipt.Contract))
+                        return null;
+                    if (!RecordedDiagnosticRead.Value &&
+                        (Cache.ActiveImatrixPath is not string activeMatrix ||
+                         await HashGraphInputAsync(activeMatrix, ct) != manifest.ImatrixSha256 ||
+                         await ToolchainHashAsync("llama-quantize", ct, exactFileIdentity: true) != manifest.QuantizerToolchainSha256))
+                        return null;
+                }
+                else
+                {
+                    if (Config.Current.Source.SelectedGraphQualificationPath is not string qualificationPath)
+                        return null;
+                    var qualifications = await SelectedGraphQualification.ReadSetAsync(qualificationPath, ct);
+                    var qualification = qualifications.SingleOrDefault(item => item.Selected == receipt.Contract);
+                    if (qualification == null || qualification.Construction != receipt.Construction)
+                        return null;
+                    qualification.Verify(store, receipt.Contract);
+                }
+                var observation = receipt.VerifyObservation(store, expected.NativeSourceSha256);
+                var metrics = stored.Perplexity["general"];
+                if (metrics.Ppl != observation.Perplexity)
+                    return null;
+                if (!RecordedDiagnosticRead.Value || metrics.Kld != observation.Trace.MeanKld)
+                {
+                    string log = Path.Combine(inventoryDirectory, "selected-evaluations", receipt.Contract.Identify().Sha256,
+                        observation.ObservationId.ToString("N") + ".log");
+                    if (await HashGraphInputAsync(log, ct) != observation.LogSha256 ||
+                        metrics.Kld != SelectedTensorGraphBenchmark.ReadOrdinaryPrecisionMetrics(log, observation.Trace).Kld)
+                        return null;
+                }
+                expected.SelectedGraph = recorded.SelectedGraph;
+            }
             return IsCompatible(recorded, expected) &&
-                   (!native || await ReferencesAreCompatibleAsync(expected, paths.GetBaseLogitsDirectory(), ct));
+                   (!native || await ReferencesAreCompatibleAsync(expected, paths.GetBaseLogitsDirectory(), ct))
+                ? (stored, benchDir)
+                : null;
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException) { return false; }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException or InvalidOperationException) { return null; }
     }
 
     public static Task<BenchmarkEvidenceManifest> CreateAsync(HybridQuant quant, string modelPath,
         string benchDir, string? klLogitsDir, IReadOnlyCollection<string> domains,
         int tokenTarget = DefaultTokenTarget, bool saveLogits = false,
         bool allowIndependentGpuTopology = true, CancellationToken ct = default,
-        IReadOnlyDictionary<string, string>? corpusOverrides = null)
+        IReadOnlyDictionary<string, string>? corpusOverrides = null, string? qualifiedPayloadIdentity = null,
+        string? normalizedRecipeIdentity = null)
         => CreateCoreAsync(quant, modelPath, benchDir, klLogitsDir, domains, tokenTarget,
-            saveLogits, allowIndependentGpuTopology, ct, corpusOverrides, recordedPolicy: null);
+            saveLogits, allowIndependentGpuTopology, ct, corpusOverrides, recordedPolicy: null, qualifiedPayloadIdentity, normalizedRecipeIdentity);
 
     internal static string? SelectRecordedExecutionPolicy(string? recorded, string plan, bool diagnostic) =>
         diagnostic || plan == "undiscovered" ? recorded : null;
@@ -182,11 +631,12 @@ public static class BenchmarkEvidenceService
     private static async Task<BenchmarkEvidenceManifest> CreateCoreAsync(HybridQuant quant, string modelPath,
         string benchDir, string? klLogitsDir, IReadOnlyCollection<string> domains, int tokenTarget, bool saveLogits,
         bool allowIndependentGpuTopology, CancellationToken ct, IReadOnlyDictionary<string, string>? corpusOverrides,
-        BenchmarkEvidenceManifest? recordedPolicy)
+        BenchmarkEvidenceManifest? recordedPolicy, string? qualifiedPayloadIdentity = null, string? normalizedRecipeIdentity = null)
     {
         if (tokenTarget <= 0) throw new ArgumentOutOfRangeException(nameof(tokenTarget));
         var paths = new ModelArtifactPathService();
-        string nativeHash = await HashFileAsync(paths.GetNativeBaseGgufPath(), ct);
+        string nativePath = paths.GetNativeBaseGgufPath();
+        string nativeHash = await HashConfiguredAuthoritativeSourceAsync(nativePath, ct);
         string evaluatorHash = await ToolchainHashAsync("llama-perplexity", ct);
         string plan = BenchmarkService.CurrentExecutionPlanFingerprint();
         string executionPolicyHash = SelectRecordedExecutionPolicy(
@@ -213,7 +663,11 @@ public static class BenchmarkEvidenceService
         if (saveLogits && (!native || quant.Tensors.Count > 0))
             throw new InvalidOperationException("Native reference logits must be generated from the unmodified native source.");
         int threadCount = recordedPolicy?.QuantizerThreadCount ?? (Cache.SysInfo?.ThreadCount ?? Environment.ProcessorCount);
-        int writerCapacity = recordedPolicy?.ScratchWriterCapacity ?? Math.Max(1, Cache.ScratchRoots?.Count ?? 0);
+        // Native logits read the authoritative GGUF directly. Candidate scratch
+        // roots never participate in this construction. Keep the historical
+        // single-writer value for compatible native receipts.
+        int writerCapacity = recordedPolicy?.ScratchWriterCapacity ??
+            (native && saveLogits ? 1 : Math.Max(1, Cache.ScratchRoots?.Count ?? 0));
         bool imatrixApplied = recordedPolicy != null && RecordedDiagnosticRead.Value
             ? recordedPolicy.ImatrixApplied
             : new ImatrixService().ShouldUseImatrixForQuant(quant);
@@ -236,17 +690,29 @@ public static class BenchmarkEvidenceService
             }).ToArray(),
             Rules = TReg.All.Select(x => new { x.Name, Patterns = x.Tensors.ToArray() }).ToArray(),
             Exceptions = TReg.GetBaseQuantExceptionPatterns().ToArray(),
-            Learned = await LearnedRecipeInputsAsync(quant, ct)
+            Learned = qualifiedPayloadIdentity != null && !quant.BaseQuant.IsExternalRepositoryBaseline
+                ? [] : await LearnedRecipeInputsAsync(quant, ct)
         };
+        string recipeHash = Config.FreezeFormats.Length == 0 ? HashJson(recipe)
+            : HashJson(new { Recipe = recipe, PreserveSourceFormats = Config.FreezeFormats });
+        if (Config.FreezeTensorNames is { Length: > 0 } names)
+            recipeHash = HashJson(new { Recipe = recipeHash, PreserveSourceTensorNames = names });
         var manifest = new BenchmarkEvidenceManifest
         {
-            RecipeHash = Config.FreezeFormats.Length == 0 ? HashJson(recipe) : HashJson(new { Recipe = recipe, PreserveSourceFormats = Config.FreezeFormats }), NativeSourceSha256 = nativeHash,
+            RecipeHash = normalizedRecipeIdentity == null
+                ? BindQualifiedRecipe(recipeHash, qualifiedPayloadIdentity)
+                : BindNormalizedRecipe(normalizedRecipeIdentity, quant.BaseQuant.CanonicalKey, qualifiedPayloadIdentity, recipeHash),
+            NormalizedConstructionPolicyHash = normalizedRecipeIdentity == null ? null : recipeHash,
+            QualifiedPayloadIdentity = qualifiedPayloadIdentity,
+            QualifiedRestorationIdentity = qualifiedPayloadIdentity == null ? null : GetQualifiedRestorationIdentity(quant),
+            NativeSourceSha256 = nativeHash,
             EvaluatorHash = evaluatorHash, TokenTarget = tokenTarget, SaveLogits = saveLogits,
             CompareLogits = compareLogits,
             ExecutionPolicyHash = executionPolicyHash,
             QuantizerThreadCount = threadCount, ScratchWriterCapacity = writerCapacity, ImatrixApplied = imatrixApplied,
             AllowIndependentGpuTopology = allowIndependentGpuTopology,
-            ModelSha256 = string.IsNullOrWhiteSpace(modelPath) ? string.Empty : await HashFileAsync(modelPath, ct)
+            ModelSha256 = string.IsNullOrWhiteSpace(modelPath) ? string.Empty :
+                Path.GetFullPath(modelPath) == Path.GetFullPath(nativePath) ? nativeHash : await HashBenchmarkArtifactAsync(modelPath, ct)
         };
         if (saveLogits && !string.IsNullOrEmpty(manifest.ModelSha256) && manifest.ModelSha256 != nativeHash)
             throw new InvalidOperationException("Native reference generation was given an artifact different from the native source GGUF.");
@@ -261,6 +727,16 @@ public static class BenchmarkEvidenceService
                     Corpus = corpusHash, Evaluator = evaluatorHash, Execution = executionPolicyHash, Context = 2048, Threads = 4,
                     Policy = "llama-perplexity-stored-logits-v1" })
             };
+            if (Config.Current.QualifiedRehearsal is { UseFixedSingleGpuRoute: true } rehearsal)
+            {
+                int contextLength = rehearsal.FixedContextLength ?? 2048;
+                evidence.ReferenceDefinitionHash = HashJson(new
+                {
+                    Definition = evidence.ReferenceDefinitionHash, MaximumTokens = tokenTarget, Context = contextLength,
+                    Batch = Math.Min(128, contextLength), Microbatch = Math.Min(64, contextLength), Parallel = 1,
+                    Warmup = false, FlashAttention = "off"
+                });
+            }
             if (compareLogits)
             {
                 if (string.IsNullOrWhiteSpace(klLogitsDir))
@@ -291,19 +767,28 @@ public static class BenchmarkEvidenceService
                 x.TensorGroupId, x.TensorName, x.FinalQuantType }).ToArray();
     }
 
-    public static async Task<string> ToolchainHashAsync(string executable, CancellationToken ct = default)
+    public static Task<string> ToolchainHashAsync(string executable, CancellationToken ct = default,
+        bool exactFileIdentity = false)
     {
         string bin = Cache.LlamaBin ?? Path.Combine(Cache.LlamaRoot ?? throw new InvalidOperationException("llama.cpp path is unset."), "build", "bin");
         string exe = Path.Combine(bin, executable + (OperatingSystem.IsWindows() ? ".exe" : ""));
+        return ToolchainHashAtPathAsync(exe, ct, exactFileIdentity);
+    }
+
+    internal static async Task<string> ToolchainHashAtPathAsync(string exe, CancellationToken ct,
+        bool exactFileIdentity = false)
+    {
+        Task<string> HashAsync(string path) => exactFileIdentity ? HashGraphInputAsync(path, ct) : HashFileAsync(path, ct);
+        string bin = Path.GetDirectoryName(Path.GetFullPath(exe))!;
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
-            [Path.GetFileName(exe)] = await HashFileAsync(exe, ct)
+            [Path.GetFileName(exe)] = await HashAsync(exe)
         };
         foreach (string path in Directory.EnumerateFiles(bin).Where(p =>
                      Path.GetFileName(p).Contains("ggml", StringComparison.OrdinalIgnoreCase) ||
                      Path.GetFileName(p).StartsWith("libllama", StringComparison.OrdinalIgnoreCase) ||
                      Path.GetFileName(p).Equals("llama.dll", StringComparison.OrdinalIgnoreCase)))
-            if (new FileInfo(path).Length > 0) files[Path.GetFileName(path)] = await HashFileAsync(path, ct);
+            if (new FileInfo(path).Length > 0) files[Path.GetFileName(path)] = await HashAsync(path);
         return HashJson(files);
     }
 
@@ -325,23 +810,58 @@ public static class BenchmarkEvidenceService
     }
 
     public static async Task WriteReferenceEvidenceAsync(BenchmarkEvidenceManifest manifest,
-        string logitsDir, string domain, CancellationToken ct = default)
+        string logitsDir, string domain, CancellationToken ct = default,
+        int? offloadLayers = null, int[]? deviceIndices = null, string? completedLog = null)
     {
         var reference = new NativeReferenceEvidence
         {
             DefinitionHash = manifest.Domains[domain].ReferenceDefinitionHash,
-            LogitsSha256 = await HashFileAsync(Path.Combine(logitsDir, $"kld_logits_{domain}.bin"), ct)
+            OffloadLayers = offloadLayers, DeviceIndices = deviceIndices,
+            LogSha256 = completedLog == null ? null : await HashFileAsync(completedLog, ct),
+            LogitsSha256 = await HashReferenceLogitsAsync(Path.Combine(logitsDir, $"kld_logits_{domain}.bin"), ct)
         };
         await AtomicWriteAsync(Path.Combine(logitsDir, $"kld_logits_{domain}.evidence.json"), reference, ct);
+    }
+
+    internal static async Task<bool> CanResumeReferenceDomainAsync(BenchmarkDomainEvidence expected,
+        string logitsDir, string domain, string log, int layers, int[] devices, CancellationToken ct)
+    {
+        string evidence = Path.Combine(logitsDir, $"kld_logits_{domain}.evidence.json");
+        string logits = Path.Combine(logitsDir, $"kld_logits_{domain}.bin");
+        if (!File.Exists(log) || !File.Exists(evidence) || !File.Exists(logits))
+            return false;
+
+        NativeReferenceEvidence? reference;
+        try { reference = JsonSerializer.Deserialize<NativeReferenceEvidence>(await File.ReadAllTextAsync(evidence, ct)); }
+        catch (JsonException) { return false; }
+        return reference?.DefinitionHash == expected.ReferenceDefinitionHash &&
+            reference.OffloadLayers == layers && reference.DeviceIndices?.SequenceEqual(devices) == true &&
+            IsSha256(reference.LogSha256) && reference.LogSha256 == await HashFileAsync(log, ct) &&
+            IsSha256(reference.LogitsSha256) && reference.LogitsSha256 == await HashReferenceLogitsAsync(logits, ct);
+    }
+
+    internal static async Task<int> ReadQualifiedReferenceOffloadAsync(
+        BenchmarkEvidenceManifest manifest, string logitsDir, string domain, int deviceIndex, CancellationToken ct)
+    {
+        string path = Path.Combine(logitsDir, $"kld_logits_{domain}.evidence.json");
+        var reference = JsonSerializer.Deserialize<NativeReferenceEvidence>(await File.ReadAllTextAsync(path, ct));
+        var expected = manifest.Domains[domain];
+        if (reference == null || reference.DefinitionHash != expected.ReferenceDefinitionHash ||
+            reference.LogitsSha256 != expected.ReferenceLogitsSha256 ||
+            reference.OffloadLayers is not int layers || layers <= 0 ||
+            reference.DeviceIndices is not [int referenceDevice] || referenceDevice != deviceIndex)
+            throw new InvalidDataException("Qualified rehearsal requires a reference with recorded offload layers on its selected GPU.");
+        return layers;
     }
 
     internal static async Task ValidateExecutionInputsAsync(BenchmarkEvidenceManifest started,
         HybridQuant quant, string modelPath, string benchDir, string? logitsDir,
         IReadOnlyCollection<string> domains, IReadOnlyDictionary<string, string>? corpusOverrides,
-        CancellationToken ct)
+        CancellationToken ct, string? normalizedRecipeIdentity = null)
     {
         var completed = await CreateAsync(quant, modelPath, benchDir, logitsDir, domains,
-            started.TokenTarget, started.SaveLogits, started.AllowIndependentGpuTopology, ct, corpusOverrides);
+            started.TokenTarget, started.SaveLogits, started.AllowIndependentGpuTopology, ct, corpusOverrides,
+            started.QualifiedPayloadIdentity, normalizedRecipeIdentity);
         if (!IsCompatible(started, completed))
             throw new InvalidOperationException("Artifact or evaluation inputs changed during measurement. No current evidence was saved.");
     }
@@ -353,7 +873,7 @@ public static class BenchmarkEvidenceService
         if (!File.Exists(path)) return null;
         var reference = JsonSerializer.Deserialize<NativeReferenceEvidence>(await File.ReadAllTextAsync(path, ct));
         if (reference?.DefinitionHash != expected.ReferenceDefinitionHash || !IsSha256(reference.LogitsSha256)) return null;
-        string actual = await HashFileAsync(Path.Combine(logitsDir, $"kld_logits_{domain}.bin"), ct);
+        string actual = await HashReferenceLogitsAsync(Path.Combine(logitsDir, $"kld_logits_{domain}.bin"), ct);
         return actual == reference.LogitsSha256 ? actual : null;
     }
 
@@ -381,6 +901,17 @@ public static class BenchmarkEvidenceService
         Directory.CreateDirectory(archive);
         string destination = Path.Combine(archive, "bench_metrics.json");
         if (contents != null && !File.Exists(destination)) await File.WriteAllTextAsync(destination, contents, ct);
+        string archivedFootprint = Path.Combine(archive, SourcePreservationResourceReceipt.FileName);
+        if (contents != null && !File.Exists(archivedFootprint) &&
+            File.Exists(Path.Combine(benchDir, SourcePreservationResourceReceipt.FileName)))
+        {
+            BenchmarkResult? archivedMeasurement = null;
+            try { archivedMeasurement = JsonSerializer.Deserialize<BenchmarkResult>(contents); }
+            catch (JsonException) { /* Preserve the raw metrics above even if unreadable. */ }
+            if (archivedMeasurement != null &&
+                await SourcePreservationResourceReceipt.TryReadAsync(benchDir, archivedMeasurement, ct) is { } footprint)
+                await AtomicWriteAsync(archivedFootprint, footprint, ct);
+        }
         foreach (string log in logs.Concat(sidecars))
         {
             string archivedLog = Path.Combine(archive, Path.GetFileName(log));
@@ -434,5 +965,8 @@ public static class BenchmarkEvidenceService
     {
         public string DefinitionHash { get; set; } = string.Empty;
         public string LogitsSha256 { get; set; } = string.Empty;
+        public string? LogSha256 { get; set; }
+        public int? OffloadLayers { get; set; }
+        public int[]? DeviceIndices { get; set; }
     }
 }

@@ -1,0 +1,16 @@
+{
+  "budget": "One fresh native BF16 GPU 0 first-chunk calibration control at 512 context, batch 128, microbatch 64, six layers. Same collector/eager-prefetch controls and original hard watchdog. 300-second physical deadline, 600-second passive admission. No checkpoint merge, GPU 1, or discovery.",
+  "log_sha256": "d40ac0727f39c53ffea0eff7ec2973b18431e0026001d5654dafeb70fdcdd0c9",
+  "physical_gpu_index": 0,
+  "offload_layers": 6,
+  "context": 512,
+  "batch": 128,
+  "microbatch": 64,
+  "completed_chunks": 0,
+  "exit_code": 75,
+  "global_full_memory_pressure_percent": 2.08,
+  "scope_full_memory_pressure_percent": 1.34,
+  "scope_memory_bytes": 9132212224,
+  "scope_swap_bytes": 0,
+  "checkpoint_appended": false
+}

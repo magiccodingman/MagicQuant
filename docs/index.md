@@ -12,10 +12,13 @@ New to MagicQuant? Start with [Understanding MagicQuant](understanding-magicquan
 ## Reuse, publish and operate
 
 - [Manifests and cloning](manifests-and-cloning.md): publish a release, interpret its JSON evidence, or reuse compatible tensor recipes.
+- [Guarded Linux execution](operations/guarded-linux-execution.md) supervises bounded single-GPU jobs on shared hosts.
 - [Storage](storage.md): model directories, cached evidence, temporary artifacts and provenance.
 - [Measured model showcase](../wiki/showcase.md): published releases and pinned evidence.
 
 ## Understand the science
+
+- [Independent components](../wiki/qualified-components.md) explains qualification, resource accounting, and fair external comparisons.
 
 You don't need to read the research before using the CLI. When you want to understand why the engine makes particular decisions, the [technical and research wiki](../wiki/index.md) explains the methods. The [campaign research index](research/README.md) goes deeper into exact experiments, measured results, mechanism rationale, negative findings and open questions.
 

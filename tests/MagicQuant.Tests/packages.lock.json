@@ -47,19 +47,6 @@
           "DuckDB.NET.Bindings.Full": "1.4.3"
         }
       },
-      "LibGit2Sharp": {
-        "type": "Transitive",
-        "resolved": "0.31.0",
-        "contentHash": "b3+UfV7LjKMjAHWwl7VawejiOv2gJIC6dTCA/S0puLTHACAA/Oeb5JJmWUQMeyH/T/WR/LaIK8bk2RbdFnrZvg==",
-        "dependencies": {
-          "LibGit2Sharp.NativeBinaries": "[2.0.323]"
-        }
-      },
-      "LibGit2Sharp.NativeBinaries": {
-        "type": "Transitive",
-        "resolved": "2.0.323",
-        "contentHash": "Kg+fJGWhGj5qRXG0Ilj4ddhuodGXZg57yhfX6OVUDR0M2DKg/UR42/d74+qv5l1qotc1qJilo/ho7xQnULP6yA=="
-      },
       "Microsoft.CodeCoverage": {
         "type": "Transitive",
         "resolved": "17.14.1",
@@ -335,7 +322,6 @@
         "dependencies": {
           "Blake3": "[2.2.0, )",
           "DuckDB.NET.Data.Full": "[1.4.3, )",
-          "LibGit2Sharp": "[0.31.0, )",
           "MQ.DB": "[1.0.0, )",
           "Spectre.Console": "[0.54.0, )",
           "System.Management": "[10.0.11, )",

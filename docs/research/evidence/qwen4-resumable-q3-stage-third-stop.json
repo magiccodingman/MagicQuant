@@ -1,0 +1,10 @@
+{
+  "synced_before_bytes": 1370914944,
+  "synced_after_bytes": 12622476160,
+  "complete": false,
+  "exit_code": 75,
+  "system_full_memory_pressure_percent": 3.32,
+  "scope_full_memory_pressure_percent": 0.72,
+  "scope_swap_bytes": 0,
+  "gpu_requests": 0
+}

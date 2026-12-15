@@ -1,0 +1,77 @@
+{
+  "scope": "four reserved same-corpus General blocks, balanced Q4, component-local development evidence",
+  "physical_gpu_index": 0,
+  "offload_layers": 12,
+  "context": 256,
+  "blocks": {
+    "log_sha256": "743145d4a7566f86557647b09fa50f0ab5389797edd6fba029b004215a10948b",
+    "context": 256,
+    "batch": 128,
+    "parallel_sequences": 1,
+    "scored_positions_per_block": 127,
+    "blocks": [
+      {
+        "chunk": 1,
+        "mean_reference_kld": {
+          "estimate": 0.02088,
+          "rounding_lower": 0.020875,
+          "rounding_upper": 0.020885
+        },
+        "mean_log_perplexity_ratio": {
+          "estimate": -0.00938,
+          "rounding_lower": -0.009385,
+          "rounding_upper": -0.009375
+        }
+      },
+      {
+        "chunk": 2,
+        "mean_reference_kld": {
+          "estimate": 0.01586,
+          "rounding_lower": 0.015845,
+          "rounding_upper": 0.015875
+        },
+        "mean_log_perplexity_ratio": {
+          "estimate": 0.02272,
+          "rounding_lower": 0.022705,
+          "rounding_upper": 0.022735
+        }
+      },
+      {
+        "chunk": 3,
+        "mean_reference_kld": {
+          "estimate": 0.01816,
+          "rounding_lower": 0.018135,
+          "rounding_upper": 0.018185
+        },
+        "mean_log_perplexity_ratio": {
+          "estimate": -0.01664,
+          "rounding_lower": -0.016665,
+          "rounding_upper": -0.016615
+        }
+      },
+      {
+        "chunk": 4,
+        "mean_reference_kld": {
+          "estimate": 0.01554,
+          "rounding_lower": 0.015505,
+          "rounding_upper": 0.015575
+        },
+        "mean_log_perplexity_ratio": {
+          "estimate": -0.01698,
+          "rounding_lower": -0.017015,
+          "rounding_upper": -0.016945
+        }
+      }
+    ]
+  },
+  "scored_positions": 508,
+  "bf16_reference_sha256": "0830f61f8b2a3291ead0d3fcffeacc0209cd4c201bc7ed31d62955ac85ed86dd",
+  "bf16_evaluator_log_sha256": "95ac84b8f2c3b48c5e4b43dbe6fa77870e94537bc137169bcca14db20b960550",
+  "evaluator_library_sha256": "28ebf0fece268676c70ff80a4d7e425d2adb7b0f4946e5fb08d87c789356d4bd",
+  "mean_kld": 0.017613,
+  "p95_kld": 0.056817,
+  "q8_ppl": 14.169896,
+  "bf16_stored_base_ppl": 14.241921,
+  "top_token_agreement_percent": 95.079,
+  "qualifier_disposition": "development; no absolute KLD, independent domain or frozen acceptance limits"
+}

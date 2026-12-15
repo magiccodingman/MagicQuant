@@ -1,0 +1,24 @@
+--- a/src/llama-quant.cpp
++++ b/src/llama-quant.cpp
+@@ -3404,0 +3405,9 @@
++    const bool omit_engram = std::getenv("LLAMA_RESEARCH_OMIT_ENGRAM") != nullptr;
++    if (omit_engram && (params->keep_split || params->target_size >= 0 || params->target_bpw >= 0 ||
++        ftype != LLAMA_FTYPE_MOSTLY_Q3_K_M || model->arch != LLM_ARCH_QWEN4EXP ||
++        std::count_if(metadata.begin(), metadata.end(), [](const tensor_metadata & tm) {
++            return tm.name == "per_layer_token_embd.weight";
++        }) != 1)) {
++        throw std::runtime_error("research Engram omission requires a single Qwen4 Q3_K_M carrier");
++    }
++
+@@ -3412 +3421,3 @@
+-        gguf_add_tensor(ctx_outs[i_split].get(), tensor);
++        if (!omit_engram || metadata[i].name != "per_layer_token_embd.weight") {
++            gguf_add_tensor(ctx_outs[i_split].get(), tensor);
++        }
+@@ -3611,0 +3623,6 @@
++        }
++
++        if (omit_engram && metadata[i].name == "per_layer_token_embd.weight") {
++            ++idx;
++            LLAMA_LOG_INFO("research carrier: external Engram required for %s\n", tensor->name);
++            continue;

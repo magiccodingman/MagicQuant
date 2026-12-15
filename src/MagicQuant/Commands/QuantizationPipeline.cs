@@ -1,6 +1,7 @@
 using MagicQuant.Configuration;
 using MagicQuant.Helpers;
 using MagicQuant.Models;
+using MagicQuant.Runtime;
 using MagicQuant.Services;
 using MagicQuant.Services.Progress;
 using MQ.DB;
@@ -97,14 +98,49 @@ public class QuantizationPipeline : ICommand
         if (string.IsNullOrEmpty(Cache.LlamaBin))
             AnsiConsole.MarkupLine("[yellow]Warning:[/] Llama binaries path not set in Cache. (Did Initialization run?)");
 
+        if (Config.Current.QualifiedRehearsal is { PrepareReferenceOnly: true } referenceRehearsal)
+        {
+            string nativePath = new ModelArtifactPathService().GetNativeBaseGgufPath();
+            if (referenceRehearsal.PrepareAuthoritativeDigestOnly)
+            {
+                string receiptPath = Path.Combine(Cache.OutputDirectory!, BenchmarkEvidenceService.AuthoritativeDigestReceiptFileName);
+                await BenchmarkEvidenceService.HashAuthoritativeWithReceiptAsync(nativePath, receiptPath,
+                    MagicQuant.Runtime.RunCancellation.Token, requireReceipt: true);
+                AnsiConsole.WriteLine("Authoritative source digest preparation completed.");
+                return;
+            }
+
+            var referenceBenchmarker = new BenchmarkService(new PythonManager(Cache.MagicQuantDirectory!));
+            BenchmarkService.ConfigureFixedRehearsalRoute(nativePath);
+            string benchDirectory = Path.Combine(Cache.OutputDirectory!, "reference-preparation", Guid.NewGuid().ToString("N"));
+            await referenceBenchmarker.PrepareFixedRehearsalReferenceAsync(nativePath, benchDirectory,
+                referenceRehearsal.ReferenceLogitsDirectory, referenceRehearsal.CorpusPath, referenceRehearsal.TokenTarget,
+                MagicQuant.Runtime.RunCancellation.Token);
+            AnsiConsole.WriteLine("Rehearsal reference preparation completed.");
+            return;
+        }
+
+        var pyManager = new PythonManager(Cache.MagicQuantDirectory!);
+        string? inventoryDirectory = Config.Current.Source.TensorInventoryDirectory;
+        TensorInventoryStore? inventory = null;
+        IndexedTensorSource? sourceReceipt = null;
+
+        // A prepared GGUF already exists, so indexing can establish its full
+        // digest before campaign identity requests the same bytes.
+        if (OperatingSystem.IsLinux() && inventoryDirectory != null && Config.Current.Source.GgufPath != null)
+        {
+            inventory = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
+            sourceReceipt = await RegisterSourceAsync(new ModelArtifactPathService().GetNativeBaseGgufPath(),
+                inventory, inventoryDirectory);
+        }
+
         AnsiConsole.MarkupLine("[grey]Acquiring unique model ID...[/]");
         Cache.CurrentModelId = await MagicQuantModelId.GetRunModelIdAsync(Cache.ModelDirectory);
         AnsiConsole.MarkupLine($"[green]Model ID Created/Found:[/] [cyan]{Markup.Escape(Cache.CurrentModelId)}[/]");
 
-        var pyManager = new PythonManager(Cache.MagicQuantDirectory!);
-
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        await EnsureSqliteReadyAsync();
+        using (PipelineTrace.Begin("sqlite.campaign-initialize"))
+            await EnsureSqliteReadyAsync();
 
         var benchmarkService = new BenchmarkService(pyManager);
         var quantizationService = new QuantizationService(benchmarkService);
@@ -112,15 +148,37 @@ public class QuantizationPipeline : ICommand
 
         string q8QuantizationKey = BaselineQuants.DiscoveryAnchor.Names[0];
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        var bf16ModelGgufPath = await quantizationService.EnsureBaseModelFileAsync(true);
+        var bf16ModelGgufPath = await PipelineTrace.MeasureAsync("source.prepare", () => quantizationService.EnsureBaseModelFileAsync(true));
+        if (inventoryDirectory != null)
+        {
+            inventory ??= new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
+            sourceReceipt ??= await RegisterSourceAsync(bf16ModelGgufPath, inventory, inventoryDirectory);
+            if (Config.Current.Source.PreferVerifiedTensorGraph)
+                quantizationService.ConfigureTensorGraph(inventory, sourceReceipt, inventoryDirectory);
+        }
+
+        async Task<IndexedTensorSource> RegisterSourceAsync(string path, TensorInventoryStore store, string directory)
+        {
+            using var inventorySpan = PipelineTrace.Begin("inventory.initialize-and-index");
+            var ingestion = new TensorInventoryIngestion(new GgufMetadataReader(pyManager), store);
+            var receipt = await ingestion.RegisterLocalAsync(path, revision: null,
+                Path.Combine(directory, "index-work"), MagicQuant.Runtime.RunCancellation.Token);
+            AnsiConsole.WriteLine($"Tensor inventory registered {receipt.Tensors.Count:N0} authoritative tensors ({receipt.Sha256}).");
+            return receipt;
+        }
+
         IReadOnlyCollection<string> frozenNames = [];
+        ModelResourceFootprint? nativeSourceFootprint = null;
         var freezeFormats = Config.FreezeFormats;
-        if (freezeFormats.Length > 0)
+        if (Config.HasSourcePreservation)
         {
             var source = await new GgufMetadataReader(pyManager).ReadAsync(
                 bf16ModelGgufPath, new ModelArtifactPathService().GgufDir,
-                MagicQuant.Runtime.RunCancellation.Token, freezeFormats: freezeFormats, fingerprintProtectedPayloads: false);
+                MagicQuant.Runtime.RunCancellation.Token, freezeFormats: freezeFormats, fingerprintProtectedPayloads: false, freezeTensorNames: Config.FreezeTensorNames);
             frozenNames = source.ProtectedTensors.Keys;
+            if (Config.FreezeTensorNames.Length > 0 && source.HasUnprotectedMultidimensionalTensors)
+                nativeSourceFootprint = ModelResourceFootprint.MeasureAuthoritativeComponent(
+                    new FileInfo(bf16ModelGgufPath).Length, source, Config.ExactSourceComponentTensorNames);
             AnsiConsole.WriteLine($"Source preservation protects {frozenNames.Count:N0} of {source.TensorNames.Count:N0} tensors including scale dependencies.");
             if (frozenNames.Count > 0 && !source.HasUnprotectedMultidimensionalTensors)
             {
@@ -130,8 +188,11 @@ public class QuantizationPipeline : ICommand
         }
 
         var sidecarService = new ModelSidecarArtifactService(pyManager);
-        MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        await sidecarService.EnsureMmprojArtifactAvailableAsync();
+        if (Config.Current.QualifiedRehearsal == null)
+        {
+            MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
+            await sidecarService.EnsureMmprojArtifactAvailableAsync();
+        }
 
         // Review the active regex profile against the native/BF16 tensor list before
         // architecture/profile-scoped learning truth is persisted or reused. This is
@@ -150,19 +211,6 @@ public class QuantizationPipeline : ICommand
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         await tensorGroupProfileService.EnsureCurrentProfileAsync();
 
-        var customBaselineService = new HuggingFaceBaselineService(pyManager);
-        MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        var resolvedCustomBaselines = await customBaselineService.PrecheckAndRegisterConfiguredBaselinesAsync();
-
-        if (Config.Current.Baselines.CustomRepositories.Any(x => x.Enabled) && resolvedCustomBaselines.Count == 0)
-        {
-            throw new InvalidOperationException(
-                "Custom baseline repositories were enabled, but no custom baselines resolved into the runtime registry.");
-        }
-
-        MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        await new TargetedRelearnService().PlanConfirmAndExecuteAsync(resolvedCustomBaselines);
-
         var imatrixRequest = new ImatrixRequest
         {
             UseImatrix = Cache.UseImatrix,
@@ -176,8 +224,75 @@ public class QuantizationPipeline : ICommand
             MagicQuantDirectory = Cache.ModelMagicQuantDirectory!
         };
 
+        if (Config.Current.QualifiedRehearsal is { } rehearsal)
+        {
+            var ct = MagicQuant.Runtime.RunCancellation.Token;
+            if (rehearsal.UseFixedSingleGpuRoute)
+                BenchmarkService.ConfigureFixedRehearsalRoute(bf16ModelGgufPath);
+            string nativePrecision = (Cache.TorchType ?? Cache.MainTorchType.BF16).ToString();
+            var calibration = await imatrixService.EnsureImatrixAsync(imatrixRequest, ct, reuseOnly: true);
+            var carrier = rehearsal.ExternalRecipeCarrier is string carrierName
+                ? BaselineQuants.ResolveBuiltInStandardBaseline(carrierName)
+                    ?? throw new InvalidOperationException("Invalid external rehearsal carrier.")
+                : BaselineQuants.DiscoveryAnchor;
+            if (carrier.RequiresImatrix && !calibration.Enabled)
+                throw new InvalidOperationException("The qualified rehearsal carrier requires a compatible imatrix.");
+            if (!rehearsal.UseFixedSingleGpuRoute && !await benchmarkService.TryInitializeDynamicExecutionPlanFromCacheAsync(
+                    q8QuantizationKey: q8QuantizationKey, nativeModelPath: bf16ModelGgufPath,
+                    nativeQuantizationKey: nativePrecision, ct: ct))
+                throw new InvalidOperationException("Qualified rehearsal needs a compatible existing benchmark plan.");
+
+            var donor = rehearsal.ExternalRecipePath is string recipePath
+                ? ComponentRecipeNormalization.ReadDiscoveryDonor(await File.ReadAllTextAsync(recipePath, ct))
+                : null;
+            var candidate = QualifiedCandidateSampleService.CreateCandidateWithRestorations(carrier,
+                rehearsal.RestoreGroup is string singleGroup ? [singleGroup] : rehearsal.RestoreGroups,
+                TensorWeightScheme.GetCurrentNativePrecisionScheme().Names[0]);
+            var sample = new QualifiedCandidateSampleService(quantizationService, benchmarkService);
+            if (rehearsal.UseAuthoritativeSourceComponent)
+            {
+                await sample.RunAuthoritativeAsync(candidate, nativeSourceFootprint
+                        ?? throw new InvalidOperationException("Authoritative rehearsal requires a native component footprint."),
+                    Cache.OutputDirectory!, rehearsal.CorpusPath, rehearsal.ReferenceLogitsDirectory,
+                    rehearsal.MaximumArtifactBytes, rehearsal.MaximumOptimizationBytes, rehearsal.TokenTarget, ct);
+            }
+            else
+            {
+                var qualification = ComponentQualificationManifest.Read(await File.ReadAllTextAsync(rehearsal.QualificationPath, ct));
+                await sample.RunAsync(candidate, qualification, rehearsal.ComponentGgufPath,
+                    Cache.OutputDirectory!, rehearsal.CorpusPath, rehearsal.ReferenceLogitsDirectory,
+                    rehearsal.MaximumArtifactBytes, rehearsal.TokenTarget, ct, donor, rehearsal.MaximumOptimizationBytes,
+                    rehearsal.ReuseCompatibleMeasurement, rehearsal.RequireRetainedMeasurement);
+            }
+            AnsiConsole.WriteLine("Rehearsal completed with one compatible candidate measurement.");
+            return;
+        }
+
+        var customBaselineService = new HuggingFaceBaselineService(pyManager);
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        var imatrixEnsureResult = await imatrixService.EnsureImatrixAsync(imatrixRequest, ct: MagicQuant.Runtime.RunCancellation.Token);
+        var resolvedCustomBaselines = await customBaselineService.PrecheckAndRegisterConfiguredBaselinesAsync();
+
+        if (Config.Current.Baselines.CustomRepositories.Any(x => x.Enabled) && resolvedCustomBaselines.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "Custom baseline repositories were enabled, but no custom baselines resolved into the runtime registry.");
+        }
+
+        MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
+        string? requiredImatrix = Config.Current.Imatrix.RequiredExistingSha256;
+        if (requiredImatrix == null)
+            await new TargetedRelearnService().PlanConfirmAndExecuteAsync(resolvedCustomBaselines);
+
+        MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
+        var imatrixEnsureResult = await PipelineTrace.MeasureAsync("imatrix.ensure", () =>
+            imatrixService.EnsureImatrixAsync(imatrixRequest,
+                ct: MagicQuant.Runtime.RunCancellation.Token, reuseOnly: requiredImatrix != null));
+        if (requiredImatrix != null)
+        {
+            await ImatrixService.ValidateRequiredExistingAsync(imatrixEnsureResult, pyManager,
+                MagicQuant.Runtime.RunCancellation.Token);
+            await new TargetedRelearnService().PlanConfirmAndExecuteAsync(resolvedCustomBaselines);
+        }
 
         if (imatrixEnsureResult.Enabled)
         {
@@ -210,22 +325,33 @@ public class QuantizationPipeline : ICommand
         }
 
         string baseTypeName = (Cache.TorchType ?? Cache.MainTorchType.BF16).ToString();
-        bool loadedPlanFromCache = !Cache.ForceRefreshHardwareProbe &&
-                                   await benchmarkService.TryInitializeDynamicExecutionPlanFromCacheAsync(
-                                       q8QuantizationKey: q8QuantizationKey,
-                                       nativeModelPath: bf16ModelGgufPath,
-                                       nativeQuantizationKey: baseTypeName);
-
-        if (!loadedPlanFromCache)
+        bool loadedPlanFromCache;
+        using (var planSpan = PipelineTrace.Begin("hardware.plan"))
         {
-            AnsiConsole.MarkupLine($"[grey]Dynamic execution-plan cache not usable; probing {q8QuantizationKey} and the evaluation reference...[/]");
-            await using var q8Lease = await quantizationService.BuildPureProbeLeaseAsync(BaselineQuants.DiscoveryAnchor);
-            await benchmarkService.EnsureDynamicExecutionPlanAsync(
-                q8ModelPath: q8Lease.GgufPath,
-                nativeModelPath: bf16ModelGgufPath,
-                q8QuantizationKey: q8QuantizationKey,
-                nativeQuantizationKey: baseTypeName,
-                forceRediscovery: Cache.ForceRefreshHardwareProbe);
+            loadedPlanFromCache = !Cache.ForceRefreshHardwareProbe &&
+                                       await benchmarkService.TryInitializeDynamicExecutionPlanFromCacheAsync(
+                                           q8QuantizationKey: q8QuantizationKey,
+                                           nativeModelPath: bf16ModelGgufPath,
+                                           nativeQuantizationKey: baseTypeName);
+
+            if (!loadedPlanFromCache)
+            {
+                AnsiConsole.MarkupLine($"[grey]Dynamic execution-plan cache not usable; probing {q8QuantizationKey} and the evaluation reference...[/]");
+                string? retained = await quantizationService.TryFindRetainedPureProbeAsync(BaselineQuants.DiscoveryAnchor,
+                    MagicQuant.Runtime.RunCancellation.Token);
+                await using var q8Lease = retained == null
+                    ? await quantizationService.BuildPureProbeLeaseAsync(BaselineQuants.DiscoveryAnchor)
+                    : null;
+                if (retained != null)
+                    AnsiConsole.WriteLine("Hardware probing will reuse the exact retained standalone anchor.");
+                await benchmarkService.EnsureDynamicExecutionPlanAsync(
+                    q8ModelPath: retained ?? q8Lease!.GgufPath,
+                    nativeModelPath: bf16ModelGgufPath,
+                    q8QuantizationKey: q8QuantizationKey,
+                    nativeQuantizationKey: baseTypeName,
+                    forceRediscovery: Cache.ForceRefreshHardwareProbe);
+            }
+            planSpan?.SetOutcome(new { cacheHit = loadedPlanFromCache });
         }
 
         bool nativeTruthAlreadyLearned =
@@ -243,15 +369,24 @@ public class QuantizationPipeline : ICommand
         var baseModelQuant = HybridQuant.CreatePureBaseline(BaselineQuants.GetBF16Quant());
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        await EnsureNativeBenchmarkEnvironmentReadyAsync(
-            benchmarkService: benchmarkService,
-            quantizationService: quantizationService,
-            baseModelQuant: baseModelQuant,
-            bf16ModelGgufPath: bf16ModelGgufPath,
-            baseBenchDir: baseBenchDir,
-            baseLogitsDir: baseLogitsDir,
-            pplCorporaDir: pplCorporaDir,
-            nativeTruthAlreadyLearned: nativeTruthAlreadyLearned);
+        var providerPreparation = quantizationService.PrefetchPinnedProviderDirectoriesAsync(
+            resolvedCustomBaselines, MagicQuant.Runtime.RunCancellation.Token);
+        await Task.WhenAll(PrepareNativeReferenceAsync(), providerPreparation);
+
+        async Task PrepareNativeReferenceAsync()
+        {
+            using var referenceTrace = PipelineTrace.Begin("reference.prepare");
+            await EnsureNativeBenchmarkEnvironmentReadyAsync(
+                benchmarkService: benchmarkService,
+                quantizationService: quantizationService,
+                baseModelQuant: baseModelQuant,
+                bf16ModelGgufPath: bf16ModelGgufPath,
+                baseBenchDir: baseBenchDir,
+                baseLogitsDir: baseLogitsDir,
+                pplCorporaDir: pplCorporaDir,
+                nativeTruthAlreadyLearned: nativeTruthAlreadyLearned,
+                nativeSourceFootprint: nativeSourceFootprint);
+        }
 
         var compatibilityService = new ModelCompatibilityService(pyManager);
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
@@ -271,6 +406,11 @@ public class QuantizationPipeline : ICommand
 
         AnsiConsole.Write(new Rule("[yellow]Initial Isolation Startup Samples[/]") { Justification = Justify.Left });
 
+        PipelineTrace.Event("brrr.discovery-ready", new
+        {
+            boundary = "source-reference-hardware-and-compatibility-ready",
+            configuredAnchorBitRange = Config.Current.Discovery.AnchorBitRange,
+        });
         var isolationPlanner = new IsolationPlanningService();
         var initialPlan = isolationPlanner.BuildInitialPlan(Cache.UnusedTensorGroups);
 
@@ -296,7 +436,10 @@ public class QuantizationPipeline : ICommand
 
         AnsiConsole.MarkupLine("[bold magenta]Pipeline progress:[/] startup sampling finished. Learned-baseline early pruning remains disabled for subsequent phases.");
 
-        var isolationOptimizer = new IsolationOptimizationService();
+        var isolationOptimizer = Config.Current.UsesComponentExcludedIsolationRatios
+            ? new IsolationOptimizationService(checked((ulong)(nativeSourceFootprint?.ExcludedComponentBytes
+                ?? throw new InvalidOperationException("Component-excluded isolation requires a verified native footprint."))))
+            : new IsolationOptimizationService();
 
         AnsiConsole.Write(new Rule("[yellow]Initial Probe Analysis[/]") { Justification = Justify.Left });
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
@@ -455,14 +598,52 @@ public class QuantizationPipeline : ICommand
             AnsiConsole.MarkupLine("[grey]No archival isolation coverage samples were required.[/]");
         }
 
+        object? requestedQualification = null;
+        string? qualificationKey = args.FirstOrDefault(a =>
+            string.Equals(a.Name, "ensure-qualified-tensor-config", StringComparison.OrdinalIgnoreCase))?.Value;
+        if (qualificationKey != null)
+        {
+            var config = TensorConfigIdentity.ParseKey(qualificationKey);
+            var candidate = (HybridQuant)config;
+            var ct = MagicQuant.Runtime.RunCancellation.Token;
+            var identity = await quantizationService.ResolveBenchmarkIdentityAsync(candidate, ct);
+            if (TensorConfigIdentity.IsPureBaseline(config) || identity.BenchmarkId == null)
+                throw new InvalidOperationException("The qualified candidate must have an existing hybrid benchmark in this discovery cohort.");
+
+            var outcome = await quantizationService.ProcessHybridQuantAsync(candidate, ct: ct);
+            if (outcome == SampleProcessState.Failed)
+                throw new InvalidOperationException("The qualified candidate did not produce a usable benchmark.");
+            var snapshot = await new HybridBenchmarkRepository().LoadBenchmarkSnapshotAsync(config, ct)
+                ?? throw new InvalidDataException("The requested qualification candidate has no compatible measurement.");
+            var standalone = await quantizationService.RebuildAndMeasureFinalistAsync(snapshot, ct);
+            requestedQualification = new
+            {
+                Key = qualificationKey,
+                Measurement = snapshot.EvidenceIdentityHash,
+                CandidateKld = snapshot.Kld,
+                StandaloneEvidence = standalone.Evidence,
+                StandaloneGeneral = standalone.Perplexity["general"],
+            };
+            AnsiConsole.WriteLine($"Requested qualification candidate {qualificationKey}: {outcome}, independently measured.");
+        }
+
         var finalIsolationManifestPlan = mergedPlan.MergeWith(archivalCoveragePlan);
 
-        var survivalPipeline = new CombinationSurvivalPipelineService(quantizationService);
+        ulong nearBaselineExcludedBytes = Config.Current.UsesComponentExcludedCandidateGrowth
+            ? checked((ulong)(nativeSourceFootprint?.ExcludedComponentBytes
+                ?? throw new InvalidOperationException("Component-excluded near-baseline growth requires a verified native footprint.")))
+            : 0;
+        var survivalPipeline = new CombinationSurvivalPipelineService(quantizationService, nearBaselineExcludedBytes);
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        var finalizationResult = await survivalPipeline.RunAsync(
+        var finalizationResult = await PipelineTrace.MeasureAsync("selection.and-export", () => survivalPipeline.RunAsync(
             isolationSamplePlan: finalIsolationManifestPlan,
             isolationOptimizationResult: isolationResult,
-            ct: MagicQuant.Runtime.RunCancellation.Token);
+            ct: MagicQuant.Runtime.RunCancellation.Token));
+
+        if (requestedQualification != null)
+            await BenchmarkEvidenceService.AtomicWriteAsync(
+                Path.Combine(Cache.OutputDirectory!, "magicquant-manifest", "magicquant.requested-qualification.json"),
+                requestedQualification, MagicQuant.Runtime.RunCancellation.Token);
 
         AnsiConsole.Write(new Rule("[yellow]Export Summary[/]") { Justification = Justify.Left });
         AnsiConsole.MarkupLine($"[green]Export directory:[/] [blue]{Markup.Escape(Cache.OutputDirectory ?? "n/a")}[/]");
@@ -479,7 +660,8 @@ public class QuantizationPipeline : ICommand
         string baseBenchDir,
         string baseLogitsDir,
         string pplCorporaDir,
-        bool nativeTruthAlreadyLearned)
+        bool nativeTruthAlreadyLearned,
+        ModelResourceFootprint? nativeSourceFootprint)
     {
         var status = ValidateNativeBenchmarkEnvironment(
             baseBenchDir: baseBenchDir,
@@ -541,7 +723,8 @@ public class QuantizationPipeline : ICommand
             baseModelQuant: baseModelQuant,
             bf16ModelGgufPath: bf16ModelGgufPath,
             baseBenchDir: baseBenchDir,
-            baseLogitsDir: baseLogitsDir);
+            baseLogitsDir: baseLogitsDir,
+            nativeSourceFootprint: nativeSourceFootprint);
 
         if (!nativeTruthAlreadyLearned)
         {
@@ -559,7 +742,8 @@ public class QuantizationPipeline : ICommand
         HybridQuant baseModelQuant,
         string bf16ModelGgufPath,
         string baseBenchDir,
-        string baseLogitsDir)
+        string baseLogitsDir,
+        ModelResourceFootprint? nativeSourceFootprint)
     {
         bool previousSuppressBenchmarkPersistence = Cache.SuppressBenchmarkPersistence;
 
@@ -567,13 +751,21 @@ public class QuantizationPipeline : ICommand
         {
             Cache.SuppressBenchmarkPersistence = false;
 
-            await benchmarkService.RunAllBenchmarksAsync(
+            var benchmark = await benchmarkService.RunAllBenchmarksAsync(
                 quantConfig: baseModelQuant,
                 modelPath: bf16ModelGgufPath,
                 benchDir: baseBenchDir,
                 klLogitsDir: baseLogitsDir,
                 saveLogits: true,
                 domainsOverride: RequiredNativeKldDomains);
+
+            if (nativeSourceFootprint != null)
+            {
+                var receipt = SourcePreservationResourceReceipt.FromAuthoritativeMeasurement(benchmark, nativeSourceFootprint);
+                await BenchmarkEvidenceService.AtomicWriteAsync(
+                    Path.Combine(baseBenchDir, SourcePreservationResourceReceipt.FileName), receipt,
+                    MagicQuant.Runtime.RunCancellation.Token);
+            }
 
             AnsiConsole.MarkupLine("[grey]Native BF16 benchmark DB truth hydrated/validated.[/]");
         }
@@ -590,7 +782,7 @@ public class QuantizationPipeline : ICommand
         string baseBenchDir,
         string baseLogitsDir)
     {
-        if (Directory.Exists(baseBenchDir))
+        if (Directory.Exists(baseBenchDir) && Config.Current.Hardware.BenchmarkPacedReadLibrary == null)
         {
             await BenchmarkEvidenceService.ArchiveForNativeRepairAsync(baseBenchDir, MagicQuant.Runtime.RunCancellation.Token);
             AnsiConsole.MarkupLine(
@@ -787,6 +979,7 @@ public class QuantizationPipeline : ICommand
         AnsiConsole.MarkupLine("  [green]--recheck-hardware-probe[/]    Force the hardware probe and update the cached plan in SQLite (Optional)");
         AnsiConsole.WriteLine("  --anchor-bit-range <family> or --anchor-baseline <name>   Select an opt-in discovery anchor.");
         AnsiConsole.WriteLine("  --candidate-max-bit-range <family>   Override the ordinary candidate family ceiling.");
+        AnsiConsole.WriteLine("  --ensure-qualified-tensor-config <key>   Ensure a retained hybrid has compatible benchmark evidence before final selection.");
         AnsiConsole.WriteLine("  --source-gguf <path>   Use a prepared GGUF as construction and evaluation source.");
         AnsiConsole.WriteLine("  --freeze-formats <types>   Preserve GGUF formats and their companion scales, comma separated.");
         AnsiConsole.MarkupLine("  [green]--use-imatrix[/]    Enable imatrix acquisition/build and allow imatrix-required search candidates (Optional)");

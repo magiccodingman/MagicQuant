@@ -9,6 +9,31 @@ namespace MagicQuant.Tests;
 public class ExternalBaselineTensorParityTests
 {
     [Fact]
+    public void Qwen4FusedAttentionAndHyperConnectionsHaveExplicitGrouping()
+    {
+        Assert.True(TReg.IsBaseQuantException("blk.0.ssm_beta_alpha.weight"));
+        Assert.True(TReg.IsBaseQuantException("blk.1.ple_conv1d.weight"));
+
+        const string fusedAttention = "blk.3.attn_qkv_gate.weight";
+        string[] helpers =
+        [
+            "blk.3.hc_attn_down_inject.weight",
+            "blk.3.hc_attn_up.weight",
+            "blk.3.hc_ffn_down_inject.weight",
+            "blk.3.hc_ffn_up.weight",
+            "output_hc_down.weight",
+            "output_hc_up.weight"
+        ];
+
+        var audit = new TensorGroupingAuditService().Audit(
+            [fusedAttention, .. helpers], new Dictionary<string, LearnedTensorTruth>());
+
+        Assert.False(audit.HasFatalIssues);
+        Assert.Equal(TReg.AttnQ, audit.GroupedByTensor[fusedAttention].PrimaryGroup);
+        Assert.Equal(helpers, audit.BaseQuantExceptions.Select(issue => issue.TensorName));
+    }
+
+    [Fact]
     public void ShortConvolutionUsesBaseRecipeAndAttentionOutputKeepsItsGroup()
     {
         string[] shortConvTensors =

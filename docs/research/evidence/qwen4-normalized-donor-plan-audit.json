@@ -1,0 +1,31 @@
+{
+  "scope": "CPU metadata-only quantizer dry-run of original assignments with authoritative BF16 Engram; no physical build, no admission promotion",
+  "authoritative_source_sha256": "c5848226a9b7d30f2c487f1df6164f9fd3adc25299db286d5c25db1db7a9083a",
+  "upstream_revision": "85a51187d937d87d799be9a10fa30732ee31432c",
+  "recipes": {
+    "UD-IQ2_M": {
+      "original_artifact_identity": "c3f7f52ce9c2afd2fe90f95c8de6d185a496737e639921b812632ff62804e1f0",
+      "original_engram_type": "IQ4_NL",
+      "normalized_engram_type": "BF16",
+      "plan_matches": 912,
+      "plan_mismatches": {},
+      "requires_imatrix": true,
+      "planned_payload_mib": 53446.43,
+      "dry_run_status": 0,
+      "log_sha256": "29a21c5c0afd8b2bb59de3111a5276580f953646c8b51c6e983eb1a7e4aff966",
+      "eligibility": "ComponentOnly"
+    },
+    "UD-Q8_K_XL": {
+      "original_artifact_identity": "8c7246bc99aeb5221bb2848e21a8208d1bf9635205e338ff380046ec1265aed2",
+      "original_engram_type": "Q8_0",
+      "normalized_engram_type": "BF16",
+      "plan_matches": 912,
+      "plan_mismatches": {},
+      "requires_imatrix": false,
+      "planned_payload_mib": 77705.46,
+      "dry_run_status": 0,
+      "log_sha256": "dbe589e36a6593d6b9695be53a80605d8b8b360e301ec17c3cdb55e64093fe6b",
+      "eligibility": "ComponentOnly"
+    }
+  }
+}

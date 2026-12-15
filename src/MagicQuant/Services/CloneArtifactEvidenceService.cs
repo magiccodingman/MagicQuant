@@ -42,7 +42,10 @@ public static class CloneArtifactEvidenceService
         string recipe = ComputeRequestHash(native, quantizer, imatrix, baseQuant, tensorTypes,
             allowMissingTensors, missingBaseQuant, Cache.SysInfo?.ThreadCount ?? Environment.ProcessorCount);
         var formats = Config.FreezeFormats;
-        return formats.Length == 0 ? recipe : BenchmarkEvidenceService.HashJson(new { Recipe = recipe, PreserveSourceFormats = formats });
+        if (formats.Length != 0)
+            recipe = BenchmarkEvidenceService.HashJson(new { Recipe = recipe, PreserveSourceFormats = formats });
+        var names = Config.FreezeTensorNames;
+        return names.Length == 0 ? recipe : BenchmarkEvidenceService.HashJson(new { Recipe = recipe, PreserveSourceTensorNames = names });
     }
 
     public static async Task<bool> CanReuseAsync(string outputPath, string proofPath,

@@ -1,0 +1,332 @@
+--- a/tools/imatrix/imatrix.cpp
++++ b/tools/imatrix/imatrix.cpp
+@@ -7,7 +7,18 @@
+ #include "log.h"
+ #include "speculative.h"
+
++#include <algorithm>
++#include <cerrno>
++#include <charconv>
+ #include <chrono>
++#include <cstdlib>
++#include <filesystem>
++#include <stdexcept>
++
++#if defined(__linux__)
++#include <fcntl.h>
++#include <unistd.h>
++#endif
+ #include <climits>
+ #include <clocale>
+ #include <cmath>
+@@ -22,6 +33,108 @@
+ #pragma warning(disable: 4244 4267) // possible loss of data
+ #endif
+
++// An interval is opt-in so upstream collection and save behavior remain the default.
++static int checkpoint_env_number(const char * name, int min) {
++    const char * value = std::getenv(name);
++    if (!value) {
++        return 0;
++    }
++    if (value[0] < '1' || value[0] > '9') {
++        throw std::invalid_argument(std::string(name) + " requires a positive integer");
++    }
++    char * end = nullptr;
++    errno = 0;
++    const long result = std::strtol(value, &end, 10);
++    if (errno || *end || result < min || result > INT_MAX) {
++        throw std::invalid_argument(std::string(name) + " requires a positive integer");
++    }
++    return static_cast<int>(result);
++}
++
++static int durable_checkpoint_interval() {
++    return checkpoint_env_number("MQ_IMATRIX_CHECKPOINT_INTERVAL", 1);
++}
++
++static void prune_checkpoints(const std::string & output, size_t keep) {
++    const std::filesystem::path path(output);
++    auto directory = path.parent_path();
++    if (directory.empty()) {
++        directory = ".";
++    }
++    const std::string prefix = path.filename().string() + ".at_";
++    std::vector<std::pair<int, std::filesystem::path>> snapshots;
++    std::error_code error;
++    for (std::filesystem::directory_iterator it(directory, error), end; !error && it != end; it.increment(error)) {
++        const std::string name = it->path().filename().string();
++        if (name.compare(0, prefix.size(), prefix) != 0) {
++            continue;
++        }
++        int index = 0;
++        const auto parsed = std::from_chars(name.data() + prefix.size(), name.data() + name.size(), index);
++        if (parsed.ec == std::errc{} && parsed.ptr == name.data() + name.size() && index > 0) {
++            snapshots.emplace_back(index, it->path());
++        }
++    }
++    if (error) {
++        LOG_WRN("Could not enumerate old imatrix checkpoints: %s\n", error.message().c_str());
++        return;
++    }
++
++    std::sort(snapshots.rbegin(), snapshots.rend());
++    for (size_t i = keep; i < snapshots.size(); ++i) {
++        std::filesystem::remove(snapshots[i].second, error);
++        if (error) {
++            LOG_WRN("Could not remove old imatrix checkpoint: %s\n", error.message().c_str());
++        }
++    }
++}
++
++static void write_durable_checkpoint(const gguf_context * ctx, const std::string & filename) {
++#if defined(__linux__)
++    const std::filesystem::path target(filename);
++    auto directory = target.parent_path();
++    if (directory.empty()) {
++        directory = ".";
++    }
++
++    // Create the temporary file on the same filesystem and leave the previous
++    // destination readable until the new file is completely written and synced.
++    std::string temporary = filename + ".partial.XXXXXX";
++    const int fd = mkstemp(temporary.data());
++    if (fd < 0) {
++        throw std::runtime_error("cannot create imatrix checkpoint temporary file");
++    }
++    FILE * stream = fdopen(fd, "wb");
++    if (!stream) {
++        close(fd);
++        unlink(temporary.c_str());
++        throw std::runtime_error("cannot open imatrix checkpoint stream");
++    }
++
++    const bool synced = gguf_write_to_file_ptr(ctx, stream, false) &&
++        fflush(stream) == 0 && fsync(fd) == 0;
++    const bool closed = fclose(stream) == 0;
++    if (!synced || !closed || rename(temporary.c_str(), filename.c_str()) != 0) {
++        unlink(temporary.c_str());
++        throw std::runtime_error("cannot write or publish imatrix checkpoint");
++    }
++
++    const int dir_fd = open(directory.c_str(), O_RDONLY | O_DIRECTORY);
++    if (dir_fd < 0) {
++        throw std::runtime_error("cannot open imatrix checkpoint directory");
++    }
++    const bool directory_synced = fsync(dir_fd) == 0;
++    close(dir_fd);
++    if (!directory_synced) {
++        throw std::runtime_error("cannot sync imatrix checkpoint directory");
++    }
++#else
++    (void) ctx;
++    (void) filename;
++    throw std::runtime_error("durable imatrix checkpoints currently require Linux");
++#endif
++}
++
+ static void print_usage(int, char ** argv) {
+     LOG("\nexample usage:\n");
+     LOG("\n    %s \\\n"
+@@ -71,9 +184,10 @@
+     void set_params(common_params params) { m_params = std::move(params); }
+     bool collect_imatrix(struct ggml_tensor * t, bool ask, void * user_data);
+     void save_imatrix_legacy(int32_t ncall = -1) const;
+-    void save_imatrix(int32_t n_chunk = -1) const;
++    void save_imatrix(int32_t n_chunk = -1, bool durable = false) const;
+     bool load_imatrix(const char * file_name);
+     const std::unordered_map<std::string, Stats> & get_mstats() const { return m_stats; }
++    int32_t checkpoint_coverage() const { return m_last_chunk; }
+     void set_n_layer_nextn(int32_t n_layer_nextn) { m_n_layer_nextn = n_layer_nextn; }
+     int32_t get_n_layer_nextn() const { return m_n_layer_nextn; }
+ private:
+@@ -863,7 +977,7 @@
+     LOG_DBGV(1, "%s: stored collected data after %d chunks in %s\n", __func__, m_last_chunk, fname.c_str());
+ }
+
+-void IMatrixCollector::save_imatrix(int32_t n_chunk) const {
++void IMatrixCollector::save_imatrix(int32_t n_chunk, bool durable) const {
+     auto fname = m_params.out_file;
+     int8_t use_legacy_format = m_params.imat_dat;
+
+@@ -877,6 +991,9 @@
+         LOG_WRN("%s: if you want the previous imatrix format, use --output-format dat\n", __func__);
+     }
+
++    if (durable && n_chunk > 0 && n_chunk != m_last_chunk) {
++        throw std::runtime_error("imatrix completed chunk does not match collector coverage");
++    }
+     if (n_chunk > 0) {
+         fname += ".at_";
+         fname += std::to_string(n_chunk);
+@@ -941,13 +1058,22 @@
+         std::vector<const char *> datasets;
+         datasets.reserve(m_datasets.size() + 1);
+         for (size_t i = 0; i < m_datasets.size(); ++i) {
+-            datasets.push_back(m_datasets[i].c_str());
++            const auto & dataset = m_datasets[i];
++            if (!durable || std::find(m_datasets.begin(), m_datasets.begin() + i, dataset) == m_datasets.begin() + i) {
++                datasets.push_back(dataset.c_str());
++            }
+         }
+-        if (!m_params.prompt_file.empty()) {
++        if (!m_params.prompt_file.empty() && (!durable ||
++                std::find(m_datasets.begin(), m_datasets.end(), m_params.prompt_file) == m_datasets.end())) {
+             datasets.push_back(m_params.prompt_file.c_str());
+         }
+
+         gguf_set_val_str(ctx_gguf, "general.type", "imatrix");
++        if (durable) {
++            if (const char * identity = std::getenv("MQ_IMATRIX_CHECKPOINT_IDENTITY")) {
++                gguf_set_val_str(ctx_gguf, "magicquant.imatrix.identity", identity);
++            }
++        }
+         // Write the dataset paths
+         gguf_set_arr_str(ctx_gguf, LLM_KV_IMATRIX_DATASETS, datasets.data(), datasets.size());
+         // Write the number of chunks the matrix was computed with
+@@ -1045,7 +1171,15 @@
+         }
+     }
+
+-    gguf_write_to_file(ctx_gguf, fname.c_str(), false);
++    if (durable) {
++        write_durable_checkpoint(ctx_gguf, fname);
++        const int keep = checkpoint_env_number("MQ_IMATRIX_CHECKPOINT_KEEP", 2);
++        if (n_chunk > 0 && keep) {
++            prune_checkpoints(m_params.out_file, keep);
++        }
++    } else {
++        gguf_write_to_file(ctx_gguf, fname.c_str(), false);
++    }
+
+     LOGV(1, "\n");
+     LOG_DBGV(1, "%s: stored collected data after %d chunks in %s\n", __func__, m_last_chunk, fname.c_str());
+@@ -1060,6 +1194,25 @@
+         return false;
+     }
+
++    if (durable_checkpoint_interval()) {
++        if (loaded.is_legacy || !loaded.has_metadata || loaded.chunk_size != e_chunk_size() ||
++                loaded.chunk_count != m_params.i_chunk) {
++            LOG_ERR("Durable imatrix checkpoint has incompatible coverage metadata.\n");
++            return false;
++        }
++        if (const char * identity = std::getenv("MQ_IMATRIX_CHECKPOINT_IDENTITY")) {
++            const gguf_init_params params = { true, nullptr };
++            const std::unique_ptr<gguf_context, decltype(&gguf_free)> metadata(
++                gguf_init_from_file(file_name, params), gguf_free);
++            const int64_t key = metadata ? gguf_find_key(metadata.get(), "magicquant.imatrix.identity") : -1;
++            if (key < 0 || gguf_get_kv_type(metadata.get(), key) != GGUF_TYPE_STRING ||
++                    std::strcmp(gguf_get_val_str(metadata.get(), key), identity) != 0) {
++                LOG_ERR("Durable imatrix checkpoint has an incompatible run identity.\n");
++                return false;
++            }
++        }
++    }
++
+     const bool is_legacy = loaded.is_legacy;
+     if (loaded.n_layer_nextn > 0) {
+         if (m_n_layer_nextn == 0) { m_n_layer_nextn = loaded.n_layer_nextn; }
+@@ -1437,17 +1590,25 @@
+     auto tim2 = std::chrono::high_resolution_clock::now();
+     LOG_INF("%s: tokenization took %g ms\n",__func__,1e-3*std::chrono::duration_cast<std::chrono::microseconds>(tim2-tim1).count());
+
++    const int checkpoint_interval = durable_checkpoint_interval();
+     if (params.i_chunk > 0) {
+-        if (size_t((params.i_chunk + 2)*n_ctx) >= tokens.size()) {
++        const auto offset = size_t(params.i_chunk) * n_ctx;
++        if (checkpoint_interval && params.n_chunks < 0 &&
++                size_t(params.i_chunk) == tokens.size() / n_ctx) {
++            LOG_INF("%s: resumed checkpoint already covers the full corpus\n", __func__);
++            return true;
++        }
++        if (checkpoint_interval ? offset > tokens.size() : size_t((params.i_chunk + 2)*n_ctx) >= tokens.size()) {
+             LOG_ERR("%s: there will be not enough tokens left after removing %d chunks\n", __func__, params.i_chunk);
+             return false;
+         }
+         LOG_INF("%s: removing initial %d chunks (%d tokens)\n", __func__, params.i_chunk, params.i_chunk*n_ctx);
+-        tokens.erase(tokens.begin(), tokens.begin() + params.i_chunk*n_ctx);
++        tokens.erase(tokens.begin(), tokens.begin() + offset);
+     }
+
+-    if (int(tokens.size()) < 2*n_ctx) {
+-        LOG_ERR("%s: you need at least %d tokens for a context of %d tokens\n", __func__, 2*n_ctx, n_ctx);
++    const auto minimum_tokens = size_t(checkpoint_interval && params.i_chunk > 0 ? n_ctx : 2 * n_ctx);
++    if (tokens.size() < minimum_tokens) {
++        LOG_ERR("%s: you need at least %zu tokens for a context of %d tokens\n", __func__, minimum_tokens, n_ctx);
+         LOG_ERR("%s: the data file you provided tokenizes to only %zu tokens\n", __func__, tokens.size());
+         return false;
+     }
+@@ -1579,6 +1740,17 @@
+
+             logits.clear();
+         }
++
++        const int completed = i + n_seq_batch;
++        if (checkpoint_interval) {
++            const int coverage = params.i_chunk + completed;
++            // Statistics for a native multi-sequence batch become durable together.
++            if (coverage / checkpoint_interval != (coverage - n_seq_batch) / checkpoint_interval || completed == n_chunk) {
++                llama_synchronize(ctx);
++                g_collector.save_imatrix(coverage, true);
++                LOG_INF("Durable imatrix checkpoint saved after chunk %d\n", coverage);
++            }
++        }
+     }
+
+     LOG("\n");
+@@ -1871,6 +2043,33 @@
+         params.n_batch = std::min(params.n_batch, n_kv);
+     }
+
++    const int checkpoint_interval = durable_checkpoint_interval();
++    if (checkpoint_interval) {
++#if !defined(__linux__)
++        LOG_ERR("Durable imatrix checkpoints currently require Linux.\n");
++        return 1;
++#endif
++        if (params.imat_dat > 0 || params.prompt.empty() ||
++                params.n_save_freq != 0 || params.in_files.size() > 1 ||
++                (params.i_chunk > 0) != !params.in_files.empty()) {
++            LOG_ERR("Durable imatrix checkpoints require GGUF, a corpus and a matching resume offset and input. Disable stock periodic saves.\n");
++            return 1;
++        }
++        if (const char * identity = std::getenv("MQ_IMATRIX_CHECKPOINT_IDENTITY")) {
++            if (!params.in_files.empty() && (params.fit_params || params.n_gpu_layers < 0)) {
++                LOG_ERR("Managed imatrix resume requires --fit off and a fixed nonnegative --n-gpu-layers.\n");
++                return 1;
++            }
++            if (strspn(identity, "0123456789abcdef") != 64 || strlen(identity) != 64) {
++                LOG_ERR("Invalid MagicQuant imatrix checkpoint identity.\n");
++                return 1;
++            }
++        }
++        (void) checkpoint_env_number("MQ_IMATRIX_CHECKPOINT_KEEP", 2);
++        // The callbacks may see a rounded count before a chunk is complete.
++        params.n_out_freq = INT_MAX;
++    }
++
+     g_collector.set_params(params);
+
+     for (const auto & in_file : params.in_files) {
+@@ -1881,6 +2080,11 @@
+         }
+     }
+
++    if (checkpoint_interval && g_collector.checkpoint_coverage() != params.i_chunk) {
++        LOG_ERR("Durable imatrix resume offset does not match the input checkpoint coverage.\n");
++        return 1;
++    }
++
+     if (params.prompt.empty()) {
+         LOG_INF("No prompt provided; combining precomputed matrices only.\n");
+
+@@ -2037,7 +2241,7 @@
+
+     if (!compute_imatrix(ctx, params, n_ctx, nextn.get())) { return 1; }
+
+-    g_collector.save_imatrix();
++    g_collector.save_imatrix(-1, checkpoint_interval != 0);
+
+     LOG("\n");
+     llama_perf_context_print(ctx);

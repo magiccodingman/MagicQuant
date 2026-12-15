@@ -1,3 +1,4 @@
+using MagicQuant.Runtime;
 using System.Diagnostics;
 using MagicQuant.Helpers;
 using MagicQuant.Models;
@@ -28,16 +29,16 @@ public sealed class CombinationSurvivalPipelineService
     private readonly IsolationDiagnosticsManifestService _isolationDiagnosticsManifestService;
     private readonly AnomalyWorkflowService _anomalyWorkflowService;
 
-    public CombinationSurvivalPipelineService(QuantizationService quantizationService)
+    public CombinationSurvivalPipelineService(QuantizationService quantizationService, ulong nearBaselineExcludedBytes = 0)
     {
         _quantizationService = quantizationService;
         _combinationStore = new RemainingCombinationStore();
         _benchmarkRepository = new HybridBenchmarkRepository();
         _effectiveResolver = new EffectiveCandidateStateResolverService(_benchmarkRepository);
-        _predictionService = new RankSafeKldPredictionService(_benchmarkRepository, _effectiveResolver);
+        _predictionService = new RankSafeKldPredictionService(_benchmarkRepository, _effectiveResolver, nearBaselineExcludedBytes);
         _finalEliminator = new FinalRealBenchmarkEliminationService();
         _materializationService = new DuckDbPredictionMaterializationService(_combinationStore, _predictionService);
-        _selectionEngine = new PredictionGuidedHybridSelectionService(_quantizationService, _benchmarkRepository, _finalEliminator, _combinationStore);
+        _selectionEngine = new PredictionGuidedHybridSelectionService(_quantizationService, _benchmarkRepository, _finalEliminator, _combinationStore, nearBaselineExcludedBytes);
         _selectionCli = new FinalSurvivorSelectionCliService();
         var pyManager = new PythonManager(Cache.MagicQuantDirectory!);
         var sidecarService = new ModelSidecarArtifactService(pyManager);
@@ -49,7 +50,7 @@ public sealed class CombinationSurvivalPipelineService
         _cloneConfigManifestService = new CloneConfigManifestGenerationService(_quantizationService);
         _namingService = new FinalArtifactNamingService();
         _isolationDiagnosticsManifestService = new IsolationDiagnosticsManifestService();
-        _anomalyWorkflowService = new AnomalyWorkflowService(_combinationStore, _benchmarkRepository, _quantizationService);
+        _anomalyWorkflowService = new AnomalyWorkflowService(_combinationStore, _benchmarkRepository, _quantizationService, nearBaselineExcludedBytes);
     }
 
     public async Task<CombinationSurvivalExecutionResult> RunAsync(
@@ -73,19 +74,19 @@ public sealed class CombinationSurvivalPipelineService
 
         AnsiConsole.MarkupLine($"[green]Pure baseline snapshots loaded:[/] [cyan]{pureBaselines.Count:N0}[/]");
 
-        var materialization = await _materializationService.MaterializeAsync(ct);
+        var materialization = await PipelineTrace.MeasureAsync("prediction.materialize", () => _materializationService.MaterializeAsync(ct));
         AnsiConsole.MarkupLine($"[green]DuckDB predicted rows:[/] [cyan]{materialization.PredictedRows:N0}[/] / [cyan]{materialization.TotalRows:N0}[/] (ranked: {materialization.RankedRows:N0})");
 
-        var anomalyResult = await _anomalyWorkflowService.RunAsync(pureBaselines, ct);
+        var anomalyResult = await PipelineTrace.MeasureAsync("prediction.anomaly", () => _anomalyWorkflowService.RunAsync(pureBaselines, ct));
         if (anomalyResult.AdjustmentSummary.MatchedRowCount > 0)
         {
             AnsiConsole.MarkupLine($"[green]Anomaly-adjusted prediction rows:[/] [cyan]{anomalyResult.AdjustmentSummary.MatchedRowCount:N0}[/] matched by [cyan]{anomalyResult.AdjustmentSummary.AppliedRuleCount:N0}[/] scoped rules. Final selector will use adjusted prediction ranks.");
         }
 
-        var selection = await _selectionEngine.RunAsync(
+        var selection = await PipelineTrace.MeasureAsync("selection.measure", () => _selectionEngine.RunAsync(
             pureBaselines,
             ct,
-            isolationRescueCandidates: isolationOptimizationResult?.KldSizeRescueCandidates);
+            isolationRescueCandidates: isolationOptimizationResult?.KldSizeRescueCandidates));
 
         report.EndingCount = selection.Survivors.Count;
         report.AddRemoval("prediction-guided-non-selected", Math.Max(0L, report.StartingCount - report.EndingCount));
@@ -99,9 +100,17 @@ public sealed class CombinationSurvivalPipelineService
             (TensorConfig)HybridQuant.CreatePureBaseline(BaselineQuants.GetNativeQuant()),
             ct);
 
-        var selectedRows = _selectionCli.Prompt(selection.Survivors, pureBaselines, nativeReference);
+        PipelineTrace.Event("brrr.finalization-start", new { boundary = "discovery-selection-complete" });
+        var finalSurvivors = selection.Survivors;
+        if (StandaloneFinalistReconciliation.IsEnabled)
+        {
+            finalSurvivors = await PipelineTrace.MeasureAsync("finalist.verify", () => StandaloneFinalistReconciliation.VerifyAsync(selection,
+                _quantizationService.RebuildAndMeasureFinalistAsync, _finalEliminator,
+                Path.Combine(Cache.OutputDirectory!, "magicquant-manifest", StandaloneFinalistReconciliation.ReportFileName), ct));
+        }
+        var selectedRows = _selectionCli.Prompt(finalSurvivors, pureBaselines, nativeReference);
 
-        var exportedArtifacts = await _exportService.ExportAsync(selectedRows, pureBaselines, ct);
+        var exportedArtifacts = await PipelineTrace.MeasureAsync("finalist.export", () => _exportService.ExportAsync(selectedRows, pureBaselines, ct));
 
         string modelName = string.IsNullOrWhiteSpace(Cache.ModelDirectory)
             ? "model"

@@ -1,0 +1,27 @@
+--- a/src/llama-quant.cpp
++++ b/src/llama-quant.cpp
+@@ -10,6 +10,7 @@
+ #include <cerrno>
+ #include <cinttypes>
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <exception>
+ #include <fstream>
+@@ -3339,6 +3340,16 @@
+         }
+     }
+ 
++    // Export the exact output KVs for graph reconstruction without writing payloads.
++    // The caller supplies a fresh private path and still needs the complete type plan.
++    if (params->dry_run) {
++        if (const char * path = std::getenv("MQ_GRAPH_NATIVE_HEADER"); path && path[0]) {
++            if (!gguf_write_to_file(ctx_out.get(), path, /* only_meta = */ true)) {
++                throw std::runtime_error("Failed to write the native quantization metadata sidecar");
++            }
++        }
++    }
++
+     // first layer without its own kv cache
+     int n_unused_kv_from = -1;
+     {

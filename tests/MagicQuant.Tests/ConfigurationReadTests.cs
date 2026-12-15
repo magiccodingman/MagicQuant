@@ -1,5 +1,6 @@
 using System.Globalization;
 using MagicQuant.Configuration;
+using MagicQuant.Helpers;
 using MagicQuant.Models;
 using MQ.DB;
 using Xunit;
@@ -42,6 +43,45 @@ public sealed class ConfigurationReadTests
             Assert.Throws<InvalidOperationException>(() => MagicQuantYamlLoader.Read([arg, new CliArg { Name = "strict-config", Value = "" }]));
         }
         finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public async Task Exact_source_tensor_policy_is_case_sensitive_and_scopes_restart()
+    {
+        var previous = Config.Current;
+        string root = Directory.CreateTempSubdirectory().FullName;
+        string yaml = Path.Combine(root, "freeze.yaml");
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(root, "MagicQuant.id.json"), """{"Id":"model-fixture"}""");
+            await File.WriteAllTextAsync(yaml, """
+                source:
+                  freeze_tensor_names: [per_layer_token_embd.weight, Other.weight]
+                """);
+            var settings = MagicQuantYamlLoader.Read([
+                new CliArg { Name = "config", Value = yaml },
+                new CliArg { Name = "strict-config", Value = "" }
+            ]).Settings;
+            Config.Load(settings);
+            Assert.True(Config.HasSourcePreservation);
+            Assert.Equal(new[] { "Other.weight", "per_layer_token_embd.weight" }, Config.FreezeTensorNames);
+
+            string firstId = await MagicQuantModelId.GetRunModelIdAsync(root);
+            settings.Source.FreezeTensorNames = ["Other.weight", "per_layer_token_embd.weight", "Other.weight"];
+            Assert.Equal(firstId, await MagicQuantModelId.GetRunModelIdAsync(root));
+
+            settings.Source.FreezeTensorNames = ["other.weight", "per_layer_token_embd.weight"];
+            Assert.NotEqual(firstId, await MagicQuantModelId.GetRunModelIdAsync(root));
+
+            settings.Source.FreezeTensorNames.Clear();
+            Assert.False(Config.HasSourcePreservation);
+            Assert.Equal("model-fixture", await MagicQuantModelId.GetRunModelIdAsync(root));
+        }
+        finally
+        {
+            Config.Load(previous);
+            Directory.Delete(root, true);
+        }
     }
 
     [Fact]

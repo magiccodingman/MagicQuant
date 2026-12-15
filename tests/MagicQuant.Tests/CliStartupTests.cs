@@ -53,6 +53,21 @@ public sealed class CliStartupTests
     }
 
     [Fact]
+    public async Task Tensor_index_help_and_missing_input_do_not_initialize_runtime()
+    {
+        var help = await RunAsync(["index-tensor-source", "--help"]);
+        Assert.Equal(0, help.ExitCode);
+        Assert.Contains("--inventory FILE", help.Output);
+        Assert.Empty(help.CreatedFiles);
+
+        var missing = await RunAsync(["index-tensor-source", "--source", "missing.gguf",
+            "--runtime-dir", "not-initialized", "--inventory", "new.sqlite", "--revision", "local"]);
+        Assert.Equal(1, missing.ExitCode);
+        Assert.Contains("GGUF source was not found", missing.Output);
+        Assert.Empty(missing.CreatedFiles);
+    }
+
+    [Fact]
     public void Historical_alias_uses_the_same_pipeline_implementation()
     {
         var commands = CommandCatalog.Create();

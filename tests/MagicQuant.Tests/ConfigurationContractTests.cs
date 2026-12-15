@@ -54,12 +54,13 @@ public sealed class ConfigurationContractTests
     {
         string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
         string markdown = File.ReadAllText(Path.Combine(root, relativePath));
-        var snippets = System.Text.RegularExpressions.Regex.Matches(markdown, @"```yaml\r?\n(.*?)```",
+        var snippets = System.Text.RegularExpressions.Regex.Matches(markdown,
+            @"(?m)^(?<fence>`{3,}|~{3,})yaml\r?\n(?<yaml>.*?)^\k<fence>[ \t]*\r?$",
             System.Text.RegularExpressions.RegexOptions.Singleline);
         Assert.NotEmpty(snippets);
         foreach (System.Text.RegularExpressions.Match snippet in snippets)
         {
-            string yaml = snippet.Groups[1].Value;
+            string yaml = snippet.Groups["yaml"].Value;
             Assert.Empty(YamlConfigurationDiagnostics.Inspect(yaml));
             var config = new DeserializerBuilder().WithNamingConvention(UnderscoredNamingConvention.Instance)
                 .Build().Deserialize<MagicQuantYamlConfig>(yaml);

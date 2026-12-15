@@ -1,0 +1,20 @@
+{
+  "scope": "proposed General evaluation blocks from unseen positions of existing local corpus",
+  "source_corpus_sha256": "538a6aa889855929bd658dea9c97e92a28430f464d1c15fa5e052a4dc5ba4e22",
+  "suffix_start_byte": 23616,
+  "suffix_sha256": "fb85f19ef94abe432a45abb237160f905914bd44f7da69ad100d7d5a42682083",
+  "prior_development_chunk_sha256": "c83bcccedf13f1a5dc8b5f1f9980a322001e9c3ddf864d83a60ed04a448ea045",
+  "suffix_token_stream_sha256": "6bc862ef9fde4cd836ab6269187c964d6639d57de4aa14a2649653df869cfe61",
+  "suffix_token_count": 5205,
+  "context": 256,
+  "reserved_blocks": 4,
+  "reserved_block_digests": [
+    "18ca881d53a145932b4c63b94ebe7b48205a523757346b9cd41feaaa44906044",
+    "861f4f84ab06c6e20fc8d1e8871e5de02bd61dbc8ae86a3cc98c9ec8f7532d03",
+    "dc1710da6cfab5b51aa1e7fa7f8d328e1a805eceb18efe3c06a00990b1c5fb8a",
+    "e7e715dc0c3ab997c4ceda6f961121cddc7013d95f0b7e15bd4f5e5145547619"
+  ],
+  "scored_positions_per_block": 127,
+  "scored": false,
+  "independent_document_or_domain": false
+}

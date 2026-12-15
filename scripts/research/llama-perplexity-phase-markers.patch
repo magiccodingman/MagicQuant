@@ -1,0 +1,90 @@
+--- a/tools/perplexity/perplexity.cpp
++++ b/tools/perplexity/perplexity.cpp
+@@ -1789,6 +1789,16 @@
+         return std::chrono::duration<double>(profile_clock::now() - begin).count();
+     };
+     double decode_s = 0, logits_s = 0, read_s = 0, reduction_s = 0;
++    struct timed_phase {
++        const char * name;
++        profile_clock::time_point begin;
++        profile_clock::time_point end;
++    };
++    const char * phase_path = std::getenv("MQ_EVAL_PHASE_TRACE");
++    std::vector<timed_phase> phases;
++    auto phase = [&](const char * name, profile_clock::time_point begin) {
++        if (phase_path) phases.push_back({name, begin, profile_clock::now()});
++    };
+     uint64_t reference_bytes = 20 + tokens.size() * sizeof(tokens[0]);
+     const auto wall_start = profile_clock::now();
+ 
+@@ -1801,7 +1811,9 @@
+         const auto t_start = std::chrono::high_resolution_clock::now();
+ 
+         // clear the KV cache
++        const auto reset_start = profile_clock::now();
+         llama_memory_clear(llama_get_memory(ctx), true);
++        phase("sequence_reset", reset_start);
+ 
+         for (int j = 0; j < num_batches; ++j) {
+             const int batch_start = start + j * n_batch;
+@@ -1839,16 +1851,20 @@
+             }
+ 
+             decode_s += since(decode_start);
++            phase("decode_call", decode_start);
+             if (num_batches > 1 && n_outputs > 0) {
+                 const auto logits_start = profile_clock::now();
+                 const auto * batch_logits = llama_get_logits(ctx);
+                 logits.insert(logits.end(), batch_logits, batch_logits + size_t(n_outputs) * n_vocab);
+                 logits_s += since(logits_start);
++                phase("logits_access_copy", logits_start);
+             }
+         }
+ 
+         if (i == 0) {
++            const auto sync_start = profile_clock::now();
+             llama_synchronize(ctx);
++            phase("explicit_sync", sync_start);
+             const auto t_end = std::chrono::high_resolution_clock::now();
+             const float t_total = std::chrono::duration<float>(t_end - t_start).count();
+             LOG_INF("%s: %.2f seconds per pass - ETA ", __func__, t_total);
+@@ -1871,15 +1887,18 @@
+             }
+ 
+             read_s += since(read_start);
++            phase("reference_read", read_start);
+             reference_bytes += log_probs_uint16.size() * sizeof(uint16_t);
+             const auto logits_start = profile_clock::now();
+             const float * all_logits = num_batches > 1 ? logits.data() : llama_get_logits_ith(ctx, seq*n_ctx + first);
+ 
+             logits_s += since(logits_start);
++            phase("logits_access_copy", logits_start);
+             const auto reduction_start = profile_clock::now();
+             process_logits(n_vocab, all_logits, tokens.data() + start + seq*n_ctx + first, n_ctx - 1 - first,
+                     workers, log_probs_uint16, kld, kld_ptr, p_diff_ptr);
+             reduction_s += since(reduction_start);
++            phase("kld_reduction", reduction_start);
+             p_diff_ptr += n_ctx - 1 - first;
+             kld_ptr    += n_ctx - 1 - first;
+ 
+@@ -2029,6 +2048,20 @@
+             "reference_read_s=%.6f cpu_reduction_s=%.6f reference_logical_bytes=%" PRIu64 "\n",
+             resident ? "mapped" : "stream", since(wall_start), decode_s, logits_s, read_s, reduction_s, reference_bytes);
+ 
++    if (phase_path) {
++        phase("scoring_window", wall_start);
++        std::ofstream trace(phase_path);
++        trace << "phase,start_ns,end_ns\n";
++        for (const auto & entry : phases) {
++            auto ticks = [](profile_clock::time_point time) {
++                return std::chrono::duration_cast<std::chrono::nanoseconds>(time.time_since_epoch()).count();
++            };
++            trace << entry.name << ',' << ticks(entry.begin) << ',' << ticks(entry.end) << '\n';
++        }
++        trace.flush();
++        if (!trace) LOG_ERR("Could not write MQ evaluation phase trace\n");
++    }
++
+ }
+ 
+ // satisfies -Wmissing-declarations

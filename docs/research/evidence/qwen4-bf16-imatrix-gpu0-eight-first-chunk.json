@@ -1,0 +1,16 @@
+{
+  "physical_gpu_index": 0,
+  "offload_layers": 8,
+  "batch": 64,
+  "microbatch": 32,
+  "context": 512,
+  "completed_chunks": 1,
+  "collector_seconds_per_pass": 186.87,
+  "exit_code": 0,
+  "imatrix_sha256": "7ad21bacba0bfbe8c4f12426fea2f80b756f054f7f835acbd79c67a373d871c7",
+  "imatrix_bytes": 389436544,
+  "min_free_vram_mib": 13912,
+  "scope_swap_bytes": 0,
+  "peak_global_full_mem_percent": 1.79,
+  "peak_global_full_io_percent": 0.95
+}

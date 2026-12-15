@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MagicQuant.Services;
 using MagicQuant.Configuration;
+using MagicQuant.Helpers;
 using Microsoft.EntityFrameworkCore;
 using MQ.DB;
 using MQ.DB.Data;
@@ -12,6 +13,97 @@ namespace MagicQuant.Tests;
 
 public sealed class BenchmarkEvidenceTests
 {
+    [Fact]
+    public async Task Opt_in_reference_receipt_rechecks_same_length_edits_with_restored_mtime()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        var directory = Directory.CreateTempSubdirectory("mq-retained-reference-");
+        string path = Path.Combine(directory.FullName, "reference.bin");
+        string receipt = path + ".digest.json";
+        bool previous = Config.Current.Hardware.RetainBenchmarkReferenceDigests;
+        try
+        {
+            await File.WriteAllTextAsync(path, "first");
+            Config.Current.Hardware.RetainBenchmarkReferenceDigests = false;
+            string original = await BenchmarkEvidenceService.HashReferenceLogitsAsync(path, default);
+            Assert.False(File.Exists(receipt));
+            Config.Current.Hardware.RetainBenchmarkReferenceDigests = true;
+            Assert.Equal(original, await BenchmarkEvidenceService.HashReferenceLogitsAsync(path, default));
+            Assert.True(File.Exists(receipt));
+            DateTime modified = File.GetLastWriteTimeUtc(path);
+            await File.WriteAllTextAsync(path, "other");
+            File.SetLastWriteTimeUtc(path, modified);
+            Assert.NotEqual(original, await BenchmarkEvidenceService.HashReferenceLogitsAsync(path, default));
+        }
+        finally
+        {
+            Config.Current.Hardware.RetainBenchmarkReferenceDigests = previous;
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Interrupted_native_reference_reuses_only_matching_completed_domain()
+    {
+        string root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            const string domain = "general";
+            string log = Path.Combine(root, "perplexity_general.log");
+            string logits = Path.Combine(root, "kld_logits_general.bin");
+            var definition = new BenchmarkDomainEvidence { ReferenceDefinitionHash = "route" };
+            var manifest = new BenchmarkEvidenceManifest { Domains = new() { [domain] = definition } };
+            await File.WriteAllTextAsync(log, "Final estimate: PPL = 7.1844");
+            await File.WriteAllTextAsync(logits, "completed native logits");
+
+            Task<bool> Recover(int layers, int gpu) => BenchmarkEvidenceService.CanResumeReferenceDomainAsync(
+                definition, root, domain, log, layers, [gpu], CancellationToken.None);
+
+            await BenchmarkEvidenceService.WriteReferenceEvidenceAsync(manifest, root, domain,
+                offloadLayers: 18, deviceIndices: [1]);
+            Assert.False(await Recover(18, 1));
+            await BenchmarkEvidenceService.WriteReferenceEvidenceAsync(manifest, root, domain,
+                offloadLayers: 18, deviceIndices: [1], completedLog: log);
+            Assert.True(await Recover(18, 1));
+            Assert.False(await Recover(12, 1));
+            Assert.False(await Recover(18, 0));
+            await File.AppendAllTextAsync(logits, "partial rewrite");
+            Assert.False(await Recover(18, 1));
+            await BenchmarkEvidenceService.WriteReferenceEvidenceAsync(manifest, root, domain,
+                offloadLayers: 18, deviceIndices: [1], completedLog: log);
+            await File.AppendAllTextAsync(log, "changed log");
+            Assert.False(await Recover(18, 1));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Retained_log_rejects_a_score_misread_from_verbose_timing()
+    {
+        string root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            const string logName = "perplexity_general.log";
+            File.WriteAllText(Path.Combine(root, logName),
+                "Mean PPL(Q): 12.02 +/- 1.1\n1.58.645.111 I kl_divergence: 74.57 seconds per pass\nMean KLD: 0.020754");
+            var metrics = new BenchmarkResult
+            {
+                Perplexity = new() { ["general"] = new() { LogPath = logName, Ppl = 12.02, Kld = 74.57 } },
+            };
+            Assert.False(BenchmarkEvidenceService.HasConsistentRetainedKld(metrics, root, ["general"]));
+            metrics.Perplexity["general"].Kld = 0.020754;
+            Assert.True(BenchmarkEvidenceService.HasConsistentRetainedKld(metrics, root, ["general"]));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("discovered", false, null)]
     [InlineData("undiscovered", false, "prior")]
@@ -19,6 +111,116 @@ public sealed class BenchmarkEvidenceTests
     public void Live_selection_uses_current_routing_when_available(string plan, bool diagnostic, string? expected)
     {
         Assert.Equal(expected, BenchmarkEvidenceService.SelectRecordedExecutionPolicy("prior", plan, diagnostic));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Resource_aware_reuse_requires_a_verified_preservation_receipt(bool isolation, bool selection)
+    {
+        var previous = Config.Current;
+        var config = MagicQuantYamlConfig.CreateDefault();
+        config.Source.FreezeTensorNames = ["some.weight"];
+        config.IsolationPruning.ExcludeExactSourceComponentFromSizeRatios = isolation;
+        config.CandidateSelection.ExcludeExactSourceComponentFromNearBaselineGrowth = selection;
+        Config.Load(config);
+        try
+        {
+            using var fixture = await EvidenceFixture.CreateAsync();
+            var measurement = await fixture.WriteMeasurementAsync();
+            Assert.NotNull(await fixture.ReadAsync());
+            string identity = measurement.Evidence!.IdentityHash;
+            Assert.False(await BenchmarkEvidenceService.IsCurrentAsync(fixture.Quant, identity));
+            using (BenchmarkEvidenceService.BeginRecordedDiagnosticRead())
+                Assert.True(await BenchmarkEvidenceService.IsCurrentAsync(fixture.Quant, identity));
+
+            var service = new BenchmarkService(new PythonManager(fixture.Root));
+            Assert.False(await service.TryReuseExistingBenchmarksAsync(
+                fixture.Quant, string.Empty, fixture.CandidateDir, fixture.LogitsDir, ["general"]));
+
+            var receipt = new SourcePreservationResourceReceipt(1, identity, measurement.Evidence.ModelSha256,
+                (long)measurement.ModelSizeBytes!.Value, 1, null, null);
+            await BenchmarkEvidenceService.AtomicWriteAsync(
+                Path.Combine(fixture.CandidateDir, SourcePreservationResourceReceipt.FileName), receipt, CancellationToken.None);
+            Assert.True(await BenchmarkEvidenceService.IsCurrentAsync(fixture.Quant, identity));
+        }
+        finally
+        {
+            Config.Load(previous);
+        }
+    }
+
+    [Fact]
+    public void Graph_measurement_never_matches_ordinary_or_another_observation()
+    {
+        string hash = new('a', 64);
+        var ordinary = new BenchmarkEvidenceManifest { RecipeHash = hash, ModelSha256 = hash, CompareLogits = true };
+        ordinary.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(ordinary);
+        var graph = new BenchmarkEvidenceManifest
+        {
+            RecipeHash = hash,
+            CompareLogits = true,
+            SelectedGraph = new(hash, new string('b', 64), Guid.NewGuid(), 100),
+        };
+        graph.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(graph);
+        Assert.True(BenchmarkEvidenceService.IsCompatible(graph, graph));
+        Assert.False(BenchmarkEvidenceService.IsCompatible(graph, ordinary));
+        Assert.False(BenchmarkEvidenceService.IsCompatible(ordinary, graph));
+        graph.SelectedGraph = graph.SelectedGraph with { ObservationId = Guid.NewGuid() };
+        Assert.False(BenchmarkEvidenceService.IsCompatible(graph, graph));
+        graph.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(graph);
+        graph.ModelSha256 = hash;
+        Assert.False(BenchmarkEvidenceService.HasValidArtifactIdentity(graph));
+    }
+
+    [Fact]
+    public void Qualified_route_uses_observed_loader_offload()
+    {
+        Assert.Equal(4, BenchmarkLogParser.ReadActualOffloadLayers(["load_tensors: offloaded 4/42 layers to GPU"]));
+        Assert.Null(BenchmarkLogParser.ReadActualOffloadLayers(["command requested -ngl 4"]));
+        Assert.Null(BenchmarkLogParser.ReadActualOffloadLayers(
+            ["load_tensors: offloaded 4/42 layers to GPU", "load_tensors: offloaded 3/42 layers to GPU"]));
+    }
+
+    [Fact]
+    public async Task Qualified_reference_requires_recorded_gpu_and_offload_route()
+    {
+        using var f = await EvidenceFixture.CreateAsync();
+        var candidate = await BenchmarkEvidenceService.CreateAsync(
+            f.Quant, f.CandidatePath, f.CandidateDir, f.LogitsDir, ["general"]);
+        await Assert.ThrowsAsync<InvalidDataException>(() => BenchmarkEvidenceService.ReadQualifiedReferenceOffloadAsync(
+            candidate, f.LogitsDir, "general", 0, CancellationToken.None));
+
+        var native = await BenchmarkEvidenceService.CreateAsync(
+            f.NativeQuant, f.NativePath, f.NativeDir, f.LogitsDir, ["general"], saveLogits: true);
+        await BenchmarkEvidenceService.WriteReferenceEvidenceAsync(native, f.LogitsDir, "general",
+            offloadLayers: 4, deviceIndices: [0]);
+        Assert.Equal(4, await BenchmarkEvidenceService.ReadQualifiedReferenceOffloadAsync(
+            candidate, f.LogitsDir, "general", 0, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidDataException>(() => BenchmarkEvidenceService.ReadQualifiedReferenceOffloadAsync(
+            candidate, f.LogitsDir, "general", 1, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Normalized_recipe_is_required_when_revalidating_measurement_inputs()
+    {
+        using var f = await EvidenceFixture.CreateAsync();
+        string payloadIdentity = new('a', 64);
+        string recipeIdentity = new('b', 64);
+        string[] domains = ["general"];
+        var evidence = await BenchmarkEvidenceService.CreateAsync(
+            f.Quant, f.CandidatePath, f.CandidateDir, f.LogitsDir, domains,
+            qualifiedPayloadIdentity: payloadIdentity, normalizedRecipeIdentity: recipeIdentity);
+
+        await BenchmarkEvidenceService.ValidateExecutionInputsAsync(
+            evidence, f.Quant, f.CandidatePath, f.CandidateDir, f.LogitsDir, domains, null,
+            CancellationToken.None, recipeIdentity);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => BenchmarkEvidenceService.ValidateExecutionInputsAsync(
+            evidence, f.Quant, f.CandidatePath, f.CandidateDir, f.LogitsDir, domains, null,
+            CancellationToken.None, new string('c', 64)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => BenchmarkEvidenceService.ValidateExecutionInputsAsync(
+            evidence, f.Quant, f.CandidatePath, f.CandidateDir, f.LogitsDir, domains, null,
+            CancellationToken.None));
     }
 
     [Fact]
@@ -52,6 +254,10 @@ public sealed class BenchmarkEvidenceTests
             Assert.NotNull(await fixture.ReadAsync());
 
             alternate.Source.FreezeFormats = ["NVFP4"];
+            Assert.Null(await fixture.ReadAsync());
+            alternate.Source.FreezeFormats.Clear();
+            Assert.NotNull(await fixture.ReadAsync());
+            alternate.Source.FreezeTensorNames = ["per_layer_token_embd.weight"];
             Assert.Null(await fixture.ReadAsync());
         }
         finally { Config.Load(previous); }
@@ -172,6 +378,26 @@ public sealed class BenchmarkEvidenceTests
         await EvidenceFixture.ReplaceAsync(Cache.ActiveImatrixPath!, "calibration-B");
         string? second = await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync();
         Assert.NotEqual(first, second);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Archive_copies_only_the_footprint_for_the_archived_measurement(bool matching)
+    {
+        using var fixture = await EvidenceFixture.CreateAsync();
+        var measurement = await fixture.WriteMeasurementAsync();
+        var evidence = measurement.Evidence!;
+        var receipt = new SourcePreservationResourceReceipt(1, evidence.IdentityHash,
+            matching ? evidence.ModelSha256 : new string('f', 64),
+            (long)measurement.ModelSizeBytes!.Value, 1, null, null);
+        await BenchmarkEvidenceService.AtomicWriteAsync(
+            Path.Combine(fixture.CandidateDir, SourcePreservationResourceReceipt.FileName), receipt);
+        await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(fixture.CandidateDir);
+        string archive = Assert.Single(Directory.GetDirectories(Path.Combine(fixture.CandidateDir, "history")));
+        Assert.Equal(matching ? receipt : null,
+            await SourcePreservationResourceReceipt.TryReadAsync(archive, measurement, CancellationToken.None));
+        Assert.Equal(matching, File.Exists(Path.Combine(archive, SourcePreservationResourceReceipt.FileName)));
     }
 
     [Fact]
@@ -311,6 +537,36 @@ public sealed class BenchmarkEvidenceTests
     }
 
     [Fact]
+    public async Task Overlapping_benchmark_workers_share_a_placeholder_for_the_same_identity()
+    {
+        using var fixture = await EvidenceFixture.CreateAsync();
+        await using var db = new MagicQuantContext();
+        var family = new ArchitectureFamily { NormalizedName = "benchmark-placeholder", DisplayName = "fixture" };
+        var model = new AiModelHash { UniqueHash = Cache.CurrentModelId };
+        db.AddRange(family, model);
+        await db.SaveChangesAsync();
+        var profile = new TensorGroupProfile { ArchitectureFamilyId = family.Id, FingerprintHash = "profile", SnapshotJson = "{}" };
+        var combo = new TensorCombo((TensorConfig)fixture.Quant);
+        var matrix = new ImatrixDefinition { AiModelHashId = model.Id, IdentityHash = "matrix", SourceKind = "test" };
+        db.AddRange(profile, combo, matrix);
+        await db.SaveChangesAsync();
+
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var workers = Enumerable.Range(0, 4).Select(_ => Task.Run(async () =>
+        {
+            await using var worker = new MagicQuantContext();
+            await start.Task;
+            return await BenchmarkService.EnsureBenchmarkPlaceholderAsync(worker, family.Id, profile.Id,
+                model.Id, matrix.Id, combo.Id, CancellationToken.None);
+        })).ToArray();
+        start.SetResult();
+        var ids = await Task.WhenAll(workers);
+
+        Guid id = Assert.Single(ids.Distinct());
+        Assert.Equal(id, (await db.AiBenchmarks.SingleAsync()).Id);
+    }
+
+    [Fact]
     public async Task Snapshot_queries_require_exact_imatrix_and_current_evidence()
     {
         using var f = await EvidenceFixture.CreateAsync();
@@ -412,7 +668,7 @@ internal sealed class EvidenceFixture : IDisposable
         File.WriteAllText(NativePath, "native GGUF fixture bytes");
         File.WriteAllText(CandidatePath, "quantized GGUF fixture bytes");
         File.WriteAllText(CorpusPath, new string('a', 131072));
-        foreach (string name in new[] { "llama-perplexity", "llama-quantize" })
+        foreach (string name in new[] { "llama-perplexity", "llama-quantize", "llama-bench", "llama-cli" })
             File.WriteAllText(Path.Combine(BinDir, name + (OperatingSystem.IsWindows() ? ".exe" : "")), "binary fixture " + name);
         File.WriteAllText(ReferencePath, "native serialized logits fixture");
     }

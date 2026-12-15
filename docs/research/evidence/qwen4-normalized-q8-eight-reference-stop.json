@@ -1,0 +1,11 @@
+{
+  "physical_gpu_index": 0,
+  "requested_offload_layers": 8,
+  "reference_exit_code": 75,
+  "reference_published": false,
+  "donor_started": false,
+  "global_full_memory_percent": 2.23,
+  "global_full_io_percent": 1.16,
+  "free_gpu0_mib": 14415,
+  "scope_swap_bytes": 0
+}

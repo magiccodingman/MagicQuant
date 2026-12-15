@@ -147,7 +147,7 @@ public sealed class CloneManifestTensorMapBuildService
         CancellationToken ct)
     {
         var baseQuant = ResolveCloneBaseQuantOrThrow(baseQuantName, missingManifestBaseQuantName);
-        if (Config.Current.Source.GgufPath != null || Config.FreezeFormats.Length > 0)
+        if (Config.Current.Source.GgufPath != null || Config.HasSourcePreservation)
         {
             string built = await _quantizationService.BuildExportArtifactFromExactTensorMapAsync(
                 tensorTypes, outputFile, baseQuant.Names[0], forceRebuild, ct, allowMissingTensors: true);
@@ -201,9 +201,7 @@ public sealed class CloneManifestTensorMapBuildService
 
         if (_imatrixService.ShouldUseImatrixForQuant(HybridQuant.CreatePureBaseline(baseQuant)))
         {
-            string imatrixPath = _imatrixService.GetCanonicalImatrixPath();
-            if (!File.Exists(imatrixPath))
-                throw new InvalidOperationException($"Imatrix was marked active but canonical artifact is missing: {imatrixPath}");
+            string imatrixPath = _imatrixService.GetActiveImatrixPath();
 
             args.Add("--imatrix");
             args.Add(imatrixPath);

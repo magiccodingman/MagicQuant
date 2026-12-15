@@ -18,7 +18,7 @@ public sealed class ScratchStorageServiceTests
         {
             Cache.ScratchRoots = [temp];
             Cache.MagicQuantDirectory = temp;
-            var storage = new ScratchStorageService();
+            var storage = new ScratchStorageService(null, _ => temp);
             await using var live = await storage.AcquireAsync(ScratchArtifactKind.QuantizedSample, "ordinary");
             await File.WriteAllTextAsync(live.GgufPath, "in use");
             string root = Path.Combine(temp, ".MagicQuant_tmp");
@@ -52,7 +52,7 @@ public sealed class ScratchStorageServiceTests
 
                 string emptyNamespace = Path.Combine(root, "empty-model");
                 Directory.CreateDirectory(emptyNamespace);
-                var cleaner = new ScratchStorageService();
+                var cleaner = new ScratchStorageService(null, _ => temp);
                 await cleaner.CleanupStaleScratchArtifactsAsync();
                 Assert.True(Directory.Exists(emptyNamespace));
                 Assert.True(File.Exists(live.GgufPath));
@@ -99,7 +99,7 @@ public sealed class ScratchStorageServiceTests
         {
             Cache.ScratchRoots = [temp];
             Cache.MagicQuantDirectory = temp;
-            var storage = new ScratchStorageService();
+            var storage = new ScratchStorageService(null, _ => temp);
             var lease = await storage.AcquireAsync(ScratchArtifactKind.QuantizedSample,
                 "failing", reservationBytes: 4096);
             await using (lease)
@@ -159,7 +159,8 @@ public sealed class ScratchStorageServiceTests
         {
             Cache.ScratchRoots = [Path.Combine(temp, "a"), Path.Combine(temp, "b")];
             Cache.MagicQuantDirectory = temp;
-            var storage = new ScratchStorageService();
+            var storage = new ScratchStorageService(null, root => root);
+            Assert.Equal(2, storage.WriterCapacity);
             await using var first = await storage.AcquireAsync(ScratchArtifactKind.QuantizedSample,
                 "one", reservationBytes: 4096);
             await using var second = await storage.AcquireAsync(ScratchArtifactKind.QuantizedSample,
@@ -191,7 +192,7 @@ public sealed class ScratchStorageServiceTests
         {
             Cache.ScratchRoots = [temp];
             Cache.MagicQuantDirectory = temp;
-            var storage = new ScratchStorageService();
+            var storage = new ScratchStorageService(null, _ => temp);
             await using var first = await storage.AcquireAsync(ScratchArtifactKind.QuantizedSample,
                 "one", reservationBytes: 4096);
             byte[] gguf = new byte[24];
@@ -224,6 +225,90 @@ public sealed class ScratchStorageServiceTests
             Cache.MagicQuantDirectory = oldRuntime;
             Directory.Delete(temp, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task Roots_on_the_same_linux_filesystem_share_a_writer_across_services()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        string temp = Directory.CreateTempSubdirectory("mq-physical-root-").FullName;
+        var oldRoots = Cache.ScratchRoots;
+        var oldRuntime = Cache.MagicQuantDirectory;
+        try
+        {
+            string left = Path.Combine(temp, "left"), right = Path.Combine(temp, "right");
+            Directory.CreateDirectory(left);
+            Directory.CreateDirectory(right);
+            Cache.ScratchRoots = [left, right];
+            Cache.MagicQuantDirectory = temp;
+            var first = new ScratchStorageService();
+            Assert.Equal(1, first.WriterCapacity);
+            Assert.Equal(2, first.ConfiguredScratchRoots.Count);
+            Cache.ScratchRoots = [right];
+            var second = new ScratchStorageService();
+
+            await using (var held = await first.AcquireAsync(ScratchArtifactKind.QuantizedSample, "first"))
+            {
+                using var metadataDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await using (var metadata = await second.AcquireAsync(ScratchArtifactKind.MetadataRead, "graph",
+                    ct: metadataDeadline.Token))
+                {
+                    await second.CleanupStaleScratchArtifactsAsync(metadataDeadline.Token);
+                    Assert.True(File.Exists(Path.Combine(metadata.LeaseDirectory, "lease.json")));
+                }
+
+                using var cancellation = new CancellationTokenSource();
+                var waiting = second.AcquireAsync(ScratchArtifactKind.QuantizedSample, "second", ct: cancellation.Token);
+                Assert.False(waiting.IsCompleted);
+                cancellation.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+            }
+
+            await using var next = await second.AcquireAsync(ScratchArtifactKind.QuantizedSample, "next");
+            Assert.Equal(right, next.ScratchRoot);
+        }
+        finally
+        {
+            Cache.ScratchRoots = oldRoots;
+            Cache.MagicQuantDirectory = oldRuntime;
+            Directory.Delete(temp, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Linux_device_claim_uses_kernel_exclusion_and_releases_on_dispose()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        string key = $"test:{Guid.NewGuid():N}";
+        Assert.True(ScratchDeviceWriterLease.TryAcquire(key, out var owner));
+        using (owner)
+        {
+            Assert.NotNull(owner);
+            Assert.False(ScratchDeviceWriterLease.TryAcquire(key, out var conflict));
+            Assert.Null(conflict);
+            Assert.True(ScratchDeviceWriterLease.TryAcquire(key + ":second", out var independent));
+            independent?.Dispose();
+        }
+
+        Assert.True(ScratchDeviceWriterLease.TryAcquire(key, out var successor));
+        successor?.Dispose();
+    }
+
+    [Fact]
+    public void Mount_resolution_uses_escaped_path_boundaries_and_deepest_match()
+    {
+        string[] mounts =
+        [
+            "20 1 0:2 / / rw - overlay overlay rw",
+            @"21 20 8:1 / /mnt/lab\040disk rw - ext4 /dev/sda1 rw",
+            @"22 21 8:2 / /mnt/lab\040disk/sub rw - ext4 /dev/sda2 rw",
+        ];
+        Assert.Equal("8:2", ScratchDeviceIdentity.ResolveMountDevice("/mnt/lab disk/sub/files", mounts));
+        Assert.Equal("8:1", ScratchDeviceIdentity.ResolveMountDevice("/mnt/lab disk/subdirectory", mounts));
+        Assert.Equal("0:2", ScratchDeviceIdentity.ResolveMountDevice("/mnt/lab disk-copy", mounts));
     }
 
     [Fact]

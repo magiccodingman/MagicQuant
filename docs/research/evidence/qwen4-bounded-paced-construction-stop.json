@@ -1,0 +1,19 @@
+{
+  "revision": "cfa5eaf",
+  "exit_code": 75,
+  "budget": "One paced Q4_0 engineering candidate, no imatrix. CPU-only 2-thread quantizer, 16 MiB slabs and 64 MiB/s input pace. Verified BF16 source receipt and independent output hash. 65 GB serialized, 24 GB component-excluded caps. Existing guard, 96 MiB/s direct hashes, one matched GPU 0 six-layer benchmark, 3600s physical deadline, no automatic retry.",
+  "stop_utc": "2026-12-05T07:23:01.344147+00:00",
+  "quantizer_started": true,
+  "last_logged_tensor": "per_layer_token_embd.weight",
+  "stop_reason": "retry pressure stop",
+  "system_full_io_pressure_percent": 8.25,
+  "scope_full_io_pressure_percent": 0.71,
+  "system_full_memory_pressure_percent": 0.0,
+  "scope_full_memory_pressure_percent": 0.0,
+  "scope_ram_bytes": 9568772096,
+  "scope_swap_bytes": 0,
+  "quantizer_read_bytes": 7884627968,
+  "quantizer_write_bytes": 7409942528,
+  "candidate_completed": false,
+  "benchmark_started": false
+}

@@ -6,6 +6,21 @@ namespace MagicQuant.Tests;
 public sealed class HuggingFaceBaselineCacheTests
 {
     [Fact]
+    public void SplitBaselineResolvesAllAdjacentShardsAtPinnedRevision()
+    {
+        const string revision = "a123456789012345678901234567890123456789";
+        Assert.Empty(HuggingFaceBaselineService.ResolveSplitFileNames("model.gguf", null));
+        Assert.Equal(
+            ["UD-Q4/model-00001-of-00002.gguf", "UD-Q4/model-00002-of-00002.gguf"],
+            HuggingFaceBaselineService.ResolveSplitFileNames("UD-Q4/model-00001-of-00002.gguf", revision));
+        Assert.Throws<InvalidOperationException>(() =>
+            HuggingFaceBaselineService.ResolveSplitFileNames("UD-Q4/model-00002-of-00002.gguf", revision));
+        Assert.Throws<InvalidOperationException>(() =>
+            HuggingFaceBaselineService.ResolveSplitFileNames("UD-Q4/model-00001-of-00002.gguf", "main"));
+    }
+
+
+    [Fact]
     public void MatchingGgufLengthAndTimestamp_IsReusable()
     {
         using var files = new TemporaryFiles();

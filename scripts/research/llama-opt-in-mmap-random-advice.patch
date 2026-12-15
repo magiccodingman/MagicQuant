@@ -1,0 +1,19 @@
+--- a/src/llama-mmap.cpp
++++ b/src/llama-mmap.cpp
+@@ -744,7 +744,15 @@
+         for (const auto & range : lazy_ranges) {
+             advise(range.first, range.second, POSIX_MADV_RANDOM, "POSIX_MADV_RANDOM");
+         }
+-        if (numa) {
++        bool random_mmap = numa;
++#ifdef __linux__
++        const char * random_advice = std::getenv("LLAMA_MMAP_RANDOM_ADVICE");
++        if (prefetch == 0 && random_advice && std::strcmp(random_advice, "1") == 0) {
++            random_mmap = true;
++            LLAMA_LOG_INFO("llama_mmap: requesting random access advice for the model mapping\n");
++        }
++#endif
++        if (random_mmap) {
+             if (posix_madvise(addr, file->size(), POSIX_MADV_RANDOM)) {
+                 LLAMA_LOG_WARN("warning: posix_madvise(.., POSIX_MADV_RANDOM) failed: %s\n",
+                         strerror(errno));

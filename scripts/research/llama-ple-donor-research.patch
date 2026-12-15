@@ -1,0 +1,91 @@
+diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
+index ca75d58..0461aba 100644
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -10,6 +10,7 @@
+ #include <array>
+ #include <cinttypes>
+ #include <cstdint>
++#include <cstdlib>
+ #include <cstring>
+ #include <future>
+ #include <regex>
+@@ -647,6 +648,7 @@ llama_model_loader::llama_model_loader(
+         auto is_ple_only = [](const gguf_context * ctx) {
+             return gguf_get_n_tensors(ctx) == 1 && std::strcmp(gguf_get_tensor_name(ctx, 0), "per_layer_token_embd.weight") == 0;
+         };
++        const char * ple_donor_path = std::getenv("LLAMA_PLE_DONOR_PATH");
+         bool skip_shard_order_validation = false;
+         for (size_t idx = n_backbone; idx < paths.size(); idx++) {
+             struct gguf_init_params probe_params = {
+@@ -682,6 +684,11 @@ llama_model_loader::llama_model_loader(
+                 throw std::runtime_error(format("%s: failed to load GGUF split from %s", __func__, fname_split));
+             }
+ 
++            const bool ple_from_backbone = idx >= n_backbone && ple_donor_path &&
++                paths[idx] == ple_donor_path;
++            if (ple_from_backbone && gguf_find_tensor(ctx_gguf.get(), "per_layer_token_embd.weight") < 0) {
++                throw std::runtime_error(format("PLE donor has no per-layer embedding table: %s", fname_split));
++            }
+             bool allow_override_tensor = false;
+             if (idx < n_backbone) {
+                 const int kid = gguf_find_key(ctx_gguf.get(), kv_split_no.c_str());
+@@ -703,7 +710,7 @@ llama_model_loader::llama_model_loader(
+                 n_backbone_tensors += gguf_get_n_tensors(ctx_gguf.get());
+             } else {
+                 // an external PLE table replaces the one in the model, if any
+-                allow_override_tensor = is_ple_only(ctx_gguf.get());
++                allow_override_tensor = ple_from_backbone || is_ple_only(ctx_gguf.get());
+                 const bool numbered = gguf_find_key(ctx_gguf.get(), kv_split_no.c_str()) >= 0 ||
+                     gguf_find_key(ctx_gguf.get(), llm_kv(LLM_KV_SPLIT_COUNT).c_str()) >= 0 ||
+                     gguf_find_key(ctx_gguf.get(), llm_kv(LLM_KV_SPLIT_TENSORS_COUNT).c_str()) >= 0;
+@@ -719,8 +726,15 @@ llama_model_loader::llama_model_loader(
+ 
+             // skipped splits are not in files, so idx != file index
+             const uint16_t file_idx = files.size() - 1;
++            if (ple_from_backbone) {
++                ple_donor_files.insert(file_idx);
++                LLAMA_LOG_INFO("%s: importing only the Engram tensor from %s\n", __func__, fname_split);
++            }
+             for (ggml_tensor * cur = ggml_get_first_tensor(ctx); cur; cur = ggml_get_next_tensor(ctx, cur)) {
+                 const std::string tensor_name = cur->name;
++                if (ple_from_backbone && tensor_name != "per_layer_token_embd.weight") {
++                    continue;
++                }
+                 auto it = weights_map.find(tensor_name);
+                 if (it != weights_map.end()) {
+                     // only override tensors of the model, not of another extra shard
+@@ -1589,6 +1603,12 @@ void llama_model_loader::done_getting_tensors(bool partial) const {
+ }
+ 
+ void llama_model_loader::init_mappings(bool prefetch, llama_mlocks * mlock_mmaps) {
++    const char * no_prefetch = std::getenv("LLAMA_MMAP_NO_PREFETCH");
++    if (use_mmap && prefetch && no_prefetch && std::strcmp(no_prefetch, "1") == 0) {
++        prefetch = false;
++        LLAMA_LOG_INFO("%s: eager mmap prefetch disabled by LLAMA_MMAP_NO_PREFETCH\n", __func__);
++    }
++
+     // note: read_lazy also requires mmap; this condition make sure it's usable even when --load-mode is not set to mmap
+     if (use_mmap || lazy.any()) {
+         mappings.reserve(files.size());
+@@ -1607,7 +1627,7 @@ void llama_model_loader::init_mappings(bool prefetch, llama_mlocks * mlock_mmaps
+                 }
+             }
+ 
+-            const size_t prefetch_size = prefetch && use_mmap ? -1 : 0;
++            const size_t prefetch_size = prefetch && use_mmap && !ple_donor_files.count(idx) ? -1 : 0;
+ 
+             std::unique_ptr<llama_mmap> mapping = std::make_unique<llama_mmap>(file.get(), prefetch_size, is_numa,
+                     lazy.for_file(idx));
+diff --git a/src/llama-model-loader.h b/src/llama-model-loader.h
+index e2db739..a58b06a 100644
+--- a/src/llama-model-loader.h
++++ b/src/llama-model-loader.h
+@@ -120,6 +120,7 @@ struct llama_model_loader {
+     llama_ftype ftype;
+     llama_fver  fver;
+ 
++    std::set<uint32_t> ple_donor_files;
+     llama_mmaps mappings;
+ 
+     std::map<std::string, llama_tensor_weight, weight_name_comparer> weights_map;

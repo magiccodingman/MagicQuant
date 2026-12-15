@@ -1,0 +1,12 @@
+{
+  "scope": "one opt-in no-eager-prefetch GPU 0 BF16 reference attempt",
+  "outcome": "watchdog stop after loader completion and before scoring",
+  "exit_code": 75,
+  "eager_prefetch_disabled_observed": true,
+  "actual_gpu_offload_layers": 4,
+  "global_memory_full_psi_at_stop": 2.76,
+  "min_gpu0_free_mib": 21239,
+  "retained_new_logits": false,
+  "previous_runtime_restored": true,
+  "log_sha256": "87487c888d675846e2a1ed94220744bd3aa9ca4f2b10ebadca43b815e1146051"
+}

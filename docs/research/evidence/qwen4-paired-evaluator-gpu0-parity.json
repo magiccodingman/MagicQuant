@@ -1,0 +1,35 @@
+{
+  "exit_code": 0,
+  "positions": 381,
+  "offload_confirmed": true,
+  "complete": true,
+  "log_sha256": "6c9cf385605b2ec92a788fb0b3e5e13bd625ec8ec3edc16f0e9446054e7beeb4",
+  "physical_evaluator_started": true,
+  "previous_summary_parity": true,
+  "summary": [
+    "Mean PPL(Q)                   :  81.603045 \u00b1  19.266082",
+    "Mean PPL(base)                :  80.775528 \u00b1  18.927541",
+    "Mean    KLD:   0.069768 \u00b1   0.004444"
+  ],
+  "budget": {
+    "purpose": "Instrumentation parity only on existing aggressive Qwen4 General development cohort",
+    "maximum_evaluator_requests": 1,
+    "deadline_seconds": 90,
+    "gpu_pci": "0000:03:00.0",
+    "offload_layers": 6,
+    "memory_max_gib": 20,
+    "host_reserve_gib": 32,
+    "gpu_reserve_mib": 12288,
+    "allowed_model_writes": 0,
+    "reference_sha256": "0db978488332356dadb57bac34d7709097a22b028ab5854007ce518581385a3c",
+    "patch_sha256": "5a8e45cb13fd0611c1b3ac42b40f679ca5dde661f5739e47c4b5126bed9cdfff"
+  },
+  "paired_mean_kld": 0.06976760603636102,
+  "minimum_gpu0_free_mib": 23854,
+  "minimum_ram_available_mib": 65527,
+  "peak_memory_full_psi_percent": 0.0,
+  "peak_io_full_psi_percent": 3.69,
+  "resource_ledger_sha256": "903e52802cbae3f6d65c611fef223fb61ebac8c7107989afba08d34ddf2027c9",
+  "physical_requests_consumed": 1,
+  "development_only": true
+}

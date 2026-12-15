@@ -1,0 +1,13 @@
+{
+  "ordered_token_bytes_sha256": "c83bcccedf13f1a5dc8b5f1f9980a322001e9c3ddf864d83a60ed04a448ea045",
+  "scope": "derived requests over full context including prefill; no live placement measurement",
+  "contexts": 1,
+  "tokens_per_context": 256,
+  "lookups": 4096,
+  "unique_rows": 3776,
+  "table_rows": 160003584,
+  "native_file_4k_pages_intersected": 4005,
+  "bf16_bytes_read": 966656,
+  "visit_weighted_q8_relative_l2": 0.005358569512719454,
+  "max_q8_absolute_error": 0.0078125
+}

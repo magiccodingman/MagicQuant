@@ -1,0 +1,16 @@
+{
+  "scope": "owner-review preflight only",
+  "config_sha256": "278c7b843c69a773af28cbb88bad023bc0aba30904741d1a4212e2880c719a91",
+  "launcher_sha256": "f08b7f467b4b8a2110f3b410b034b28266b26a844fa83bb17e0c6b0ef6ce85bd",
+  "config_check_log_sha256": "b6715c3938b21270ae857222392555d1a7a68afc76cdf8d16f7fee3e589a3c58",
+  "device_check_log_sha256": "806e406325e7ea8c07c14783c3e24c4bfd9d83b73742d2a38ebfef642d0323f1",
+  "physical_gpu_index": 0,
+  "physical_pci": "0000:03:00.0",
+  "rocr_device_id": "GPU-ca82c516ee2fd33d",
+  "runtime_visible_gpu_index": 0,
+  "runtime_model": "AMD Radeon AI PRO R9700",
+  "scratch_on_world7": true,
+  "imatrix_input": "imatrix-general-v1-1_5m.jsonl",
+  "qualified_component_selected": false,
+  "publication_launch_authorized": false
+}

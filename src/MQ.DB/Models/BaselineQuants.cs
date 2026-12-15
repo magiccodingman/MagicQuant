@@ -36,6 +36,9 @@ public record BaselineQuants(
 
     public TensorWeightScheme? DefaultTensorScheme => PrimaryTensorWeightScheme;
     public ImmutableArray<TensorWeightScheme> TensorWeightSchemes => LearnedMatchTensorWeightSchemes;
+    public bool IsComparisonOnlyExternal =>
+        IsExternalRepositoryBaseline && !IsCombinationCarrierCandidate && !IsExplicitGroupCombinationCandidate;
+
     public bool IsPureBaselineCandidate => IsLearningBaseline;
     public bool IsHighPrecisionExplicitCandidate => IsHighPrecisionExactAlias;
 

@@ -130,6 +130,11 @@ Update with `dotnet tool update --global MagicQuant`. Pin a package version with
 
 Use the full pipeline when you want to learn a model's own trade-offs. Standard llama.cpp recipes are available as starting points; optional compatible external recipes (Unsloth is the maintainer's recommended starting point) broaden the search. [Commands](https://github.com/magiccodingman/MagicQuant/blob/main/docs/commands.md) · [External-provider example](https://github.com/magiccodingman/MagicQuant/blob/main/examples/pipeline-external.yaml).
 
+To measure a discovery run, enable [pipeline tracing](docs/commands.md#opt-in-pipeline-performance-tracing).
+The throughput report separates fresh evaluations from reused results and
+shows how much time evaluators spend loaded or running. Independent
+same-GPU evaluation requires a matching [device qualification receipt](docs/configuration.md).
+
 ### Clone an existing release onto compatible weights
 
 Reuse a published manifest rather than repeating full discovery. Configure the target model and run:
@@ -157,6 +162,10 @@ discovery:
 
 These are independent opt-ins; the normal model directory and architecture configuration are still required. Q8 remains the default discovery anchor. A family ceiling limits nominal recipes, not every tensor's actual type. The prepared source remains the production evaluation reference. Arbitrary native-map anchors, independent primary optimization references and mixed-source weight transplantation are not supported production workflows in this version. [Prepared-source and anchor configuration](https://github.com/magiccodingman/MagicQuant/blob/main/docs/configuration.md#discovery-anchor-and-prepared-gguf-source).
 
+### Qualify a component independently
+
+Some architectures store a large component separately from the GPU weights. Qwen4 Engram is the first research case. The bounded workflow measures whether a component can be compressed within a strict fidelity envelope, then reuses the exact qualified bytes when comparing the surrounding weights. It reports component bytes, remaining model bytes, total download size, and runtime memory separately. The draft implementation supports bounded rehearsals and source-bound cloning. A recipe learned from another publisher keeps its original record, then uses the same qualified component as other baselines in the comparison. To retain authoritative weights, specify exact source tensor names, even when other tensors share their precision. [Independent components and resource-aware discovery](wiki/qualified-components.md).
+
 ## Documentation: start simple, go as deep as you like
 
 | I want to… | Start here |
@@ -171,6 +180,21 @@ These are independent opt-ins; the normal model directory and architecture confi
 ## Support the project
 
 I build and maintain MagicQuant on the side, for free. Developing it and experimenting with quantizations has put a frankly ridiculous amount of terabytes written (TBW) on my drives! My Hugging Face storage is also creeping toward its cap, so there will eventually be more storage to fund. If this project helps you, [supporting the work](https://sayou.biz/support) helps with those costs. Anything helps and is always appreciated. ❤️
+
+## Tensor Graphing
+
+MagicQuant can index a prepared GGUF in place and reuse exact tensor payloads
+across recipes. With calibrated dense graphing enabled, supported requests
+encode missing tensor variants directly from the BF16 source and retain
+them for later requests. Pinned external directories can supply provider
+assignments with small range fetches. Fresh scoring without a standalone
+GGUF requires matching construction and numerical qualification. Requests
+outside numerical coverage can score an exact graph-assembled GGUF with
+the ordinary loader. Recipes that the graph cannot construct use native
+quantization. Supported graph exports reuse the verified tensor recipe.
+Release candidates receive independent native construction and scoring. See the [configuration
+guide](docs/configuration.md#tensor-graphing) and [qualification
+record](docs/research/tensor-graphing.md). Use [pipeline performance tracing](docs/commands.md#opt-in-pipeline-performance-tracing) to compare actual preparation, scoring, and resource waits.
 
 ## License
 

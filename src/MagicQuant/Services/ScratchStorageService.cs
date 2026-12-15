@@ -21,6 +21,7 @@ public sealed class ScratchArtifactLease : IAsyncDisposable
     private readonly Func<ScratchArtifactLease, ValueTask> _dispose;
     private readonly Action? _releaseWriter;
     private readonly long _reservationBytes;
+    private readonly Action? _published;
     private int _disposed;
     private int _writerReleased;
     private readonly Stopwatch _lifetime = Stopwatch.StartNew();
@@ -35,7 +36,7 @@ public sealed class ScratchArtifactLease : IAsyncDisposable
         Func<ScratchArtifactLease, ValueTask> dispose,
         double waitMilliseconds = 0,
         Action? releaseWriter = null,
-        long reservationBytes = 0)
+        long reservationBytes = 0, Action? published = null)
     {
         LeaseId = leaseId;
         Kind = kind;
@@ -48,6 +49,7 @@ public sealed class ScratchArtifactLease : IAsyncDisposable
         WaitMilliseconds = waitMilliseconds;
         _releaseWriter = releaseWriter;
         _reservationBytes = reservationBytes;
+        _published = published;
     }
 
     public Guid LeaseId { get; }
@@ -61,14 +63,14 @@ public sealed class ScratchArtifactLease : IAsyncDisposable
 
     public void PreserveOutput()
     {
-        if (_releaseWriter != null)
+        if (_releaseWriter != null || _published != null)
             throw new InvalidOperationException("An overlapping scratch lease cannot preserve its output.");
         OwnsGgufLifecycle = false;
     }
 
     internal async Task PublishForEvaluationAsync(CancellationToken ct)
     {
-        if (_releaseWriter == null)
+        if (_releaseWriter == null && _published == null)
             return;
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         await using (var artifact = new FileStream(GgufPath, FileMode.Open, FileAccess.Read, FileShare.Read))
@@ -80,6 +82,7 @@ public sealed class ScratchArtifactLease : IAsyncDisposable
                 throw new InvalidDataException("Scratch artifact is incomplete or exceeds its storage reservation.");
         }
         ct.ThrowIfCancellationRequested();
+        _published?.Invoke();
         ReleaseWriter();
     }
 
@@ -129,14 +132,20 @@ public sealed class ScratchStorageService
     private readonly string _modelNamespace;
     private readonly string _quantLogDir;
     private readonly IReadOnlyList<string> _roots;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> DeviceWriters = new();
     private readonly SemaphoreSlim[] _rootLocks;
+    private readonly string[] _deviceKeys;
+    private readonly int _writerCapacity;
     private readonly SemaphoreSlim _availableRoots;
     private readonly SemaphoreSlim _overlapResidents = new(2, 2);
-    private readonly object _reservationLock = new();
-    private long _reservedBytes;
     private int _cursor = -1;
 
     public ScratchStorageService(ModelArtifactPathService? paths = null)
+        : this(paths, ScratchDeviceIdentity.Resolve)
+    {
+    }
+
+    internal ScratchStorageService(ModelArtifactPathService? paths, Func<string, string> resolveDevice)
     {
         _paths = paths;
         _modelNamespace = paths?.ScratchModelNamespace ?? "global";
@@ -151,11 +160,13 @@ public sealed class ScratchStorageService
             ? [fallbackRoot]
             : configured.Select(x => Path.GetFullPath(x)).ToList();
 
-        _rootLocks = _roots.Select(_ => new SemaphoreSlim(1, 1)).ToArray();
-        _availableRoots = new SemaphoreSlim(_roots.Count, _roots.Count);
+        _deviceKeys = _roots.Select(resolveDevice).ToArray();
+        _rootLocks = _deviceKeys.Select(id => DeviceWriters.GetOrAdd(id, _ => new SemaphoreSlim(1, 1))).ToArray();
+        _writerCapacity = _deviceKeys.Distinct(StringComparer.Ordinal).Count();
+        _availableRoots = new SemaphoreSlim(_writerCapacity, _writerCapacity);
     }
 
-    public int WriterCapacity => _roots.Count;
+    public int WriterCapacity => _writerCapacity;
     public IReadOnlyList<string> ConfiguredScratchRoots => _roots;
 
     public async Task<ScratchArtifactLease> AcquireAsync(
@@ -163,35 +174,93 @@ public sealed class ScratchStorageService
         string artifactBaseName,
         string extension = ".gguf",
         CancellationToken ct = default,
-        long reservationBytes = 0)
+        long reservationBytes = 0, long capacityBudgetBytes = 0)
     {
+        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("queue.scratch");
         var acquisition = Stopwatch.StartNew();
-        bool overlap = reservationBytes > 0 && _roots.Count == 1;
+        bool metadataOnly = kind == ScratchArtifactKind.MetadataRead;
+        if (metadataOnly && reservationBytes != 0)
+            throw new ArgumentException("A metadata lease cannot reserve artifact bytes.", nameof(reservationBytes));
+        bool capacity = capacityBudgetBytes > 0 && OperatingSystem.IsLinux();
+        if (capacity && (reservationBytes <= 0 || metadataOnly))
+            throw new ArgumentException("Capacity-managed scratch requires a positive artifact estimate.", nameof(reservationBytes));
+        bool overlap = !capacity && reservationBytes > 0 && _roots.Count == 1;
         bool writerPermit = false;
-        bool reserved = false;
         if (overlap)
             await _overlapResidents.WaitAsync(ct);
         int rootIndex = -1;
         string? leaseDir = null;
+        System.Net.Sockets.Socket? deviceClaim = null;
+        ScratchCapacityReservations.Reservation? byteReservation = null;
         try
         {
-            await _availableRoots.WaitAsync(ct);
-            writerPermit = true;
-            while (rootIndex < 0)
+            ct.ThrowIfCancellationRequested();
+            if (metadataOnly)
             {
-                int start = (Interlocked.Increment(ref _cursor) % _roots.Count + _roots.Count) % _roots.Count;
-                for (int i = 0; i < _roots.Count; i++)
+                rootIndex = (int)((uint)Interlocked.Increment(ref _cursor) % (uint)_roots.Count);
+            }
+            else if (capacity)
+            {
+                while (rootIndex < 0)
                 {
-                    int idx = (start + i) % _roots.Count;
-                    if (_rootLocks[idx].Wait(0))
+                    ct.ThrowIfCancellationRequested();
+                    int start = (int)((uint)Interlocked.Increment(ref _cursor) % (uint)_roots.Count);
+                    bool canEverFit = false;
+                    for (int i = 0; i < _roots.Count; i++)
                     {
-                        rootIndex = idx;
-                        break;
+                        int index = (start + i) % _roots.Count;
+                        string candidate = _roots[index];
+                        Directory.CreateDirectory(candidate);
+                        var drive = new DriveInfo(candidate);
+                        if (drive.TotalSize < reservationBytes)
+                            continue;
+                        canEverFit = true;
+                        var ledger = ScratchCapacityReservations.ForDevice(_deviceKeys[index]);
+                        if (ledger.TryReserve(reservationBytes, Math.Max(capacityBudgetBytes, reservationBytes),
+                            ScratchDeviceIdentity.ResolveVolume(candidate), () => drive.AvailableFreeSpace, out byteReservation))
+                        {
+                            rootIndex = index;
+                            break;
+                        }
                     }
-                }
 
-                if (rootIndex < 0)
-                    await Task.Delay(20, ct);
+                    if (!canEverFit)
+                        throw new IOException("No scratch filesystem is large enough for the predicted artifact.");
+                    if (rootIndex < 0)
+                        await Task.Delay(100, ct);
+                }
+            }
+            else
+            {
+                await _availableRoots.WaitAsync(ct);
+                writerPermit = true;
+                while (rootIndex < 0)
+                {
+                    int start = (Interlocked.Increment(ref _cursor) % _roots.Count + _roots.Count) % _roots.Count;
+                    for (int i = 0; i < _roots.Count; i++)
+                    {
+                        int idx = (start + i) % _roots.Count;
+                        if (!_rootLocks[idx].Wait(0))
+                            continue;
+
+                        try
+                        {
+                            if (ScratchDeviceWriterLease.TryAcquire(_deviceKeys[idx], out deviceClaim))
+                            {
+                                rootIndex = idx;
+                                break;
+                            }
+                        }
+                        finally
+                        {
+                            if (rootIndex < 0)
+                                _rootLocks[idx].Release();
+                        }
+                    }
+
+                    if (rootIndex < 0)
+                        await Task.Delay(20, ct);
+                }
             }
 
             var leaseId = Guid.NewGuid();
@@ -203,14 +272,10 @@ public sealed class ScratchStorageService
             if (overlap)
             {
                 Directory.CreateDirectory(root);
-                lock (_reservationLock)
-                {
-                    long free = new DriveInfo(root).AvailableFreeSpace;
-                    if (reservationBytes > free - _reservedBytes)
-                        throw new IOException("Insufficient scratch space for the requested artifact reservation.");
-                    _reservedBytes += reservationBytes;
-                    reserved = true;
-                }
+                // The disk writer claim serializes reservations. Published residents are
+                // already reflected in available space and keep their separate resident permit.
+                if (reservationBytes > new DriveInfo(root).AvailableFreeSpace)
+                    throw new IOException("Insufficient scratch space for the requested artifact reservation.");
             }
             leaseDir = Path.Combine(tmpRoot, _modelNamespace, leaseId.ToString("N"));
             Directory.CreateDirectory(leaseDir);
@@ -218,6 +283,7 @@ public sealed class ScratchStorageService
 
             string safeBase = ModelArtifactPathService.MakeSafeFileComponent(artifactBaseName);
             string ggufPath = Path.Combine(leaseDir, safeBase + extension);
+            byteReservation?.TrackArtifact(ggufPath);
             string logPath = _paths?.GetQuantizationLogPath(safeBase, leaseId) ?? Path.Combine(_quantLogDir, $"{safeBase}-{leaseId:N}.quantize.log");
 
             var marker = new
@@ -233,6 +299,7 @@ public sealed class ScratchStorageService
             };
             await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(leaseDir, "lease.json"), marker, ct);
 
+            trace?.SetOutcome(new { kind = kind.ToString(), rootIndex, reservationBytes, capacityBudgetBytes, leaseId });
             return new ScratchArtifactLease(
                 leaseId,
                 kind,
@@ -242,6 +309,7 @@ public sealed class ScratchStorageService
                 logPath,
                 async lease =>
                 {
+                    using var cleanupTrace = MagicQuant.Runtime.PipelineTrace.Begin("scratch.cleanup", lease.LeaseId.ToString());
                     try
                     {
                         if (lease.OwnsGgufLifecycle && Directory.Exists(lease.LeaseDirectory))
@@ -249,18 +317,18 @@ public sealed class ScratchStorageService
                     }
                     finally
                     {
+                        byteReservation?.Dispose();
                         if (overlap)
                         {
                             lease.ReleaseWriter();
-                            lock (_reservationLock)
-                                _reservedBytes -= reservationBytes;
                             _overlapResidents.Release();
                         }
-                        else
-                            ReleaseRoot(rootIndex);
+                        else if (writerPermit)
+                            ReleaseRoot(rootIndex, deviceClaim);
                     }
                 }, acquisition.Elapsed.TotalMilliseconds,
-                overlap ? () => ReleaseRoot(rootIndex) : null, reservationBytes);
+                overlap ? () => ReleaseRoot(rootIndex, deviceClaim) : null, reservationBytes,
+                byteReservation == null ? null : byteReservation.Published);
         }
         catch
         {
@@ -271,15 +339,11 @@ public sealed class ScratchStorageService
             }
             finally
             {
-                if (rootIndex >= 0)
-                    ReleaseRoot(rootIndex);
+                byteReservation?.Dispose();
+                if (writerPermit && rootIndex >= 0)
+                    ReleaseRoot(rootIndex, deviceClaim);
                 else if (writerPermit)
                     _availableRoots.Release();
-                if (reserved)
-                {
-                    lock (_reservationLock)
-                        _reservedBytes -= reservationBytes;
-                }
                 if (overlap)
                     _overlapResidents.Release();
             }
@@ -287,8 +351,9 @@ public sealed class ScratchStorageService
         }
     }
 
-    private void ReleaseRoot(int index)
+    private void ReleaseRoot(int index, System.Net.Sockets.Socket? deviceClaim)
     {
+        deviceClaim?.Dispose();
         _rootLocks[index].Release();
         _availableRoots.Release();
     }

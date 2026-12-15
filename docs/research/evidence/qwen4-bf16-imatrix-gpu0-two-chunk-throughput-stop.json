@@ -1,0 +1,14 @@
+{
+  "previous_sha256": "5edade258e2b2d2a37bccd26ca9d33ea8288d6fbecb06253e2a89d7278ae1803",
+  "previous_chunks": 2,
+  "requested_additional_chunks": 2,
+  "cpu_quota_percent": 250,
+  "confirmed_loaded": true,
+  "exit_code": 75,
+  "output_checkpoint_written": false,
+  "scope_swap_bytes": 0,
+  "available_ram_mib": 64761,
+  "free_gpu0_mib": 14436,
+  "global_full_memory_percent": 2.28,
+  "global_full_io_percent": 0.32
+}

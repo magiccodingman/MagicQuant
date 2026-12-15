@@ -27,3 +27,31 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Contextual discovery and selection qualification](anchors-preservation-phase4.md) records PR #20 Phase 4.
 
 - [PR #20 closure and historical measurement dispositions](anchors-preservation-closure.md) consolidates the exact preservation and reference audits.
+
+- [Qwen4 preliminary investigation](qwen4-preliminary.md) records checkpoint inventory, Engram precision, host residency and the bounded runtime qualification plan.
+
+- [Qwen4 checkpoint and resource reassessment](qwen4-resource-reassessment.md) records the campaign boundary, residency and objective audit, and the proposed fixed-component qualification.
+- [Benchmark residency and streaming boundaries](benchmark-residency-boundaries.md) records runtime source observations and contracts for cross-map and streaming experiments.
+
+- [Independently qualified components mechanism audit](qualified-components-audit.md) maps discovery, placement, construction, and cloning integration.
+
+- [Independent component qualification research](qualified-components.md) tracks request budgets, fidelity controls, and implementation status.
+
+- [Dedicated GPU 1 Qwen4 operational qualification](qwen4-dedicated-gpu1.md) records calibration continuation attempts, host pressure stops and recovery gates.
+
+- [Single-GPU Qwen4 operational recovery](qwen4-single-gpu-recovery.md) records revised watchdog behavior, memory-limit controls, and the remaining swap and host-pressure gate.
+
+- [Qwen4 overnight calibration recovery](qwen4-overnight-calibration.md) records the temporary dual-GPU trials, verified source relocation and final checkpoint disposition.
+
+- [Qwen4 paced single-GPU calibration](qwen4-paced-single-gpu.md) records the direct I/O and pageable-buffer route and its verified restart.
+
+- [Native BF16 imatrix checkpoints](qwen4-native-imatrix-checkpoints.md) records in-process persistence, matched restart and managed runtime integration.
+
+- [Tensor graph selected-load qualification](tensor-graphing.md) records the exact LFM3 comparison and remaining production integration.
+
+- [Pipeline performance acceptance](pipeline-performance-acceptance.md) records production LFM3 profiling, scratch overlap, and scoped compatibility checks.
+- [MQ-020D throughput and asynchronous execution](throughput-saturation.md)
+
+- [Qwen4 tensor graph cutover plan](qwen4-tensor-graph-cutover.md) maps source revisions, calibration and evidence to separate review and rollback stages.
+
+- [Qwen4 expert pack qualification](qwen4-expert-encoder.md) records MQ-021 rank-three encoding evidence and the production admission boundary.

@@ -1,0 +1,52 @@
+{
+  "guarded_cpu_write_budget": "One serial 600-second window per admission at 32 MiB/s. Hard watchdog and zero scope swap.",
+  "physical_gpu_requests": 0,
+  "serialized_bytes": 58367897472,
+  "complete": true,
+  "expected_authoritative_engram_sha256": "e777baa9cd999d82c13ff4abefdf3ba2fe50be385ede6b959313bf99526536bd",
+  "windows": [
+    {
+      "window": 6,
+      "before_bytes": 27095822208,
+      "after_bytes": 38772764544,
+      "exit_code": 75,
+      "last_event": "stopping",
+      "max_scope_swap_bytes": 0,
+      "max_workstation_full_io_percent": 5.05,
+      "max_workstation_full_memory_percent": 0.54,
+      "minimum_world7_free_gib": 610.76
+    },
+    {
+      "window": 7,
+      "before_bytes": 38772764544,
+      "after_bytes": 58234335104,
+      "exit_code": 124,
+      "last_event": "finished",
+      "max_scope_swap_bytes": 0,
+      "max_workstation_full_io_percent": 0.83,
+      "max_workstation_full_memory_percent": 0.0,
+      "minimum_world7_free_gib": 592.69
+    },
+    {
+      "window": 8,
+      "before_bytes": 58234335104,
+      "after_bytes": 58367897472,
+      "exit_code": 0,
+      "last_event": "finished",
+      "max_scope_swap_bytes": 0,
+      "max_workstation_full_io_percent": 0.0,
+      "max_workstation_full_memory_percent": 0.0,
+      "minimum_world7_free_gib": 592.53
+    }
+  ],
+  "verification_first_pass": {
+    "rate_mib_per_second": 48,
+    "read_bytes_before_stop": 24134033408,
+    "exit_code": 75,
+    "last_event": "stopping",
+    "max_scope_swap_bytes": 0,
+    "max_workstation_full_io_percent": 3.73,
+    "max_workstation_full_memory_percent": 2.34,
+    "minimum_world7_free_gib": 592.43
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "retained_count": 911,
+  "omitted_tensor": "per_layer_token_embd.weight",
+  "omitted_stock_record": [
+    5,
+    "   128, 160003584,      1,      1",
+    "bf16",
+    "39063.38 MiB -> 10986.57 MiB (q4_0)"
+  ],
+  "stock_log_sha256": "3eefd8e02b39603f4144b951135de991951073219e298bfff329f39b4ecd1ed4",
+  "carrier_log_sha256": "ac2c761a6ea7e9f15b8f25884250bf34d3c40390b36c1737f6618b6597195175"
+}

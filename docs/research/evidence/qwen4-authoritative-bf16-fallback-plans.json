@@ -1,0 +1,73 @@
+{
+  "scope": "Pinned metadata-only stock and exact-name BF16 plans; no verified encoded output or model scoring",
+  "source_sha256": "c5848226a9b7d30f2c487f1df6164f9fd3adc25299db286d5c25db1db7a9083a",
+  "selected_authoritative_name": "per_layer_token_embd.weight",
+  "carriers": {
+    "Q8_0": {
+      "retained_mutable_plan_count": 911,
+      "stock_engram_type": "Q8_0",
+      "preserved_engram_type": "BF16",
+      "preserved_engram_payload_bytes": 40960917504,
+      "non_engram_payload_bytes": 38221737472,
+      "total_payload_bytes": 79182654976,
+      "imatrix_required_warning": false,
+      "stock_plan_sha256": "3e7152a613369cb01ac622650090b2b5ba6106cd9a677441818850fc2f7e72ec",
+      "exact_name_plan_sha256": "95a72d24be834c039b79d6e9f08c8abe448ed5bc777b62e54326d98afab6ad84"
+    },
+    "Q6_K": {
+      "retained_mutable_plan_count": 911,
+      "stock_engram_type": "Q8_0",
+      "preserved_engram_type": "BF16",
+      "preserved_engram_payload_bytes": 40960917504,
+      "non_engram_payload_bytes": 29537261568,
+      "total_payload_bytes": 70498179072,
+      "imatrix_required_warning": false,
+      "stock_plan_sha256": "61a8b8a7250d0bd88573209411de57a24ff8bbd6886e484cfe33ec04e8ce7e89",
+      "exact_name_plan_sha256": "7f9a65cf0fcc044b7c15bc416fc02ffcc0ce735228c01fdace8d99c6e2734a4b"
+    },
+    "Q5_K_M": {
+      "retained_mutable_plan_count": 911,
+      "stock_engram_type": "Q5_1",
+      "preserved_engram_type": "BF16",
+      "preserved_engram_payload_bytes": 40960917504,
+      "non_engram_payload_bytes": 25647665920,
+      "total_payload_bytes": 66608583424,
+      "imatrix_required_warning": false,
+      "stock_plan_sha256": "8be5124f9b9bb920118dcb0d44ecf1d1c1b90188e9e372a36fce9b4d4d16867c",
+      "exact_name_plan_sha256": "f45984f298138a209c04dc78142dd399de3034b5216b1f188cdf2d67183ee684"
+    },
+    "Q4_K_M": {
+      "retained_mutable_plan_count": 911,
+      "stock_engram_type": "Q5_0",
+      "preserved_engram_type": "BF16",
+      "preserved_engram_payload_bytes": 40960917504,
+      "non_engram_payload_bytes": 21986870016,
+      "total_payload_bytes": 62947787520,
+      "imatrix_required_warning": false,
+      "stock_plan_sha256": "3eb451beea586ae441f29e25b2eeb8a824a34d752b7450f3f32a795e194036f0",
+      "exact_name_plan_sha256": "e63867ac1ecd71c31ed44272c1f2320ac5a570629afa587576f74c4fa33f4be0"
+    },
+    "Q3_K_M": {
+      "retained_mutable_plan_count": 911,
+      "stock_engram_type": "Q4_0",
+      "preserved_engram_type": "BF16",
+      "preserved_engram_payload_bytes": 40960917504,
+      "non_engram_payload_bytes": 17395973376,
+      "total_payload_bytes": 58356890880,
+      "imatrix_required_warning": false,
+      "stock_plan_sha256": "9a0d18b8ab176859a0e5ad8762cb0a2b22e5a1b4c0ba22e080a04384650642d8",
+      "exact_name_plan_sha256": "25bbfc25a0622439291cdec15bbd62ffad67693972f156003a8f814b6100f1ab"
+    },
+    "IQ3_S": {
+      "retained_mutable_plan_count": 911,
+      "stock_engram_type": "IQ4_NL",
+      "preserved_engram_type": "BF16",
+      "preserved_engram_payload_bytes": 40960917504,
+      "non_engram_payload_bytes": 15830500352,
+      "total_payload_bytes": 56791417856,
+      "imatrix_required_warning": false,
+      "stock_plan_sha256": "f206f6a25c3c0825c080e57f033e6507544e2eaada1fb101544662aa55df225b",
+      "exact_name_plan_sha256": "1cd53386540aa60c248b7388e164cc89c3c088497f2210bc968ff0700872d7b2"
+    }
+  }
+}

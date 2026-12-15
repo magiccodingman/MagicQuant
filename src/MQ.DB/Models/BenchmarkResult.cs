@@ -24,6 +24,11 @@ public sealed class BenchmarkEvidenceManifest
     public int SchemaVersion { get; set; } = 1;
     public string IdentityHash { get; set; } = string.Empty;
     public string RecipeHash { get; set; } = string.Empty;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? QualifiedPayloadIdentity { get; set; }
+    public string? QualifiedRestorationIdentity { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? NormalizedConstructionPolicyHash { get; set; }
     public string NativeSourceSha256 { get; set; } = string.Empty;
     public string EvaluatorHash { get; set; } = string.Empty;
     public string ExecutionPolicyHash { get; set; } = string.Empty;
@@ -32,6 +37,8 @@ public sealed class BenchmarkEvidenceManifest
     public int ScratchWriterCapacity { get; set; }
     public bool ImatrixApplied { get; set; }
     public string ModelSha256 { get; set; } = string.Empty;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SelectedGraphBenchmarkEvidence? SelectedGraph { get; set; }
     public string? EquivalentSourceEvidenceHash { get; set; }
     public int TokenTarget { get; set; }
     public bool SaveLogits { get; set; }
@@ -39,6 +46,11 @@ public sealed class BenchmarkEvidenceManifest
     public bool AllowIndependentGpuTopology { get; set; }
     public Dictionary<string, BenchmarkDomainEvidence> Domains { get; set; } = new(StringComparer.Ordinal);
 }
+
+public sealed record SelectedGraphBenchmarkEvidence(
+    string RecipeSha256, string EvaluationSha256, Guid ObservationId, long ProjectedSerializedBytes,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? ConstructionSha256 = null);
 
 public sealed class BenchmarkDomainEvidence
 {

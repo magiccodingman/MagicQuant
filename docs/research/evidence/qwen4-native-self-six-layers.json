@@ -1,0 +1,63 @@
+{
+  "scope": "Native BF16 replay against its serialized reference on the matched research route",
+  "gpu_index": 0,
+  "offload_layers": 6,
+  "scored_positions": 381,
+  "reference_sha256": "bdc276473727279601f04d29dc0c660c2a0878549d70dc7d2f9dc12fcdc3c2b5",
+  "mean_kld_reported": -0.0,
+  "p95_kld": 2.4e-05,
+  "top_token_agreement_percent": 100.0,
+  "gpu_weight_mib": 7466.44,
+  "resources_sha256": "93fdbb9dc67f85f30827286a772488d9b86313104894ae5ac26550c0a9dd456f",
+  "blocks": {
+    "log_sha256": "74767696b7f0a29473f57f683b7dc437bbdcc3d76e8e0c4455a235e3c7d03bcd",
+    "context": 256,
+    "batch": 128,
+    "parallel_sequences": 1,
+    "scored_positions_per_block": 127,
+    "blocks": [
+      {
+        "chunk": 1,
+        "mean_reference_kld": {
+          "estimate": 0.0,
+          "rounding_lower": -5e-06,
+          "rounding_upper": 5e-06
+        },
+        "mean_log_perplexity_ratio": {
+          "estimate": -0.0,
+          "rounding_lower": -5e-06,
+          "rounding_upper": 5e-06
+        }
+      },
+      {
+        "chunk": 2,
+        "mean_reference_kld": {
+          "estimate": 0.0,
+          "rounding_lower": -1.5e-05,
+          "rounding_upper": 1.5e-05
+        },
+        "mean_log_perplexity_ratio": {
+          "estimate": 0.0,
+          "rounding_lower": -1.5e-05,
+          "rounding_upper": 1.5e-05
+        }
+      },
+      {
+        "chunk": 3,
+        "mean_reference_kld": {
+          "estimate": -0.0,
+          "rounding_lower": -2.5e-05,
+          "rounding_upper": 2.5e-05
+        },
+        "mean_log_perplexity_ratio": {
+          "estimate": 0.0,
+          "rounding_lower": -2.5e-05,
+          "rounding_upper": 2.5e-05
+        }
+      }
+    ]
+  },
+  "perplexity_ratio_uncertainty_reported_nan": true,
+  "budget": "One native BF16 repeat against the recovered three complete BF16 reference blocks; same GPU 0, six layers, context 256, batch 128, microbatch 64, lazy mmap without prefetch, no weight or logits writes. Guard scopes 20G high/24G max, zero scope swap; 32 GiB host and 12 GiB GPU reserve, 2% full memory and 5% full I/O stop, 300-second timeout. No automatic retry.",
+  "exit_code": 0
+}

@@ -1,0 +1,76 @@
+{
+  "source_row_screen": "qwen4-engram-alternative-row-screen.json",
+  "scope": "4 KiB address-page projection only; no measured resident or read bytes",
+  "general": {
+    "scope": "Derived distinct file pages assuming contiguous packed table rows; no storage or inference measurement",
+    "coordinates_digest": "e16444f09852895885b3fd4e064e7d96ac73d4860d55b046dcf030f53c60a475",
+    "contexts": 3,
+    "tokens_per_context": 256,
+    "lookups": 12288,
+    "unique_rows": 11455,
+    "table_alignment_bytes": 32,
+    "page_size_bytes": 4096,
+    "formats": {
+      "BF16": {
+        "bytes_per_row": 256,
+        "projected_distinct_pages_min": 11448,
+        "projected_distinct_pages_max": 12210,
+        "projected_distinct_pages_if_page_aligned": 11451
+      },
+      "Q8_0": {
+        "bytes_per_row": 136,
+        "projected_distinct_pages_min": 11757,
+        "projected_distinct_pages_max": 11835,
+        "projected_distinct_pages_if_page_aligned": 11803
+      },
+      "Q5_0": {
+        "bytes_per_row": 88,
+        "projected_distinct_pages_min": 11619,
+        "projected_distinct_pages_max": 11699,
+        "projected_distinct_pages_if_page_aligned": 11671
+      },
+      "IQ4_NL": {
+        "bytes_per_row": 72,
+        "projected_distinct_pages_min": 11572,
+        "projected_distinct_pages_max": 11647,
+        "projected_distinct_pages_if_page_aligned": 11600
+      }
+    }
+  },
+  "code": {
+    "scope": "Derived distinct file pages assuming contiguous packed table rows; no storage or inference measurement",
+    "coordinates_digest": "a6db0f2c90630f7905246fcef03ae4ae946935aff2d2712cbb6dc02949a4f093",
+    "contexts": 3,
+    "tokens_per_context": 256,
+    "lookups": 12288,
+    "unique_rows": 9656,
+    "table_alignment_bytes": 32,
+    "page_size_bytes": 4096,
+    "formats": {
+      "BF16": {
+        "bytes_per_row": 256,
+        "projected_distinct_pages_min": 9650,
+        "projected_distinct_pages_max": 10329,
+        "projected_distinct_pages_if_page_aligned": 9654
+      },
+      "Q8_0": {
+        "bytes_per_row": 136,
+        "projected_distinct_pages_min": 9916,
+        "projected_distinct_pages_max": 9987,
+        "projected_distinct_pages_if_page_aligned": 9929
+      },
+      "Q5_0": {
+        "bytes_per_row": 88,
+        "projected_distinct_pages_min": 9788,
+        "projected_distinct_pages_max": 9866,
+        "projected_distinct_pages_if_page_aligned": 9825
+      },
+      "IQ4_NL": {
+        "bytes_per_row": 72,
+        "projected_distinct_pages_min": 9756,
+        "projected_distinct_pages_max": 9819,
+        "projected_distinct_pages_if_page_aligned": 9792
+      }
+    }
+  }
+}

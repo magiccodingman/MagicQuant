@@ -1,0 +1,27 @@
+{
+  "implementation": "8378487",
+  "physical_reference_requests": 0,
+  "guarded_pipeline_attempts": 1,
+  "exit_code": 75,
+  "disposition": "Stopped by global memory PSI threshold before evaluator log creation",
+  "stop": {
+    "time": "2026-12-05T02:20:06.592111+00:00",
+    "event": "stopping",
+    "reason": "retry pressure stop",
+    "disk_free_gib": {
+      "/mnt/world7": 648.59,
+      "/": 129.38
+    },
+    "available_ram_mib": 65114,
+    "free_swap_mib": 41862,
+    "swapout_pages": 123552796,
+    "memory_full_avg10": 2.02,
+    "io_full_avg10": 0.69,
+    "free_vram_mib": {
+      "0000:03:00.0": 26229,
+      "0000:18:00.0": 9359
+    }
+  },
+  "log_sha256": "6424dd149713223ee68252e0a13ceac92169f169a945b197fe640dd98de74e3b",
+  "resource_ledger_sha256": "ad49ac72bc46d599113e7b09100cbc5520c57853ac29ed11f13428b6d7224e22"
+}

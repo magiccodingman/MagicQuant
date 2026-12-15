@@ -1,0 +1,67 @@
+{
+  "scope": "matched component-local versus absolute balanced Q4 development, three same-corpus General blocks",
+  "gpu_index": 0,
+  "offload_layers": 6,
+  "context": 256,
+  "scored_positions": 381,
+  "bf16_control_reference_sha256": "fccab4b8e6929105e12c4d704a00f237ffafce447e3ca47912d2385b9502c37b",
+  "evaluator_library_sha256": "28ebf0fece268676c70ff80a4d7e425d2adb7b0f4946e5fb08d87c789356d4bd",
+  "bf16_control_log_sha256": "708676e161bc3a96025af050507bdd7608094bd4bd0387150c0588d0cf9426bb",
+  "same_token_blocks_as_absolute_reference": true,
+  "direct_local_q8_kld": 0.018709,
+  "direct_local_q8_p95_kld": 0.063657,
+  "q8_live_ppl": 14.828499,
+  "local_bf16_decoded_ppl": 14.85398,
+  "top_token_agreement_percent": 94.226,
+  "signed_absolute_kld_change_from_matched_experiment": -0.009052,
+  "block_audit": {
+    "local-six-q8.log": {
+      "log_sha256": "e4084aea379e841c74e3a536e5ae421d2b37ffd8d1f80faa80119ec83a0d22e3",
+      "context": 256,
+      "batch": 128,
+      "parallel_sequences": 1,
+      "scored_positions_per_block": 127,
+      "blocks": [
+        {
+          "chunk": 1,
+          "mean_reference_kld": {
+            "estimate": 0.02155,
+            "rounding_lower": 0.021545,
+            "rounding_upper": 0.021555
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": -0.00983,
+            "rounding_lower": -0.009835,
+            "rounding_upper": -0.009825
+          }
+        },
+        {
+          "chunk": 2,
+          "mean_reference_kld": {
+            "estimate": 0.01553,
+            "rounding_lower": 0.015515,
+            "rounding_upper": 0.015545
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": 0.02039,
+            "rounding_lower": 0.020375,
+            "rounding_upper": 0.020405
+          }
+        },
+        {
+          "chunk": 3,
+          "mean_reference_kld": {
+            "estimate": 0.01905,
+            "rounding_lower": 0.019025,
+            "rounding_upper": 0.019075
+          },
+          "mean_log_perplexity_ratio": {
+            "estimate": -0.01572,
+            "rounding_lower": -0.015745,
+            "rounding_upper": -0.015695
+          }
+        }
+      ]
+    }
+  }
+}

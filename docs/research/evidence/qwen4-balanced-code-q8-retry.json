@@ -1,0 +1,23 @@
+{
+  "scope": "Development diagnostic, one reserved Code block on the same balanced Q4 trunk",
+  "physical_requests": 1,
+  "gpu_index": 0,
+  "offload_layers": 6,
+  "scored_positions": 127,
+  "changed_tensor": "per_layer_token_embd.weight",
+  "candidate_component": "Q8_0",
+  "reference_component": "BF16",
+  "reference_sha256": "8ca333507f873954c03d05c1027de5a812db8b34ea4f55380b90055ae9d8474d",
+  "reference_evidence": "qwen4-balanced-code-reference.json",
+  "local_mean_kld": 0.014847,
+  "local_p95_kld": 0.050235,
+  "local_max_kld": 0.25185,
+  "candidate_ppl": 4.588875,
+  "decoded_bf16_reference_ppl": 4.334924,
+  "relative_ppl_increase": 0.05858257261257638,
+  "top_agreement_percent": 92.913,
+  "log_sha256": "77392e7a0c61f10742260292c650a623579e43d1be3c361b265828e2b605756e",
+  "ledger_sha256": "e5c549f3c9ca0422f207383a42b337c9fe55e942b66210b1e1627783a8d35583",
+  "max_workstation_full_io_pressure": 0.87,
+  "max_workstation_full_memory_pressure": 0.28
+}

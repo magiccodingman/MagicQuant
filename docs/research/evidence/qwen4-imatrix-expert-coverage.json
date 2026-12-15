@@ -1,0 +1,1744 @@
+{
+  "segment-0897-0898.gguf": {
+    "sha256": "12bc76704fb8aaa104a36c5ae48b0b8f283a7371f4b2abb42eeaf35924820bd2",
+    "recorded_chunks": 898,
+    "context_chunk_size": 512,
+    "roles": {
+      "ffn_down_exps": {
+        "layer_count": 40,
+        "expert_slots": 10240,
+        "unobserved_expert_slots": 24,
+        "expert_slots_seen_at_most_16_times": 127,
+        "layers": {
+          "0": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 5,
+            "minimum_count": 0,
+            "maximum_count": 75091
+          },
+          "1": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 3,
+            "minimum_count": 7,
+            "maximum_count": 87993
+          },
+          "2": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 0,
+            "maximum_count": 143068
+          },
+          "3": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 6,
+            "maximum_count": 125934
+          },
+          "4": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 15,
+            "maximum_count": 97355
+          },
+          "5": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 6,
+            "maximum_count": 101354
+          },
+          "6": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 4,
+            "maximum_count": 85818
+          },
+          "7": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 83,
+            "maximum_count": 85941
+          },
+          "8": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 95,
+            "maximum_count": 62768
+          },
+          "9": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 3,
+            "minimum_count": 0,
+            "maximum_count": 121756
+          },
+          "10": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 2,
+            "minimum_count": 0,
+            "maximum_count": 64020
+          },
+          "11": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 0,
+            "maximum_count": 107042
+          },
+          "12": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 3,
+            "minimum_count": 0,
+            "maximum_count": 120599
+          },
+          "13": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 3,
+            "minimum_count": 0,
+            "maximum_count": 138954
+          },
+          "14": {
+            "experts": 256,
+            "unobserved_experts": 2,
+            "experts_seen_at_most_16_times": 2,
+            "minimum_count": 0,
+            "maximum_count": 87503
+          },
+          "15": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 29,
+            "maximum_count": 92447
+          },
+          "16": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 16,
+            "maximum_count": 120263
+          },
+          "17": {
+            "experts": 256,
+            "unobserved_experts": 2,
+            "experts_seen_at_most_16_times": 4,
+            "minimum_count": 0,
+            "maximum_count": 97410
+          },
+          "18": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 3,
+            "minimum_count": 4,
+            "maximum_count": 62295
+          },
+          "19": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 38,
+            "maximum_count": 94724
+          },
+          "20": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 18,
+            "maximum_count": 75968
+          },
+          "21": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 2,
+            "minimum_count": 11,
+            "maximum_count": 87637
+          },
+          "22": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 7,
+            "minimum_count": 0,
+            "maximum_count": 210287
+          },
+          "23": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 18,
+            "maximum_count": 110306
+          },
+          "24": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 27,
+            "maximum_count": 68413
+          },
+          "25": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 2,
+            "minimum_count": 2,
+            "maximum_count": 93235
+          },
+          "26": {
+            "experts": 256,
+            "unobserved_experts": 3,
+            "experts_seen_at_most_16_times": 12,
+            "minimum_count": 0,
+            "maximum_count": 96055
+          },
+          "27": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 73,
+            "maximum_count": 99449
+          },
+          "28": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 4,
+            "minimum_count": 2,
+            "maximum_count": 101991
+          },
+          "29": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 9,
+            "minimum_count": 1,
+            "maximum_count": 104132
+          },
+          "30": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 4,
+            "minimum_count": 2,
+            "maximum_count": 105370
+          },
+          "31": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 2,
+            "minimum_count": 3,
+            "maximum_count": 94698
+          },
+          "32": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 4,
+            "minimum_count": 1,
+            "maximum_count": 110197
+          },
+          "33": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 6,
+            "minimum_count": 1,
+            "maximum_count": 130938
+          },
+          "34": {
+            "experts": 256,
+            "unobserved_experts": 2,
+            "experts_seen_at_most_16_times": 8,
+            "minimum_count": 0,
+            "maximum_count": 105750
+          },
+          "35": {
+            "experts": 256,
+            "unobserved_experts": 2,
+            "experts_seen_at_most_16_times": 11,
+            "minimum_count": 0,
+            "maximum_count": 138001
+          },
+          "36": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 5,
+            "minimum_count": 2,
+            "maximum_count": 129348
+          },
+          "37": {
+            "experts": 256,
+            "unobserved_experts": 5,
+            "experts_seen_at_most_16_times": 7,
+            "minimum_count": 0,
+            "maximum_count": 173057
+          },
+          "38": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 8,
+            "minimum_count": 1,
+            "maximum_count": 147554
+          },
+          "39": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 3,
+            "maximum_count": 128300
+          }
+        }
+      },
+      "ffn_gate_exps": {
+        "layer_count": 40,
+        "expert_slots": 10240,
+        "unobserved_expert_slots": 24,
+        "expert_slots_seen_at_most_16_times": 127,
+        "layers": {
+          "0": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 5,
+            "minimum_count": 0,
+            "maximum_count": 75091
+          },
+          "1": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 3,
+            "minimum_count": 7,
+            "maximum_count": 87993
+          },
+          "2": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 0,
+            "maximum_count": 143068
+          },
+          "3": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 6,
+            "maximum_count": 125934
+          },
+          "4": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 15,
+            "maximum_count": 97355
+          },
+          "5": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 6,
+            "maximum_count": 101354
+          },
+          "6": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 4,
+            "maximum_count": 85818
+          },
+          "7": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 83,
+            "maximum_count": 85941
+          },
+          "8": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 95,
+            "maximum_count": 62768
+          },
+          "9": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 3,
+            "minimum_count": 0,
+            "maximum_count": 121756
+          },
+          "10": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 2,
+            "minimum_count": 0,
+            "maximum_count": 64020
+          },
+          "11": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 0,
+            "maximum_count": 107042
+          },
+          "12": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 3,
+            "minimum_count": 0,
+            "maximum_count": 120599
+          },
+          "13": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 3,
+            "minimum_count": 0,
+            "maximum_count": 138954
+          },
+          "14": {
+            "experts": 256,
+            "unobserved_experts": 2,
+            "experts_seen_at_most_16_times": 2,
+            "minimum_count": 0,
+            "maximum_count": 87503
+          },
+          "15": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 29,
+            "maximum_count": 92447
+          },
+          "16": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 16,
+            "maximum_count": 120263
+          },
+          "17": {
+            "experts": 256,
+            "unobserved_experts": 2,
+            "experts_seen_at_most_16_times": 4,
+            "minimum_count": 0,
+            "maximum_count": 97410
+          },
+          "18": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 3,
+            "minimum_count": 4,
+            "maximum_count": 62295
+          },
+          "19": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 38,
+            "maximum_count": 94724
+          },
+          "20": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 18,
+            "maximum_count": 75968
+          },
+          "21": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 2,
+            "minimum_count": 11,
+            "maximum_count": 87637
+          },
+          "22": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 7,
+            "minimum_count": 0,
+            "maximum_count": 210287
+          },
+          "23": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 18,
+            "maximum_count": 110306
+          },
+          "24": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 27,
+            "maximum_count": 68413
+          },
+          "25": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 2,
+            "minimum_count": 2,
+            "maximum_count": 93235
+          },
+          "26": {
+            "experts": 256,
+            "unobserved_experts": 3,
+            "experts_seen_at_most_16_times": 12,
+            "minimum_count": 0,
+            "maximum_count": 96055
+          },
+          "27": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 73,
+            "maximum_count": 99449
+          },
+          "28": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 4,
+            "minimum_count": 2,
+            "maximum_count": 101991
+          },
+          "29": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 9,
+            "minimum_count": 1,
+            "maximum_count": 104132
+          },
+          "30": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 4,
+            "minimum_count": 2,
+            "maximum_count": 105370
+          },
+          "31": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 2,
+            "minimum_count": 3,
+            "maximum_count": 94698
+          },
+          "32": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 4,
+            "minimum_count": 1,
+            "maximum_count": 110197
+          },
+          "33": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 6,
+            "minimum_count": 1,
+            "maximum_count": 130938
+          },
+          "34": {
+            "experts": 256,
+            "unobserved_experts": 2,
+            "experts_seen_at_most_16_times": 8,
+            "minimum_count": 0,
+            "maximum_count": 105750
+          },
+          "35": {
+            "experts": 256,
+            "unobserved_experts": 2,
+            "experts_seen_at_most_16_times": 11,
+            "minimum_count": 0,
+            "maximum_count": 138001
+          },
+          "36": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 5,
+            "minimum_count": 2,
+            "maximum_count": 129348
+          },
+          "37": {
+            "experts": 256,
+            "unobserved_experts": 5,
+            "experts_seen_at_most_16_times": 7,
+            "minimum_count": 0,
+            "maximum_count": 173057
+          },
+          "38": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 8,
+            "minimum_count": 1,
+            "maximum_count": 147554
+          },
+          "39": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 3,
+            "maximum_count": 128300
+          }
+        }
+      },
+      "ffn_up_exps": {
+        "layer_count": 40,
+        "expert_slots": 10240,
+        "unobserved_expert_slots": 24,
+        "expert_slots_seen_at_most_16_times": 127,
+        "layers": {
+          "0": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 5,
+            "minimum_count": 0,
+            "maximum_count": 75091
+          },
+          "1": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 3,
+            "minimum_count": 7,
+            "maximum_count": 87993
+          },
+          "2": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 0,
+            "maximum_count": 143068
+          },
+          "3": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 6,
+            "maximum_count": 125934
+          },
+          "4": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 15,
+            "maximum_count": 97355
+          },
+          "5": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 6,
+            "maximum_count": 101354
+          },
+          "6": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 4,
+            "maximum_count": 85818
+          },
+          "7": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 83,
+            "maximum_count": 85941
+          },
+          "8": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 95,
+            "maximum_count": 62768
+          },
+          "9": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 3,
+            "minimum_count": 0,
+            "maximum_count": 121756
+          },
+          "10": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 2,
+            "minimum_count": 0,
+            "maximum_count": 64020
+          },
+          "11": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 0,
+            "maximum_count": 107042
+          },
+          "12": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 3,
+            "minimum_count": 0,
+            "maximum_count": 120599
+          },
+          "13": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 3,
+            "minimum_count": 0,
+            "maximum_count": 138954
+          },
+          "14": {
+            "experts": 256,
+            "unobserved_experts": 2,
+            "experts_seen_at_most_16_times": 2,
+            "minimum_count": 0,
+            "maximum_count": 87503
+          },
+          "15": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 29,
+            "maximum_count": 92447
+          },
+          "16": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 16,
+            "maximum_count": 120263
+          },
+          "17": {
+            "experts": 256,
+            "unobserved_experts": 2,
+            "experts_seen_at_most_16_times": 4,
+            "minimum_count": 0,
+            "maximum_count": 97410
+          },
+          "18": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 3,
+            "minimum_count": 4,
+            "maximum_count": 62295
+          },
+          "19": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 38,
+            "maximum_count": 94724
+          },
+          "20": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 18,
+            "maximum_count": 75968
+          },
+          "21": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 2,
+            "minimum_count": 11,
+            "maximum_count": 87637
+          },
+          "22": {
+            "experts": 256,
+            "unobserved_experts": 1,
+            "experts_seen_at_most_16_times": 7,
+            "minimum_count": 0,
+            "maximum_count": 210287
+          },
+          "23": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 18,
+            "maximum_count": 110306
+          },
+          "24": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 27,
+            "maximum_count": 68413
+          },
+          "25": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 2,
+            "minimum_count": 2,
+            "maximum_count": 93235
+          },
+          "26": {
+            "experts": 256,
+            "unobserved_experts": 3,
+            "experts_seen_at_most_16_times": 12,
+            "minimum_count": 0,
+            "maximum_count": 96055
+          },
+          "27": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 0,
+            "minimum_count": 73,
+            "maximum_count": 99449
+          },
+          "28": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 4,
+            "minimum_count": 2,
+            "maximum_count": 101991
+          },
+          "29": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 9,
+            "minimum_count": 1,
+            "maximum_count": 104132
+          },
+          "30": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 4,
+            "minimum_count": 2,
+            "maximum_count": 105370
+          },
+          "31": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 2,
+            "minimum_count": 3,
+            "maximum_count": 94698
+          },
+          "32": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 4,
+            "minimum_count": 1,
+            "maximum_count": 110197
+          },
+          "33": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 6,
+            "minimum_count": 1,
+            "maximum_count": 130938
+          },
+          "34": {
+            "experts": 256,
+            "unobserved_experts": 2,
+            "experts_seen_at_most_16_times": 8,
+            "minimum_count": 0,
+            "maximum_count": 105750
+          },
+          "35": {
+            "experts": 256,
+            "unobserved_experts": 2,
+            "experts_seen_at_most_16_times": 11,
+            "minimum_count": 0,
+            "maximum_count": 138001
+          },
+          "36": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 5,
+            "minimum_count": 2,
+            "maximum_count": 129348
+          },
+          "37": {
+            "experts": 256,
+            "unobserved_experts": 5,
+            "experts_seen_at_most_16_times": 7,
+            "minimum_count": 0,
+            "maximum_count": 173057
+          },
+          "38": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 8,
+            "minimum_count": 1,
+            "maximum_count": 147554
+          },
+          "39": {
+            "experts": 256,
+            "unobserved_experts": 0,
+            "experts_seen_at_most_16_times": 1,
+            "minimum_count": 3,
+            "maximum_count": 128300
+          }
+        }
+      }
+    }
+  },
+  "smoke-imatrix.gguf": {
+    "sha256": "f3e9f9b965514faaf5c33a62ac8cd0bc6c52f46d5d8910418f95f21a1b75985a",
+    "recorded_chunks": 1,
+    "context_chunk_size": 256,
+    "roles": {
+      "ffn_down_exps": {
+        "layer_count": 40,
+        "expert_slots": 10240,
+        "unobserved_expert_slots": 4459,
+        "expert_slots_seen_at_most_16_times": 8820,
+        "layers": {
+          "0": {
+            "experts": 256,
+            "unobserved_experts": 79,
+            "experts_seen_at_most_16_times": 219,
+            "minimum_count": 0,
+            "maximum_count": 140
+          },
+          "1": {
+            "experts": 256,
+            "unobserved_experts": 100,
+            "experts_seen_at_most_16_times": 222,
+            "minimum_count": 0,
+            "maximum_count": 87
+          },
+          "2": {
+            "experts": 256,
+            "unobserved_experts": 84,
+            "experts_seen_at_most_16_times": 218,
+            "minimum_count": 0,
+            "maximum_count": 126
+          },
+          "3": {
+            "experts": 256,
+            "unobserved_experts": 132,
+            "experts_seen_at_most_16_times": 222,
+            "minimum_count": 0,
+            "maximum_count": 171
+          },
+          "4": {
+            "experts": 256,
+            "unobserved_experts": 102,
+            "experts_seen_at_most_16_times": 217,
+            "minimum_count": 0,
+            "maximum_count": 145
+          },
+          "5": {
+            "experts": 256,
+            "unobserved_experts": 99,
+            "experts_seen_at_most_16_times": 213,
+            "minimum_count": 0,
+            "maximum_count": 105
+          },
+          "6": {
+            "experts": 256,
+            "unobserved_experts": 100,
+            "experts_seen_at_most_16_times": 220,
+            "minimum_count": 0,
+            "maximum_count": 157
+          },
+          "7": {
+            "experts": 256,
+            "unobserved_experts": 96,
+            "experts_seen_at_most_16_times": 216,
+            "minimum_count": 0,
+            "maximum_count": 119
+          },
+          "8": {
+            "experts": 256,
+            "unobserved_experts": 92,
+            "experts_seen_at_most_16_times": 215,
+            "minimum_count": 0,
+            "maximum_count": 97
+          },
+          "9": {
+            "experts": 256,
+            "unobserved_experts": 106,
+            "experts_seen_at_most_16_times": 220,
+            "minimum_count": 0,
+            "maximum_count": 189
+          },
+          "10": {
+            "experts": 256,
+            "unobserved_experts": 112,
+            "experts_seen_at_most_16_times": 216,
+            "minimum_count": 0,
+            "maximum_count": 84
+          },
+          "11": {
+            "experts": 256,
+            "unobserved_experts": 105,
+            "experts_seen_at_most_16_times": 223,
+            "minimum_count": 0,
+            "maximum_count": 182
+          },
+          "12": {
+            "experts": 256,
+            "unobserved_experts": 99,
+            "experts_seen_at_most_16_times": 218,
+            "minimum_count": 0,
+            "maximum_count": 152
+          },
+          "13": {
+            "experts": 256,
+            "unobserved_experts": 95,
+            "experts_seen_at_most_16_times": 217,
+            "minimum_count": 0,
+            "maximum_count": 151
+          },
+          "14": {
+            "experts": 256,
+            "unobserved_experts": 84,
+            "experts_seen_at_most_16_times": 219,
+            "minimum_count": 0,
+            "maximum_count": 125
+          },
+          "15": {
+            "experts": 256,
+            "unobserved_experts": 111,
+            "experts_seen_at_most_16_times": 217,
+            "minimum_count": 0,
+            "maximum_count": 106
+          },
+          "16": {
+            "experts": 256,
+            "unobserved_experts": 107,
+            "experts_seen_at_most_16_times": 220,
+            "minimum_count": 0,
+            "maximum_count": 124
+          },
+          "17": {
+            "experts": 256,
+            "unobserved_experts": 107,
+            "experts_seen_at_most_16_times": 225,
+            "minimum_count": 0,
+            "maximum_count": 197
+          },
+          "18": {
+            "experts": 256,
+            "unobserved_experts": 101,
+            "experts_seen_at_most_16_times": 217,
+            "minimum_count": 0,
+            "maximum_count": 111
+          },
+          "19": {
+            "experts": 256,
+            "unobserved_experts": 129,
+            "experts_seen_at_most_16_times": 226,
+            "minimum_count": 0,
+            "maximum_count": 178
+          },
+          "20": {
+            "experts": 256,
+            "unobserved_experts": 113,
+            "experts_seen_at_most_16_times": 220,
+            "minimum_count": 0,
+            "maximum_count": 156
+          },
+          "21": {
+            "experts": 256,
+            "unobserved_experts": 106,
+            "experts_seen_at_most_16_times": 221,
+            "minimum_count": 0,
+            "maximum_count": 123
+          },
+          "22": {
+            "experts": 256,
+            "unobserved_experts": 99,
+            "experts_seen_at_most_16_times": 218,
+            "minimum_count": 0,
+            "maximum_count": 216
+          },
+          "23": {
+            "experts": 256,
+            "unobserved_experts": 102,
+            "experts_seen_at_most_16_times": 227,
+            "minimum_count": 0,
+            "maximum_count": 136
+          },
+          "24": {
+            "experts": 256,
+            "unobserved_experts": 132,
+            "experts_seen_at_most_16_times": 223,
+            "minimum_count": 0,
+            "maximum_count": 168
+          },
+          "25": {
+            "experts": 256,
+            "unobserved_experts": 117,
+            "experts_seen_at_most_16_times": 224,
+            "minimum_count": 0,
+            "maximum_count": 148
+          },
+          "26": {
+            "experts": 256,
+            "unobserved_experts": 105,
+            "experts_seen_at_most_16_times": 213,
+            "minimum_count": 0,
+            "maximum_count": 174
+          },
+          "27": {
+            "experts": 256,
+            "unobserved_experts": 115,
+            "experts_seen_at_most_16_times": 221,
+            "minimum_count": 0,
+            "maximum_count": 169
+          },
+          "28": {
+            "experts": 256,
+            "unobserved_experts": 135,
+            "experts_seen_at_most_16_times": 220,
+            "minimum_count": 0,
+            "maximum_count": 142
+          },
+          "29": {
+            "experts": 256,
+            "unobserved_experts": 130,
+            "experts_seen_at_most_16_times": 219,
+            "minimum_count": 0,
+            "maximum_count": 166
+          },
+          "30": {
+            "experts": 256,
+            "unobserved_experts": 117,
+            "experts_seen_at_most_16_times": 218,
+            "minimum_count": 0,
+            "maximum_count": 142
+          },
+          "31": {
+            "experts": 256,
+            "unobserved_experts": 141,
+            "experts_seen_at_most_16_times": 226,
+            "minimum_count": 0,
+            "maximum_count": 192
+          },
+          "32": {
+            "experts": 256,
+            "unobserved_experts": 130,
+            "experts_seen_at_most_16_times": 225,
+            "minimum_count": 0,
+            "maximum_count": 152
+          },
+          "33": {
+            "experts": 256,
+            "unobserved_experts": 140,
+            "experts_seen_at_most_16_times": 227,
+            "minimum_count": 0,
+            "maximum_count": 150
+          },
+          "34": {
+            "experts": 256,
+            "unobserved_experts": 124,
+            "experts_seen_at_most_16_times": 224,
+            "minimum_count": 0,
+            "maximum_count": 147
+          },
+          "35": {
+            "experts": 256,
+            "unobserved_experts": 111,
+            "experts_seen_at_most_16_times": 224,
+            "minimum_count": 0,
+            "maximum_count": 217
+          },
+          "36": {
+            "experts": 256,
+            "unobserved_experts": 137,
+            "experts_seen_at_most_16_times": 224,
+            "minimum_count": 0,
+            "maximum_count": 129
+          },
+          "37": {
+            "experts": 256,
+            "unobserved_experts": 129,
+            "experts_seen_at_most_16_times": 227,
+            "minimum_count": 0,
+            "maximum_count": 204
+          },
+          "38": {
+            "experts": 256,
+            "unobserved_experts": 110,
+            "experts_seen_at_most_16_times": 223,
+            "minimum_count": 0,
+            "maximum_count": 147
+          },
+          "39": {
+            "experts": 256,
+            "unobserved_experts": 126,
+            "experts_seen_at_most_16_times": 216,
+            "minimum_count": 0,
+            "maximum_count": 139
+          }
+        }
+      },
+      "ffn_gate_exps": {
+        "layer_count": 40,
+        "expert_slots": 10240,
+        "unobserved_expert_slots": 4459,
+        "expert_slots_seen_at_most_16_times": 8820,
+        "layers": {
+          "0": {
+            "experts": 256,
+            "unobserved_experts": 79,
+            "experts_seen_at_most_16_times": 219,
+            "minimum_count": 0,
+            "maximum_count": 140
+          },
+          "1": {
+            "experts": 256,
+            "unobserved_experts": 100,
+            "experts_seen_at_most_16_times": 222,
+            "minimum_count": 0,
+            "maximum_count": 87
+          },
+          "2": {
+            "experts": 256,
+            "unobserved_experts": 84,
+            "experts_seen_at_most_16_times": 218,
+            "minimum_count": 0,
+            "maximum_count": 126
+          },
+          "3": {
+            "experts": 256,
+            "unobserved_experts": 132,
+            "experts_seen_at_most_16_times": 222,
+            "minimum_count": 0,
+            "maximum_count": 171
+          },
+          "4": {
+            "experts": 256,
+            "unobserved_experts": 102,
+            "experts_seen_at_most_16_times": 217,
+            "minimum_count": 0,
+            "maximum_count": 145
+          },
+          "5": {
+            "experts": 256,
+            "unobserved_experts": 99,
+            "experts_seen_at_most_16_times": 213,
+            "minimum_count": 0,
+            "maximum_count": 105
+          },
+          "6": {
+            "experts": 256,
+            "unobserved_experts": 100,
+            "experts_seen_at_most_16_times": 220,
+            "minimum_count": 0,
+            "maximum_count": 157
+          },
+          "7": {
+            "experts": 256,
+            "unobserved_experts": 96,
+            "experts_seen_at_most_16_times": 216,
+            "minimum_count": 0,
+            "maximum_count": 119
+          },
+          "8": {
+            "experts": 256,
+            "unobserved_experts": 92,
+            "experts_seen_at_most_16_times": 215,
+            "minimum_count": 0,
+            "maximum_count": 97
+          },
+          "9": {
+            "experts": 256,
+            "unobserved_experts": 106,
+            "experts_seen_at_most_16_times": 220,
+            "minimum_count": 0,
+            "maximum_count": 189
+          },
+          "10": {
+            "experts": 256,
+            "unobserved_experts": 112,
+            "experts_seen_at_most_16_times": 216,
+            "minimum_count": 0,
+            "maximum_count": 84
+          },
+          "11": {
+            "experts": 256,
+            "unobserved_experts": 105,
+            "experts_seen_at_most_16_times": 223,
+            "minimum_count": 0,
+            "maximum_count": 182
+          },
+          "12": {
+            "experts": 256,
+            "unobserved_experts": 99,
+            "experts_seen_at_most_16_times": 218,
+            "minimum_count": 0,
+            "maximum_count": 152
+          },
+          "13": {
+            "experts": 256,
+            "unobserved_experts": 95,
+            "experts_seen_at_most_16_times": 217,
+            "minimum_count": 0,
+            "maximum_count": 151
+          },
+          "14": {
+            "experts": 256,
+            "unobserved_experts": 84,
+            "experts_seen_at_most_16_times": 219,
+            "minimum_count": 0,
+            "maximum_count": 125
+          },
+          "15": {
+            "experts": 256,
+            "unobserved_experts": 111,
+            "experts_seen_at_most_16_times": 217,
+            "minimum_count": 0,
+            "maximum_count": 106
+          },
+          "16": {
+            "experts": 256,
+            "unobserved_experts": 107,
+            "experts_seen_at_most_16_times": 220,
+            "minimum_count": 0,
+            "maximum_count": 124
+          },
+          "17": {
+            "experts": 256,
+            "unobserved_experts": 107,
+            "experts_seen_at_most_16_times": 225,
+            "minimum_count": 0,
+            "maximum_count": 197
+          },
+          "18": {
+            "experts": 256,
+            "unobserved_experts": 101,
+            "experts_seen_at_most_16_times": 217,
+            "minimum_count": 0,
+            "maximum_count": 111
+          },
+          "19": {
+            "experts": 256,
+            "unobserved_experts": 129,
+            "experts_seen_at_most_16_times": 226,
+            "minimum_count": 0,
+            "maximum_count": 178
+          },
+          "20": {
+            "experts": 256,
+            "unobserved_experts": 113,
+            "experts_seen_at_most_16_times": 220,
+            "minimum_count": 0,
+            "maximum_count": 156
+          },
+          "21": {
+            "experts": 256,
+            "unobserved_experts": 106,
+            "experts_seen_at_most_16_times": 221,
+            "minimum_count": 0,
+            "maximum_count": 123
+          },
+          "22": {
+            "experts": 256,
+            "unobserved_experts": 99,
+            "experts_seen_at_most_16_times": 218,
+            "minimum_count": 0,
+            "maximum_count": 216
+          },
+          "23": {
+            "experts": 256,
+            "unobserved_experts": 102,
+            "experts_seen_at_most_16_times": 227,
+            "minimum_count": 0,
+            "maximum_count": 136
+          },
+          "24": {
+            "experts": 256,
+            "unobserved_experts": 132,
+            "experts_seen_at_most_16_times": 223,
+            "minimum_count": 0,
+            "maximum_count": 168
+          },
+          "25": {
+            "experts": 256,
+            "unobserved_experts": 117,
+            "experts_seen_at_most_16_times": 224,
+            "minimum_count": 0,
+            "maximum_count": 148
+          },
+          "26": {
+            "experts": 256,
+            "unobserved_experts": 105,
+            "experts_seen_at_most_16_times": 213,
+            "minimum_count": 0,
+            "maximum_count": 174
+          },
+          "27": {
+            "experts": 256,
+            "unobserved_experts": 115,
+            "experts_seen_at_most_16_times": 221,
+            "minimum_count": 0,
+            "maximum_count": 169
+          },
+          "28": {
+            "experts": 256,
+            "unobserved_experts": 135,
+            "experts_seen_at_most_16_times": 220,
+            "minimum_count": 0,
+            "maximum_count": 142
+          },
+          "29": {
+            "experts": 256,
+            "unobserved_experts": 130,
+            "experts_seen_at_most_16_times": 219,
+            "minimum_count": 0,
+            "maximum_count": 166
+          },
+          "30": {
+            "experts": 256,
+            "unobserved_experts": 117,
+            "experts_seen_at_most_16_times": 218,
+            "minimum_count": 0,
+            "maximum_count": 142
+          },
+          "31": {
+            "experts": 256,
+            "unobserved_experts": 141,
+            "experts_seen_at_most_16_times": 226,
+            "minimum_count": 0,
+            "maximum_count": 192
+          },
+          "32": {
+            "experts": 256,
+            "unobserved_experts": 130,
+            "experts_seen_at_most_16_times": 225,
+            "minimum_count": 0,
+            "maximum_count": 152
+          },
+          "33": {
+            "experts": 256,
+            "unobserved_experts": 140,
+            "experts_seen_at_most_16_times": 227,
+            "minimum_count": 0,
+            "maximum_count": 150
+          },
+          "34": {
+            "experts": 256,
+            "unobserved_experts": 124,
+            "experts_seen_at_most_16_times": 224,
+            "minimum_count": 0,
+            "maximum_count": 147
+          },
+          "35": {
+            "experts": 256,
+            "unobserved_experts": 111,
+            "experts_seen_at_most_16_times": 224,
+            "minimum_count": 0,
+            "maximum_count": 217
+          },
+          "36": {
+            "experts": 256,
+            "unobserved_experts": 137,
+            "experts_seen_at_most_16_times": 224,
+            "minimum_count": 0,
+            "maximum_count": 129
+          },
+          "37": {
+            "experts": 256,
+            "unobserved_experts": 129,
+            "experts_seen_at_most_16_times": 227,
+            "minimum_count": 0,
+            "maximum_count": 204
+          },
+          "38": {
+            "experts": 256,
+            "unobserved_experts": 110,
+            "experts_seen_at_most_16_times": 223,
+            "minimum_count": 0,
+            "maximum_count": 147
+          },
+          "39": {
+            "experts": 256,
+            "unobserved_experts": 126,
+            "experts_seen_at_most_16_times": 216,
+            "minimum_count": 0,
+            "maximum_count": 139
+          }
+        }
+      },
+      "ffn_up_exps": {
+        "layer_count": 40,
+        "expert_slots": 10240,
+        "unobserved_expert_slots": 4459,
+        "expert_slots_seen_at_most_16_times": 8820,
+        "layers": {
+          "0": {
+            "experts": 256,
+            "unobserved_experts": 79,
+            "experts_seen_at_most_16_times": 219,
+            "minimum_count": 0,
+            "maximum_count": 140
+          },
+          "1": {
+            "experts": 256,
+            "unobserved_experts": 100,
+            "experts_seen_at_most_16_times": 222,
+            "minimum_count": 0,
+            "maximum_count": 87
+          },
+          "2": {
+            "experts": 256,
+            "unobserved_experts": 84,
+            "experts_seen_at_most_16_times": 218,
+            "minimum_count": 0,
+            "maximum_count": 126
+          },
+          "3": {
+            "experts": 256,
+            "unobserved_experts": 132,
+            "experts_seen_at_most_16_times": 222,
+            "minimum_count": 0,
+            "maximum_count": 171
+          },
+          "4": {
+            "experts": 256,
+            "unobserved_experts": 102,
+            "experts_seen_at_most_16_times": 217,
+            "minimum_count": 0,
+            "maximum_count": 145
+          },
+          "5": {
+            "experts": 256,
+            "unobserved_experts": 99,
+            "experts_seen_at_most_16_times": 213,
+            "minimum_count": 0,
+            "maximum_count": 105
+          },
+          "6": {
+            "experts": 256,
+            "unobserved_experts": 100,
+            "experts_seen_at_most_16_times": 220,
+            "minimum_count": 0,
+            "maximum_count": 157
+          },
+          "7": {
+            "experts": 256,
+            "unobserved_experts": 96,
+            "experts_seen_at_most_16_times": 216,
+            "minimum_count": 0,
+            "maximum_count": 119
+          },
+          "8": {
+            "experts": 256,
+            "unobserved_experts": 92,
+            "experts_seen_at_most_16_times": 215,
+            "minimum_count": 0,
+            "maximum_count": 97
+          },
+          "9": {
+            "experts": 256,
+            "unobserved_experts": 106,
+            "experts_seen_at_most_16_times": 220,
+            "minimum_count": 0,
+            "maximum_count": 189
+          },
+          "10": {
+            "experts": 256,
+            "unobserved_experts": 112,
+            "experts_seen_at_most_16_times": 216,
+            "minimum_count": 0,
+            "maximum_count": 84
+          },
+          "11": {
+            "experts": 256,
+            "unobserved_experts": 105,
+            "experts_seen_at_most_16_times": 223,
+            "minimum_count": 0,
+            "maximum_count": 182
+          },
+          "12": {
+            "experts": 256,
+            "unobserved_experts": 99,
+            "experts_seen_at_most_16_times": 218,
+            "minimum_count": 0,
+            "maximum_count": 152
+          },
+          "13": {
+            "experts": 256,
+            "unobserved_experts": 95,
+            "experts_seen_at_most_16_times": 217,
+            "minimum_count": 0,
+            "maximum_count": 151
+          },
+          "14": {
+            "experts": 256,
+            "unobserved_experts": 84,
+            "experts_seen_at_most_16_times": 219,
+            "minimum_count": 0,
+            "maximum_count": 125
+          },
+          "15": {
+            "experts": 256,
+            "unobserved_experts": 111,
+            "experts_seen_at_most_16_times": 217,
+            "minimum_count": 0,
+            "maximum_count": 106
+          },
+          "16": {
+            "experts": 256,
+            "unobserved_experts": 107,
+            "experts_seen_at_most_16_times": 220,
+            "minimum_count": 0,
+            "maximum_count": 124
+          },
+          "17": {
+            "experts": 256,
+            "unobserved_experts": 107,
+            "experts_seen_at_most_16_times": 225,
+            "minimum_count": 0,
+            "maximum_count": 197
+          },
+          "18": {
+            "experts": 256,
+            "unobserved_experts": 101,
+            "experts_seen_at_most_16_times": 217,
+            "minimum_count": 0,
+            "maximum_count": 111
+          },
+          "19": {
+            "experts": 256,
+            "unobserved_experts": 129,
+            "experts_seen_at_most_16_times": 226,
+            "minimum_count": 0,
+            "maximum_count": 178
+          },
+          "20": {
+            "experts": 256,
+            "unobserved_experts": 113,
+            "experts_seen_at_most_16_times": 220,
+            "minimum_count": 0,
+            "maximum_count": 156
+          },
+          "21": {
+            "experts": 256,
+            "unobserved_experts": 106,
+            "experts_seen_at_most_16_times": 221,
+            "minimum_count": 0,
+            "maximum_count": 123
+          },
+          "22": {
+            "experts": 256,
+            "unobserved_experts": 99,
+            "experts_seen_at_most_16_times": 218,
+            "minimum_count": 0,
+            "maximum_count": 216
+          },
+          "23": {
+            "experts": 256,
+            "unobserved_experts": 102,
+            "experts_seen_at_most_16_times": 227,
+            "minimum_count": 0,
+            "maximum_count": 136
+          },
+          "24": {
+            "experts": 256,
+            "unobserved_experts": 132,
+            "experts_seen_at_most_16_times": 223,
+            "minimum_count": 0,
+            "maximum_count": 168
+          },
+          "25": {
+            "experts": 256,
+            "unobserved_experts": 117,
+            "experts_seen_at_most_16_times": 224,
+            "minimum_count": 0,
+            "maximum_count": 148
+          },
+          "26": {
+            "experts": 256,
+            "unobserved_experts": 105,
+            "experts_seen_at_most_16_times": 213,
+            "minimum_count": 0,
+            "maximum_count": 174
+          },
+          "27": {
+            "experts": 256,
+            "unobserved_experts": 115,
+            "experts_seen_at_most_16_times": 221,
+            "minimum_count": 0,
+            "maximum_count": 169
+          },
+          "28": {
+            "experts": 256,
+            "unobserved_experts": 135,
+            "experts_seen_at_most_16_times": 220,
+            "minimum_count": 0,
+            "maximum_count": 142
+          },
+          "29": {
+            "experts": 256,
+            "unobserved_experts": 130,
+            "experts_seen_at_most_16_times": 219,
+            "minimum_count": 0,
+            "maximum_count": 166
+          },
+          "30": {
+            "experts": 256,
+            "unobserved_experts": 117,
+            "experts_seen_at_most_16_times": 218,
+            "minimum_count": 0,
+            "maximum_count": 142
+          },
+          "31": {
+            "experts": 256,
+            "unobserved_experts": 141,
+            "experts_seen_at_most_16_times": 226,
+            "minimum_count": 0,
+            "maximum_count": 192
+          },
+          "32": {
+            "experts": 256,
+            "unobserved_experts": 130,
+            "experts_seen_at_most_16_times": 225,
+            "minimum_count": 0,
+            "maximum_count": 152
+          },
+          "33": {
+            "experts": 256,
+            "unobserved_experts": 140,
+            "experts_seen_at_most_16_times": 227,
+            "minimum_count": 0,
+            "maximum_count": 150
+          },
+          "34": {
+            "experts": 256,
+            "unobserved_experts": 124,
+            "experts_seen_at_most_16_times": 224,
+            "minimum_count": 0,
+            "maximum_count": 147
+          },
+          "35": {
+            "experts": 256,
+            "unobserved_experts": 111,
+            "experts_seen_at_most_16_times": 224,
+            "minimum_count": 0,
+            "maximum_count": 217
+          },
+          "36": {
+            "experts": 256,
+            "unobserved_experts": 137,
+            "experts_seen_at_most_16_times": 224,
+            "minimum_count": 0,
+            "maximum_count": 129
+          },
+          "37": {
+            "experts": 256,
+            "unobserved_experts": 129,
+            "experts_seen_at_most_16_times": 227,
+            "minimum_count": 0,
+            "maximum_count": 204
+          },
+          "38": {
+            "experts": 256,
+            "unobserved_experts": 110,
+            "experts_seen_at_most_16_times": 223,
+            "minimum_count": 0,
+            "maximum_count": 147
+          },
+          "39": {
+            "experts": 256,
+            "unobserved_experts": 126,
+            "experts_seen_at_most_16_times": 216,
+            "minimum_count": 0,
+            "maximum_count": 139
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "scope": "Derived access-weighted reconstruction error. No model inference, donor payload reconstruction, or qualification decision.",
+  "authoritative_model_sha256": "c5848226a9b7d30f2c487f1df6164f9fd3adc25299db286d5c25db1db7a9083a",
+  "ggml_library_sha256": "64e64e0f74180a50fbbc42a74b5c77a60250c48ef52e7f4be2f8a5c055cfa1c3",
+  "general_reference_sha256": "bdc276473727279601f04d29dc0c660c2a0878549d70dc7d2f9dc12fcdc3c2b5",
+  "code_reference_sha256": "e9704e9a01f2b4ca200c00128ba5696b3e2a4755515635ab05c1910cea2079b8",
+  "general": {
+    "scope": "derived requests over full context including prefill; no live placement measurement",
+    "contexts": 3,
+    "tokens_per_context": 256,
+    "lookups": 12288,
+    "unique_rows": 11455,
+    "table_rows": 160003584,
+    "native_file_4k_pages_intersected": 12210,
+    "bf16_bytes_read": 2932480,
+    "coordinates_digest": "e16444f09852895885b3fd4e064e7d96ac73d4860d55b046dcf030f53c60a475",
+    "reference_row_encodings": {
+      "Q8_0": {
+        "bytes_per_row": 136,
+        "projected_table_payload_bytes": 21760487424,
+        "visit_weighted_relative_l2": 0.005349841909704334,
+        "maximum_absolute_error": 0.0063018798828125
+      },
+      "Q5_0": {
+        "bytes_per_row": 88,
+        "projected_table_payload_bytes": 14080315392,
+        "visit_weighted_relative_l2": 0.04262683718394619,
+        "maximum_absolute_error": 0.0654296875
+      },
+      "IQ4_NL": {
+        "bytes_per_row": 72,
+        "projected_table_payload_bytes": 11520258048,
+        "visit_weighted_relative_l2": 0.07863597788565496,
+        "maximum_absolute_error": 0.104705810546875
+      },
+      "Q4_0": {
+        "bytes_per_row": 72,
+        "projected_table_payload_bytes": 11520258048,
+        "visit_weighted_relative_l2": 0.08586137868257197,
+        "maximum_absolute_error": 0.162109375
+      }
+    }
+  },
+  "code": {
+    "scope": "derived requests over full context including prefill; no live placement measurement",
+    "contexts": 3,
+    "tokens_per_context": 256,
+    "lookups": 12288,
+    "unique_rows": 9656,
+    "table_rows": 160003584,
+    "native_file_4k_pages_intersected": 10243,
+    "bf16_bytes_read": 2471936,
+    "coordinates_digest": "a6db0f2c90630f7905246fcef03ae4ae946935aff2d2712cbb6dc02949a4f093",
+    "reference_row_encodings": {
+      "Q8_0": {
+        "bytes_per_row": 136,
+        "projected_table_payload_bytes": 21760487424,
+        "visit_weighted_relative_l2": 0.005366686650765633,
+        "maximum_absolute_error": 0.0078125
+      },
+      "Q5_0": {
+        "bytes_per_row": 88,
+        "projected_table_payload_bytes": 14080315392,
+        "visit_weighted_relative_l2": 0.042751062359254445,
+        "maximum_absolute_error": 0.0830078125
+      },
+      "IQ4_NL": {
+        "bytes_per_row": 72,
+        "projected_table_payload_bytes": 11520258048,
+        "visit_weighted_relative_l2": 0.07875572433659123,
+        "maximum_absolute_error": 0.11141204833984375
+      },
+      "Q4_0": {
+        "bytes_per_row": 72,
+        "projected_table_payload_bytes": 11520258048,
+        "visit_weighted_relative_l2": 0.08601131950371506,
+        "maximum_absolute_error": 0.173828125
+      }
+    }
+  }
+}

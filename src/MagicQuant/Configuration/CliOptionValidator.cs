@@ -47,6 +47,7 @@ public static class CliOptionValidator
         "architecture-family",
         "benchmark-corpus",
         "clone-json",
+        "qualified-component-gguf",
         "clone-repo",
         "config",
         "convert-script",
@@ -59,10 +60,12 @@ public static class CliOptionValidator
         "imatrix-url",
         "llama-bin",
         "llama-root",
+        "llama-runtime",
         "magic-quant-root",
         "manual-max-predicted-size-bytes",
         "missing-manifest-base-quant",
         "model-dir",
+        "ensure-qualified-tensor-config",
         "output-dir",
         "output-name-prefix",
         "prediction-bit-stress-threshold-candidates",
@@ -114,6 +117,8 @@ public static class CliOptionValidator
             "selection-minimum-kld-improvement-epsilon", "selection-minimum-neighbor-gap-fraction",
             "selection-near-lower-anchor-brutal-zone-fraction", "selection-near-anchor-required-kld-gain-fraction"];
         bool valid = true;
+        if (name == "ensure-qualified-tensor-config")
+            _ = TensorConfigIdentity.ParseKey(value);
         if (integers.Contains(name))
             valid = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) && n >= (name == "prediction-minimum-fit-rows" ? 2 : 1);
         else if (numbers.Contains(name))

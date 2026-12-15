@@ -1,0 +1,108 @@
+--- a/src/llama-quant.cpp
++++ b/src/llama-quant.cpp
+@@ -16,0 +17,5 @@
++#if defined(__linux__)
++#include <filesystem>
++#include <fcntl.h>
++#include <unistd.h>
++#endif
+@@ -3587,0 +3593,56 @@
++#if defined(__linux__)
++    const char * resume_identity = std::getenv("LLAMA_RESEARCH_RESUME_DONOR");
++    constexpr uintmax_t checkpoint_interval = 64 * 1024 * 1024;
++    const std::string journal = fname_out + ".restart";
++    size_t resume_before = 0;
++    uintmax_t resume_size = 0;
++    uintmax_t tracked_size = 0;
++    uintmax_t saved_size = 0;
++    if (resume_identity) {
++        if (!pace_payload || params->dry_run ||
++                !std::regex_match(resume_identity, std::regex("[0-9a-f]{64}"))) {
++            throw std::runtime_error("restart requires an exact separated Q8 donor and a pinned SHA-256 identity");
++        }
++        if (std::filesystem::exists(journal)) {
++            std::ifstream saved(journal);
++            std::string identity;
++            if (!(saved >> identity >> resume_before >> resume_size) || identity != resume_identity ||
++                    resume_before == 0 || resume_before > tensors.size() ||
++                    resume_size < gguf_get_meta_size(ctx_outs[0].get()) ||
++                    std::filesystem::file_size(fname_out) < resume_size) {
++                throw std::runtime_error("invalid normalized donor restart journal");
++            }
++            saved_size = resume_size;
++        } else if (std::filesystem::exists(fname_out)) {
++            throw std::runtime_error("restart requires a new output path or an existing journal");
++        }
++    }
++    auto sync_path = [](const std::string & path) {
++        const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
++        if (fd < 0) {
++            throw std::runtime_error("could not open normalized donor checkpoint path");
++        }
++        const int result = fsync(fd);
++        close(fd);
++        if (result != 0) {
++            throw std::runtime_error("could not sync normalized donor checkpoint path");
++        }
++    };
++    auto checkpoint_output = [&](size_t next_tensor) {
++        if (!resume_identity || tracked_size - saved_size < checkpoint_interval) {
++            return;
++        }
++        fout.flush();
++        sync_path(fname_out);
++        const std::string staging = journal + ".tmp";
++        std::ofstream saved(staging);
++        saved.exceptions(std::ofstream::failbit | std::ofstream::badbit);
++        saved << resume_identity << ' ' << next_tensor << ' ' << tracked_size << '\n';
++        saved.close();
++        sync_path(staging);
++        std::filesystem::rename(staging, journal);
++        const auto parent = std::filesystem::path(journal).parent_path();
++        sync_path(parent.empty() ? "." : parent.string());
++        saved_size = tracked_size;
++    };
++#endif
+@@ -3621,0 +3683,7 @@
++#if defined(__linux__)
++        tracked_size = gguf_get_meta_size(ctx_outs[cur_split].get());
++        if (resume_size) {
++            // Validate the entire planned prefix before writing any appended bytes.
++            return;
++        }
++#endif
+@@ -3670,0 +3739,21 @@
++#if defined(__linux__)
++        if (resume_size && i < resume_before) {
++            new_size = quantize ? ggml_nrows(tensor) * ggml_row_size(new_type, tensor->ne[0]) : tensor_size;
++            gguf_set_tensor_type(ctx_outs[cur_split].get(), metadata[i].name.c_str(), new_type);
++            total_size_org += tensor_size;
++            total_size_new += new_size;
++            tracked_size += GGML_PAD(new_size, align);
++            if (i + 1 == resume_before) {
++                if (tracked_size != resume_size) {
++                    throw std::runtime_error("normalized donor prefix does not match the active tensor plan");
++                }
++                std::filesystem::resize_file(fname_out, resume_size);
++                fout = std::ofstream(fname_out, std::ios::binary | std::ios::in | std::ios::out);
++                fout.exceptions(std::ofstream::failbit | std::ofstream::badbit);
++                fout.seekp(resume_size);
++            }
++            LLAMA_LOG_INFO("reusing completed donor tensor\n");
++            continue;
++        }
++#endif
++
+@@ -3791,0 +3881,6 @@
++#if defined(__linux__)
++            if (resume_identity) {
++                tracked_size += GGML_PAD(new_size, align);
++                checkpoint_output(i + 1);
++            }
++#endif
+@@ -3798,0 +3894,5 @@
++#if defined(__linux__)
++    if (resume_identity) {
++        sync_path(fname_out);
++    }
++#endif

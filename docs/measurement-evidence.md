@@ -136,3 +136,13 @@ equivalence. It performs no model inference. Before adopting new performance or
 numerical policies, run a small-model A-to-B imatrix warm-resume comparison,
 native self-comparison, paired topology check, forced-relearn run, and frozen
 discovery/holdout campaign with actual native processes and hardware.
+
+## Comparing independently qualified components
+
+Record the named reference with every KLD result. Absolute KLD uses the original native BF16 model. A component-local comparison uses the same trunk with the authoritative BF16 component. A normalized trunk comparison uses a high-precision trunk containing the selected component. A contextual isolation result belongs to the exact measured carrier and changed group. These answer different questions. A difference between two absolute KLD values is not a direct component-local measurement.
+
+Qualified-component receipts scope physical payload identity separately from the derived resource objective. Resource-excluded byte counts need verified component payloads. Retained frontiers also require compatible evaluator, corpus, reference and actual offload route. Measurements made with variable components stay in their original historical cohort until compatible construction and evaluation have been established. [Methodology](../wiki/qualified-components.md).
+
+A new normalized donor measurement binds the exact donor map and selected component to the construction-policy digest. The policy covers the authoritative source, applying the active imatrix, quantizer identity, source freezing, and the carrier's construction settings. Older receipts can still be read using their historical identity. Their older recipe hash cannot satisfy the new measurement identity for cache reuse.
+
+When a benchmark is archived, MagicQuant retains the source-preservation resource receipt alongside its numerical metrics if the receipt matches that exact measurement and artifact. A receipt from a different result stays out of that historical entry.

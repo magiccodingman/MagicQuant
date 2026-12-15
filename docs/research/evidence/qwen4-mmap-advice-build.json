@@ -1,0 +1,7 @@
+{
+  "runtime_revision": "59b716523f1ba73be12a9f0f51eb4c072b7fa523",
+  "patch_sha256": "3ff952b1a39132512941aee09e252c37ed55403570dc813c2940d197bdfc0bb5",
+  "original_library_sha256": "d1456533d45c17a9863559595c73d8e6b07561be898d29db2d570649ffe34ce7",
+  "control_library_sha256": "b74d7387fe949e8f944602802b12893194c02b9694969eeceef526b6b040a048",
+  "verified_dynamic_resolution": true
+}

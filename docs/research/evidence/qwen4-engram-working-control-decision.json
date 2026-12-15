@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "status": "working-control-only",
+  "component": "per_layer_token_embd.weight",
+  "authoritative_source_sha256": "c5848226a9b7d30f2c487f1df6164f9fd3adc25299db286d5c25db1db7a9083a",
+  "working_control": {
+    "representation": "BF16",
+    "ownership": "source-immutable",
+    "payload_bytes": 40960917504
+  },
+  "confirmed_compressed_representation": null,
+  "complete_confirmation_cells": 0,
+  "publication_ready": false,
+  "publication_campaign_started": false,
+  "policy_status": "Proposed bounds and deployment objective, without final independent confirmation.",
+  "alternatives": [
+    {
+      "representation": "Q8_0",
+      "qualification": "inconclusive",
+      "payload_bytes": 21760487424,
+      "diagnostics": [
+        "Matched General aggressive trunk exceeded proposed local mean and tail KLD ceilings.",
+        "Matched balanced Code block exceeded proposed relative perplexity ceiling.",
+        "Paired Code loader logs show no accelerator weight saving at six layers."
+      ],
+      "fidelity_evidence": "qwen4-engram-context-block-order.json",
+      "code_evidence": "qwen4-balanced-code-q8-retry.json",
+      "placement_evidence": "qwen4-balanced-code-engram-placement.json"
+    },
+    {
+      "representation": "Q5_0",
+      "qualification": "not evaluated by end-to-end inference",
+      "projected_payload_bytes": 14080315392,
+      "evidence": "qwen4-engram-alternative-row-screen.json"
+    },
+    {
+      "representation": "IQ4_NL",
+      "qualification": "not evaluated by end-to-end inference",
+      "projected_payload_bytes": 11520258048,
+      "evidence": "qwen4-engram-alternative-row-screen.json"
+    },
+    {
+      "representation": "Q4_0",
+      "qualification": "not evaluated by end-to-end inference",
+      "projected_payload_bytes": 11520258048,
+      "evidence": "qwen4-engram-alternative-row-screen.json"
+    },
+    {
+      "representation": "Q6_K",
+      "qualification": "ordinary row encoding incompatible at width 128"
+    }
+  ],
+  "remaining_gates": [
+    "Independent numerical and practical confirmation for any compressed representation.",
+    "Verified deployment benefit beyond encoded storage savings.",
+    "Compatible native reference and completed calibration or verified transfer.",
+    "Physical normalized discovery, export and clone rehearsal."
+  ]
+}

@@ -65,6 +65,18 @@ public sealed class PackedSourceSmokeTests
             reader.ReadAsync(Path.Combine(root, name + ".gguf"), root, freezeFormats: formats);
         var expected = await Read("source", "NVFP4", "MXFP4");
         Assert.Equal(3, expected.ProtectedTensors.Count);
+        var store = new TensorInventoryStore(Path.Combine(root, "inventory.sqlite"));
+        var source = await TensorInventorySourceReader.ReadAsync(Path.Combine(root, "source.gguf"), expected);
+        store.RegisterSource(source, "packed test source");
+        var recipe = store.ComposeRecipe(source.Sha256, new Dictionary<string, string>(), expected.ProtectedTensors.Keys.ToHashSet());
+        var exported = await new TensorRecipeExporter(python, store).ExportWithMetadataAsync(
+            recipe.Sha256, Path.Combine(root, "reconstructed.gguf"), root, default,
+            scratchWriterHeld: false, expectedArtifactSha256: null, nativeMetadata: null,
+            protectedNames: expected.ProtectedTensors.Keys);
+        QuantizationService.EnsureProtectedOutputMatches(expected, exported.Metadata);
+        var independent = await Read("reconstructed", "NVFP4", "MXFP4");
+        QuantizationService.EnsureProtectedOutputMatches(independent, exported.Metadata);
+
         Assert.True(expected.HasUnprotectedMultidimensionalTensors);
         Assert.Empty((await Read("source", "Q8_0")).ProtectedTensors);
         Assert.False((await Read("source", "NVFP4", "MXFP4", "F16", "Q4_0")).HasUnprotectedMultidimensionalTensors);
@@ -86,6 +98,44 @@ public sealed class PackedSourceSmokeTests
         Assert.Throws<InvalidOperationException>(() => QuantizationService.EnsureProtectedOutputMatches(expected, modifiedScale));
         Assert.Throws<InvalidOperationException>(() => QuantizationService.EnsureProtectedOutputMatches(expected, modifiedOptions));
         await Assert.ThrowsAsync<InvalidOperationException>(() => Read("ambiguous", "NVFP4", "MXFP4"));
+    }
+
+    [PackedSourceFact(requiresModel: false)]
+    public async Task Reused_metadata_is_detached_and_invalidated_after_same_size_edit()
+    {
+        var python = new PythonManager(Environment.GetEnvironmentVariable("MQ_SMOKE_RUNTIME_ROOT")!);
+        string root = Path.Combine(Environment.GetEnvironmentVariable("MQ_SMOKE_OUTPUT")!, $"directory-fixture-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        string script = Path.Combine(root, "fixture.py");
+        string reusedSource = Path.Combine(root, "source.gguf");
+        await File.WriteAllTextAsync(script, """
+            import sys
+            import gguf
+            import numpy as np
+
+            writer = gguf.GGUFWriter(sys.argv[1], "llama")
+            writer.add_tensor("blk.1.attn_q.weight", np.ones((1, 64), dtype=np.float16))
+            writer.write_header_to_file()
+            writer.write_kv_data_to_file()
+            writer.write_tensors_to_file()
+            writer.close()
+            """);
+        await python.RunPythonScriptAsync(script, [reusedSource]);
+        var reader = new GgufMetadataReader(python);
+        Task<GgufTensorReadResult> ReadDirectory() =>
+            reader.ReadAsync(reusedSource, root, fingerprintProtectedPayloads: false, reuseUnchangedDirectory: true);
+        var original = await ReadDirectory();
+        Assert.Contains("blk.1.attn_q.weight", original.TensorTypes.Keys);
+        original.TensorTypes.Clear();
+        Assert.Contains("blk.1.attn_q.weight", (await ReadDirectory()).TensorTypes.Keys);
+        var mtime = File.GetLastWriteTimeUtc(reusedSource);
+        byte[] directoryBytes = await File.ReadAllBytesAsync(reusedSource);
+        int nameOffset = directoryBytes.AsSpan().LastIndexOf("blk.1.attn_q.weight"u8);
+        Assert.True(nameOffset >= 0);
+        directoryBytes[nameOffset + 4] = (byte)'9';
+        await File.WriteAllBytesAsync(reusedSource, directoryBytes);
+        File.SetLastWriteTimeUtc(reusedSource, mtime);
+        Assert.DoesNotContain("blk.1.attn_q.weight", (await ReadDirectory()).TensorTypes.Keys);
     }
 
     [PackedSourceFact]

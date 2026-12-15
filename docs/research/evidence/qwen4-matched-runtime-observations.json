@@ -1,0 +1,98 @@
+{
+  "scope": "Observed six-layer GPU 0 General evaluation timings and loader allocations; process order and cache state were not controlled. No generation benchmarking.",
+  "context": 256,
+  "prompt_tokens": 768,
+  "scored_positions": 381,
+  "runs": {
+    "BF16": {
+      "BF16": {
+        "log_sha256": "74767696b7f0a29473f57f683b7dc437bbdcc3d76e8e0c4455a235e3c7d03bcd",
+        "prompt_eval_milliseconds": 118077.29,
+        "prompt_tokens_per_second": 6.5,
+        "reported_load_milliseconds": 62237.64,
+        "gpu_weight_mib": 7466.44,
+        "gpu_self_mib_at_report": 7997,
+        "gpu_context_mib_at_report": 6,
+        "gpu_compute_mib_at_report": 524,
+        "min_sampled_gpu0_free_mib": 17727,
+        "max_sampled_io_full_pressure_percent": 1.32,
+        "max_sampled_memory_full_pressure_percent": 1.65,
+        "finished_utc": "2026-12-05T00:20:50.596772+00:00"
+      },
+      "Q8_0": {
+        "log_sha256": "f4acb7d8301520e855929c4607294090fcb1553d0a6ee8417ee589f3b7d6699e",
+        "prompt_eval_milliseconds": 39824.82,
+        "prompt_tokens_per_second": 19.28,
+        "reported_load_milliseconds": 15453.88,
+        "gpu_weight_mib": 7466.44,
+        "gpu_self_mib_at_report": 7997,
+        "gpu_context_mib_at_report": 6,
+        "gpu_compute_mib_at_report": 524,
+        "min_sampled_gpu0_free_mib": 17491,
+        "max_sampled_io_full_pressure_percent": 1.38,
+        "max_sampled_memory_full_pressure_percent": 1.55,
+        "finished_utc": "2026-12-04T23:56:30.776393+00:00"
+      }
+    },
+    "Q4_K_M": {
+      "BF16": {
+        "log_sha256": "01bb7e7277e392642ed9670ad1e2ce73c17492bb44ea4c10b65f78f08485895b",
+        "prompt_eval_milliseconds": 42688.26,
+        "prompt_tokens_per_second": 17.99,
+        "reported_load_milliseconds": 35754.92,
+        "gpu_weight_mib": 2518.97,
+        "gpu_self_mib_at_report": 2748,
+        "gpu_context_mib_at_report": 6,
+        "gpu_compute_mib_at_report": 222,
+        "min_sampled_gpu0_free_mib": 23072,
+        "max_sampled_io_full_pressure_percent": 3.44,
+        "max_sampled_memory_full_pressure_percent": 1.82,
+        "finished_utc": "2026-12-04T23:49:11.546548+00:00"
+      },
+      "Q8_0": {
+        "log_sha256": "4ac1154ffcada8799c729b93c0389505d2fbbe1369bc5efd9282e980b89aaeea",
+        "prompt_eval_milliseconds": 50211.34,
+        "prompt_tokens_per_second": 15.3,
+        "reported_load_milliseconds": 34812.82,
+        "gpu_weight_mib": 2518.97,
+        "gpu_self_mib_at_report": 2748,
+        "gpu_context_mib_at_report": 6,
+        "gpu_compute_mib_at_report": 222,
+        "min_sampled_gpu0_free_mib": 23072,
+        "max_sampled_io_full_pressure_percent": 3.4,
+        "max_sampled_memory_full_pressure_percent": 0.52,
+        "finished_utc": "2026-12-04T23:50:29.040952+00:00"
+      }
+    },
+    "Q3_K_M": {
+      "BF16": {
+        "log_sha256": "7fe2a68688001d165bfc4bfa90711e9dfac55149642dd82945c1d7467483659b",
+        "prompt_eval_milliseconds": 10622.04,
+        "prompt_tokens_per_second": 72.3,
+        "reported_load_milliseconds": 4311.88,
+        "gpu_weight_mib": 1950.73,
+        "gpu_self_mib_at_report": 2144,
+        "gpu_context_mib_at_report": 6,
+        "gpu_compute_mib_at_report": 187,
+        "min_sampled_gpu0_free_mib": 23671,
+        "max_sampled_io_full_pressure_percent": 0.01,
+        "max_sampled_memory_full_pressure_percent": 0.0,
+        "finished_utc": "2026-12-05T00:16:50.217262+00:00"
+      },
+      "Q8_0": {
+        "log_sha256": "d784d17c59f60a98f94bd862b867b5d5fb8cf638d649bd4d268f8461e02d7317",
+        "prompt_eval_milliseconds": 10873.51,
+        "prompt_tokens_per_second": 70.63,
+        "reported_load_milliseconds": 4530.98,
+        "gpu_weight_mib": 1950.73,
+        "gpu_self_mib_at_report": 2144,
+        "gpu_context_mib_at_report": 6,
+        "gpu_compute_mib_at_report": 187,
+        "min_sampled_gpu0_free_mib": 23667,
+        "max_sampled_io_full_pressure_percent": 0.18,
+        "max_sampled_memory_full_pressure_percent": 0.0,
+        "finished_utc": "2026-12-05T00:17:16.507520+00:00"
+      }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "observation_seconds": 30,
+  "samples": 10,
+  "physical_requests": 0,
+  "startup_failure_counts": {
+    "io_pressure": 10,
+    "swap_growth": 2,
+    "memory_pressure": 2
+  },
+  "longest_stable_sequence": 0,
+  "required_stable_samples": 4,
+  "maximum_memory_full_psi": 1.49,
+  "maximum_io_full_psi": 2.6,
+  "ledger_sha256": "f8057a8c2f38e68694af231753f18841afe5bcc9872d297276db29b42150539a"
+}

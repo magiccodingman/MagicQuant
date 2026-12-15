@@ -41,6 +41,9 @@ groups:
       # this pattern there.
       - "^blk\\..*\\.attn_qkv\\.weight$"
 
+      # Qwen4 fuses the linear-attention QKV and gate projections.
+      - "^blk\\.[0-9]+\\.attn_qkv_gate\\.weight$"
+
       # LLaMA / Qwen / Mistral / modern HF forms.
       - ".*q_proj.*weight$"
       - ".*self_attn\\.q_proj\\.weight$"
@@ -382,6 +385,14 @@ base_quant_exceptions:
     - "^per_layer_model_proj\\.weight$"
     - "^per_layer_token_embd\\.weight$"
     - "^rope_freqs\\.weight$"
+
+    # Qwen4 recurrent and PLE helpers inherit the carrier in the runtime registry.
+    - "^blk\\.[0-9]+\\.ssm_beta_alpha\\.weight$"
+    - "^blk\\.[0-9]+\\.ple_conv1d\\.weight$"
+
+    # Qwen4 hyper-connection helpers stay under the carrier's base recipe.
+    - "^blk\\.[0-9]+\\.hc_(?:attn|ffn)_(?:down_inject|up)\\.weight$"
+    - "^output_hc_(?:down|up)\\.weight$"
     
     # Qwen3.5 / Qwen3.6 MTP / NEXTN speculative decoding tensors.
     # Keep these protected. They should not be assigned to embeddings,

@@ -33,3 +33,69 @@ Phase 4 adds native child-process failure and cancellation fixtures both before 
 Stale cleanup checks the owning PID for ordinary and overlapping leases. New markers include process start time so cleanup can recognize a PID recycled for a visibly newer process. Legacy markers use the lease creation timestamp when present. A PID-only legacy marker is retained while the PID is live. Unreadable or malformed markers and folders without a published marker are conservatively retained. These may need manual cleanup once their owners are known to have exited. Cleanup leaves empty model namespaces in place so a concurrently created lease can publish its marker safely.
 
 This protection covers processes on the same host with access to the same PID namespace. The scheduler's writer gates and reservations remain process-local. Use separate scratch roots for concurrent campaigns and allow for combined disk usage when they share a volume. The qualified overlap configuration still uses one effective scratch root.
+
+## Tensor Graphing writer claim
+
+On Linux, MagicQuant scratch writers now also claim a kernel-managed abstract
+socket keyed by the resolved disk and effective Unix user. Instances in the
+same network namespace using separate scratch directories for partitions on
+the same detected disk compete for one claim. The kernel releases the claim
+on process exit and no lock file needs cleanup. The process-local writer gate
+still applies on other systems. Layered volumes with multiple backing disks
+and isolated namespaces require deployment-specific validation.
+
+Writer exclusion and aggregate storage reservation are separate. Live
+reservation counters still apply per service. Completed artifacts may remain
+resident while another writer has the device, and other programs can use
+available space independently. This change does not extend the qualified
+single-root overlap policy.
+
+Standalone recipe export and conventional release reconstruction also acquire
+the destination disk's writer claim. A benchmark scratch lease already holding
+that claim remains responsible for releasing it. Direct conventional exports
+stage on the destination filesystem, verify construction and rename the result
+into place. A failed construction leaves an existing destination available.
+The success marker follows the completed rename.
+
+A published resident contributes to filesystem usage immediately. Admission for
+the next same-disk writer checks current free space under the writer claim and
+does not subtract the earlier reservation again. The independent resident
+permit still bounds the number of temporary GGUFs waiting for or undergoing
+evaluation.
+
+## Capacity-based admission
+
+On Linux, ordinary candidate construction can admit multiple temporary
+artifacts against a shared budget for each detected physical device.
+Set `hardware.scratch_capacity_multiplier` to a decimal of at least
+`1.0`. The default budget is the authoritative standalone source size.
+The scheduler reserves the predicted peak until the artifact is cleaned
+up. Each filesystem is also checked independently for available blocks.
+Published artifacts remain charged to the device budget while their
+allocation is already reflected in the filesystem's free-space reading.
+
+The process holds the existing device claim while any capacity reservation
+is live. Writers in other processes or non-participating MagicQuant paths
+wait for that claim. External applications can still allocate blocks on
+the filesystem. Unpublished reservations are outstanding in the filesystem check after
+crediting blocks that the owned output file has already allocated. If the
+filesystem cannot provide the allocation, the original conservative
+estimate applies. A single oversized estimate can
+run on an otherwise unreserved device if its filesystem can fit it.
+Publication rejects an underestimated artifact and cleanup releases its
+reservation. Legacy leases without an estimate retain the prior writer
+rules.
+
+Calibrated durable pack construction uses the same capacity ledger while its
+private staging file exists. Publishing atomically moves the file into the
+inventory pack directory before registering its source and bindings. A
+published pack consumes actual filesystem space and has no temporary
+reservation. An interrupted publication can be adopted if an independently
+reproduced pack has the same full digest.
+
+Run `scripts/research/audit-tensor-inventory-retention.py INVENTORY --pack-root PACKS`
+to inspect registered paths, reference counts and candidate missing backings.
+A pack may still be referred to by a separate inventory or a retained
+qualification receipt. The audit treats unindexed and partially written
+files as ownership questions. It reports candidates for investigation and
+does not delete inventory data.

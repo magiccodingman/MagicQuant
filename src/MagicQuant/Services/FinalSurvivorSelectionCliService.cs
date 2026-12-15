@@ -49,9 +49,15 @@ public sealed class FinalSurvivorSelectionCliService
             return rows;
         }
 
+        bool firstRender = true;
         while (true)
         {
             Render(rows, referencePpl);
+            if (firstRender)
+            {
+                MagicQuant.Runtime.PipelineTrace.Event("brrr.owner-review-ready", new { candidates = rows.Count });
+                firstRender = false;
+            }
 
             string input = AnsiConsole.Prompt(
                     new TextPrompt<string>("Toggle [cyan]row number[/], or type [green]ready[/] to continue")

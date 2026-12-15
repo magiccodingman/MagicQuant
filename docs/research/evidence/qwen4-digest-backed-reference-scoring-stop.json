@@ -1,0 +1,43 @@
+{
+  "implementation": "74ccaca",
+  "physical_reference_requests": 1,
+  "completed_references": 0,
+  "context_tokens": 256,
+  "confirmed_gpu0_offload_layers": 4,
+  "exit_code": 75,
+  "prefetch_disabled": true,
+  "source_digest_retained": true,
+  "stop": {
+    "time": "2026-12-05T02:49:05.055111+00:00",
+    "event": "stopping",
+    "reason": "retry pressure stop",
+    "disk_free_gib": {
+      "/mnt/world7": 648.58,
+      "/": 129.55
+    },
+    "available_ram_mib": 66529,
+    "free_swap_mib": 41563,
+    "swapout_pages": 123579231,
+    "memory_full_avg10": 2.03,
+    "io_full_avg10": 1.36,
+    "free_vram_mib": {
+      "0000:03:00.0": 20915,
+      "0000:18:00.0": 9385
+    },
+    "scope_memory": {
+      "memory_current_bytes": 17174544384,
+      "swap_current_bytes": 0,
+      "memory_full_avg10": 0.93,
+      "memory_events": {
+        "high": 56,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0
+      }
+    }
+  },
+  "admission_sha256": "ac0b313bcf4f5475583aaa63a1a937d86808a1bdd50f6708045391f46a2b54e9",
+  "resource_ledger_sha256": "60d0fe8b17a717395ad193259a29d20b1f827200a711621766529961a551c84c",
+  "evaluator_log_sha256": "6c024f12fc4cde359aedb3ce07293c79912ac113aa787c4eb9d10633c09723a2",
+  "empty_reference_staging_reclaimed": true
+}

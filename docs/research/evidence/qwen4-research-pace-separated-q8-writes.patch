@@ -1,0 +1,26 @@
+--- a/src/llama-quant.cpp
++++ b/src/llama-quant.cpp
+@@ -11,0 +12 @@
++#include <chrono>
+@@ -3585,0 +3587,15 @@
++    const bool pace_payload = omit_engram && exact_q8_carrier;
++    constexpr double payload_bytes_per_second = 32.0 * 1024 * 1024;
++    auto next_write = std::chrono::steady_clock::now();
++    auto write_payload = [&](const void * data, size_t size) {
++        if (pace_payload) {
++            std::this_thread::sleep_until(next_write);
++            if (params->abort_callback && params->abort_callback(params->abort_callback_data)) {
++                throw std::runtime_error("interrupted");
++            }
++            const auto interval = std::chrono::duration<double>(size / payload_bytes_per_second);
++            next_write = std::chrono::steady_clock::now() +
++                std::chrono::duration_cast<std::chrono::steady_clock::duration>(interval);
++        }
++        fout.write(static_cast<const char *>(data), size);
++    };
+@@ -3679 +3695 @@
+-                    fout.write((const char *) load_range(offs, size), size);
++                    write_payload(load_range(offs, size), size);
+@@ -3762 +3778 @@
+-                    fout.write((const char *) work.data(), size_cur);
++                    write_payload(work.data(), size_cur);

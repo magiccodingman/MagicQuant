@@ -1,0 +1,31 @@
+{
+  "implementation": "52ad87e",
+  "physical_reference_requests": 1,
+  "completed_references": 0,
+  "exit_code": 75,
+  "source_sha256_read_cap_mib_per_second": 256,
+  "context_tokens": 256,
+  "requested_gpu_layers": 4,
+  "actual_gpu_layers_logged": false,
+  "stop": {
+    "time": "2026-12-05T02:28:56.388171+00:00",
+    "event": "stopping",
+    "reason": "retry pressure stop",
+    "disk_free_gib": {
+      "/mnt/world7": 648.58,
+      "/": 129.6
+    },
+    "available_ram_mib": 63997,
+    "free_swap_mib": 42731,
+    "swapout_pages": 123557256,
+    "memory_full_avg10": 2.52,
+    "io_full_avg10": 0.98,
+    "free_vram_mib": {
+      "0000:03:00.0": 21211,
+      "0000:18:00.0": 9359
+    }
+  },
+  "supervisor_log_sha256": "54f92f606a11d9a604f9d9e36bb5ae6e79d04245bb694df42fd5686d0024bdda",
+  "evaluator_log_sha256": "c8251b5f609ac3eeff3a8b5b6194116c7ef404842e3c5563b336614b158bd64b",
+  "resources_sha256": "fd1b01762e9dbe28c6c1f744fa18afe14609244dfe3eb8a54103b910578fa7da"
+}

@@ -1,0 +1,17 @@
+{
+  "requested_chunk": 0,
+  "physical_gpu_index": 0,
+  "offload_layers": 8,
+  "batch": 64,
+  "microbatch": 32,
+  "context": 512,
+  "perplexity_reporting": false,
+  "exit_code": 75,
+  "completed_chunks": 0,
+  "log_sha256": "35008ad00b2d55123142b4008a71ce69c90b60a7f5d6199bb80c860067b4aed5",
+  "global_full_memory_percent": 2.35,
+  "global_full_io_percent": 0.5,
+  "free_gpu0_mib": 14373,
+  "scope_swap_bytes": 0,
+  "matched_payload_comparison_possible": false
+}

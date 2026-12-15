@@ -7,6 +7,22 @@ namespace MagicQuant.Tests;
 
 public sealed class DiscoveryAnchorPolicyTests
 {
+    [Fact]
+    public void Physical_quantization_limit_rejects_concurrent_requests_above_cap()
+    {
+        int consumed = 0;
+        var admitted = new System.Collections.Concurrent.ConcurrentBag<int>();
+        Parallel.For(0, 64, _ =>
+        {
+            try { admitted.Add(QuantizationService.ReservePhysicalQuantization(ref consumed, 7)); }
+            catch (InvalidOperationException) { }
+        });
+
+        Assert.Equal(7, consumed);
+        Assert.Equal(Enumerable.Range(1, 7), admitted.Order());
+        Assert.Throws<InvalidOperationException>(() => QuantizationService.ReservePhysicalQuantization(ref consumed, 7));
+    }
+
     [Theory]
     [InlineData(8, "Q8_0")]
     [InlineData(6, "Q6_K")]

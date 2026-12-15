@@ -392,6 +392,18 @@ ALTER TABLE tensor_configs_pruned RENAME TO {TableName};";
         DuckDBConnection connection,
         CancellationToken ct)
     {
+        var comparisonIds = BaselineQuants.GetLearningBaselines(RuntimeSearchSpace.HasUsableImatrix())
+            .Where(baseline => baseline.IsComparisonOnlyExternal).Select(baseline => baseline.UniqueId).ToArray();
+        if (comparisonIds.Length > 0)
+        {
+            using var cleanup = connection.CreateCommand();
+            cleanup.CommandText = $"""
+                DELETE FROM tensor_configs
+                WHERE IsInsertedVirtualAnchor AND AnchorBaselineRuntimeId IN ({string.Join(",", comparisonIds)});
+                """;
+            await cleanup.ExecuteNonQueryAsync(ct);
+        }
+
         var activeGroups = GetVirtualPredictionAnchorActiveGroups();
         if (activeGroups.Count == 0)
         {
@@ -472,7 +484,7 @@ ALTER TABLE tensor_configs_pruned RENAME TO {TableName};";
         return BaselineQuants.GetLearningBaselines(hasUsableImatrix)
             .Concat(BaselineQuants.GetGroupCombinationCandidates(hasUsableImatrix, RuntimeSearchSpace.AllowHighPrecisionHybrids))
             .Concat(BaselineQuants.GetCombinationCarrierBaselines(hasUsableImatrix))
-            .Where(x => !BaselineQuants.IsNativeExactAlias(x.UniqueId))
+            .Where(x => !BaselineQuants.IsNativeExactAlias(x.UniqueId) && !x.IsComparisonOnlyExternal)
             .GroupBy(x => NormalizeAnchorKey(x.CanonicalKey), StringComparer.Ordinal)
             .Select(g => g.OrderBy(x => x.UniqueId).First())
             .OrderBy(x => x.UniqueId)

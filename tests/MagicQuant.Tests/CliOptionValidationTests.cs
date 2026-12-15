@@ -8,6 +8,8 @@ public sealed class CliOptionValidationTests
 {
     [Theory]
     [InlineData("modle-dir", "/model")]
+    [InlineData("ensure-qualified-tensor-config", "0:4:0")]
+    [InlineData("ensure-qualified-tensor-config", "256:4:0:1:1:1:1:1:0:0")]
     [InlineData("model-dir", "")]
     [InlineData("use-imatrix", "false")]
     [InlineData("config", "")]
