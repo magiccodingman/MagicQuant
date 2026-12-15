@@ -32,6 +32,7 @@ internal sealed class ExternalBaselineTensorParityResult
     public IReadOnlyList<string> InheritedOptionalTensorNames { get; init; } = [];
     public int OmittedNextnLayerCount { get; init; }
     public IReadOnlyList<string> InheritedProtectedCompanions { get; init; } = [];
+    public IReadOnlyList<string> InheritedFixedComponents { get; init; } = [];
     public IReadOnlyList<string> IgnoredProviderCompanions { get; init; } = [];
     public IReadOnlyDictionary<string, string> ProjectedProviderTensors { get; init; } = new Dictionary<string, string>();
 }
@@ -67,10 +68,12 @@ internal static class ExternalBaselineTensorParity
             .ToList();
 
         var inheritedCompanions = missing.Where(name => nativeMetadata.ProtectedTensors.ContainsKey(name) &&
-            (IsFrozenWeightCompanion(nativeMetadata, name) ||
-             independentlyFixedTensors?.Contains(name, StringComparer.Ordinal) == true)).ToArray();
+            IsFrozenWeightCompanion(nativeMetadata, name)).ToArray();
+        var inheritedComponents = missing.Where(name => nativeMetadata.ProtectedTensors.ContainsKey(name) &&
+            independentlyFixedTensors?.Contains(name, StringComparer.Ordinal) == true).ToArray();
         var ignoredCompanions = unexpected.Where(name => IsFrozenWeightCompanion(nativeMetadata, name)).ToArray();
-        missing.RemoveAll(name => inheritedCompanions.Contains(name, StringComparer.Ordinal));
+        missing.RemoveAll(name => inheritedCompanions.Contains(name, StringComparer.Ordinal) ||
+            inheritedComponents.Contains(name, StringComparer.Ordinal));
         unexpected.RemoveAll(name => ignoredCompanions.Contains(name, StringComparer.Ordinal));
 
         var projected = ProjectFusedTensors(nativeMetadata, externalMetadata, missing, unexpected);
@@ -85,6 +88,7 @@ internal static class ExternalBaselineTensorParity
                 InheritedOptionalTensorNames = missing,
                 OmittedNextnLayerCount = omittedLayerCount,
                 InheritedProtectedCompanions = inheritedCompanions,
+                InheritedFixedComponents = inheritedComponents,
                 IgnoredProviderCompanions = ignoredCompanions,
                 ProjectedProviderTensors = projected,
             };

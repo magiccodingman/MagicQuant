@@ -17,7 +17,7 @@ public class ExternalBaselineTensorParityTests
         Assert.Throws<InvalidOperationException>(() => ExternalBaselineTensorParity.ValidateOrThrow(native, provider, [table]));
         native.ProtectedTensors[table] = new ProtectedTensor("F8_E4M3", "128,160000000", 20480000000L, "");
         Assert.Throws<InvalidOperationException>(() => ExternalBaselineTensorParity.ValidateOrThrow(native, provider));
-        Assert.Equal([table], ExternalBaselineTensorParity.ValidateOrThrow(native, provider, [table]).InheritedProtectedCompanions);
+        Assert.Equal([table], ExternalBaselineTensorParity.ValidateOrThrow(native, provider, [table]).InheritedFixedComponents);
     }
 
     [Fact]
