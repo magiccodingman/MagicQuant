@@ -353,6 +353,8 @@ internal sealed class GpuResourceScheduler
     private readonly object _sync = new();
     private readonly Dictionary<int, List<SameDeviceGpuAdmission?>> _devices = new();
     private readonly LinkedList<Waiter> _waiters = new();
+    private int _activeGpuLeases;
+    private int _activeCpuLeases;
 
     public ValueTask<GpuResourceLease> AcquireAsync(IReadOnlyList<BenchmarkSlot> candidates,
         CancellationToken ct = default, SameDeviceGpuAdmission? admission = null) =>
@@ -451,6 +453,10 @@ internal sealed class GpuResourceScheduler
                     _devices[key] = occupants = [];
                 occupants.Add(reservation);
             }
+            if (slot.UsesGpu)
+                _activeGpuLeases++;
+            else
+                _activeCpuLeases++;
             selected = new GpuResourceLease(this, slot, reservation);
             return true;
         }
@@ -508,6 +514,10 @@ internal sealed class GpuResourceScheduler
                 if (_devices[device].Remove(reservation) && _devices[device].Count == 0)
                     _devices.Remove(device);
 
+            if (slot.UsesGpu)
+                _activeGpuLeases--;
+            else
+                _activeCpuLeases--;
             TraceQueue("finish", slot);
             DispatchReady();
         }
@@ -534,6 +544,7 @@ internal sealed class GpuResourceScheduler
             {
                 action, readyDepth = _waiters.Count, reservedDevices = _devices.Count,
                 activeReservations = _devices.Values.Sum(occupants => occupants.Count),
+                activeGpuLeases = _activeGpuLeases, activeCpuLeases = _activeCpuLeases,
                 devices = slot?.DeviceIndices, usesGpu = slot?.UsesGpu,
             });
     }

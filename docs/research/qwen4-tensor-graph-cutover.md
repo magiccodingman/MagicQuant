@@ -444,3 +444,17 @@ canceled at the saved-score checkpoint. It did not run external candidate
 selection or export. The isolated scope, transient GGUF and three redundant
 logits copies were released after preserving the receipts. No evidence was
 promoted into the paused campaign.
+
+### Scheduler lease counts
+
+The optional `gpu.scheduler` trace now records `activeGpuLeases` and
+`activeCpuLeases` at dispatch, release, queue and cancellation events.
+The original `activeReservations` field counts reservation keys, so a
+two-device lease contributes two and a CPU lease contributes one. Consumers
+can use the new fields to integrate elapsed lease occupancy, with CPU and GPU
+reported separately. Older traces keep their original field semantics.
+Neither field measures GPU execution activity or the number of physically
+and scientifically eligible slots. In particular, an empty ready queue does
+not distinguish exhausted demand, preparation lag and unknown spare capacity.
+A matched mature Qwen4 BSR remains unavailable until those intervals and a
+validated matching ceiling are measured.
