@@ -23,6 +23,53 @@ public sealed class PackedSourceFactAttribute : FactAttribute
 public sealed class PackedSourceSmokeTests
 {
     [PackedSourceFact(requiresModel: false)]
+    public async Task Default_tokenizer_directory_matches_ordinary_metadata_fingerprints()
+    {
+        string root = Path.Combine(Environment.GetEnvironmentVariable("MQ_SMOKE_OUTPUT")!, $"tokenizer-fixture-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        string path = Path.Combine(root, "tokenizer.gguf");
+        string script = Path.Combine(root, "fixture.py");
+        await File.WriteAllTextAsync(script, """
+            import sys
+            import gguf
+            import numpy as np
+
+            writer = gguf.GGUFWriter(sys.argv[1], "llama")
+            writer.add_token_list(["<s>", "a", "é"])
+            writer.add_token_scores([0., 1., -1.])
+            writer.add_token_types([3, 1, 1])
+            writer.add_token_merges(["a é"])
+            writer.add_tensor("token_embd.weight", np.ones((3, 32), dtype=np.float16))
+            writer.write_header_to_file()
+            writer.write_kv_data_to_file()
+            writer.write_tensors_to_file()
+            writer.close()
+            """);
+        var previous = Config.Current;
+        try
+        {
+            var python = new PythonManager(Environment.GetEnvironmentVariable("MQ_SMOKE_RUNTIME_ROOT")!);
+            await python.RunPythonScriptAsync(script, [path]);
+            var config = MagicQuantYamlConfig.CreateDefault();
+            Assert.True(config.Source.FastTokenizerDirectory);
+            Config.Load(config);
+            var reader = new GgufMetadataReader(python);
+            var fast = await reader.ReadAsync(path, root, fingerprintMetadata: true, reuseUnchangedDirectory: true);
+            config.Source.FastTokenizerDirectory = false;
+            var ordinary = await reader.ReadAsync(path, root, fingerprintMetadata: true, reuseUnchangedDirectory: true);
+            Assert.NotNull(fast.MetadataSha256);
+            Assert.Equal(ordinary.MetadataSha256, fast.MetadataSha256);
+            Assert.Equal(ordinary.TensorTypes, fast.TensorTypes);
+            Assert.Equal(ordinary.TensorPayloadOffsets, fast.TensorPayloadOffsets);
+        }
+        finally
+        {
+            Config.Load(previous);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [PackedSourceFact(requiresModel: false)]
     public async Task Mixed_packed_formats_protect_companions_and_reject_ambiguous_metadata()
     {
         var python = new PythonManager(Environment.GetEnvironmentVariable("MQ_SMOKE_RUNTIME_ROOT")!);

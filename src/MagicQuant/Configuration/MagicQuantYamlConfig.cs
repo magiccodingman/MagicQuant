@@ -79,7 +79,7 @@ public sealed class RuntimeSourceConfig
     public string? TensorInventoryDirectory { get; set; }
     public bool PreferVerifiedTensorGraph { get; set; }
     public bool CalibratedDenseGraph { get; set; }
-    public bool FastTokenizerDirectory { get; set; }
+    public bool FastTokenizerDirectory { get; set; } = true;
     public string? SelectedGraphQualificationPath { get; set; }
     public string? SelectedGraphClassQualificationPath { get; set; }
     public List<string> FreezeFormats { get; set; } = new();
