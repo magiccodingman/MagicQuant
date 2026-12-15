@@ -82,7 +82,7 @@ public sealed class NativeTensorPackEncoderTests
                         Convert.ToHexStringLower(SHA256.HashData(bytes[1..])))]);
             }
 
-            var store = new TensorInventoryStore(Path.Combine(work.FullName, "inventory.sqlite"));
+            var store = new TensorInventoryStore(Path.Combine(work.FullName, "inventory.sqlite"), pooling: false);
             var native = await Stage("native.gguf", "BF16", [1, 8, 8]);
             store.RegisterSource(native, "fixture-native");
             var request = NativeTensorPackEncoder.CreateRequest(native, "fixture-native", native.Tensors.Single(),

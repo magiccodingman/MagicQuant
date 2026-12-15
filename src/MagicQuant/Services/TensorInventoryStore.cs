@@ -55,7 +55,7 @@ internal sealed partial class TensorInventoryStore
     private const int SchemaVersion = 5;
     private readonly string _connectionString;
 
-    public TensorInventoryStore(string databasePath)
+    public TensorInventoryStore(string databasePath, bool pooling = true)
     {
         databasePath = Path.GetFullPath(databasePath);
         Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
@@ -64,6 +64,7 @@ internal sealed partial class TensorInventoryStore
             DataSource = databasePath,
             ForeignKeys = true,
             Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = pooling,
         }.ToString();
 
         using var connection = Open();
