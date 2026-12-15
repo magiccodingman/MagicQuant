@@ -338,3 +338,9 @@ locally with its clone and component manifests. This demonstrates
 ordinary prediction materialization, single-anchor selection and local
 export. Multi-anchor physical finalist selection requires a separate
 measured comparison.
+
+### Exact-source clone card follow-up
+
+The Qwen4 Q8 clone reconstructed and scored the exact 912-tensor assignment map. Its preservation receipt matched the original export for the authoritative BF16 Engram and four companion tensors. The clone reported KLD 0.021908 and perplexity 6.318137 on the general cohort. README generation then rejected the measured component footprint because the card checked only the independently qualified manifest policy. Clone cards now expect that footprint for either independently qualified components or exact-source preservation. A regression also checks that a missing exact-source measurement still fails validation.
+
+The 79,193,661,760-byte temporary clone was released after preserving its recipe, benchmark, and preservation receipts and retaining the original Q8 export. The serialized files differed, so this cleanup does not establish full-file or all-tensor byte parity.

@@ -109,7 +109,9 @@ public sealed class ReadmeGenerationService
             .Select(record =>
             {
                 var artifact = record.ManifestArtifact;
-                if ((QualifiedCloneRequest.Read(artifact) != null) != record.MeasuredComponentBytes.HasValue)
+                bool expectsComponentFootprint = QualifiedCloneRequest.Read(artifact) != null ||
+                    artifact.SourcePreservation != null;
+                if (expectsComponentFootprint != record.MeasuredComponentBytes.HasValue)
                     throw new InvalidDataException("The clone card's measured component footprint does not match its manifest policy.");
                 if (record.ResourceFootprint is { } footprint &&
                     ((ulong)footprint.SerializedBytes != record.ActualSizeBytes ||
