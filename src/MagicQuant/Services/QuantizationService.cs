@@ -791,6 +791,7 @@ public class QuantizationService
                             modelBenchDir, baseLogitsDir, evidence, exactControl, token), quantizationReport.ProductionGraph);
                     if (selected != null)
                     {
+                        await RecordMeasuredCalibrationNormalizationAsync(quantizationReport, selected, modelBenchDir, ct);
                         if (IsLearnableBaselineRun(quant) && !baselineLearnedTruthExists && !providerTruthPersisted)
                         {
                             var verified = quantizationReport.SelectedBaselineRecipe
@@ -844,6 +845,11 @@ public class QuantizationService
                     }
                 }
 
+                if (quantizationReport?.CalibrationNormalization is { } artifactNormalization)
+                {
+                    modelName = artifactNormalization.DisplayName;
+                }
+
                 await lease.PublishForEvaluationAsync(ct);
                 AnsiConsole.MarkupLine($"[yellow]Benchmarking:[/] {Markup.Escape(modelName)}");
 
@@ -865,6 +871,7 @@ public class QuantizationService
                     domainsOverride: new[] { "general" },
                     allowIndependentGpuTopology: allowIndependentGpuTopology,
                     forceRebenchmark: forceBaselineRelearn);
+                await RecordMeasuredCalibrationNormalizationAsync(quantizationReport, benchmarkResult, modelBenchDir, ct);
                 if (quantizationReport?.SourcePreservationFootprint is { } sourceFootprint)
                 {
                     var resourceReceipt = SourcePreservationResourceReceipt.FromMeasurement(benchmarkResult, sourceFootprint);
@@ -2313,7 +2320,7 @@ public class QuantizationService
                 var invocation = await QualifiedGraphConstruction.DescribeAsync(baseQuant.QuantizeBaseArgumentName,
                     nativeOptions, _quantThreadsPerProcess, ct);
                 construction = invocation.BindSource(_tensorGraphSourceSha256!);
-                var (types, header) = await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, inputFile,
+                var (types, header, _) = await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, inputFile,
                     baseQuant.QuantizeBaseArgumentName, nativeOptions, inputTensorMetadata.TensorTypes, metadataDir, ct);
                 if (header != null)
                 {
@@ -2539,6 +2546,73 @@ public class QuantizationService
             return new QuantizationExecutionReport { LogPath = quantizeLogPath, RetainedProbePath = retained };
         }
 
+        NativeTensorPolicyPlanner.Plan? coveragePlan = null;
+        CalibrationNormalizedRecipe? normalizedCalibration = null;
+        if (imatrixPath != null && qualifiedTensors == null &&
+            (policy.StartsWith("IQ", StringComparison.OrdinalIgnoreCase) ||
+             policy.Equals("Q2_K_S", StringComparison.OrdinalIgnoreCase) ||
+             concreteOverrides.Any(item => NativeTensorPolicyPlanner.RequiresCalibration(item.SchemeName, policy))))
+        {
+            try
+            {
+                coveragePlan = await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, inputFile, policy,
+                    args.GetRange(0, nativeOptionCount), inputTensorMetadata.TensorTypes,
+                    selectedGraphOnly ? metadataDir : null, ct);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
+            {
+                PipelineTrace.Event("graph.calibration-preflight-unavailable", new { reason = ex.GetType().Name });
+            }
+
+            if (coveragePlan != null)
+            {
+                var preserve = NativeTensorPolicyPlanner.ResolveMissingCalibrationPreservation(
+                    coveragePlan, inputTensorMetadata.TensorTypes, policy);
+                if (preserve.Count > 0)
+                {
+                    // Native selectors are first-match. Explicit preservation must precede
+                    // a broad group selector that originally requested the low-bit type.
+                    var retainedOverrides = preserve.Select(item => new ConcreteTensorOverride
+                    {
+                        TensorName = item.Key, SchemeName = item.Value, IsProtected = true,
+                    }).ToList();
+                    var names = preserve.Keys.ToHashSet(StringComparer.Ordinal);
+                    concreteOverrides.RemoveAll(item => names.Contains(item.TensorName));
+                    concreteOverrides.InsertRange(0, retainedOverrides);
+                    args.RemoveRange(0, nativeOptionCount);
+                    args.InsertRange(0, concreteOverrides.SelectMany(item =>
+                        new[] { "--tensor-type", $"{ResolveTypeSelector(item)}={item.SchemeName}" })
+                        .Concat(new[] { "--imatrix", imatrixPath }));
+                    nativeOptionCount = concreteOverrides.Count * 2 + 2;
+
+                    var verifiedSource = await _ggufMetadataReader.ReadAsync(inputFile, metadataDir, ct,
+                        freezeFormats: Config.FreezeFormats,
+                        freezeTensorNames: (Config.FreezeTensorNames ?? []).Concat(names).Distinct(StringComparer.Ordinal).ToArray(),
+                        fingerprintProtectedPayloads: indexedInput == null,
+                        readProtectedOptions: indexedInput != null,
+                        reuseUnchangedDirectory: indexedInput != null);
+                    if (indexedInput != null)
+                    {
+                        if (await BenchmarkEvidenceService.ReadLinuxFileStampAsync(inputFile, ct) != inventoryStamp)
+                            throw new InvalidDataException("Authoritative source changed during coverage normalization.");
+                        GgufMetadataReader.BindIndexedProtectedPayloads(verifiedSource, indexedInput);
+                    }
+                    inputTensorMetadata = verifiedSource;
+                    coveragePlan = await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, inputFile, policy,
+                        args.GetRange(0, nativeOptionCount), inputTensorMetadata.TensorTypes,
+                        selectedGraphOnly ? metadataDir : null, ct);
+                    if (preserve.Any(item => !coveragePlan.Types.TryGetValue(item.Key, out var type) || type != item.Value) ||
+                        NativeTensorPolicyPlanner.ResolveMissingCalibrationPreservation(coveragePlan, inputTensorMetadata.TensorTypes, policy).Count != 0)
+                        throw new InvalidDataException("Native plan could not preserve required uncalibrated tensors exactly.");
+
+                    normalizedCalibration = CalibrationNormalizedRecipe.Create(policy, preserve, coveragePlan.Types);
+                    await BenchmarkEvidenceService.AtomicWriteAsync(quantizeLogPath + ".calibration-normalized.json", normalizedCalibration, ct);
+                    PipelineTrace.Event("graph.calibration-normalized", normalizedCalibration);
+                    AnsiConsole.WriteLine($"Using {normalizedCalibration.DisplayName}. Authoritative precision retained for {preserve.Count} tensors with missing required calibration.");
+                }
+            }
+        }
+
         if (selectedGraphOnly && _tensorGraphBuilder != null && qualifiedTensors == null &&
             inputTensorMetadata.Architecture is string architecture &&
             string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal))
@@ -2546,7 +2620,7 @@ public class QuantizationService
             try
             {
                 var nativeOptions = args.GetRange(0, nativeOptionCount);
-                var (types, nativeMetadata) = await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, inputFile, policy,
+                var (types, nativeMetadata, _) = coveragePlan ?? await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, inputFile, policy,
                     nativeOptions, inputTensorMetadata.TensorTypes, metadataDir, ct);
                 if (nativeMetadata != null)
                 {
@@ -2573,6 +2647,7 @@ public class QuantizationService
                             PreparedNativeMetadata = nativeMetadata,
                             NativeInvocation = invocation,
                             ConstructionIdentity = constructionKey,
+                            CalibrationNormalization = normalizedCalibration,
                         };
                         if (allowCompositionScoring)
                             await TryPrepareProductionGraphScoringAsync(report, recipe, donors, nativeMetadata, metadataDir, ct);
@@ -2713,6 +2788,7 @@ public class QuantizationService
             SourcePreservationFootprint = sourcePreservationFootprint,
             ConstructionIdentity = construction,
             NativeInvocation = nativeInvocation,
+            CalibrationNormalization = normalizedCalibration,
         };
     }
 
@@ -4262,6 +4338,7 @@ public class QuantizationService
         {
             LogPath = logPath,
             ResolvedOverrides = prepared.ResolvedOverrides,
+            CalibrationNormalization = prepared.CalibrationNormalization,
             SourcePreservationFootprint = footprint,
             StandaloneIdentity = identity,
             ConstructionIdentity = prepared.ConstructionIdentity,
@@ -4343,6 +4420,7 @@ public class QuantizationService
     private sealed class QuantizationExecutionReport
     {
         public string LogPath { get; set; } = string.Empty;
+        public CalibrationNormalizedRecipe? CalibrationNormalization { get; set; }
         public List<ConcreteTensorOverride> ResolvedOverrides { get; set; } = new();
         public ModelResourceFootprint? SourcePreservationFootprint { get; set; }
         public StandaloneTensorIdentity? StandaloneIdentity { get; set; }
@@ -4470,6 +4548,14 @@ public class QuantizationService
             @"Missing importance matrix for tensor ([A-Za-z0-9_.-]+)",
             System.Text.RegularExpressions.RegexOptions.CultureInvariant);
         return match.Success ? match.Groups[1].Value : null;
+    }
+
+    private static async Task RecordMeasuredCalibrationNormalizationAsync(QuantizationExecutionReport? construction,
+        BenchmarkResult result, string directory, CancellationToken ct)
+    {
+        if (construction?.CalibrationNormalization is { } normalization && result.Evidence is { } evidence)
+            await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, CalibrationNormalizedRecipe.FileName),
+                normalization with { MeasurementIdentity = evidence.IdentityHash }, ct);
     }
 
     private void ThrowMissingCalibration(HybridQuant quant, string tensor)

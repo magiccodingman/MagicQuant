@@ -16,7 +16,10 @@ internal static partial class NativeTensorPolicyPlanner
         IReadOnlyDictionary<string, string> sourceTypes, CancellationToken ct) =>
         (await ResolvePlanAsync(executable, inputGguf, policy, nativeOptions, sourceTypes, null, ct)).Types;
 
-    internal static async Task<(IReadOnlyDictionary<string, string> Types, NativeTensorMetadata? Metadata)> ResolvePlanAsync(
+    internal sealed record Plan(IReadOnlyDictionary<string, string> Types, NativeTensorMetadata? Metadata,
+        IReadOnlySet<string> MissingCalibration);
+
+    internal static async Task<Plan> ResolvePlanAsync(
         string executable, string inputGguf, string policy, IReadOnlyList<string> nativeOptions,
         IReadOnlyDictionary<string, string> sourceTypes, string? metadataDirectory, CancellationToken ct)
     {
@@ -33,11 +36,60 @@ internal static partial class NativeTensorPolicyPlanner
         var result = await new ProcessRunner().RunAsync(start, ct: ct);
         if (!result.Success)
             throw new InvalidOperationException($"Native quantization dry run failed with exit code {result.ExitCode}.\n{result.StdErr}");
-        var types = Parse(result.StdOut + "\n" + result.StdErr, sourceTypes);
+        string diagnostics = result.StdOut + "\n" + result.StdErr;
+        var types = Parse(diagnostics, sourceTypes);
         var metadata = sidecar != null && File.Exists(sidecar)
             ? new NativeTensorMetadata(sidecar, await BenchmarkEvidenceService.HashGraphInputAsync(sidecar, ct))
             : null;
-        return (types, metadata);
+        return new(types, metadata, ParseMissingCalibration(diagnostics));
+    }
+
+    [GeneratedRegex(@"llama_model_quantize_impl:\s+(?<count>\d+) quantizable tensors have no imatrix data:\s*$",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex MissingCalibrationHeader();
+
+    [GeneratedRegex(@"llama_model_quantize_impl:\s+(?<tensor>[A-Za-z0-9_.-]+)\s*$",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex MissingCalibrationRow();
+
+    internal static IReadOnlySet<string> ParseMissingCalibration(string log)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        using var reader = new StringReader(log);
+        while (reader.ReadLine() is { } line)
+        {
+            var header = MissingCalibrationHeader().Match(line);
+            if (!header.Success)
+                continue;
+            if (!int.TryParse(header.Groups["count"].Value, out int count))
+                throw new InvalidDataException("Native importance coverage count is invalid.");
+            for (int i = 0; i < count; i++)
+            {
+                var row = MissingCalibrationRow().Match(reader.ReadLine() ?? string.Empty);
+                if (!row.Success || !names.Add(row.Groups["tensor"].Value))
+                    throw new InvalidDataException("Native importance coverage report is incomplete.");
+            }
+        }
+        return names;
+    }
+
+    // Mirrors the native per-tensor requirement, which is stronger than the
+    // nominal recipe family and is evaluated after all configured overrides.
+    internal static bool RequiresCalibration(string type, string policy) => type.ToUpperInvariant() switch
+    {
+        "IQ3_XXS" or "IQ2_XXS" or "IQ2_XS" or "IQ2_S" or "IQ1_M" or "IQ1_S" => true,
+        "Q2_K" => policy.Equals("Q2_K_S", StringComparison.OrdinalIgnoreCase),
+        _ => false,
+    };
+
+    internal static Dictionary<string, string> ResolveMissingCalibrationPreservation(Plan plan,
+        IReadOnlyDictionary<string, string> source, string policy)
+    {
+        return plan.MissingCalibration.Where(name => plan.Types.TryGetValue(name, out var target) &&
+                source.TryGetValue(name, out var origin) &&
+                !target.Equals(origin, StringComparison.OrdinalIgnoreCase) && RequiresCalibration(target, policy))
+            .Order(StringComparer.Ordinal)
+            .ToDictionary(name => name, name => source[name], StringComparer.Ordinal);
     }
 
     internal static string[] FindDifferences(IReadOnlyDictionary<string, string> predicted,

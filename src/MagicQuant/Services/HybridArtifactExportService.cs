@@ -1,3 +1,4 @@
+using System.Text.Json;
 using MagicQuant.Helpers;
 using MagicQuant.Models;
 using MagicQuant.Services.Progress;
@@ -71,6 +72,29 @@ public sealed class HybridArtifactExportService
             bool exportLocally = isHybrid || !snap.IsExternalPureBaseline || Config.ExportExternalLearnedBaselines ||
                 Config.Current.Discovery.ExcludeExactSourceComponent;
             var name = ResolvePlannedOrBuildName(row, snap, namingContext, reservedFileNames);
+            string measuredDirectory = new ModelArtifactPathService().GetBenchmarkDir(_quantizationService.GenerateHybridName(snap.Quant));
+            string normalizationPath = Path.Combine(measuredDirectory, CalibrationNormalizedRecipe.FileName);
+            if (File.Exists(normalizationPath))
+            {
+                var normalization = JsonSerializer.Deserialize<CalibrationNormalizedRecipe>(
+                    await File.ReadAllTextAsync(normalizationPath, ct));
+                if (normalization?.MeasurementIdentity != null && normalization.MeasurementIdentity == snap.EvidenceIdentityHash &&
+                    normalization.EffectiveTypeMapSha256 is { Length: 64 } typeMap && typeMap.All(Uri.IsHexDigit))
+                {
+                    string suffix = $"-calibration-normalized-{typeMap[..12]}";
+                    string fileName = Path.GetFileNameWithoutExtension(name.FileName) + suffix + ".gguf";
+                    if (!reservedFileNames.Add(fileName))
+                        throw new InvalidDataException($"Duplicate normalized output name '{fileName}'.");
+                    name = new FinalArtifactName
+                    {
+                        FileName = fileName,
+                        DisplayName = name.DisplayName + " (calibration-normalized)",
+                        ShortDisplayName = name.ShortDisplayName + suffix,
+                        ProviderToken = name.ProviderToken,
+                        QuantFamilyOrBaseline = normalization.DisplayName,
+                    };
+                }
+            }
             string provider = ResolveReadmeProviderName(snap, name);
 
             if (!exportLocally)
