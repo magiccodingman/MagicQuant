@@ -7,6 +7,8 @@ import json
 import os
 import sqlite3
 import stat
+import subprocess
+import sys
 import tempfile
 from collections import Counter
 from pathlib import Path
@@ -14,6 +16,19 @@ from pathlib import Path
 
 def identity(info):
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def linux_catalog_stamp(path):
+    """Return the same live file identity format as the inventory verifier."""
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        info = subprocess.run(
+            ["stat", "--dereference", "--format=%d:%i:%s:%y:%z", "--", str(path)],
+            capture_output=True, text=True, check=True)
+        return info.stdout.strip() or None
+    except (OSError, subprocess.CalledProcessError):
+        return None
 
 
 def verify_location(path, size, digest):
@@ -128,9 +143,11 @@ def audit(path, duplicate_root=None):
         result = []
         for digest, size, primary, backing, encodings in rows:
             locations = []
-            for filename, revision in db.execute("""
-                SELECT path, revision FROM location WHERE source_sha = ?
-                ORDER BY path, revision
+            for filename, revision, recorded_stamp in db.execute("""
+                SELECT l.path, l.revision, f.stamp FROM location l
+                LEFT JOIN verified_file f ON f.path = l.path AND f.source_sha = l.source_sha
+                WHERE l.source_sha = ?
+                ORDER BY l.path, l.revision
             """, (digest,)):
                 location = Path(filename)
                 try:
@@ -138,7 +155,9 @@ def audit(path, duplicate_root=None):
                     size_matches = present and location.stat().st_size == size
                 except FileNotFoundError:
                     present = size_matches = False
+                live_stamp = linux_catalog_stamp(location) if size_matches and recorded_stamp else None
                 locations.append({
+                    "catalog_stamp_matches": live_stamp == recorded_stamp if live_stamp else None,
                     "path": filename, "revision": revision,
                     "exists": present, "size_matches": size_matches,
                 })
@@ -151,6 +170,9 @@ def audit(path, duplicate_root=None):
                 "locations": locations,
                 "encoding_inputs": input_count,
                 "size_matching_locations": surviving_locations,
+                "catalog_stamp_matching_locations": len({
+                    loc["path"] for loc in locations if loc["catalog_stamp_matches"] is True
+                }),
                 "retention": "referenced" if referenced else "retained-source-or-payload",
                 "attention": "check-recovery" if referenced and not surviving_locations else None,
             })

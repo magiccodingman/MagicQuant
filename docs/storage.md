@@ -89,7 +89,10 @@ and incomplete packs have separate lifetimes. Placing a donor outside the
 inventory directory does not make it disposable. The database can still
 reference it.
 
-Use the read-only dependency audit before maintenance. Use the explicit
+Use the read-only dependency audit before maintenance. On Linux it reports
+whether the current file stamp matches a verified catalog entry separately
+from the file-length check. A stale or unavailable stamp requires an
+independent content check before treating that location as verified. Use the explicit
 coalescing option for verified copies of generated packs. A general purge
 requires a separate dependency plan covering recipes, encodings, evaluation
 receipts, exported manifests, authorities and rollback references. A source
