@@ -1,3 +1,4 @@
+using MagicQuant.Runtime;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
@@ -175,28 +176,47 @@ public static class BenchmarkEvidenceService
 
         if (File.Exists(receiptPath) &&
             (new FileInfo(receiptPath).Length > 64 * 1024 || await ReadLinuxFileStampAsync(receiptPath, ct) == stamp))
+        {
+            if (referenceLogits)
+                return await HashFileWithStampAsync(path, null, ct, requireFreshIdentity: true, referenceLogits: true);
             throw new IOException("The configured digest receipt location is occupied by a non-receipt file.");
+        }
 
         try
         {
             if (File.Exists(receiptPath))
             {
                 var receipt = JsonSerializer.Deserialize<AuthoritativeDigestReceipt>(await File.ReadAllTextAsync(receiptPath, ct));
-                if (receipt is { SchemaVersion: 1 } && receipt.FullPath == path && receipt.FileStamp == stamp &&
-                    IsSha256(receipt.Sha256) && await ReadLinuxFileStampAsync(path, ct) == stamp)
-                    return receipt.Sha256;
+                if (receipt is { SchemaVersion: 1 } && receipt.FullPath == path && IsSha256(receipt.Sha256))
+                {
+                    if (receipt.FileStamp == stamp && await ReadLinuxFileStampAsync(path, ct) == stamp)
+                        return receipt.Sha256;
+                }
+                else if (referenceLogits)
+                {
+                    return await HashFileWithStampAsync(path, null, ct, requireFreshIdentity: true, referenceLogits: true);
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            // A missing or unreadable receipt cannot supply evidence.
+            // An unreadable reference cache must not prevent scoring or be overwritten.
+            if (referenceLogits)
+                return await HashFileWithStampAsync(path, null, ct, requireFreshIdentity: true, referenceLogits: true);
         }
 
         string hash = await HashFileWithStampAsync(path, stamp, ct, requireFreshIdentity: referenceLogits,
             referenceLogits: referenceLogits);
         if (await ReadLinuxFileStampAsync(path, ct) != stamp)
             throw new IOException("The authoritative source changed while hashing.");
-        await AtomicWriteAsync(receiptPath, new AuthoritativeDigestReceipt(1, path, stamp, hash), ct);
+        try
+        {
+            await AtomicWriteAsync(receiptPath, new AuthoritativeDigestReceipt(1, path, stamp, hash), ct);
+        }
+        catch (Exception ex) when (referenceLogits && (ex is IOException or UnauthorizedAccessException))
+        {
+            PipelineTrace.Event("benchmark.reference-digest-cache-unavailable", new { reason = ex.GetType().Name });
+        }
         return hash;
     }
 
@@ -554,22 +574,40 @@ public static class BenchmarkEvidenceService
                         await ToolchainHashAtPathAsync(binary, ct, exactFileIdentity: true) != receipt.Contract.RuntimeToolchainSha256)
                         return null;
                     var hardware = Config.Current.Hardware;
-                    if (hardware.BenchmarkPacedReadLibrary != null)
+                    if (hardware.BenchmarkPacedReadLibrary != null || receipt.Production != null)
                     {
-                        if (hardware.BenchmarkSelectedPacedReadLibrary == null || hardware.BenchmarkRocmDeviceUuid == null)
+                        if ((hardware.BenchmarkPacedReadLibrary != null && hardware.BenchmarkSelectedPacedReadLibrary == null) ||
+                            SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(hardware) is not string deviceUuid)
                             return null;
-                        var environment = new Dictionary<string, string> { ["ROCR_VISIBLE_DEVICES"] = hardware.BenchmarkRocmDeviceUuid };
+                        var environment = new Dictionary<string, string> { ["ROCR_VISIBLE_DEVICES"] = deviceUuid };
                         var command = BenchmarkCommands.Perplexity(binary, "selected-identity.gguf",
                             ResolveCorpusPath(benchDir, "general"), true, receipt.Contract.ActualOffloadLayers, string.Empty,
                             Path.Combine(paths.GetBaseLogitsDirectory(), "kld_logits_general.bin"), compareLogits: true,
                             lazyMode: hardware.BenchmarkLazyMode, reportPlacement: true);
                         command = await BenchmarkCommands.ApplySelectedPacedLoadAsync(command, environment, hardware, ct);
-                        if (SelectedTensorGraphBenchmark.IdentifyPortableSettings(command, environment) != receipt.Contract.SettingsSha256)
+                        if (SelectedTensorGraphBenchmark.IdentifyPortableSettings(command, environment) != receipt.Contract.SettingsSha256 ||
+                            (receipt.Production != null && SelectedTensorGraphBenchmark.ResolveRocmPlacement(deviceUuid) != receipt.Contract.ExecutionPlacement))
                             return null;
                     }
                 }
                 var store = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
-                if (receipt.Composition is { } composition)
+                if (receipt.Production is { } production)
+                {
+                    if (store.ReadRecipe(receipt.Contract.RecipeSha256) is not { } recipe ||
+                        recipe.PrimarySourceSha256 != production.NativeSourceSha256)
+                        return null;
+                    if (!RecordedDiagnosticRead.Value)
+                    {
+                        if (production.Invocation.Toolchain != await ToolchainHashAsync("llama-quantize", ct, exactFileIdentity: true))
+                            return null;
+                        int matrixIndex = production.Invocation.Arguments.ToList().IndexOf("--imatrix");
+                        if (matrixIndex >= 0 && (matrixIndex + 1 >= production.Invocation.Arguments.Count ||
+                            Cache.ActiveImatrixPath is not string activeMatrix ||
+                            await HashGraphInputAsync(activeMatrix, ct) != production.Invocation.Arguments[matrixIndex + 1]))
+                            return null;
+                    }
+                }
+                else if (receipt.Composition is { } composition)
                 {
                     if (Config.Current.Source.SelectedGraphClassQualificationPath is not string classPath ||
                         store.ReadRecipe(receipt.Contract.RecipeSha256) is not { } recipe)

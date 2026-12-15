@@ -85,7 +85,9 @@ try
         return;
     }
     if (commandInput.Equals("pipeline", StringComparison.OrdinalIgnoreCase))
-        trace = PipelineTrace.Open(Environment.GetEnvironmentVariable("MAGICQUANT_TRACE_PATH"));
+        trace = PipelineTrace.OpenProduction(loaded.Settings.Paths.ModelDir!,
+            Environment.GetEnvironmentVariable("MAGICQUANT_TRACE_PATH"),
+            BenchmarkEvidenceService.HashJson(loaded.Settings));
     using var rootSpan = trace?.BeginRoot();
     MagicQuantYamlLoader.Apply(loaded);
     var loadedConfig = loaded.Settings;

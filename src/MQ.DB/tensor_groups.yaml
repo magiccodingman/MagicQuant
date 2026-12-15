@@ -391,7 +391,7 @@ base_quant_exceptions:
     - "^blk\\.[0-9]+\\.ple_conv1d\\.weight$"
 
     # Qwen4 hyper-connection helpers stay under the carrier's base recipe.
-    - "^blk\\.[0-9]+\\.hc_(?:attn|ffn)_(?:down_inject|up)\\.weight$"
+    - "^blk\\.[0-9]+\\.hc_(?:attn|ffn)_(?:down_inject|down|inject|up)\\.weight$"
     - "^output_hc_(?:down|up)\\.weight$"
     
     # Qwen3.5 / Qwen3.6 MTP / NEXTN speculative decoding tensors.

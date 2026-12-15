@@ -6,6 +6,19 @@ namespace MagicQuant.Tests;
 public sealed class HuggingFaceBaselineCacheTests
 {
     [Fact]
+    public void Shared_split_shards_take_explicit_order_and_require_pinned_revision()
+    {
+        const string primary = "model-00001-of-00002.gguf";
+        const string revision = "1234567890123456789012345678901234567890";
+        string[] files = [primary, "components/table.gguf"];
+        Assert.Equal(files, HuggingFaceBaselineService.ResolveSplitFileNames(primary, revision, files));
+        Assert.Throws<InvalidOperationException>(() =>
+            HuggingFaceBaselineService.ResolveSplitFileNames(primary, revision, [primary, "../table.gguf"]));
+        Assert.Throws<InvalidOperationException>(() =>
+            HuggingFaceBaselineService.ResolveSplitFileNames(primary, "main", files));
+    }
+
+    [Fact]
     public void SplitBaselineResolvesAllAdjacentShardsAtPinnedRevision()
     {
         const string revision = "a123456789012345678901234567890123456789";

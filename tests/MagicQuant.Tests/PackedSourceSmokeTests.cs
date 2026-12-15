@@ -23,6 +23,53 @@ public sealed class PackedSourceFactAttribute : FactAttribute
 public sealed class PackedSourceSmokeTests
 {
     [PackedSourceFact(requiresModel: false)]
+    public async Task Default_tokenizer_directory_matches_ordinary_metadata_fingerprints()
+    {
+        string root = Path.Combine(Environment.GetEnvironmentVariable("MQ_SMOKE_OUTPUT")!, $"tokenizer-fixture-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        string path = Path.Combine(root, "tokenizer.gguf");
+        string script = Path.Combine(root, "fixture.py");
+        await File.WriteAllTextAsync(script, """
+            import sys
+            import gguf
+            import numpy as np
+
+            writer = gguf.GGUFWriter(sys.argv[1], "llama")
+            writer.add_token_list(["<s>", "a", "é"])
+            writer.add_token_scores([0., 1., -1.])
+            writer.add_token_types([3, 1, 1])
+            writer.add_token_merges(["a é"])
+            writer.add_tensor("token_embd.weight", np.ones((3, 32), dtype=np.float16))
+            writer.write_header_to_file()
+            writer.write_kv_data_to_file()
+            writer.write_tensors_to_file()
+            writer.close()
+            """);
+        var previous = Config.Current;
+        try
+        {
+            var python = new PythonManager(Environment.GetEnvironmentVariable("MQ_SMOKE_RUNTIME_ROOT")!);
+            await python.RunPythonScriptAsync(script, [path]);
+            var config = MagicQuantYamlConfig.CreateDefault();
+            Assert.True(config.Source.FastTokenizerDirectory);
+            Config.Load(config);
+            var reader = new GgufMetadataReader(python);
+            var fast = await reader.ReadAsync(path, root, fingerprintMetadata: true, reuseUnchangedDirectory: true);
+            config.Source.FastTokenizerDirectory = false;
+            var ordinary = await reader.ReadAsync(path, root, fingerprintMetadata: true, reuseUnchangedDirectory: true);
+            Assert.NotNull(fast.MetadataSha256);
+            Assert.Equal(ordinary.MetadataSha256, fast.MetadataSha256);
+            Assert.Equal(ordinary.TensorTypes, fast.TensorTypes);
+            Assert.Equal(ordinary.TensorPayloadOffsets, fast.TensorPayloadOffsets);
+        }
+        finally
+        {
+            Config.Load(previous);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [PackedSourceFact(requiresModel: false)]
     public async Task Mixed_packed_formats_protect_companions_and_reject_ambiguous_metadata()
     {
         var python = new PythonManager(Environment.GetEnvironmentVariable("MQ_SMOKE_RUNTIME_ROOT")!);
@@ -136,6 +183,73 @@ public sealed class PackedSourceSmokeTests
         await File.WriteAllBytesAsync(reusedSource, directoryBytes);
         File.SetLastWriteTimeUtc(reusedSource, mtime);
         Assert.DoesNotContain("blk.1.attn_q.weight", (await ReadDirectory()).TensorTypes.Keys);
+    }
+
+    [PackedSourceFact]
+    public async Task Production_clone_constructs_a_cold_recipe_then_reuses_verified_payloads()
+    {
+        string Required(string name) => Environment.GetEnvironmentVariable(name)
+            ?? throw new InvalidOperationException($"Missing {name}.");
+        var previous = Config.Current;
+        var oldPaths = (Cache.ModelDirectory, Cache.ModelMagicQuantDirectory, Cache.MagicQuantDirectory, Cache.LlamaBin);
+        string root = Path.Combine(Required("MQ_SMOKE_OUTPUT"), "cold-graph-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var config = MagicQuantYamlConfig.CreateDefault();
+            config.Source.GgufPath = Required("MQ_SMOKE_PACKED_SOURCE");
+            config.Source.FreezeTensorNames = ["token_embd.weight"];
+            config.Flags.UseImatrix = false;
+            Config.Load(config);
+            Cache.ModelDirectory = root;
+            Cache.ModelMagicQuantDirectory = Path.Combine(root, "MagicQuant");
+            Cache.MagicQuantDirectory = Required("MQ_SMOKE_RUNTIME_ROOT");
+            Cache.LlamaBin = Required("MQ_SMOKE_LLAMA_BIN");
+            var python = new PythonManager(Cache.MagicQuantDirectory);
+            var reader = new GgufMetadataReader(python);
+            string inventoryDirectory = Path.Combine(root, "inventory");
+            var store = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
+            var source = await new TensorInventoryIngestion(reader, store).RegisterLocalAsync(
+                config.Source.GgufPath, revision: null, root, default);
+            var quantizer = new QuantizationService(new BenchmarkService(python));
+            quantizer.ConfigureTensorGraph(store, source, inventoryDirectory);
+            var types = source.Tensors.ToDictionary(tensor => tensor.Name, tensor => tensor.Type);
+            types["blk.0.attn_q.weight"] = "IQ4_NL";
+            types["blk.0.attn_k.weight"] = "IQ3_S";
+
+            string cold = Path.Combine(root, "cold.gguf");
+            await quantizer.BuildExportArtifactFromExactTensorMapAsync(types, cold, "Q4_K_M", forceRebuild: true);
+            Assert.True(File.Exists(cold + ".quantize.log.tensor-graph.json"));
+            var (coldContracts, coldBytes) = store.CountEncodedPayloads();
+            Assert.Equal(2, coldContracts);
+            Assert.True(coldBytes > 0);
+
+            // A new recipe with different source-to-target assignments reuses
+            // both known tensor encodings and contributes only its new extent.
+            types["blk.0.attn_v.weight"] = "Q4_K";
+            string next = Path.Combine(root, "next.gguf");
+            await quantizer.BuildExportArtifactFromExactTensorMapAsync(types, next, "Q4_K_M", forceRebuild: true);
+            Assert.True(File.Exists(next + ".quantize.log.tensor-graph.json"));
+            var afterNew = store.CountEncodedPayloads();
+            Assert.Equal(3, afterNew.Tensors);
+            var warmQuantizer = new QuantizationService(new BenchmarkService(python));
+            warmQuantizer.ConfigureTensorGraph(store, source, inventoryDirectory);
+            string warm = Path.Combine(root, "warm.gguf");
+            await warmQuantizer.BuildExportArtifactFromExactTensorMapAsync(types, warm, "Q4_K_M", forceRebuild: true);
+            Assert.True(File.Exists(warm + ".quantize.log.tensor-graph.json"));
+            Assert.Equal(afterNew, store.CountEncodedPayloads());
+            Assert.Equal(await BenchmarkEvidenceService.HashGraphInputAsync(next, default),
+                await BenchmarkEvidenceService.HashGraphInputAsync(warm, default));
+
+            var protectedSource = await reader.ReadAsync(source.Path, root, freezeTensorNames: Config.FreezeTensorNames);
+            var protectedOutput = await reader.ReadAsync(warm, root, protectedNames: protectedSource.ProtectedTensors.Keys);
+            QuantizationService.EnsureProtectedOutputMatches(protectedSource, protectedOutput);
+        }
+        finally
+        {
+            Config.Load(previous);
+            (Cache.ModelDirectory, Cache.ModelMagicQuantDirectory, Cache.MagicQuantDirectory, Cache.LlamaBin) = oldPaths;
+        }
     }
 
     [PackedSourceFact]

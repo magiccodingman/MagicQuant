@@ -6,6 +6,27 @@ namespace MagicQuant.Tests;
 public sealed class EncodingDemandReservationsTests
 {
     [Fact]
+    public async Task Encoding_working_sets_share_only_when_live_headroom_covers_all_reservations()
+    {
+        ulong? available = 100;
+        var budget = new EncodingWorkingSetBudget(() => available);
+        using var first = await budget.AcquireAsync(40, default);
+        using var second = await budget.AcquireAsync(35, default);
+        var waiting = budget.AcquireAsync(30, default);
+        Assert.False(waiting.IsCompleted);
+
+        available = null;
+        second.Dispose();
+        Assert.False(waiting.IsCompleted);
+        first.Dispose();
+        using var exclusive = await waiting.WaitAsync(TimeSpan.FromSeconds(2));
+        using var cancelled = new CancellationTokenSource();
+        var blocked = budget.AcquireAsync(1, cancelled.Token);
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => blocked);
+    }
+
+    [Fact]
     public async Task DisjointRequestsProceedAndOverlappingSetsWaitAtomically()
     {
         var queue = new EncodingDemandReservations();

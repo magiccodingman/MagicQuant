@@ -42,6 +42,7 @@ internal static class BenchmarkCommands
 
     internal static void PinRocmDevice(System.Diagnostics.ProcessStartInfo start, string? uuid)
     {
+        ApplyRocmBlasBackend(start.Environment);
         if (uuid == null)
             return;
         start.Environment.Remove("HIP_VISIBLE_DEVICES");
@@ -61,8 +62,24 @@ internal static class BenchmarkCommands
     }
 
     internal static string WithInheritedRocmBlasIdentity(string identity) => WithRocmBlasIdentity(identity,
-        Environment.GetEnvironmentVariable("ROCBLAS_USE_HIPBLASLT"),
-        Environment.GetEnvironmentVariable("ROCBLAS_USE_HIPBLASLT_BATCHED"));
+        ConfiguredRocmBlasValue ?? Environment.GetEnvironmentVariable("ROCBLAS_USE_HIPBLASLT"),
+        ConfiguredRocmBlasValue ?? Environment.GetEnvironmentVariable("ROCBLAS_USE_HIPBLASLT_BATCHED"));
+
+    private static string? ConfiguredRocmBlasValue => (Config.Current.Hardware.BenchmarkRocmBlasBackend ??
+        Config.Current.Hardware.PlannedBenchmarkRocmBlasBackend) switch
+    {
+        "rocblas" => "0",
+        "hipblaslt" => "1",
+        _ => null,
+    };
+
+    private static void ApplyRocmBlasBackend(IDictionary<string, string?> environment)
+    {
+        if (ConfiguredRocmBlasValue is not string value)
+            return;
+        environment["ROCBLAS_USE_HIPBLASLT"] = value;
+        environment["ROCBLAS_USE_HIPBLASLT_BATCHED"] = value;
+    }
 
     internal static string WithLoadIdentity(string identity, RuntimeHardwareConfig hardware)
     {

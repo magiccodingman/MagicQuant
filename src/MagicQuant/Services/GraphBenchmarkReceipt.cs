@@ -2,10 +2,13 @@ using MQ.DB.Models;
 
 namespace MagicQuant.Services;
 
+internal sealed record ProductionGraphConstruction(string NativeSourceSha256, string NativeMetadataSha256,
+    NativeConstructionInvocation Invocation);
+
 /// <summary>Connects a selected observation to the ordinary discovery evidence envelope.</summary>
 internal sealed record GraphBenchmarkReceipt(TensorGraphEvaluationContract Contract, Guid ObservationId,
     TensorRecipeLayout Layout, QualifiedGraphConstruction? Construction = null,
-    SelectedGraphClassCandidate? Composition = null)
+    SelectedGraphClassCandidate? Composition = null, ProductionGraphConstruction? Production = null)
 {
     internal const string FileName = "selected-graph-benchmark.json";
 
@@ -16,6 +19,10 @@ internal sealed record GraphBenchmarkReceipt(TensorGraphEvaluationContract Contr
             (Construction != null && (!Construction.HasStandaloneProof || Construction.NativeSourceSha256 != manifest.NativeSourceSha256)) ||
             (Composition != null && (Construction != null || Composition.NativeSourceSha256 != manifest.NativeSourceSha256 ||
                 !manifest.ImatrixApplied || Composition.NativeMetadataSha256 is not { Length: 64 })) ||
+            (Production != null && (Construction != null || Composition != null ||
+                Production.NativeSourceSha256 != manifest.NativeSourceSha256 ||
+                Production.NativeMetadataSha256 != Layout.ProjectedMetadataSha256 ||
+                Production.NativeMetadataSha256 is not { Length: 64 })) ||
             !manifest.CompareLogits || manifest.SaveLogits || !string.IsNullOrEmpty(manifest.ModelSha256) ||
             manifest.Domains.Count != 1 || !manifest.Domains.TryGetValue(domain, out var input) ||
             input.CorpusSha256 != Contract.CorpusSha256 || input.ReferenceLogitsSha256 != Contract.ReferenceSha256 ||
@@ -23,6 +30,7 @@ internal sealed record GraphBenchmarkReceipt(TensorGraphEvaluationContract Contr
             throw new InvalidDataException("Selected benchmark receipt does not match the scientific benchmark envelope.");
 
         return new(Contract.RecipeSha256, Contract.Identify().Sha256, ObservationId, Layout.SerializedBytes,
+            Production != null ? BenchmarkEvidenceService.HashJson(Production) :
             Composition != null ? BenchmarkEvidenceService.HashJson(Composition) :
             Construction == null ? null : BenchmarkEvidenceService.HashJson(Construction));
     }

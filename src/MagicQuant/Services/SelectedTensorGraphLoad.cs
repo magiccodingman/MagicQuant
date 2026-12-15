@@ -242,10 +242,13 @@ internal sealed class SelectedTensorGraphLoad
         var stamped = new HashSet<string>(StringComparer.Ordinal);
         foreach (var directory in _directories)
         {
-            await VerifyDirectoryAsync(directory, ct);
-            await VerifyBackingStampAsync(directory, ct);
-            if (directory.VerifiedFileStamp != null)
+            if (directory.VerifiedFileStamp == null)
+                await VerifyDirectoryAsync(directory, ct);
+            else
+            {
+                await VerifyBackingStampAsync(directory, ct);
                 stamped.Add(directory.Location.Path);
+            }
         }
         foreach (var range in _ranges)
             if (!stamped.Contains(range.Location.Path))

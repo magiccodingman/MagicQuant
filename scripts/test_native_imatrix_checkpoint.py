@@ -107,6 +107,20 @@ def qualify(binary, model, root):
     run(stock, ordinary, "--chunks", "6")
     compare(control, stock, 6)
     assert not Path(f"{stock}.at_2").exists()
+    targeted = root / "targeted.gguf"
+    run(targeted, ordinary, "--chunks", "6", "--collect-tensors", "output.weight")
+    import numpy as np
+
+    stock_metadata, stock_count, _ = inspect(stock)
+    targeted_metadata, targeted_count, _ = inspect(targeted)
+    assert targeted_count == stock_count
+    original = {tensor.name: tensor for tensor in stock_metadata.tensors}
+    with_extra = {tensor.name: tensor for tensor in targeted_metadata.tensors}
+    assert with_extra.keys() - original.keys() == {"output.weight." + suffix for suffix in ("in_sum", "in_sum2", "counts", "stats")}
+    assert np.sum(with_extra["output.weight.counts"].data) > 0
+    for name, tensor in original.items():
+        assert np.array_equal(tensor.data, with_extra[name].data, equal_nan=True), name
+
     interrupt_on_fsync(root, command(control, "--chunks", "2"), durable, snapshots[0])
     compare(control, snapshots[2], 6)
     full = root / "full.gguf"

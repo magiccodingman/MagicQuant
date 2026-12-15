@@ -3,3 +3,4 @@ src/MagicQuant/NativeRuntime/*.patch text eol=lf
 
 # Blank unified-diff context lines contain a required leading space.
 scripts/research/llama-selected-fresh.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof
+scripts/research/llama-graph-native-header.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof

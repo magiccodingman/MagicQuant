@@ -158,6 +158,18 @@ public sealed class CloneRepositoryQuants : ICommand
         var cloneBuildService = new CloneManifestTensorMapBuildService(quantizationService, imatrixService);
 
         string baseModelGgufPath = await quantizationService.EnsureBaseModelFileAsync(true);
+        if (OperatingSystem.IsLinux() && Config.Current.Source.PreferVerifiedTensorGraph &&
+            Config.Current.Source.TensorInventoryDirectory is string inventoryDirectory)
+        {
+            var inventory = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
+            var ingestion = new TensorInventoryIngestion(new GgufMetadataReader(pyManager), inventory);
+            var source = await ingestion.RegisterLocalAsync(baseModelGgufPath, revision: null,
+                inventoryDirectory, MagicQuant.Runtime.RunCancellation.Token);
+            await new DurableTensorPayloadStore(pyManager, inventory).RecoverAsync(
+                Path.Combine(inventoryDirectory, "encoded-packs"), MagicQuant.Runtime.RunCancellation.Token);
+            quantizationService.ConfigureTensorGraph(inventory, source, inventoryDirectory);
+        }
+
         var preservationPolicies = manifest.Artifacts.Select(artifact => artifact.SourcePreservation)
             .OfType<SourceTensorPreservation>().ToArray();
         GgufTensorReadResult? preservationSource = null;

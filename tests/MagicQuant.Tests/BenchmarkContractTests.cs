@@ -97,6 +97,22 @@ public sealed class BenchmarkContractTests
     }
 
     [Fact]
+    public void Automatic_Rocm_backend_requires_matching_replicated_faster_reference_and_candidate_profiles()
+    {
+        string digest = new('a', 64);
+        var trials = new[] { "reference", "candidate" }.SelectMany(role => new[] { "a", "b" }
+            .Select(sample => new RocmBackendPlanning.Trial(sample, role, digest, digest, 10, 8))).ToArray();
+        var profile = new RocmBackendPlanning.Profile(1, "cohort", "rocblas", trials);
+        Assert.Equal("rocblas", RocmBackendPlanning.Select("cohort", profile));
+        Assert.Null(RocmBackendPlanning.Select("different", profile));
+        Assert.Null(RocmBackendPlanning.Select("cohort", profile with { Trials = trials[..3] }));
+        trials[0] = trials[0] with { AlternativeTrace = new string('b', 64) };
+        Assert.Null(RocmBackendPlanning.Select("cohort", profile));
+        trials[0] = trials[0] with { AlternativeTrace = digest, AlternativeSeconds = 9.9 };
+        Assert.Null(RocmBackendPlanning.Select("cohort", profile));
+    }
+
+    [Fact]
     public void ExplicitRocmBlasOverridesUseSeparateExecutionIdentities()
     {
         const string original = "route";

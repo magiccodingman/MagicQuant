@@ -365,7 +365,7 @@ public sealed class ImatrixService
         if (checkpoint != null)
         {
             string directory = Path.GetDirectoryName(datPath)!;
-            SyncPublishedCheckpointDirectory(directory);
+            DurablePublication.SyncDirectory(directory);
             CleanupPublishedCheckpoint(directory);
         }
     }
@@ -647,6 +647,14 @@ with open(args.out, 'w', encoding='utf-8') as f:
         if (execution.ContextSize is int context && execution.BatchSize is int contextBatch && contextBatch % context != 0 && contextBatch > context)
             throw new InvalidOperationException("An imatrix batch_size larger than context_size must be a multiple of context_size.");
         AddNumber("--n-gpu-layers", execution.GpuLayers, 0);
+        if (execution.ExtraTensorNames is { Count: > 0 } extraTensorNames)
+        {
+            if (extraTensorNames.Any(name => string.IsNullOrEmpty(name) ||
+                    !Regex.IsMatch(name, @"\A[A-Za-z0-9_.-]+\z", RegexOptions.CultureInvariant)) ||
+                extraTensorNames.Distinct(StringComparer.Ordinal).Count() != extraTensorNames.Count)
+                throw new InvalidOperationException("Imatrix extra_tensor_names requires unique exact GGUF tensor names.");
+            args.AddRange(["--collect-tensors", string.Join(',', extraTensorNames.Order(StringComparer.Ordinal))]);
+        }
         if (execution.Devices is { Count: > 0 } devices)
         {
             if (devices.Any(device => string.IsNullOrWhiteSpace(device) || device.Any(c => char.IsWhiteSpace(c) || c == ',')) ||
@@ -737,30 +745,6 @@ with open(args.out, 'w', encoding='utf-8') as f:
             File.Delete(staging);
         }
     }
-
-    private static void SyncPublishedCheckpointDirectory(string directory)
-    {
-        // Checkpoint mode is Linux-only. Sync the final artifact and receipt
-        // directory entries before reclaiming their recovery snapshots.
-        int fd = OpenDirectoryForSync(directory, 0);
-        if (fd < 0)
-            throw new IOException($"Could not open the imatrix publication directory for sync (errno {Marshal.GetLastPInvokeError()}).");
-        try
-        {
-            if (SyncDirectoryHandle(fd) != 0)
-                throw new IOException($"Could not sync the imatrix publication directory (errno {Marshal.GetLastPInvokeError()}).");
-        }
-        finally { CloseDirectoryHandle(fd); }
-    }
-
-    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
-    private static extern int OpenDirectoryForSync([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
-
-    [DllImport("libc", EntryPoint = "fsync", SetLastError = true)]
-    private static extern int SyncDirectoryHandle(int fd);
-
-    [DllImport("libc", EntryPoint = "close")]
-    private static extern int CloseDirectoryHandle(int fd);
 
     private static void CleanupPublishedCheckpoint(string imatrixDirectory)
     {
@@ -1015,10 +999,18 @@ with open(args.out, 'w', encoding='utf-8') as f:
             throw new InvalidOperationException("llama-imatrix failed. See imatrix.build.log.");
 
         ImatrixCheckpointSnapshot? lastSaved = null;
-        if (checkpointDirectory != null)
+        int extraTensorArg = Array.IndexOf(options.Arguments, "--collect-tensors");
+        GgufTensorReadResult? completedMetadata = null;
+        if (checkpointDirectory != null || extraTensorArg >= 0)
         {
             var reader = new GgufMetadataReader(new PythonManager(Cache.MagicQuantDirectory!));
-            var metadata = await reader.ReadAsync(workerOutput, checkpointDirectory, ct);
+            completedMetadata = await reader.ReadAsync(workerOutput, checkpointDirectory ?? Path.GetDirectoryName(workerOutput)!, ct);
+            if (extraTensorArg >= 0)
+                ValidateExtraTensorCoverage(completedMetadata, options.Arguments[extraTensorArg + 1].Split(','));
+        }
+        if (checkpointDirectory != null)
+        {
+            var metadata = completedMetadata!;
             ValidateCheckpointCoverage(metadata, checkpointIdentityHash!);
             if (resumed != null && (metadata.ImatrixChunkCount < resumed.CompletedChunks || metadata.ImatrixChunkSize != resumed.ChunkSize))
                 throw new InvalidDataException("The completed imatrix lacks valid cumulative chunk coverage.");
@@ -1035,6 +1027,15 @@ with open(args.out, 'w', encoding='utf-8') as f:
                 hardwareHash!, pacingHash, checkpoint?.IntervalChunks, checkpointIdentityHash,
                 resumed?.CompletedChunks, resumed?.Sha256, lastSaved?.CompletedChunks, lastSaved?.Sha256)
             : null;
+    }
+
+    internal static void ValidateExtraTensorCoverage(GgufTensorReadResult metadata, IEnumerable<string> required)
+    {
+        var available = metadata.TensorNames.ToHashSet(StringComparer.Ordinal);
+        var missing = required.Where(name => !available.Contains(name + ".in_sum2") ||
+            !available.Contains(name + ".counts")).ToArray();
+        if (missing.Length != 0)
+            throw new InvalidDataException($"Calibration did not collect the requested tensor statistics: {string.Join(", ", missing)}");
     }
 
     private static async Task<LocalDatasetExportSummary> ExportLocalDatasetToCorpusAsync(

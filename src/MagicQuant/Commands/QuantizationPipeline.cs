@@ -154,7 +154,11 @@ public class QuantizationPipeline : ICommand
             inventory ??= new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
             sourceReceipt ??= await RegisterSourceAsync(bf16ModelGgufPath, inventory, inventoryDirectory);
             if (Config.Current.Source.PreferVerifiedTensorGraph)
+            {
+                await new DurableTensorPayloadStore(pyManager, inventory).RecoverAsync(
+                    Path.Combine(inventoryDirectory, "encoded-packs"), RunCancellation.Token);
                 quantizationService.ConfigureTensorGraph(inventory, sourceReceipt, inventoryDirectory);
+            }
         }
 
         async Task<IndexedTensorSource> RegisterSourceAsync(string path, TensorInventoryStore store, string directory)
@@ -325,16 +329,21 @@ public class QuantizationPipeline : ICommand
         }
 
         string baseTypeName = (Cache.TorchType ?? Cache.MainTorchType.BF16).ToString();
+        await RocmBackendPlanning.PrepareAsync(Config.Current.Hardware, bf16ModelGgufPath, sourceReceipt, Cache.OutputDirectory!,
+            Cache.ActiveImatrixIdentityHash, q8QuantizationKey, RunCancellation.Token);
         bool loadedPlanFromCache;
         using (var planSpan = PipelineTrace.Begin("hardware.plan"))
         {
-            loadedPlanFromCache = !Cache.ForceRefreshHardwareProbe &&
+            bool fixedRoute = Config.Current.Hardware.BenchmarkFixedOffloadLayers.HasValue;
+            if (fixedRoute)
+                BenchmarkService.ConfigureFixedProductionRoute(bf16ModelGgufPath);
+            loadedPlanFromCache = !fixedRoute && !Cache.ForceRefreshHardwareProbe &&
                                        await benchmarkService.TryInitializeDynamicExecutionPlanFromCacheAsync(
                                            q8QuantizationKey: q8QuantizationKey,
                                            nativeModelPath: bf16ModelGgufPath,
                                            nativeQuantizationKey: baseTypeName);
 
-            if (!loadedPlanFromCache)
+            if (!fixedRoute && !loadedPlanFromCache)
             {
                 AnsiConsole.MarkupLine($"[grey]Dynamic execution-plan cache not usable; probing {q8QuantizationKey} and the evaluation reference...[/]");
                 string? retained = await quantizationService.TryFindRetainedPureProbeAsync(BaselineQuants.DiscoveryAnchor,
@@ -351,7 +360,7 @@ public class QuantizationPipeline : ICommand
                     nativeQuantizationKey: baseTypeName,
                     forceRediscovery: Cache.ForceRefreshHardwareProbe);
             }
-            planSpan?.SetOutcome(new { cacheHit = loadedPlanFromCache });
+            planSpan?.SetOutcome(new { cacheHit = loadedPlanFromCache, fixedRoute });
         }
 
         bool nativeTruthAlreadyLearned =
@@ -406,11 +415,23 @@ public class QuantizationPipeline : ICommand
 
         AnsiConsole.Write(new Rule("[yellow]Initial Isolation Startup Samples[/]") { Justification = Justify.Left });
 
+        if (inventory != null)
+        {
+            var prior = inventory.CountEncodedPayloads();
+            PipelineTrace.Event("brrr.startup-inventory", new { encodedTensors = prior.Tensors, encodedBytes = prior.Bytes });
+        }
+
         PipelineTrace.Event("brrr.discovery-ready", new
         {
             boundary = "source-reference-hardware-and-compatibility-ready",
             configuredAnchorBitRange = Config.Current.Discovery.AnchorBitRange,
+            sourceIdentity = sourceReceipt?.Sha256 ?? Cache.CurrentModelId,
+            calibrationIdentity = Cache.ActiveImatrixIdentityHash,
+            profileIdentity = Cache.CurrentTensorGroupProfileFingerprintHash,
+            evaluationIdentity = BenchmarkService.CurrentExecutionPlanFingerprint(),
+
         });
+        await CampaignBenchmarkCommits.RecoverAsync(RunCancellation.Token);
         var isolationPlanner = new IsolationPlanningService();
         var initialPlan = isolationPlanner.BuildInitialPlan(Cache.UnusedTensorGroups);
 
@@ -1026,6 +1047,7 @@ public class QuantizationPipeline : ICommand
     {
         await using var db = new MagicQuantContext();
         await db.Database.MigrateAsync(ct);
+        await CampaignBenchmarkCommits.InitializeAsync(db, ct);
 
         var model = await db.AiModelHashes
             .FirstOrDefaultAsync(x => x.UniqueHash == Cache.CurrentModelId, ct);

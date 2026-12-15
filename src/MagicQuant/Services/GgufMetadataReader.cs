@@ -40,7 +40,7 @@ internal sealed class GgufMetadataReader
             if (stamp != null)
             {
                 options = JsonSerializer.Serialize(new { freezeFormats, freezeTensorNames, protectedNames,
-                    fingerprintMetadata, readProtectedOptions });
+                    fingerprintMetadata, readProtectedOptions, Config.Current.Source.FastTokenizerDirectory });
                 var cached = Volatile.Read(ref _directorySnapshot);
                 if (cached != null && cached.Path == ggufPath && cached.Stamp == stamp && cached.Options == options)
                 {
@@ -200,7 +200,10 @@ internal sealed class GgufMetadataReader
                                   if not accelerated:
                                       return gguf.GGUFReader(path)
                                   import struct
-                                  from gguf.gguf_reader import GGUFReader, GGUFValueType, ReaderField
+                                  try:
+                                      from gguf.gguf_reader import GGUFReader, GGUFValueType, ReaderField
+                                  except ImportError:
+                                      return gguf.GGUFReader(path)
                                   GGUF_MAX_ARRAY_ELEMENTS = GGUF_MAX_STRING_LENGTH = 1024**3
 
                                   class TokenizerDirectoryReader(GGUFReader):
@@ -246,7 +249,7 @@ internal sealed class GgufMetadataReader
                                                       parts.extend(physical[pos:pos+width] for pos in range(offs,end,width))
                                                       offs = end
                                                   else:
-                                                      raise ValueError("Unexpected tokenizer array element type")
+                                                      raise NotImplementedError("Tokenizer array uses the ordinary metadata parser")
                                                   self._push_field(ReaderField(start, key, parts, [], [GGUFValueType.ARRAY]), skip_sum=True)
                                                   continue
                                               n, field_parts, indices, types = self._get_field_parts(offs, raw_type[0])
@@ -257,7 +260,7 @@ internal sealed class GgufMetadataReader
 
                                   try:
                                       return TokenizerDirectoryReader(path)
-                                  except (AttributeError, TypeError):
+                                  except (AttributeError, TypeError, NotImplementedError):
                                       return gguf.GGUFReader(path)
 
                               try:

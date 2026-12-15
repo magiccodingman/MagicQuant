@@ -8,6 +8,16 @@ public class BenchmarkGpuPlanningTests
     private const ulong Q8Size = 29_047_084_736UL;
 
     [Fact]
+    public void Component_capacity_probe_uses_measured_depth_without_a_configured_cap()
+    {
+        Assert.Equal(12, BenchmarkService.ResolveMeasuredComponentOffloadLimit(12, 19, null));
+        string[] lazyLog = ["add: tensor per_layer_token_embd.weight (size = 20480 MiB) lazy read enabled"];
+        Assert.True(BenchmarkService.ConfirmsLazyComponentPlacement(lazyLog, ["per_layer_token_embd.weight"]));
+        Assert.False(BenchmarkService.ConfirmsLazyComponentPlacement(lazyLog, ["per_layer_token_embd.weight", "another.weight"]));
+        Assert.False(BenchmarkService.ConfirmsLazyComponentPlacement([], ["per_layer_token_embd.weight"]));
+    }
+
+    [Fact]
     public void Carrier_checkpoint_round_trips_gpu_slot_with_measured_samples()
     {
         var slot = new BenchmarkSlot(0, "shared", [1], 18, [new(18, true, 7.59, 21.70)]);
@@ -335,6 +345,21 @@ public class BenchmarkGpuPlanningTests
         await using var next = await pending.WaitAsync(TimeSpan.FromSeconds(2));
         hostAvailable = 100;
         await using var third = await scheduler.AcquireAsync([slot], admission: admission);
+    }
+
+    [Fact]
+    public async Task Host_admission_covers_starting_work_across_devices_and_exclusive_fallback()
+    {
+        var scheduler = new GpuResourceScheduler();
+        var firstDevice = new SameDeviceGpuAdmission("gpu-a", 3, 20, () => null, 40, () => 75);
+        var secondDevice = new SameDeviceGpuAdmission("gpu-b", 3, 20, () => 100, 40, () => 75);
+        await using var first = await scheduler.AcquireAsync([Slot(0, 25)], admission: firstDevice);
+
+        var pending = scheduler.AcquireAsync([Slot(1, 25)], admission: secondDevice).AsTask();
+        Assert.False(pending.IsCompleted);
+        await first.DisposeAsync();
+        await using var next = await pending.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal([1], next.Slot.DeviceIndices);
     }
 
     private static BenchmarkSlot Slot(

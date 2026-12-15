@@ -657,7 +657,7 @@ public sealed class TensorInventoryStoreTests
         Assert.Equal(donor.Sha256, chosen[name]);
         Assert.False(Directory.Exists(packDirectory));
         string encoderIdentity = BenchmarkEvidenceService.HashJson(new { encoderIdentity = encoder, librarySha = donor.Sha256 });
-        string options = BenchmarkEvidenceService.HashJson(new { Method = "ggml-dense-and-expert-f32-imatrix-v2", threads = 1 });
+        string options = BenchmarkEvidenceService.HashJson(new { Method = "native-row-imatrix-v3", threads = 1, RequireQ2KMatrix = false });
         var contract = new TensorEncodingContract(input.Sha256, $"sha256:{input.Sha256}", name,
             input.Tensors.Single().Sha256, "Q8_0", encoderIdentity, options, input.Sha256, []);
         Assert.Equal(donor.Sha256, Assert.Single(store.FindEncoding(contract)).SourceSha256);

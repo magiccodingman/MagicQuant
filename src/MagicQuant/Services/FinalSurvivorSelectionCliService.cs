@@ -70,7 +70,10 @@ public sealed class FinalSurvivorSelectionCliService
                 string.Equals(input, "done", StringComparison.OrdinalIgnoreCase))
             {
                 if (rows.Any(x => x.Enabled))
+                {
+                    MagicQuant.Runtime.PipelineTrace.Event("brrr.owner-review-released", new { candidates = rows.Count });
                     return rows;
+                }
 
                 AnsiConsole.MarkupLine("[red]At least one survivor must remain enabled.[/]");
                 continue;

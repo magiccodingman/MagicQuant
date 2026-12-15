@@ -1,3 +1,40 @@
+--- a/common/arg.cpp
++++ b/common/arg.cpp
+@@ -3192,6 +3192,24 @@
+         }
+     ).set_examples({LLAMA_EXAMPLE_IMATRIX}));
+     add_opt(common_arg(
++        {"--collect-tensors"},
++        "NAME[,NAME...]",
++        "collect importance statistics for additional exact GGUF weight names",
++        [](common_params & params, const std::string & value) {
++            auto names = string_split<std::string>(value, ',');
++            if (names.empty()) {
++                throw std::invalid_argument("expected at least one exact tensor name");
++            }
++            for (const auto & name : names) {
++                if (name.empty() || name.find_first_not_of(
++                        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") != std::string::npos) {
++                    throw std::invalid_argument("invalid tensor name in --collect-tensors");
++                }
++            }
++            params.imatrix_extra_tensor_names = std::move(names);
++        }
++    ).set_examples({LLAMA_EXAMPLE_IMATRIX}));
++    add_opt(common_arg(
+         {"--process-output"},
+         string_format("collect data for the output tensor (default: %s)", params.process_output ? "true" : "false"),
+         [](common_params & params) {
+--- a/common/common.h
++++ b/common/common.h
+@@ -763,6 +763,7 @@
+     int8_t  imat_dat    =  0; // whether the legacy imatrix.dat format should be output (gguf <= 0 < dat)
+
+     bool process_output         = false; // collect data for the output tensor
++    std::vector<std::string> imatrix_extra_tensor_names; // exact additional weights to collect
+     bool compute_ppl            = true;  // whether to compute perplexity
+     bool show_statistics        = false; // show imatrix statistics per tensor
+     bool activation_statistics  = false; // generate data to calculate activation based statistics
 --- a/tools/imatrix/imatrix.cpp
 +++ b/tools/imatrix/imatrix.cpp
 @@ -7,7 +7,18 @@
@@ -19,10 +56,11 @@
  #include <climits>
  #include <clocale>
  #include <cmath>
-@@ -22,6 +33,108 @@
+@@ -21,6 +32,108 @@
+ #if defined(_MSC_VER)
  #pragma warning(disable: 4244 4267) // possible loss of data
  #endif
-
++
 +// An interval is opt-in so upstream collection and save behavior remain the default.
 +static int checkpoint_env_number(const char * name, int min) {
 +    const char * value = std::getenv(name);
@@ -124,10 +162,9 @@
 +    throw std::runtime_error("durable imatrix checkpoints currently require Linux");
 +#endif
 +}
-+
+
  static void print_usage(int, char ** argv) {
      LOG("\nexample usage:\n");
-     LOG("\n    %s \\\n"
 @@ -71,9 +184,10 @@
      void set_params(common_params params) { m_params = std::move(params); }
      bool collect_imatrix(struct ggml_tensor * t, bool ask, void * user_data);
@@ -140,7 +177,19 @@
      void set_n_layer_nextn(int32_t n_layer_nextn) { m_n_layer_nextn = n_layer_nextn; }
      int32_t get_n_layer_nextn() const { return m_n_layer_nextn; }
  private:
-@@ -863,7 +977,7 @@
+@@ -575,7 +689,10 @@
+         if (src1->ne[1] < 16 || src1->type != GGML_TYPE_F32) { return false; }
+         const bool is_output = wname == "output.weight" || wname == "token_embd.weight" || wname == "nextn.post_projection.weight";
+         const bool is_nextn  = wname == "nextn.pre_projection.weight";
+-        if (!(wname.substr(0, 4) == "blk." || (m_params.process_output && is_output) || (m_params.load_mtp && is_nextn))) { return false; }
++        const auto & extra = m_params.imatrix_extra_tensor_names;
++        const bool is_explicit = std::find(extra.begin(), extra.end(), wname) != extra.end();
++        if (!(wname.substr(0, 4) == "blk." || (m_params.process_output && is_output) ||
++              (m_params.load_mtp && is_nextn) || is_explicit)) { return false; }
+
+         return true;
+     }
+@@ -863,7 +980,7 @@
      LOG_DBGV(1, "%s: stored collected data after %d chunks in %s\n", __func__, m_last_chunk, fname.c_str());
  }
 
@@ -149,7 +198,7 @@
      auto fname = m_params.out_file;
      int8_t use_legacy_format = m_params.imat_dat;
 
-@@ -877,6 +991,9 @@
+@@ -877,6 +994,9 @@
          LOG_WRN("%s: if you want the previous imatrix format, use --output-format dat\n", __func__);
      }
 
@@ -159,17 +208,18 @@
      if (n_chunk > 0) {
          fname += ".at_";
          fname += std::to_string(n_chunk);
-@@ -941,13 +1058,22 @@
+@@ -941,13 +1061,22 @@
          std::vector<const char *> datasets;
          datasets.reserve(m_datasets.size() + 1);
          for (size_t i = 0; i < m_datasets.size(); ++i) {
 -            datasets.push_back(m_datasets[i].c_str());
+-        }
+-        if (!m_params.prompt_file.empty()) {
 +            const auto & dataset = m_datasets[i];
 +            if (!durable || std::find(m_datasets.begin(), m_datasets.begin() + i, dataset) == m_datasets.begin() + i) {
 +                datasets.push_back(dataset.c_str());
 +            }
-         }
--        if (!m_params.prompt_file.empty()) {
++        }
 +        if (!m_params.prompt_file.empty() && (!durable ||
 +                std::find(m_datasets.begin(), m_datasets.end(), m_params.prompt_file) == m_datasets.end())) {
              datasets.push_back(m_params.prompt_file.c_str());
@@ -184,7 +234,7 @@
          // Write the dataset paths
          gguf_set_arr_str(ctx_gguf, LLM_KV_IMATRIX_DATASETS, datasets.data(), datasets.size());
          // Write the number of chunks the matrix was computed with
-@@ -1045,7 +1171,15 @@
+@@ -1045,7 +1174,15 @@
          }
      }
 
@@ -201,10 +251,12 @@
 
      LOGV(1, "\n");
      LOG_DBGV(1, "%s: stored collected data after %d chunks in %s\n", __func__, m_last_chunk, fname.c_str());
-@@ -1060,6 +1194,25 @@
+@@ -1058,6 +1195,25 @@
+     common_imatrix loaded;
+     if (!common_imatrix_load(file_name, loaded)) {
          return false;
-     }
-
++    }
++
 +    if (durable_checkpoint_interval()) {
 +        if (loaded.is_legacy || !loaded.has_metadata || loaded.chunk_size != e_chunk_size() ||
 +                loaded.chunk_count != m_params.i_chunk) {
@@ -222,12 +274,10 @@
 +                return false;
 +            }
 +        }
-+    }
-+
+     }
+
      const bool is_legacy = loaded.is_legacy;
-     if (loaded.n_layer_nextn > 0) {
-         if (m_n_layer_nextn == 0) { m_n_layer_nextn = loaded.n_layer_nextn; }
-@@ -1437,17 +1590,25 @@
+@@ -1437,17 +1593,25 @@
      auto tim2 = std::chrono::high_resolution_clock::now();
      LOG_INF("%s: tokenization took %g ms\n",__func__,1e-3*std::chrono::duration_cast<std::chrono::microseconds>(tim2-tim1).count());
 
@@ -246,21 +296,24 @@
          }
          LOG_INF("%s: removing initial %d chunks (%d tokens)\n", __func__, params.i_chunk, params.i_chunk*n_ctx);
 -        tokens.erase(tokens.begin(), tokens.begin() + params.i_chunk*n_ctx);
-+        tokens.erase(tokens.begin(), tokens.begin() + offset);
-     }
-
+-    }
+-
 -    if (int(tokens.size()) < 2*n_ctx) {
 -        LOG_ERR("%s: you need at least %d tokens for a context of %d tokens\n", __func__, 2*n_ctx, n_ctx);
++        tokens.erase(tokens.begin(), tokens.begin() + offset);
++    }
++
 +    const auto minimum_tokens = size_t(checkpoint_interval && params.i_chunk > 0 ? n_ctx : 2 * n_ctx);
 +    if (tokens.size() < minimum_tokens) {
 +        LOG_ERR("%s: you need at least %zu tokens for a context of %d tokens\n", __func__, minimum_tokens, n_ctx);
          LOG_ERR("%s: the data file you provided tokenizes to only %zu tokens\n", __func__, tokens.size());
          return false;
      }
-@@ -1579,6 +1740,17 @@
+@@ -1578,6 +1742,17 @@
+             fflush(stdout);
 
              logits.clear();
-         }
++        }
 +
 +        const int completed = i + n_seq_batch;
 +        if (checkpoint_interval) {
@@ -271,11 +324,10 @@
 +                g_collector.save_imatrix(coverage, true);
 +                LOG_INF("Durable imatrix checkpoint saved after chunk %d\n", coverage);
 +            }
-+        }
+         }
      }
 
-     LOG("\n");
-@@ -1871,6 +2043,33 @@
+@@ -1871,6 +2046,33 @@
          params.n_batch = std::min(params.n_batch, n_kv);
      }
 
@@ -309,19 +361,19 @@
      g_collector.set_params(params);
 
      for (const auto & in_file : params.in_files) {
-@@ -1881,6 +2080,11 @@
+@@ -1879,6 +2081,11 @@
+             LOG_ERR("%s : failed to load %s\n", __func__, in_file.c_str());
+             return 1;
          }
-     }
-
++    }
++
 +    if (checkpoint_interval && g_collector.checkpoint_coverage() != params.i_chunk) {
 +        LOG_ERR("Durable imatrix resume offset does not match the input checkpoint coverage.\n");
 +        return 1;
-+    }
-+
-     if (params.prompt.empty()) {
-         LOG_INF("No prompt provided; combining precomputed matrices only.\n");
+     }
 
-@@ -2037,7 +2241,7 @@
+     if (params.prompt.empty()) {
+@@ -2037,7 +2244,7 @@
 
      if (!compute_imatrix(ctx, params, n_ctx, nextn.get())) { return 1; }
 

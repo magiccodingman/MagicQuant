@@ -79,10 +79,8 @@ public class LlamaBuilder
 
             if (patchHash is not null)
             {
-                string patchPath = Path.Combine(checkout, ".magicquant-imatrix.patch");
-                using (Stream patch = LlamaRuntimeManifest.OpenResource("imatrix-durable.patch"))
-                await using (var target = File.Create(patchPath))
-                    await patch.CopyToAsync(target);
+                string patchPath = Path.Combine(checkout, ".magicquant-runtime.patch");
+                await File.WriteAllBytesAsync(patchPath, LlamaRuntimeManifest.ReadManagedPatch());
 
                 await ApplyPatchAsync(checkout, patchPath);
                 File.Delete(patchPath);
@@ -121,7 +119,7 @@ public class LlamaBuilder
                 }
             }
 
-            var hashes = RequiredTools.Select(ExecutableName).ToDictionary(name => name,
+            var hashes = ResolveRequiredToolNames(ResolveBinDirectory(checkout)).ToDictionary(name => name,
                 name => LlamaRuntimeManifest.HashFile(Path.Combine(ResolveBinDirectory(checkout), name)), StringComparer.Ordinal);
             var receipt = new LlamaRuntimeReceipt(mode, actual, patchHash, [.. configure, .. build], toolchain, hashes);
             await File.WriteAllTextAsync(Path.Combine(checkout, LlamaRuntimeManifest.ReceiptName),
@@ -174,7 +172,7 @@ public class LlamaBuilder
             (revision is not null && receipt.Revision != revision) || receipt.PatchSha256 != patchHash ||
             receipt.BinarySha256 is null || !File.Exists(ResolveConvertScriptPath(root)))
             throw new InvalidDataException($"llama.cpp runtime receipt is incompatible at {root}. Run explicit initialization to rebuild.");
-        foreach (string name in RequiredTools.Select(ExecutableName))
+        foreach (string name in ResolveRequiredToolNames(ResolveBinDirectory(root)))
         {
             string path = Path.Combine(ResolveBinDirectory(root), name);
             if (!receipt.BinarySha256.TryGetValue(name, out string? expected) ||
@@ -182,6 +180,18 @@ public class LlamaBuilder
                 throw new InvalidDataException($"llama.cpp runtime binary does not match its receipt: {path}.");
         }
         return receipt;
+    }
+
+    private static IEnumerable<string> ResolveRequiredToolNames(string binDirectory)
+    {
+        foreach (string tool in RequiredTools)
+        {
+            string name = ExecutableName(tool);
+            if (tool == "llama-cli" && !File.Exists(Path.Combine(binDirectory, name)) &&
+                File.Exists(Path.Combine(binDirectory, ExecutableName("llama-completion"))))
+                name = ExecutableName("llama-completion");
+            yield return name;
+        }
     }
 
     private void Activate(string root, LlamaRuntimeReceipt receipt)

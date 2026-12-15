@@ -77,9 +77,9 @@ public sealed class RuntimeSourceConfig
 {
     public string? GgufPath { get; set; }
     public string? TensorInventoryDirectory { get; set; }
-    public bool PreferVerifiedTensorGraph { get; set; }
+    public bool PreferVerifiedTensorGraph { get; set; } = OperatingSystem.IsLinux();
     public bool CalibratedDenseGraph { get; set; }
-    public bool FastTokenizerDirectory { get; set; }
+    public bool FastTokenizerDirectory { get; set; } = true;
     public string? SelectedGraphQualificationPath { get; set; }
     public string? SelectedGraphClassQualificationPath { get; set; }
     public List<string> FreezeFormats { get; set; } = new();
@@ -153,6 +153,8 @@ public sealed class RuntimeImatrixExecutionConfig
     public string? PacedReadLibrary { get; set; }
     public int? PacedReadMib { get; set; }
     public int? MaxRuntimeHours { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? ExtraTensorNames { get; set; }
 }
 
 public sealed class RuntimeImatrixCheckpointConfig
@@ -465,7 +467,7 @@ public sealed class RuntimeLearningConfig
 
 public sealed class RuntimeBaselineConfig
 {
-    public bool PreferPinnedDirectory { get; set; }
+    public bool PreferPinnedDirectory { get; set; } = OperatingSystem.IsLinux();
     public string StandardBaselinesMode { get; set; } = "all";
     public List<string> EnabledStandardLearningBaselines { get; set; } = new();
     public List<string> EnabledStandardCombinationCarriers { get; set; } = new();
@@ -497,6 +499,7 @@ public sealed class CustomBaselineIncludeConfig
 {
     public string BaselineFamily { get; set; } = string.Empty;
     public string? FileName { get; set; }
+    public List<string> ShardFiles { get; set; } = [];
     public string? DisplayName { get; set; }
     public string? QuantizeBaseName { get; set; }
     public bool? RequiresImatrix { get; set; }
@@ -516,6 +519,7 @@ public sealed class ResolvedCustomBaselineSpec
     public string? Revision { get; set; }
     public string SourceOwner { get; set; } = string.Empty;
     public string SourceFileName { get; set; } = string.Empty;
+    public IReadOnlyList<string> ShardFiles { get; set; } = [];
     public string ShortSourceName { get; set; } = string.Empty;
     public string BaselineFamily { get; set; } = string.Empty;
     public string QuantizeBaseName { get; set; } = string.Empty;
@@ -533,12 +537,15 @@ public sealed class RuntimeHardwareConfig
 {
     public int? BenchmarkGpuIndex { get; set; }
     public string? BenchmarkRocmDeviceUuid { get; set; }
+    public string? BenchmarkRocmBlasBackend { get; set; }
+    internal string? PlannedBenchmarkRocmBlasBackend { get; set; }
     public int? BenchmarkMaxOffloadLayers { get; set; }
+    public int? BenchmarkFixedOffloadLayers { get; set; }
     public string? BenchmarkLazyMode { get; set; }
     public string? BenchmarkPacedReadLibrary { get; set; }
     public string? BenchmarkSelectedPacedReadLibrary { get; set; }
     public int? BenchmarkPacedReadMib { get; set; }
-    public bool RetainBenchmarkReferenceDigests { get; set; }
+    public bool RetainBenchmarkReferenceDigests { get; set; } = true;
     public bool UncapBenchmarkReferenceHashReads { get; set; }
     public int? BenchmarkSelectedPacedReadMib { get; set; }
     public bool RequireLazyComponentPlacement { get; set; }
@@ -547,5 +554,6 @@ public sealed class RuntimeHardwareConfig
     public int SelectedDonorPrefetchMib { get; set; }
     public string? SelectedGpuConcurrencyReceiptPath { get; set; }
     public int? SelectedHostPressureTargetPercent { get; set; }
+    public bool BenchmarkConcurrentEvaluators { get; set; } = true;
     public Dictionary<int, double> GpuMemoryLimitsGb { get; set; } = new();
 }

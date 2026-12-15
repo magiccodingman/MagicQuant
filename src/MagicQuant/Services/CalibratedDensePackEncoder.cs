@@ -7,12 +7,15 @@ namespace MagicQuant.Services;
 internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInventoryStore store)
 {
     private static readonly EncodingDemandReservations Demands = new();
+    private static readonly EncodingWorkingSetBudget WorkingSets = new(
+        () => HostEvaluatorBudget.ReadLinuxAvailableBytes(Config.Current.Hardware.SelectedHostPressureTargetPercent ?? 90));
 
     internal async Task<IReadOnlyDictionary<string, string>> ResolveAsync(IndexedTensorSource source,
         string architecture, IReadOnlyDictionary<string, string> types, IReadOnlySet<string> protectedNames,
-        string library, string matrix, string encoderIdentity, int threads, string packDirectory,
+        string library, string? matrix, string encoderIdentity, int threads, string packDirectory,
         string workingDirectory, CancellationToken ct,
-        IReadOnlyDictionary<string, string>? expectedPayloads = null, SemaphoreSlim? cpuPermit = null)
+        IReadOnlyDictionary<string, string>? expectedPayloads = null, SemaphoreSlim? cpuPermit = null,
+        string? nativePolicy = null)
     {
         using var trace = PipelineTrace.Begin("encoding.calibrated-batch");
         if (!OperatingSystem.IsLinux() || threads < 1 || types.Count != source.Tensors.Count ||
@@ -21,17 +24,19 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
 
         var changed = source.Tensors.Where(t => types[t.Name] != t.Type).ToArray();
         if (changed.Any(t => protectedNames.Contains(t.Name) ||
-            !CalibratedDenseEncodingScope.Supports(architecture, t, types[t.Name],
-                hasWitnessedPayload: expectedPayloads?.ContainsKey(t.Name) == true)))
+            !CalibratedDenseEncodingScope.Supports(t, types[t.Name])))
             throw new InvalidDataException("The calibrated plan changes a protected or unsupported tensor.");
 
-        string matrixSha = await BenchmarkEvidenceService.HashGraphInputAsync(matrix, ct);
+        string? matrixSha = matrix == null ? null : await BenchmarkEvidenceService.HashGraphInputAsync(matrix, ct);
         string librarySha = await BenchmarkEvidenceService.HashGraphInputAsync(library, ct);
         string recipeEncoder = BenchmarkEvidenceService.HashJson(new { encoderIdentity, librarySha });
-        string method = architecture == "lfm3" ? "ggml-dense-f32-imatrix-v1" : "ggml-expert-f32-imatrix-v1";
-        if (architecture == "qwen4exp" && changed.Any(t => t.Shape.Count(c => c == ',') == 1))
-            method = "ggml-dense-and-expert-f32-imatrix-v2";
-        string options = BenchmarkEvidenceService.HashJson(new { Method = method, threads });
+        string options = BenchmarkEvidenceService.HashJson(new
+        {
+            Method = "native-row-imatrix-v3",
+            threads,
+            // Only this policy changes whether a Q2_K tensor requires matrix data.
+            RequireQ2KMatrix = string.Equals(nativePolicy, "Q2_K_S", StringComparison.OrdinalIgnoreCase),
+        });
         var contracts = changed.ToDictionary(t => t.Name, t => new TensorEncodingContract(source.Sha256,
             $"sha256:{source.Sha256}", t.Name, t.Sha256, types[t.Name], recipeEncoder, options, matrixSha, []),
             StringComparer.Ordinal);
@@ -97,7 +102,9 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
         }
 
         Directory.CreateDirectory(packDirectory);
-        string stage = Path.Combine(packDirectory, $".{Guid.NewGuid():N}.partial.gguf");
+        string stage = DurableTensorPayloadStore.NewStagePath(packDirectory);
+        using var stageClaim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync(
+            DurableTensorPayloadStore.StageKey(stage), ct);
         // The writer emits a minimal GGUF directory. Round each payload to
         // its alignment and allow space for UTF-8 names and metadata.
         long estimate = checked(65536 + missing.Sum(tensor =>
@@ -132,6 +139,7 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
                 Architecture = architecture,
                 Source = source.Path,
                 Matrix = matrix,
+                RequireQ2KMatrix = string.Equals(nativePolicy, "Q2_K_S", StringComparison.OrdinalIgnoreCase),
                 Library = library,
                 Output = stage,
                 Threads = threads,
@@ -145,7 +153,20 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
             }
             try
             {
-                await python.RunPythonScriptAsync(script, [input], ct: ct);
+                // The native worker hashes one mapped source tensor at a time and
+                // allocates its encoded output plus bounded FP32 row batches.
+                ulong workingSet = checked((ulong)missing.Max(tensor =>
+                    checked(tensor.Length + CalibratedDenseEncodingScope.PayloadBytes(tensor, types[tensor.Name])))
+                    + 192UL * 1024 * 1024);
+                IDisposable memory;
+                using (var queue = PipelineTrace.Begin("queue.encoding-host"))
+                {
+                    memory = await WorkingSets.AcquireAsync(workingSet, ct);
+                    queue?.SetOutcome(new { reservedBytes = workingSet });
+                }
+
+                using (memory)
+                    await python.RunPythonScriptAsync(script, [input], ct: ct);
             }
             finally
             {
@@ -164,22 +185,14 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
             foreach (var tensor in indexed.Tensors)
                 VerifyExpectedPayload(tensor, expectedPayloads);
 
-            if (matrixSha != await BenchmarkEvidenceService.HashGraphInputAsync(matrix, ct) ||
+            if ((matrix != null && matrixSha != await BenchmarkEvidenceService.HashGraphInputAsync(matrix, ct)) ||
                 librarySha != await BenchmarkEvidenceService.HashGraphInputAsync(library, ct))
                 throw new InvalidDataException("The calibrated encoder or imatrix changed during encoding.");
 
-            string destination = Path.Combine(packDirectory, $"{indexed.Sha256}.gguf");
-            var retained = await NativeTensorPackEncoder.PublishVerifiedOutputAsync(indexed, destination, ct);
-            string revision = $"calibrated-dense:{indexed.Sha256}";
-            string? stamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(retained.Path, ct);
-            if (stamp != null && (await BenchmarkEvidenceService.HashGraphInputAsync(retained.Path, ct) != indexed.Sha256 ||
-                await BenchmarkEvidenceService.ReadLinuxFileStampAsync(retained.Path, ct) != stamp))
-                throw new IOException("The published calibrated pack changed while stamping its content.");
-            store.RegisterSource(retained, revision, stamp);
-            store.RegisterEncodings(retained.Sha256,
-                indexed.Tensors.Select(tensor => (contracts[tensor.Name], tensor.Name)).ToArray());
-            foreach (var tensor in indexed.Tensors)
-                resolved.Add(tensor.Name, retained.Sha256);
+            var backing = await new DurableTensorPayloadStore(python, store).RetainAsync(indexed,
+                indexed.Tensors, packDirectory, work, ct, contracts);
+            foreach (var (name, sourceSha) in backing)
+                resolved.Add(name, sourceSha);
             if (trace != null)
             {
                 JsonElement? native = null;
@@ -193,7 +206,7 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
                     // A missing diagnostic never invalidates an attested pack.
                 }
                 trace.SetOutcome(new { hits = changed.Length - missing.Length, misses = missing.Length,
-                    bytes = retained.Length, native });
+                    bytes = indexed.Tensors.Sum(tensor => tensor.Length), native });
             }
             return resolved;
         }

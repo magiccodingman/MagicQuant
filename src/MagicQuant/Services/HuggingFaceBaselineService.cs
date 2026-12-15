@@ -99,7 +99,10 @@ public sealed class HuggingFaceBaselineService
                         $"Custom baseline include '{include.BaselineFamily}' in repo '{repo.RepoId}' could not be matched to a built-in baseline family.");
 
                 string resolvedFileName = ResolveRepoFileName(repoFiles, include, standardFamily);
-                var splitFiles = ResolveSplitFileNames(resolvedFileName, repo.Revision);
+                var splitFiles = ResolveSplitFileNames(resolvedFileName, repo.Revision, include.ShardFiles);
+                if (include.ShardFiles.Count > 0 && (!OperatingSystem.IsLinux() ||
+                    !Config.Current.Baselines.PreferPinnedDirectory))
+                    throw new InvalidOperationException("Explicit shard paths require pinned directory recipe learning on Linux.");
                 foreach (string shard in splitFiles)
                 {
                     if (!repoFiles.Contains(shard, StringComparer.Ordinal))
@@ -219,6 +222,7 @@ public sealed class HuggingFaceBaselineService
                     Revision = repo.Revision,
                     SourceOwner = dynamicBaseline.SourceOwner ?? string.Empty,
                     SourceFileName = dynamicBaseline.SourceFileName ?? string.Empty,
+                    ShardFiles = include.ShardFiles.ToArray(),
                     ShortSourceName = dynamicBaseline.ShortSourceName ?? shortSourceName,
                     BaselineFamily = standardFamily.Names[0],
                     QuantizeBaseName = dynamicBaseline.QuantizeBaseArgumentName,
@@ -316,7 +320,7 @@ public sealed class HuggingFaceBaselineService
             using var metadata = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
             using var ranges = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true });
             var remote = new HuggingFacePinnedRangeReader(metadata, ranges);
-            var files = ResolveSplitFileNames(spec.SourceFileName, revision);
+            var files = ResolveSplitFileNames(spec.SourceFileName, revision, spec.ShardFiles);
             if (files.Count == 0)
                 files = [spec.SourceFileName];
             var reader = new HuggingFaceGgufDirectoryReader(remote, new GgufMetadataReader(_python));
@@ -331,6 +335,8 @@ public sealed class HuggingFaceBaselineService
         catch (Exception ex) when (!ct.IsCancellationRequested &&
             ex is HttpRequestException or IOException or InvalidDataException or InvalidOperationException or ArgumentException or TaskCanceledException)
         {
+            if (spec.ShardFiles.Count > 0)
+                throw new InvalidOperationException($"Pinned directory could not verify the explicitly listed shards of '{spec.SourceFileName}' ({ex.GetType().Name}).");
             // Do not print HTTP exception messages which may include signed object URLs.
             AnsiConsole.WriteLine($"Pinned directory unavailable ({ex.GetType().Name}). Using the conventional external download.");
             return null;
@@ -351,6 +357,8 @@ public sealed class HuggingFaceBaselineService
         var spec = Config.GetResolvedCustomBaseline(baseline.CanonicalKey)
             ?? throw new InvalidOperationException($"No resolved custom baseline spec exists for canonical key '{baseline.CanonicalKey}'.");
 
+        if (spec.ShardFiles.Count > 0)
+            throw new InvalidOperationException($"'{spec.SourceFileName}' uses explicit shard paths and must be learned from verified pinned directories.");
         var splitFiles = ResolveSplitFileNames(spec.SourceFileName, spec.Revision);
         bool split = splitFiles.Count > 0;
 
@@ -476,12 +484,16 @@ public sealed class HuggingFaceBaselineService
         }
     }
 
-    internal static IReadOnlyList<string> ResolveSplitFileNames(string fileName, string? revision)
+    internal static IReadOnlyList<string> ResolveSplitFileNames(string fileName, string? revision, IReadOnlyList<string>? configuredShards = null)
     {
         var shard = Regex.Match(fileName, @"^(.+)-([0-9]{5})-of-([0-9]{5})\.gguf$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         if (!shard.Success)
+        {
+            if (configuredShards is { Count: > 0 })
+                throw new InvalidOperationException("Explicit shard paths require an indexed primary GGUF.");
             return [];
+        }
 
         string countText = shard.Groups[3].Value;
         int count = int.Parse(countText, System.Globalization.CultureInfo.InvariantCulture);
@@ -489,6 +501,17 @@ public sealed class HuggingFaceBaselineService
             throw new InvalidOperationException("A split baseline include must specify the first GGUF shard.");
         if (revision == null || !Regex.IsMatch(revision, @"\A[0-9a-fA-F]{40}\z"))
             throw new InvalidOperationException("A split baseline requires a full Hugging Face commit SHA.");
+
+        if (configuredShards is { Count: > 0 })
+        {
+            if (configuredShards.Count != count ||
+                !string.Equals(configuredShards[0], fileName, StringComparison.Ordinal) ||
+                configuredShards.Distinct(StringComparer.Ordinal).Count() != count ||
+                configuredShards.Any(path => !path.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) ||
+                    path.Contains('\\') || path.Split('/').Any(segment => segment is "" or "." or "..")))
+                throw new InvalidOperationException("Explicit shard paths must match the declared count, start with the primary GGUF and contain unique repository-relative GGUF files.");
+            return configuredShards.ToArray();
+        }
 
         return Enumerable.Range(1, count)
             .Select(number => FormattableString.Invariant($"{shard.Groups[1].Value}-{number:00000}-of-{countText}.gguf"))

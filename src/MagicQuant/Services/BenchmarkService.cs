@@ -55,6 +55,7 @@ public class BenchmarkService
     private static int? _currentPlanOffloadCap;
     private static string _currentPlanLoadIdentity = string.Empty;
     private static string LoadIdentity => BenchmarkCommands.WithLoadIdentity(string.Empty, Config.Current.Hardware);
+    private static string PlanLoadIdentity => BenchmarkCommands.WithInheritedRocmBlasIdentity(LoadIdentity);
     private static string _currentPlanQuantizationKey = "Q8_0";
     private static GpuResourceScheduler _resourceScheduler = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Class, bool WitnessRecipe), byte> _verifiedClassSamples = new();
@@ -69,10 +70,9 @@ public class BenchmarkService
             string? mode = Config.Current.Hardware.BenchmarkLazyMode;
             string plan = _currentPlan == null || _currentPlanLazyMode != mode ||
                           _currentPlanOffloadCap != Config.Current.Hardware.BenchmarkMaxOffloadLayers ||
-                          _currentPlanLoadIdentity != LoadIdentity
+                          _currentPlanLoadIdentity != PlanLoadIdentity
                 ? "undiscovered" : _currentPlan.MeasurementFingerprint();
-            if (Config.Current.Hardware.BenchmarkRocmDeviceUuid is string uuid)
-                plan += $"|rocm-device:{uuid}";
+            plan += RocmPlacementIdentity();
             if (Config.Current.Hardware.RequireLazyComponentPlacement)
             {
                 plan += "|require-lazy-component-v1";
@@ -115,8 +115,10 @@ public class BenchmarkService
 
             // Preparation is bounded independently of actual evaluator admission.
             // The scheduler rechecks live fit and every outstanding reservation.
-            int fitSlots = (int)Math.Min((ulong)qualified.MaximumSlots, available / qualified.ReservedBytes);
-            return Math.Max(ordinarySlots, fitSlots);
+            ulong slots = Math.Min((ulong)qualified.MaximumSlots, available / qualified.ReservedBytes);
+            if (qualified.ReservedHostBytes > 0)
+                slots = Math.Min(slots, (qualified.ReadAvailableHostBytes?.Invoke() ?? 0) / qualified.ReservedHostBytes);
+            return Math.Max(ordinarySlots, (int)slots);
         }
     }
 
@@ -184,7 +186,7 @@ public class BenchmarkService
             _currentPlan != null &&
             _currentPlanLazyMode == Config.Current.Hardware.BenchmarkLazyMode &&
             _currentPlanOffloadCap == Config.Current.Hardware.BenchmarkMaxOffloadLayers &&
-            _currentPlanLoadIdentity == LoadIdentity &&
+            _currentPlanLoadIdentity == PlanLoadIdentity &&
             string.Equals(_currentPlanQuantizationKey, normalizedQuantizationKey, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(_currentPlan.PlanModelPath, normalizedPath, StringComparison.OrdinalIgnoreCase))
         {
@@ -198,7 +200,7 @@ public class BenchmarkService
                 _currentPlan != null &&
                 _currentPlanLazyMode == Config.Current.Hardware.BenchmarkLazyMode &&
                 _currentPlanOffloadCap == Config.Current.Hardware.BenchmarkMaxOffloadLayers &&
-                _currentPlanLoadIdentity == LoadIdentity &&
+                _currentPlanLoadIdentity == PlanLoadIdentity &&
                 string.Equals(_currentPlanQuantizationKey, normalizedQuantizationKey, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(_currentPlan.PlanModelPath, normalizedPath, StringComparison.OrdinalIgnoreCase))
             {
@@ -236,7 +238,7 @@ public class BenchmarkService
                 _currentPlan = plan;
                 _currentPlanLazyMode = Config.Current.Hardware.BenchmarkLazyMode;
                 _currentPlanOffloadCap = Config.Current.Hardware.BenchmarkMaxOffloadLayers;
-                _currentPlanLoadIdentity = LoadIdentity;
+                _currentPlanLoadIdentity = PlanLoadIdentity;
                 _currentPlanQuantizationKey = normalizedQuantizationKey;
                 _resourceScheduler = new GpuResourceScheduler();
             }
@@ -335,7 +337,7 @@ public class BenchmarkService
             _currentPlan = plan;
             _currentPlanLazyMode = Config.Current.Hardware.BenchmarkLazyMode;
             _currentPlanOffloadCap = Config.Current.Hardware.BenchmarkMaxOffloadLayers;
-            _currentPlanLoadIdentity = LoadIdentity;
+            _currentPlanLoadIdentity = PlanLoadIdentity;
             _currentPlanQuantizationKey = normalizedQuantizationKey;
             _resourceScheduler = new GpuResourceScheduler();
         }
@@ -594,7 +596,9 @@ public class BenchmarkService
             .Count(x => x.GpuVendor != GpuVendor.Cpu && x.GpuVendor != GpuVendor.Unknown) ?? 0;
         int[] allGpuIndices = Config.Current.Hardware.BenchmarkGpuIndex is int selectedIndex
             ? [selectedIndex]
-            : Enumerable.Range(0, gpuCount).ToArray();
+            : SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(Config.Current.Hardware) != null
+                ? [0]
+                : Enumerable.Range(0, gpuCount).ToArray();
 
         if (allGpuIndices.Length == 0)
         {
@@ -840,10 +844,12 @@ public class BenchmarkService
             probeRoot,
             $"probe_ppl_{phase}_{slot.ProfileName}_gpu{devices}_ngl{fixedNgl}.log");
 
-        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 && Config.Current.Hardware.BenchmarkMaxOffloadLayers != null;
+        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 &&
+            (Config.Current.Hardware.BenchmarkMaxOffloadLayers != null || UsesMeasuredComponentOffloadLimit());
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
             fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli),
-            lazyMode: Config.Current.Hardware.BenchmarkLazyMode, reportPlacement: confirmOffload);
+            lazyMode: Config.Current.Hardware.BenchmarkLazyMode,
+            reportPlacement: confirmOffload || Config.Current.Hardware.RequireLazyComponentPlacement);
 
         var stopwatch = Stopwatch.StartNew();
         var result = await RunNativeCommandAsync(cmd, logFile, slot.BuildProcessEnv());
@@ -852,7 +858,8 @@ public class BenchmarkService
         if (!result.Success)
             return new GpuProbeSample(fixedNgl, false, 0, stopwatch.Elapsed.TotalSeconds);
 
-        if (confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
+        if ((confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl) ||
+            (Config.Current.Hardware.RequireLazyComponentPlacement && !ConfirmsLazyComponentPlacement(logFile)))
             return new GpuProbeSample(fixedNgl, false, 0, stopwatch.Elapsed.TotalSeconds);
 
         try
@@ -1089,6 +1096,16 @@ public class BenchmarkService
         await db.SaveChangesAsync(ct);
     }
 
+    private static string RocmPlacementIdentity()
+    {
+        var hardware = Config.Current.Hardware;
+        if (hardware.BenchmarkRocmDeviceUuid is { } explicitUuid)
+            return $"|rocm-device:{explicitUuid}";
+        return SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(hardware) is { } discovered
+            ? $"|rocm-auto-pin-v1:{discovered}"
+            : string.Empty;
+    }
+
     private static ExecutionPlanCacheKey BuildExecutionPlanCacheKey(
         string planModelPath,
         int discoveryTokenTarget,
@@ -1109,14 +1126,15 @@ public class BenchmarkService
 
         if (Config.Current.Hardware.BenchmarkGpuIndex is int selectedIndex)
             hardwareFingerprint += $"|benchmark-gpu:{selectedIndex}";
-        if (Config.Current.Hardware.BenchmarkRocmDeviceUuid is string uuid)
-            hardwareFingerprint += $"|rocm-device:{uuid}";
+        hardwareFingerprint += RocmPlacementIdentity();
         hardwareFingerprint = WithOffloadCapIdentity(
             BenchmarkCommands.WithPlacementIdentity(BenchmarkCommands.WithInheritedRocmBlasIdentity(hardwareFingerprint + LoadIdentity),
                 Config.Current.Hardware.BenchmarkLazyMode),
             Config.Current.Hardware.BenchmarkMaxOffloadLayers);
         if (Config.Current.Hardware.BenchmarkMaxOffloadLayers != null)
             hardwareFingerprint += "|capped-placement-report-v1";
+        if (Config.Current.Hardware.RequireLazyComponentPlacement)
+            hardwareFingerprint += "|measured-lazy-probe-v1:" + BenchmarkEvidenceService.HashJson(Config.ExactSourceComponentTensorNames);
 
         return new ExecutionPlanCacheKey(
             hardwareFingerprint,
@@ -1250,17 +1268,20 @@ public class BenchmarkService
             probeRoot,
             $"probe_ppl_general_slot{slot.SlotId}_g{slot.DeviceCount}_ngl{fixedNgl}.log");
 
-        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 && Config.Current.Hardware.BenchmarkMaxOffloadLayers != null;
+        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 &&
+            (Config.Current.Hardware.BenchmarkMaxOffloadLayers != null || UsesMeasuredComponentOffloadLimit());
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
             fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli),
-            lazyMode: Config.Current.Hardware.BenchmarkLazyMode, reportPlacement: confirmOffload);
+            lazyMode: Config.Current.Hardware.BenchmarkLazyMode,
+            reportPlacement: confirmOffload || Config.Current.Hardware.RequireLazyComponentPlacement);
 
         var result = await RunNativeCommandAsync(cmd, logFile, slot.BuildProcessEnv());
 
         if (!result.Success)
             return false;
 
-        if (confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
+        if ((confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl) ||
+            (Config.Current.Hardware.RequireLazyComponentPlacement && !ConfirmsLazyComponentPlacement(logFile)))
             return false;
 
         try
@@ -1282,7 +1303,17 @@ public class BenchmarkService
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
         ct.ThrowIfCancellationRequested();
-        return await _resourceScheduler.AcquireAsync(ResolveBenchmarkSlots(modelSizeBytes, allowIndependentTopology), ct);
+        var slots = ResolveBenchmarkSlots(modelSizeBytes, allowIndependentTopology);
+        var hardware = Config.Current.Hardware;
+        SameDeviceGpuAdmission? admission = null;
+        if (hardware.BenchmarkConcurrentEvaluators && slots.Count == 1 &&
+            slots[0].DeviceIndices is [int device] && device == (hardware.BenchmarkGpuIndex ?? 0) &&
+            SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(hardware) is { } uuid &&
+            SelectedTensorGraphBenchmark.ResolveRocmPlacement(uuid) is { } placement)
+            admission = LiveEvaluatorAdmission.TryCreate(placement, uuid, modelSizeBytes,
+                hardware.SelectedHostPressureTargetPercent ?? 90);
+
+        return await _resourceScheduler.AcquireAsync(slots, ct, admission);
     }
 
     private static IReadOnlyList<BenchmarkSlot> ResolveBenchmarkSlots(ulong modelSizeBytes, bool allowIndependentTopology)
@@ -1378,6 +1409,16 @@ public class BenchmarkService
 
     internal static int ApplyOffloadCap(int proposedLayers, int? cap) =>
         Math.Max(0, Math.Min(proposedLayers, cap ?? int.MaxValue));
+
+    internal static bool ConfirmsLazyComponentPlacement(string logPath) =>
+        ConfirmsLazyComponentPlacement(File.ReadLines(logPath), Config.ExactSourceComponentTensorNames);
+
+    internal static bool ConfirmsLazyComponentPlacement(IEnumerable<string> log, IReadOnlyCollection<string> names)
+    {
+        var placement = BenchmarkLogParser.ParseLoaderPlacement(log, names);
+        return names.Count > 0 && names.All(name =>
+            placement.Components.TryGetValue(name, out var value) && value == "lazy-read-reported");
+    }
 
     private static bool UsesMeasuredComponentOffloadLimit() =>
         Config.Current.Discovery.ExcludeExactSourceComponent && Config.Current.Hardware.RequireLazyComponentPlacement;
@@ -1707,15 +1748,29 @@ public class BenchmarkService
             config.Hardware.BenchmarkMaxOffloadLayers is not int layers)
             throw new InvalidOperationException("Fixed rehearsal routing requires an explicit GPU and layer count.");
 
-        var slot = new BenchmarkSlot(0, "fixed-rehearsal", [device], layers, []);
+        ConfigureFixedSingleGpuPlan(nativePath, device, layers, "fixed-rehearsal");
+    }
+
+    internal static void ConfigureFixedProductionRoute(string nativePath)
+    {
+        var hardware = Config.Current.Hardware;
+        if (hardware.BenchmarkGpuIndex is not int device || hardware.BenchmarkFixedOffloadLayers is not int layers)
+            throw new InvalidOperationException("Fixed production routing requires an explicit GPU and layer count.");
+        ConfigureFixedSingleGpuPlan(nativePath, device, layers, "fixed-production");
+    }
+
+    private static void ConfigureFixedSingleGpuPlan(string nativePath, int device, int layers, string mode)
+    {
+        var hardware = Config.Current.Hardware;
+        var slot = new BenchmarkSlot(0, mode, [device], layers, []);
         _ = BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli);
         lock (SlotSync)
         {
             _currentPlan = new BenchmarkExecutionPlan(nativePath, layers, true, 1, [slot], MaxCandidateNgl: layers);
-            _currentPlanLazyMode = config.Hardware.BenchmarkLazyMode;
-            _currentPlanOffloadCap = layers;
-            _currentPlanLoadIdentity = LoadIdentity;
-            _currentPlanQuantizationKey = "fixed-rehearsal";
+            _currentPlanLazyMode = hardware.BenchmarkLazyMode;
+            _currentPlanOffloadCap = hardware.BenchmarkMaxOffloadLayers;
+            _currentPlanLoadIdentity = PlanLoadIdentity;
+            _currentPlanQuantizationKey = mode;
             _resourceScheduler = new GpuResourceScheduler();
         }
     }
@@ -1760,7 +1815,7 @@ public class BenchmarkService
         {
             if (_currentPlan == null || _currentPlanLazyMode != Config.Current.Hardware.BenchmarkLazyMode ||
                 _currentPlanOffloadCap != Config.Current.Hardware.BenchmarkMaxOffloadLayers ||
-                _currentPlanLoadIdentity != LoadIdentity ||
+                _currentPlanLoadIdentity != PlanLoadIdentity ||
                 _currentPlan.SharedProfile.Slots.Count == 0 ||
                 _currentPlan.SharedProfile.Slots.Any(slot =>
                     slot.DeviceIndices.Length != 1 || slot.DeviceIndices[0] != device))
@@ -1808,7 +1863,7 @@ public class BenchmarkService
         bool allowIndependentGpuTopology, CancellationToken ct, ModelResourceFootprint? footprint = null,
         SelectedGraphClassCandidate? composition = null,
         Func<BenchmarkEvidenceManifest, (TensorGraphEvaluationContract Route, GraphPositionTrace Trace)?, CancellationToken,
-            Task<BenchmarkResult>>? measureOrdinaryControl = null)
+            Task<BenchmarkResult>>? measureOrdinaryControl = null, ProductionGraphConstruction? production = null)
     {
         if (Config.Current.Hardware.BenchmarkPacedReadLibrary != null &&
             Config.Current.Hardware.BenchmarkSelectedPacedReadLibrary == null)
@@ -1816,7 +1871,7 @@ public class BenchmarkService
 
         string? qualificationPath = Config.Current.Source.SelectedGraphQualificationPath;
         string? classPath = Config.Current.Source.SelectedGraphClassQualificationPath;
-        if ((composition == null ? qualificationPath == null : classPath == null) ||
+        if ((production == null && (composition == null ? qualificationPath == null : classPath == null)) ||
             Config.Current.Source.TensorInventoryDirectory is not string inventoryDirectory ||
             (Config.Current.RequiresVerifiedComponentFootprints && footprint == null) || Cache.SuppressBenchmarkPersistence)
             return null;
@@ -1859,9 +1914,9 @@ public class BenchmarkService
         {
             IReadOnlyList<SelectedGraphQualification> qualifications = [];
             using (PipelineTrace.Begin("benchmark.selected-qualification-read"))
-                if (composition == null)
+                if (production == null && composition == null)
                     qualifications = await SelectedGraphQualification.ReadSetAsync(qualificationPath!, ct);
-            if (composition == null && !qualifications.Any(item => item.Selected.RecipeSha256 == load.RecipeSha256))
+            if (production == null && composition == null && !qualifications.Any(item => item.Selected.RecipeSha256 == load.RecipeSha256))
             {
                 trace?.SetOutcome(new { reason = "no-paired-recipe" });
                 return null;
@@ -1889,8 +1944,8 @@ public class BenchmarkService
 
             ulong modelBytes = checked((ulong)layout.SerializedBytes);
             var slot = ResolveBenchmarkSlots(modelBytes, allowIndependentGpuTopology).FirstOrDefault(candidate =>
-                candidate.DeviceIndices is [int device] && device == Config.Current.Hardware.BenchmarkGpuIndex);
-            if (slot == null)
+                candidate.DeviceIndices is [int device] && device == (Config.Current.Hardware.BenchmarkGpuIndex ?? 0));
+            if (slot == null || SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(Config.Current.Hardware) is not string deviceUuid)
                 return null;
             int ngl = ResolveDynamicNglForModel(modelBytes, slot);
             var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, load.Primary, corpus, gpu: true, ngl,
@@ -1898,7 +1953,7 @@ public class BenchmarkService
                 lazyMode: Config.Current.Hardware.BenchmarkLazyMode, reportPlacement: true);
             var environment = new Dictionary<string, string>
             {
-                ["ROCR_VISIBLE_DEVICES"] = Config.Current.Hardware.BenchmarkRocmDeviceUuid!,
+                ["ROCR_VISIBLE_DEVICES"] = deviceUuid,
             };
             string? pacedOrdinarySettings = Config.Current.Hardware.BenchmarkSelectedPacedReadLibrary != null
                 ? BenchmarkCommands.IdentifyOrdinaryRoute(cmd, environment, Config.Current.Hardware)
@@ -1916,7 +1971,20 @@ public class BenchmarkService
                 SelectedGraphQualification.WithoutPlacement(item.Selected) == contract)
                 ?? qualifications.SingleOrDefault(item =>
                     SelectedGraphQualification.WithoutPlacement(item.Selected) == portableContract);
-            if (composition != null)
+            if (production != null)
+            {
+                string? placement = SelectedTensorGraphBenchmark.ResolveRocmPlacement(deviceUuid);
+                if (placement == null || production.NativeSourceSha256 != evidence.NativeSourceSha256 ||
+                    production.NativeMetadataSha256 != layout.ProjectedMetadataSha256 ||
+                    store.ReadRecipe(load.RecipeSha256) is not { } recipe ||
+                    recipe.PrimarySourceSha256 != production.NativeSourceSha256)
+                {
+                    trace?.SetOutcome(new { reason = "native-construction-or-live-device-identity-unavailable" });
+                    return null;
+                }
+                contract = portableContract with { ExecutionPlacement = placement };
+            }
+            else if (composition != null)
             {
                 using var check = PipelineTrace.Begin("benchmark.selected-verify-class");
                 var manifest = await SelectedGraphClassManifest.ReadAsync(classPath!, ct);
@@ -1982,8 +2050,13 @@ public class BenchmarkService
             }
             else
             {
-                SameDeviceGpuAdmission? admission = null;
-                if (composition != null &&
+                bool concurrent = Config.Current.Hardware.BenchmarkConcurrentEvaluators;
+                SameDeviceGpuAdmission? admission = production == null || !concurrent ? null :
+                    LiveEvaluatorAdmission.TryCreate(contract.ExecutionPlacement, deviceUuid, modelBytes,
+                        Config.Current.Hardware.SelectedHostPressureTargetPercent ?? 90);
+                if (admission != null)
+                    Volatile.Write(ref _selectedPreparationAdmission, admission);
+                if (concurrent && composition != null &&
                     _verifiedClassSamples.ContainsKey((composition.ClassSha256, true)) &&
                     _verifiedClassSamples.ContainsKey((composition.ClassSha256, false)))
                 {
@@ -2018,17 +2091,13 @@ public class BenchmarkService
 
             string logPath = Path.Combine(attemptDirectory, observation.ObservationId.ToString("N") + ".log");
             metrics = SelectedTensorGraphBenchmark.ReadOrdinaryPrecisionMetrics(logPath, observation.Trace);
-            if (Config.Current.Hardware.RequireLazyComponentPlacement)
-            {
-                var placement = BenchmarkLogParser.ParseLoaderPlacement(File.ReadLines(logPath), Config.ExactSourceComponentTensorNames);
-                if (placement.Components.Count == 0 || placement.Components.Values.Any(value => value != "lazy-read-reported"))
-                    throw new InvalidDataException("The selected loader did not confirm lazy placement for the configured component tensors.");
-            }
+            if (Config.Current.Hardware.RequireLazyComponentPlacement && !ConfirmsLazyComponentPlacement(logPath))
+                throw new InvalidDataException("The selected loader did not confirm lazy placement for the configured component tensors.");
             var completed = await PrepareBenchmarkEvidenceAsync(quant, string.Empty, benchDir, logitsDir, domains,
                 tokens, saveLogits: false, allowIndependentGpuTopology, corpusOverrides: null);
             if (evidence.IdentityHash != completed.IdentityHash)
                 throw new InvalidDataException("Selected benchmark inputs changed during the measurement.");
-            receipt = new GraphBenchmarkReceipt(contract, observation.ObservationId, layout, qualification?.Construction, composition);
+            receipt = new GraphBenchmarkReceipt(contract, observation.ObservationId, layout, qualification?.Construction, composition, production);
             evidence.SelectedGraph = receipt.Bind(evidence, domain);
             evidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(evidence);
             if (!reused && controlKey is { } key && !_verifiedClassSamples.ContainsKey(key))
@@ -2583,7 +2652,16 @@ public class BenchmarkService
 
             await ReplaceBenchmarkLearnedSourcesAsync(db, bench, combo, architectureFamilyId, tensorGroupProfileId);
 
+            bool fresh = executedRunTimings.Any(timing => timing.Succeeded);
+            if (res.Evidence.CompareLogits)
+                await CampaignBenchmarkCommits.RecordAsync(db, res.Evidence.IdentityHash, fresh, RunCancellation.Token);
             await transaction.CommitAsync();
+            PipelineTrace.Event("benchmark.committed", new
+            {
+                identity = res.Evidence.IdentityHash, benchmarkId = bench.Id,
+                selected = res.Evidence.SelectedGraph != null, candidate = res.Evidence.CompareLogits,
+                fresh,
+            });
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -2849,7 +2927,8 @@ public class BenchmarkService
         var fixedRehearsal = Config.Current.QualifiedRehearsal is { UseFixedSingleGpuRoute: true } settings ? settings : null;
         int contextLength = fixedRehearsal?.FixedContextLength ?? 2048;
         bool requireLazyComponent = Config.Current.Hardware.RequireLazyComponentPlacement;
-        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 && cap != null;
+        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 &&
+            (cap != null || Config.Current.Hardware.BenchmarkFixedOffloadLayers != null || UsesMeasuredComponentOffloadLimit());
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
             fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), logitsPath, expectKld, Config.Current.Hardware.BenchmarkLazyMode,
             maximumChunks: fixedRehearsal?.TokenTarget / contextLength,
@@ -2869,12 +2948,8 @@ public class BenchmarkService
             if (confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
                 throw new InvalidDataException("The loader did not confirm the requested capped GPU offload route.");
 
-            if (requireLazyComponent)
-            {
-                var placement = BenchmarkLogParser.ParseLoaderPlacement(File.ReadLines(logFile), Config.ExactSourceComponentTensorNames);
-                if (placement.Components.Count == 0 || placement.Components.Values.Any(value => value != "lazy-read-reported"))
-                    throw new InvalidDataException("The loader did not confirm lazy reads for all configured component tensors.");
-            }
+            if (requireLazyComponent && !ConfirmsLazyComponentPlacement(logFile))
+                throw new InvalidDataException("The loader did not confirm lazy reads for all configured component tensors.");
 
             bool allowMissingKld = !expectKld;
             var parsed = BenchmarkLogParser.ParsePerplexity(logFile, allowMissingKld);
@@ -3185,7 +3260,7 @@ with open(out_path, 'w', encoding='utf-8') as f:
         IReadOnlyDictionary<string, string>? extraEnv = null)
     {
         var startInfo = BenchmarkCommands.CreateOrdinaryStartInfo(cmd, extraEnv);
-        BenchmarkCommands.PinRocmDevice(startInfo, Config.Current.Hardware.BenchmarkRocmDeviceUuid);
+        BenchmarkCommands.PinRocmDevice(startInfo, SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(Config.Current.Hardware));
         bool paced = BenchmarkCommands.ApplyPacedLoad(startInfo, Config.Current.Hardware);
         var result = await new MagicQuant.Runtime.ProcessRunner().RunAsync(startInfo, logPath);
         bool verified = !paced || result.CombinedOutput.Contains("paced-read: verified O_DIRECT", StringComparison.Ordinal);

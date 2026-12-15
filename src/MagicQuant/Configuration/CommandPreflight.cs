@@ -14,20 +14,27 @@ public static class CommandPreflight
         string? Get(string name) => args.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase))?.Value;
         if (!new[] { "all", "none", "selected" }.Contains(config.Baselines.StandardBaselinesMode.Trim(), StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException("baselines.standard_baselines_mode must be all, selected, or none.");
-        if (config.Source.PreferVerifiedTensorGraph && string.IsNullOrWhiteSpace(config.Source.TensorInventoryDirectory))
-            throw new InvalidOperationException("source.prefer_verified_tensor_graph requires source.tensor_inventory_directory.");
+        if (OperatingSystem.IsLinux() && config.Source.PreferVerifiedTensorGraph &&
+            new[] { "pipeline", "evolution", "build-hybrids", "clone-repository-quants" }.Contains(command, StringComparer.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(config.Paths.ModelDir))
+        {
+            config.Source.TensorInventoryDirectory ??= Path.Combine(Path.GetFullPath(config.Paths.ModelDir),
+                "MagicQuant", "TensorInventory");
+        }
+        if (config.Hardware.BenchmarkFixedOffloadLayers is int fixedLayers &&
+            (fixedLayers <= 0 || config.Hardware.BenchmarkGpuIndex is null ||
+             config.Hardware.BenchmarkMaxOffloadLayers is int maximum && fixedLayers > maximum))
+            throw new InvalidOperationException("hardware.benchmark_fixed_offload_layers requires a positive depth, an explicit GPU index, and compliance with the configured offload ceiling.");
+        if (config.Hardware.BenchmarkRocmBlasBackend is string backend &&
+            backend is not ("default" or "rocblas" or "hipblaslt"))
+            throw new InvalidOperationException("hardware.benchmark_rocm_blas_backend must be default, rocblas, or hipblaslt when specified.");
         if (config.Source.SelectedGraphQualificationPath is string graphQualification &&
             (!config.Source.PreferVerifiedTensorGraph || !File.Exists(graphQualification) ||
              config.Hardware.BenchmarkRocmDeviceUuid == null))
             throw new InvalidOperationException("Selected graph qualification requires an existing receipt, tensor graphing and an explicit ROCm device UUID.");
-        if (config.Source.CalibratedDenseGraph &&
-            (!OperatingSystem.IsLinux() || !config.Flags.UseImatrix ||
-             !config.Source.PreferVerifiedTensorGraph))
-            throw new InvalidOperationException("source.calibrated_dense_graph requires Linux, an imatrix and tensor graphing.");
         if (config.Source.SelectedGraphClassQualificationPath is string classQualification &&
-            (!config.Source.CalibratedDenseGraph || !File.Exists(classQualification) ||
-             config.Hardware.BenchmarkRocmDeviceUuid == null))
-            throw new InvalidOperationException("Selected execution class qualification requires a manifest, calibrated graphing and an explicit ROCm device UUID.");
+            (!File.Exists(classQualification) || config.Hardware.BenchmarkRocmDeviceUuid == null))
+            throw new InvalidOperationException("An explicitly configured legacy execution class requires a manifest and an explicit ROCm device UUID.");
         if (Get("ensure-qualified-tensor-config") is not null &&
             (config.Source.SelectedGraphQualificationPath == null ||
              !new[] { "pipeline", "evolution", "build-hybrids" }.Contains(command, StringComparer.OrdinalIgnoreCase)))
@@ -74,9 +81,11 @@ public static class CommandPreflight
             (!string.Equals(config.Hardware.BenchmarkLazyMode, "on", StringComparison.OrdinalIgnoreCase) ||
              config.Source.FreezeTensorNames is not { Count: > 0 }))
             throw new InvalidOperationException("hardware.require_lazy_component_placement requires benchmark_lazy_mode: on and exact frozen tensor names.");
+        if (config.Hardware.BenchmarkMaxOffloadLayers is <= 0)
+            throw new InvalidOperationException("hardware.benchmark_max_offload_layers must be positive when specified.");
         if (config.Discovery.ExcludeExactSourceComponent && config.Hardware.RequireLazyComponentPlacement &&
-            (config.Hardware.BenchmarkGpuIndex is not >= 0 || config.Hardware.BenchmarkMaxOffloadLayers is not > 0))
-            throw new InvalidOperationException("Component-aware GPU scheduling requires an explicit benchmark GPU and a positive offload cap.");
+            config.Hardware.BenchmarkGpuIndex is not >= 0)
+            throw new InvalidOperationException("Component-aware GPU scheduling requires an explicit benchmark GPU.");
         PathSafety.ValidateFolderName(config.Paths.ExternalBaselineCacheDirName, "paths.external_baseline_cache_dir_name");
         PathSafety.ValidateFolderName(config.Output.OutputNamePrefix, "output.output_name_prefix");
         var custom = new[] { config.Paths.LlamaRoot, config.Paths.LlamaBin, config.Paths.ConvertScript };

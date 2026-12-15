@@ -18,6 +18,42 @@ public sealed class NativeTensorPolicyPlannerTests
     };
 
     [Fact]
+    public void Missing_calibration_preserves_only_tensors_that_require_it_and_names_the_effective_recipe()
+    {
+        const string diagnostics = """
+            llama_model_quantize_impl: 3 quantizable tensors have no imatrix data:
+            llama_model_quantize_impl:     output_hc_down.weight
+            llama_model_quantize_impl:     blk.1.attn_q.weight
+            llama_model_quantize_impl:     blk.1.attn_k.weight
+            """;
+        var source = new Dictionary<string, string>
+        {
+            ["output_hc_down.weight"] = "BF16",
+            ["blk.1.attn_q.weight"] = "BF16",
+            ["blk.1.attn_k.weight"] = "BF16",
+            ["blk.1.attn_v.weight"] = "F16",
+        };
+        var planned = new Dictionary<string, string>
+        {
+            ["output_hc_down.weight"] = "IQ2_S",
+            ["blk.1.attn_q.weight"] = "Q5_K",
+            ["blk.1.attn_k.weight"] = "BF16",
+            ["blk.1.attn_v.weight"] = "IQ2_S",
+        };
+        var plan = new NativeTensorPolicyPlanner.Plan(planned, null,
+            NativeTensorPolicyPlanner.ParseMissingCalibration(diagnostics));
+        var preserve = NativeTensorPolicyPlanner.ResolveMissingCalibrationPreservation(plan, source, "IQ2_M");
+        Assert.Equal(new KeyValuePair<string, string>("output_hc_down.weight", "BF16"), Assert.Single(preserve));
+        var effective = new Dictionary<string, string>(planned) { ["output_hc_down.weight"] = "BF16" };
+        var receipt = CalibrationNormalizedRecipe.Create("IQ2_M", preserve, effective);
+        Assert.StartsWith("IQ2_M-calibration-normalized-", receipt.DisplayName);
+        Assert.NotEqual(CalibrationNormalizedRecipe.Create("IQ2_M", preserve, planned).EffectiveTypeMapSha256,
+            receipt.EffectiveTypeMapSha256);
+        Assert.Throws<InvalidDataException>(() => NativeTensorPolicyPlanner.ParseMissingCalibration(
+            diagnostics[..diagnostics.LastIndexOf('\n')]));
+    }
+
+    [Fact]
     public void Preserves_unchanged_native_type_and_reads_actual_replacement_type()
     {
         var result = NativeTensorPolicyPlanner.Parse(Log, Source);
