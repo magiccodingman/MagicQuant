@@ -13,6 +13,23 @@ throughput = SourceFileLoader("throughput_profile", str(Path(__file__).with_name
     "summarize-throughput.py"))).load_module()
 
 
+
+def lease_occupancy(events, start, end):
+    fields = ("activeGpuLeases", "activeCpuLeases")
+    if not events or any(field not in event for event in events for field in fields):
+        return {"value": None, "reason": "Complete scheduler lease counters were unavailable."}
+    if any(events[-1][field] != 0 for field in fields):
+        return {"value": None, "reason": "The trace did not observe all scheduler leases returning."}
+    boundaries = [*events, {"seconds": end}]
+    totals = dict.fromkeys(fields, 0.0)
+    for current, following in zip(boundaries, boundaries[1:]):
+        duration = max(0.0, min(end, following["seconds"]) - max(start, current["seconds"]))
+        for field in fields:
+            totals[field] += duration * current[field]
+    return {"gpu_lease_seconds": totals["activeGpuLeases"],
+            "cpu_lease_seconds": totals["activeCpuLeases"],
+            "scope": "Lease occupancy includes preparation or validation while a lease is held."}
+
 def summarize(path, width, runway_path=None):
     summary = profile.summarize(path)
     raw = [json.loads(line)["value"] for line in path.open(encoding="utf-8")]
@@ -109,6 +126,7 @@ def summarize(path, width, runway_path=None):
             "reused_requests": types["reused_requests"], "failed_requests": types["failed_requests"],
             "requests_without_confirmed_fresh_score": types["requests_without_confirmed_fresh_score"],
             "BT_fresh_requests_per_hour": 3600 * types["fresh_requests"] / duration,
+            "scheduler_lease_occupancy": lease_occupancy(summary["scheduler_events"], start, end),
             "evaluator_process_occupancy_proxy_percent": 100 * profile.union_length(occupancy) / duration,
         }
 
