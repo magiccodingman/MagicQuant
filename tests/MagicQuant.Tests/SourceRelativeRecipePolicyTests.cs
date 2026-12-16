@@ -53,11 +53,11 @@ public class SourceRelativeRecipePolicyTests
         };
         var companions = CompanionNames(metadata, weight);
         Assert.Equal(new[] { "blk.0.ffn_down_exps.scale" }, companions);
-        var reason = NativeConversionBlocker("NVFP4", "IQ3_S", companions.Length > 0);
-        Assert.Equal("native-reencoding-does-not-apply-source-companions", reason);
-        Assert.Null(NativeConversionBlocker("MXFP4", "IQ3_S", hasCompanions: false));
+        var reason = NativeConversionBlocker(metadata, weight, "IQ3_S");
+        Assert.Equal("unsupported-retained-source-scale-layout", reason);
+        metadata.TensorTypes["dense.weight"] = "BF16";
         Assert.Equal("native-reencoding-cannot-establish-destination-companions",
-            NativeConversionBlocker("BF16", "NVFP4", hasCompanions: false));
+            NativeConversionBlocker(metadata, "dense.weight", "NVFP4"));
 
         var proposal = new Proposal(weight, "experts", Preservation.Competitive,
             new("NVFP4", 4, 100), "IQ3_S", 3, new("IQ3_S", 3, 70), reason);
@@ -65,6 +65,35 @@ public class SourceRelativeRecipePolicyTests
         var decision = Assert.Single(Resolve([proposal], competitive: true));
         Assert.True(decision.PreservesNative);
         Assert.Equal(reason, decision.Reason);
+    }
+
+    [Fact]
+    public void Scaled_nvfp4_keeps_companions_and_only_releases_supported_weight_layout()
+    {
+        const string weight = "blk.0.ffn_down_exps.weight";
+        const string scale = "blk.0.ffn_down_exps.scale";
+        const string input = "blk.0.ffn_down_exps.input_scale";
+        var metadata = new GgufTensorReadResult
+        {
+            TensorTypes = { [weight] = "NVFP4", [scale] = "F32", [input] = "F32" },
+            TensorShapes = { [weight] = "256,64,3", [scale] = "3", [input] = "3" },
+            ProtectedTensors = { [weight] = new("NVFP4", "256,64,3", 27648, "weight-digest") },
+            EncodingLayouts = { ["IQ3_S"] = new(256, 110), ["IQ4_NL"] = new(32, 18) },
+            ProtectedOptions = System.Text.Json.JsonSerializer.SerializeToElement(new Dictionary<string, object>
+            {
+                ["general.tensor_extra.prec_a4"] = new Dictionary<string, bool> { [weight] = false },
+            }),
+        };
+
+        var strict = new HashSet<string>();
+        Assert.True(CanReleaseFormatFreeze(metadata, weight, "IQ3_S", strict));
+        Assert.False(CanReleaseFormatFreeze(metadata, weight, "IQ4_NL", strict));
+        Assert.False(CanReleaseFormatFreeze(metadata, weight, "IQ3_S", new HashSet<string> { weight }));
+
+        metadata.TensorShapes[scale] = "64,3";
+        Assert.True(CanReleaseFormatFreeze(metadata, weight, "IQ3_S", strict));
+        metadata.TensorShapes[input] = "64,3";
+        Assert.False(CanReleaseFormatFreeze(metadata, weight, "IQ3_S", strict));
     }
 
     [Fact]

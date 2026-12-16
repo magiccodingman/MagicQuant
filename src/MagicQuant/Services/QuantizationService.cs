@@ -1092,7 +1092,8 @@ public class QuantizationService
 
     private Task<GgufTensorReadResult> ReadExternalParitySourceAsync(string path, string work, CancellationToken ct) =>
         _ggufMetadataReader.ReadAsync(path, work, ct, freezeFormats: Config.FreezeFormats,
-            freezeTensorNames: Config.FreezeTensorNames, fingerprintProtectedPayloads: false, reuseUnchangedDirectory: true);
+            freezeTensorNames: Config.FreezeTensorNames, fingerprintProtectedPayloads: false, readProtectedOptions: true,
+            reuseUnchangedDirectory: true);
 
     private async Task<bool> HasLearnedTruthForBaselineAsync(BaselineQuants baseline, CancellationToken ct = default)
     {
@@ -1394,7 +1395,7 @@ public class QuantizationService
             if (strict || !provider.TryGetValue(name, out string? target) || target == source)
                 continue;
 
-            var blocker = SourceRelativeRecipePolicy.NativeConversionBlocker(source, target, companions[name].Length > 0);
+            var blocker = SourceRelativeRecipePolicy.NativeConversionBlocker(metadata, name, target);
             if (blocker != null)
             {
                 unavailable.Add(name, blocker);
@@ -1402,10 +1403,7 @@ public class QuantizationService
                 continue;
             }
             if (protection == SourceRelativeRecipePolicy.Preservation.Competitive &&
-                SourceRelativeRecipePolicy.NominalBits(source) is int nativeBits &&
-                SourceRelativeRecipePolicy.NominalBits(target) is int requestedBits && requestedBits < nativeBits &&
-                SourceRelativeRecipePolicy.ProjectEncodedBytes(metadata, name, target) is long targetBytes &&
-                targetBytes < metadata.TensorPayloadBytes[name])
+                SourceRelativeRecipePolicy.CanReleaseFormatFreeze(metadata, name, target, strictNames))
                 competitiveRequests[name] = target;
         }
 
@@ -2591,15 +2589,16 @@ public class QuantizationService
         {
             var plan = await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, inputFile, baseQuant.QuantizeBaseArgumentName,
                 nativeOptions, inputTensorMetadata.TensorTypes, metadataDirectory: null, ct);
-            if (competitiveReplay.Tensors.Any(pair => plan.Types[pair.Key] != pair.Value.TargetFormat ||
-                plan.MissingCalibration.Contains(pair.Key) &&
-                NativeTensorPolicyPlanner.RequiresCalibration(pair.Value.TargetFormat, baseQuant.QuantizeBaseArgumentName)) ||
+            if (NativeTensorPolicyPlanner.FindDifferences(tensorTypes, plan.Types).Length != 0 ||
+                competitiveReplay.Tensors.Any(pair =>
+                    plan.MissingCalibration.Contains(pair.Key) &&
+                    NativeTensorPolicyPlanner.RequiresCalibration(pair.Value.TargetFormat, baseQuant.QuantizeBaseArgumentName)) ||
                 inputTensorMetadata.TensorTypes.Any(pair => pair.Value is not ("F32" or "F16" or "BF16") &&
                     !competitiveReplay.Tensors.ContainsKey(pair.Key) && plan.Types[pair.Key] != pair.Value))
                 throw new InvalidDataException("Native quantization cannot replay the approved competitive tensor map.");
         }
         QualifiedGraphConstruction? construction = null;
-        if (competitiveReplay == null && !scratchWriterHeld && _tensorGraphBuilder != null && PathSafety.ResolveFilePath(inputFile) == _tensorGraphSourcePath &&
+        if (!scratchWriterHeld && _tensorGraphBuilder != null && PathSafety.ResolveFilePath(inputFile) == _tensorGraphSourcePath &&
             inputTensorMetadata.Architecture is string architecture)
         {
             try
@@ -2897,10 +2896,19 @@ public class QuantizationService
                     concreteOverrides.RemoveAll(item => names.Contains(item.TensorName));
                     concreteOverrides.InsertRange(0, retainedOverrides);
                     args.RemoveRange(0, nativeOptionCount);
-                    args.InsertRange(0, concreteOverrides.SelectMany(item =>
-                        new[] { "--tensor-type", $"{ResolveTypeSelector(item)}={item.SchemeName}" })
-                        .Concat(new[] { "--imatrix", imatrixPath }));
-                    nativeOptionCount = concreteOverrides.Count * 2 + 2;
+                    var normalizedOptions = new List<string>();
+                    if (competitiveChanges.Count != 0)
+                        normalizedOptions.Add("--allow-requantize");
+                    foreach (var item in concreteOverrides)
+                    {
+                        string selector = competitiveChanges.ContainsKey(item.TensorName)
+                            ? $"^{System.Text.RegularExpressions.Regex.Escape(item.TensorName)}$"
+                            : ResolveTypeSelector(item);
+                        normalizedOptions.AddRange(["--tensor-type", $"{selector}={item.SchemeName}"]);
+                    }
+                    normalizedOptions.AddRange(["--imatrix", imatrixPath]);
+                    args.InsertRange(0, normalizedOptions);
+                    nativeOptionCount = normalizedOptions.Count;
 
                     var verifiedSource = await _ggufMetadataReader.ReadAsync(inputFile, metadataDir, ct,
                         freezeFormats: Config.FreezeFormats,
@@ -2914,6 +2922,8 @@ public class QuantizationService
                             throw new InvalidDataException("Authoritative source changed during coverage normalization.");
                         GgufMetadataReader.BindIndexedProtectedPayloads(verifiedSource, indexedInput);
                     }
+                    foreach (string name in competitiveChanges.Keys)
+                        verifiedSource.ProtectedTensors.Remove(name);
                     inputTensorMetadata = verifiedSource;
                     coveragePlan = await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, inputFile, policy,
                         args.GetRange(0, nativeOptionCount), inputTensorMetadata.TensorTypes,
@@ -3210,7 +3220,20 @@ public class QuantizationService
                 throw new InvalidOperationException($"Quantizer failed to preserve protected tensor '{name}' ({tensor.Scheme}).");
         }
 
-        if (!JsonElement.DeepEquals(source.ProtectedOptions, output.ProtectedOptions))
+        var expectedOptions = source.ProtectedOptions;
+        if (expectedOptions.ValueKind == JsonValueKind.Object &&
+            expectedOptions.EnumerateObject().Any(option =>
+                option.Value.ValueKind == JsonValueKind.Object &&
+                option.Value.EnumerateObject().Any(entry => !source.ProtectedTensors.ContainsKey(entry.Name))))
+        {
+            expectedOptions = JsonSerializer.SerializeToElement(expectedOptions.EnumerateObject()
+                .Select(option => new { option.Name, Entries = option.Value.EnumerateObject()
+                    .Where(entry => source.ProtectedTensors.ContainsKey(entry.Name))
+                    .ToDictionary(entry => entry.Name, entry => entry.Value, StringComparer.Ordinal) })
+                .Where(option => option.Entries.Count > 0)
+                .ToDictionary(option => option.Name, option => option.Entries, StringComparer.Ordinal));
+        }
+        if (!JsonElement.DeepEquals(expectedOptions, output.ProtectedOptions))
             throw new InvalidOperationException("Quantizer changed per-tensor options for protected GGUF tensors.");
     }
 

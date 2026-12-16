@@ -20,8 +20,94 @@ public sealed class PackedSourceFactAttribute : FactAttribute
     }
 }
 
+public sealed class ScaledNvfp4FactAttribute : FactAttribute
+{
+    public ScaledNvfp4FactAttribute()
+    {
+        if (new[] { "MQ_SMOKE_RUNTIME_ROOT", "MQ_SMOKE_OUTPUT", "MQ_SMOKE_LLAMA_BIN", "MQ_SMOKE_SCALED_SOURCE" }
+            .Any(name => string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(name))))
+            Skip = "Requires the isolated scaled NVFP4 CPU fixture and pinned native tools.";
+    }
+}
+
 public sealed class PackedSourceSmokeTests
 {
+    [ScaledNvfp4Fact]
+    public async Task Competitive_replay_keeps_scaled_nvfp4_companions_in_native_and_graph_outputs()
+    {
+        const string changed = "blk.0.ffn_down.weight";
+        const string unchanged = "blk.0.ffn_up.weight";
+        string Required(string name) => Environment.GetEnvironmentVariable(name)!;
+        var previous = Config.Current;
+        var oldPaths = (Cache.ModelDirectory, Cache.ModelMagicQuantDirectory, Cache.MagicQuantDirectory, Cache.LlamaBin);
+        string root = Path.Combine(Required("MQ_SMOKE_OUTPUT"), "scaled-nvfp4-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var config = MagicQuantYamlConfig.CreateDefault();
+            config.Source.GgufPath = Required("MQ_SMOKE_SCALED_SOURCE");
+            config.Source.FreezeFormats = ["NVFP4"];
+            config.Source.FreezeTensorNames = ["token_embd.weight"];
+            config.Flags.UseImatrix = false;
+            Config.Load(config);
+            Cache.ModelDirectory = root;
+            Cache.ModelMagicQuantDirectory = Path.Combine(root, "MagicQuant");
+            Cache.MagicQuantDirectory = Required("MQ_SMOKE_RUNTIME_ROOT");
+            Cache.LlamaBin = Required("MQ_SMOKE_LLAMA_BIN");
+            var python = new PythonManager(Cache.MagicQuantDirectory);
+            var reader = new GgufMetadataReader(python);
+            var source = await reader.ReadAsync(config.Source.GgufPath, root, freezeFormats: Config.FreezeFormats,
+                freezeTensorNames: Config.FreezeTensorNames, fingerprintMetadata: true);
+            var original = await TensorInventorySourceReader.ReadAsync(config.Source.GgufPath, source, default);
+            Assert.Equal("NVFP4", source.TensorTypes[changed]);
+            Assert.Equal("NVFP4", source.TensorTypes[unchanged]);
+            var quantizer = new QuantizationService(new BenchmarkService(python));
+            string preserved = Path.Combine(root, "preserved.gguf");
+            await quantizer.BuildExportArtifactFromExactTensorMapAsync(source.TensorTypes, preserved, "Q3_K_M");
+            var preservedMetadata = await reader.ReadAsync(preserved, root, protectedNames: source.ProtectedTensors.Keys);
+            QuantizationService.EnsureProtectedOutputMatches(source, preservedMetadata);
+
+            var types = new Dictionary<string, string>(source.TensorTypes, StringComparer.Ordinal) { [changed] = "Q3_K" };
+            long bytes = SourceRelativeRecipePolicy.ProjectEncodedBytes(source, changed, "Q3_K")!.Value;
+            var replay = new MagicQuant.Models.CompetitiveSourceReplay(original.Sha256,
+                new Dictionary<string, MagicQuant.Models.CompetitiveTensorLayout> { [changed] = new("NVFP4", "Q3_K", bytes) },
+                ["fixture|competitive-native-v1"]);
+            var retainedNames = source.ProtectedTensors.Keys.Where(name => name != changed).ToArray();
+
+            string native = Path.Combine(root, "native.gguf");
+            await quantizer.BuildExportArtifactFromExactTensorMapAsync(types, native, "Q3_K_M", competitiveReplay: replay);
+            string inventory = Path.Combine(root, "inventory");
+            var store = new TensorInventoryStore(Path.Combine(inventory, "tensor-inventory.sqlite"));
+            var indexed = await new TensorInventoryIngestion(reader, store).RegisterLocalAsync(
+                config.Source.GgufPath, revision: null, root, default);
+            quantizer.ConfigureTensorGraph(store, indexed, inventory);
+            string graph = Path.Combine(root, "graph.gguf");
+            await quantizer.BuildExportArtifactFromExactTensorMapAsync(types, graph, "Q3_K_M", competitiveReplay: replay);
+            Assert.True(File.Exists(graph + ".quantize.log.tensor-graph.json"));
+            Assert.Equal(1, store.CountEncodedPayloads().Tensors);
+
+            foreach (string result in new[] { native, graph })
+            {
+                var output = await reader.ReadAsync(result, root, protectedNames: retainedNames);
+                Assert.Equal(types.OrderBy(pair => pair.Key), output.TensorTypes.OrderBy(pair => pair.Key));
+                Assert.Equal(bytes, output.TensorPayloadBytes[changed]);
+                Assert.All(retainedNames, name => Assert.Equal(source.ProtectedTensors[name], output.ProtectedTensors[name]));
+                var options = await reader.ReadAsync(result, root, protectedNames: source.ProtectedTensors.Keys,
+                    fingerprintProtectedPayloads: false, readProtectedOptions: true);
+                Assert.True(System.Text.Json.JsonElement.DeepEquals(source.ProtectedOptions, options.ProtectedOptions));
+            }
+            var nativeInventory = await TensorInventorySourceReader.ReadAsync(native, await reader.ReadAsync(native, root), default);
+            var graphInventory = await TensorInventorySourceReader.ReadAsync(graph, await reader.ReadAsync(graph, root), default);
+            Assert.Equal(nativeInventory.Tensors.Single(item => item.Name == changed).Sha256,
+                graphInventory.Tensors.Single(item => item.Name == changed).Sha256);
+        }
+        finally
+        {
+            Config.Load(previous);
+            (Cache.ModelDirectory, Cache.ModelMagicQuantDirectory, Cache.MagicQuantDirectory, Cache.LlamaBin) = oldPaths;
+        }
+    }
+
     [PackedSourceFact(requiresModel: false)]
     public async Task Default_tokenizer_directory_matches_ordinary_metadata_fingerprints()
     {

@@ -28,19 +28,43 @@ internal static class SourceRelativeRecipePolicy
             .Where(metadata.TensorTypes.ContainsKey).ToArray();
     }
 
-    // The pinned quantizer can decode blocks, but its data conversion operates
-    // on the weight alone. It does not apply companion scales on that path.
-    internal static string? NativeConversionBlocker(string sourceFormat, string targetFormat, bool hasCompanions)
+    internal static string? NativeConversionBlocker(GgufTensorReadResult source, string name, string targetFormat)
     {
+        string sourceFormat = source.TensorTypes[name];
         if (sourceFormat == targetFormat)
             return null;
-        if (hasCompanions)
-            return "native-reencoding-does-not-apply-source-companions";
+        var companions = CompanionNames(source, name);
+        if (companions.Length > 0 && !SupportsRetainedScaleLayout(source, name, companions))
+            return "unsupported-retained-source-scale-layout";
         if (targetFormat is "NVFP4" or "MXFP4" or "F8_E4M3" or "F8_E5M2")
             return "native-reencoding-cannot-establish-destination-companions";
         if (sourceFormat is not ("F32" or "F16" or "BF16" or "MXFP4" or "NVFP4"))
             return "native-reencoding-not-verified-for-source-format";
         return null;
+    }
+
+    // GGML's dense and indexed matmul apply the weight scale independently of
+    // block type. Keep it external and preserve the activation scale separately.
+    private static bool SupportsRetainedScaleLayout(GgufTensorReadResult source, string name, string[] companions)
+    {
+        if (source.TensorTypes[name] != "NVFP4" ||
+            !source.TensorShapes.TryGetValue(name, out var shape) ||
+            !companions.Any(item => item.EndsWith(".scale", StringComparison.Ordinal)))
+            return false;
+
+        var dimensions = shape.Split(',');
+        return dimensions.Length is 2 or 3 && companions.All(companion =>
+        {
+            if (source.TensorTypes[companion] != "F32" ||
+                !source.TensorShapes.TryGetValue(companion, out var scaleShape))
+                return false;
+            if (scaleShape == "1")
+                return true;
+            bool activation = companion.EndsWith(".input_scale", StringComparison.Ordinal);
+            return dimensions.Length == 2
+                ? !activation && scaleShape == dimensions[1]
+                : scaleShape == dimensions[2] || (!activation && scaleShape == dimensions[1] + "," + dimensions[2]);
+        });
     }
 
     internal static bool CanReleaseFormatFreeze(GgufTensorReadResult source, string name, string target,
@@ -56,11 +80,12 @@ internal static class SourceRelativeRecipePolicy
             return false;
 
         if (source.ProtectedOptions.ValueKind == System.Text.Json.JsonValueKind.Object &&
-            source.ProtectedOptions.EnumerateObject().Any(option => option.Value.TryGetProperty(name, out _)))
+            source.ProtectedOptions.EnumerateObject().Any(option => (type != "NVFP4" || option.Name != "general.tensor_extra.prec_a4") &&
+                option.Value.TryGetProperty(name, out _)))
             return false;
 
         return NominalBits(type) is int sourceBits && NominalBits(target) is int targetBits && targetBits < sourceBits &&
-               NativeConversionBlocker(type, target, CompanionNames(source, name).Length > 0) == null &&
+               NativeConversionBlocker(source, name, target) == null &&
                ProjectEncodedBytes(source, name, target) is long projected && projected < native.ByteCount;
     }
 

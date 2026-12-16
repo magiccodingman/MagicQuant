@@ -51,7 +51,21 @@ def quantizer(path):
     requires_matrix = library.ggml_quantize_requires_imatrix
     requires_matrix.argtypes = [ctypes.c_int]
     requires_matrix.restype = ctypes.c_bool
-    return encode, requires_matrix
+    return library, encode, requires_matrix
+
+
+def decode_rows(library, source, kind, width):
+    if kind.name not in ("NVFP4", "MXFP4"):
+        return np.ascontiguousarray(gguf.dequantize(source, kind))
+    # Decode the block-local scale only. The original GGUF companions stay
+    # external and are applied by the runtime, including on mixed recipes.
+    decode = getattr(library, "dequantize_row_" + kind.name.lower())
+    decode.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int64]
+    decode.restype = None
+    source = np.ascontiguousarray(source)
+    values = np.empty((source.shape[0], width), dtype=np.float32)
+    decode(source.ctypes.data, values.ctypes.data, values.size)
+    return values
 
 
 def encode_rows(encode, pool, threads, kind, width, rows, values, weights, payload):
@@ -99,7 +113,7 @@ def main(request):
             kind = gguf.GGMLQuantizationType[entry["Type"]]
             shape = tuple(map(int, tensor.shape))
             if (not 1 <= len(shape) <= 4 or name in names
-                    or tensor.tensor_type.name not in ("F32", "F16", "BF16")):
+                    or tensor.tensor_type.name not in ("F32", "F16", "BF16", "NVFP4", "MXFP4")):
                 raise ValueError(f"Invalid native row encoding request for {name}")
             names.add(name)
             width, rows = shape[0], shape[1] if len(shape) > 1 else 1
@@ -118,7 +132,7 @@ def main(request):
         writer.write_header_to_file()
         writer.write_kv_data_to_file()
         writer.write_ti_data_to_file()
-        encode, requires_matrix = quantizer(request["Library"])
+        library, encode, requires_matrix = quantizer(request["Library"])
         threads = request["Threads"]
         with ThreadPoolExecutor(max_workers=threads) as pool:
             for entry, tensor, kind, width, rows, experts, byte_shape in jobs:
@@ -146,7 +160,7 @@ def main(request):
                     for first in range(0, rows, rows_per_batch):
                         last = min(first + rows_per_batch, rows)
                         decode_start = time.monotonic_ns() if trace else 0
-                        values = np.ascontiguousarray(gguf.dequantize(source_expert[first:last], tensor.tensor_type))
+                        values = decode_rows(library, source_expert[first:last], tensor.tensor_type, width)
                         if trace:
                             decode_ns += time.monotonic_ns() - decode_start
                         encode_rows(encode, pool, threads, kind, width, last - first, values,

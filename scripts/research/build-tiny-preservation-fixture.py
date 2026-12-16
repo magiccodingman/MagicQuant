@@ -6,7 +6,7 @@ import gguf
 import numpy as np
 
 
-def build(output: Path):
+def build(output: Path, scaled_nvfp4: bool = False):
     writer = gguf.GGUFWriter(output, "llama")
     writer.add_name("MagicQuant tiny Llama construction fixture")
     writer.add_block_count(1)
@@ -31,7 +31,20 @@ def build(output: Path):
         "blk.0.ffn_gate.weight": (512, 256),
         "blk.0.ffn_down.weight": (256, 512),
     }
+    packed_names = ("blk.0.ffn_down.weight", "blk.0.ffn_up.weight") if scaled_nvfp4 else ()
+    if packed_names:
+        writer.add_array("general.tensor_extra.name", list(packed_names))
+        writer.add_array("general.tensor_extra.prec_a4", [False, True])
     for name, shape in shapes.items():
+        if name in packed_names:
+            rows, width = shape
+            payload = rng.integers(0, 256, (rows, width // 64, 36), dtype=np.uint8)
+            payload[:, :, :4] = [39, 44, 49, 53]
+            writer.add_tensor(name, payload.reshape(rows, -1), raw_dtype=gguf.GGMLQuantizationType.NVFP4)
+            stem = name.removesuffix(".weight")
+            writer.add_tensor(stem + ".scale", np.array([3.25], dtype=np.float32))
+            writer.add_tensor(stem + ".input_scale", np.array([0.375], dtype=np.float32))
+            continue
         values = rng.normal(0, 0.1, size=shape).astype(np.float32)
         packed = (values.view(np.uint32) >> 16).astype(np.uint16)
         writer.add_tensor(name, packed, raw_dtype=gguf.GGMLQuantizationType.BF16)
@@ -46,7 +59,8 @@ def build(output: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    output = parser.parse_args().output
-    if output.exists():
+    parser.add_argument("--scaled-nvfp4", action="store_true")
+    args = parser.parse_args()
+    if args.output.exists():
         parser.error("Fixture output already exists")
-    build(output)
+    build(args.output, args.scaled_nvfp4)
