@@ -2614,7 +2614,8 @@ public class QuantizationService
                     recipe ??= (await _tensorGraphBuilder.TryComposeCalibratedAsync(architecture, types,
                         inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal),
                         bin, matrix, _quantThreadsPerProcess, metadataDir, ct,
-                        nativePolicy: baseQuant.QuantizeBaseArgumentName))?.Recipe;
+                        nativePolicy: baseQuant.QuantizeBaseArgumentName,
+                        approvedPackedReencodes: competitiveReplay?.Tensors.Keys.ToHashSet(StringComparer.Ordinal)))?.Recipe;
                     if (recipe != null)
                     {
                         var prepared = new QuantizationExecutionReport
@@ -2958,7 +2959,8 @@ public class QuantizationService
                     var composed = cached == null
                         ? await _tensorGraphBuilder.TryComposeCalibratedAsync(architecture,
                             types, inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal),
-                            bin, imatrixPath, _quantThreadsPerProcess, metadataDir, ct, _cpuQuantLock, policy)
+                            bin, imatrixPath, _quantThreadsPerProcess, metadataDir, ct, _cpuQuantLock, policy,
+                            competitiveChanges.Keys.ToHashSet(StringComparer.Ordinal))
                         : (cached, (IReadOnlyDictionary<string, string>)new Dictionary<string, string>());
                     if (cached != null)
                         PipelineTrace.Event("graph.reuse-native-construction", new { recipe = cached.Sha256 });

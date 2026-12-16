@@ -97,6 +97,17 @@ public class SourceRelativeRecipePolicyTests
     }
 
     [Fact]
+    public void Row_encoder_requires_an_approved_smaller_packed_conversion()
+    {
+        var source = new IndexedTensor("experts.weight", "NVFP4", "256,64,3", 0, 27648, "payload");
+        Assert.False(CalibratedDenseEncodingScope.Supports(source, "Q3_K"));
+        Assert.True(CalibratedDenseEncodingScope.Supports(source, "Q3_K", allowPacked: true));
+        Assert.Equal(21120, CalibratedDenseEncodingScope.PayloadBytes(source, "Q3_K"));
+        Assert.False(CalibratedDenseEncodingScope.Supports(source, "IQ4_NL", allowPacked: true));
+        Assert.False(CalibratedDenseEncodingScope.Supports(source with { Length = 27000 }, "Q3_K", allowPacked: true));
+    }
+
+    [Fact]
     public void Competitive_replay_only_releases_the_exact_eligible_unscaled_weight()
     {
         const string weight = "blk.0.ffn_down_exps.weight";

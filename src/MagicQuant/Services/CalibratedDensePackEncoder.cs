@@ -15,7 +15,7 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
         string library, string? matrix, string encoderIdentity, int threads, string packDirectory,
         string workingDirectory, CancellationToken ct,
         IReadOnlyDictionary<string, string>? expectedPayloads = null, SemaphoreSlim? cpuPermit = null,
-        string? nativePolicy = null)
+        string? nativePolicy = null, IReadOnlySet<string>? approvedPackedReencodes = null)
     {
         using var trace = PipelineTrace.Begin("encoding.calibrated-batch");
         if (!OperatingSystem.IsLinux() || threads < 1 || types.Count != source.Tensors.Count ||
@@ -24,7 +24,8 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
 
         var changed = source.Tensors.Where(t => types[t.Name] != t.Type).ToArray();
         if (changed.Any(t => protectedNames.Contains(t.Name) ||
-            !CalibratedDenseEncodingScope.Supports(t, types[t.Name])))
+            !CalibratedDenseEncodingScope.Supports(t, types[t.Name],
+                allowPacked: approvedPackedReencodes?.Contains(t.Name) == true)))
             throw new InvalidDataException("The calibrated plan changes a protected or unsupported tensor.");
 
         string? matrixSha = matrix == null ? null : await BenchmarkEvidenceService.HashGraphInputAsync(matrix, ct);

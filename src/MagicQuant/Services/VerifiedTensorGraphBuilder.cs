@@ -142,7 +142,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
     internal async Task<(TensorRecipe Recipe, IReadOnlyDictionary<string, string> Donors)?> TryComposeCalibratedAsync(
         string architecture, IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames,
         string quantizer, string? matrix, int threads, string workingDirectory, CancellationToken ct,
-        SemaphoreSlim? cpuPermit = null, string? nativePolicy = null)
+        SemaphoreSlim? cpuPermit = null, string? nativePolicy = null, IReadOnlySet<string>? approvedPackedReencodes = null)
     {
         using var trace = PipelineTrace.Begin("graph.compose-calibrated");
         if (!OperatingSystem.IsLinux() || plannedTypes.Count != source.Tensors.Count ||
@@ -154,7 +154,8 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
 
         var changes = source.Tensors.Where(tensor => plannedTypes[tensor.Name] != tensor.Type).ToArray();
         var rejected = changes.FirstOrDefault(tensor => protectedNames.Contains(tensor.Name) ||
-            !CalibratedDenseEncodingScope.Supports(tensor, plannedTypes[tensor.Name]));
+            !CalibratedDenseEncodingScope.Supports(tensor, plannedTypes[tensor.Name],
+                allowPacked: approvedPackedReencodes?.Contains(tensor.Name) == true));
         if (rejected != null)
         {
             string reason = protectedNames.Contains(rejected.Name) ? "protected-tensor-changed" : "unsupported-native-row-geometry";
@@ -175,7 +176,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
                 plannedTypes, protectedNames, library, matrix,
                 await BenchmarkEvidenceService.ToolchainHashAtPathAsync(quantizer, ct, exactFileIdentity: true),
                 threads, Path.Combine(inventoryDirectory, "encoded-packs"), workingDirectory, ct,
-                cpuPermit: cpuPermit, nativePolicy: nativePolicy);
+                cpuPermit: cpuPermit, nativePolicy: nativePolicy, approvedPackedReencodes: approvedPackedReencodes);
         var recipe = store.ComposeRecipe(source.Sha256, encodings, protectedNames);
         trace?.SetOutcome(new { recipe = recipe.Sha256, encoded = encodings.Count });
         return (recipe, encodings);

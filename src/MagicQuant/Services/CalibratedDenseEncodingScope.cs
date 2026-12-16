@@ -5,7 +5,7 @@ namespace MagicQuant.Services;
 /// <summary>Row-local formats implemented by ggml_quantize_chunk and represented directly in GGUF.</summary>
 internal static class CalibratedDenseEncodingScope
 {
-    internal static bool Supports(IndexedTensor source, string targetType)
+    internal static bool Supports(IndexedTensor source, string targetType, bool allowPacked = false)
     {
         var (sourceBlock, sourceBytes) = source.Type switch
         {
@@ -31,7 +31,7 @@ internal static class CalibratedDenseEncodingScope
         }
 
         if (source.Type is "NVFP4" or "MXFP4" &&
-            (SourceRelativeRecipePolicy.NominalBits(targetType) is not < 4 ||
+            (!allowPacked || SourceRelativeRecipePolicy.NominalBits(targetType) is not < 4 ||
              width / targetBlock * targetBytes >= remaining))
             return false;
 
@@ -40,7 +40,7 @@ internal static class CalibratedDenseEncodingScope
 
     internal static long PayloadBytes(IndexedTensor source, string targetType)
     {
-        if (!Supports(source, targetType))
+        if (!Supports(source, targetType, allowPacked: true))
             throw new InvalidDataException("The tensor geometry is incompatible with the native row encoder.");
         var (block, bytes) = Geometry(targetType);
         long elements = source.Shape.Split(',').Aggregate(1L,
