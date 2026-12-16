@@ -22,7 +22,7 @@ public sealed class HuggingFaceBaselineService
     }
 
 
-    public async Task<IReadOnlyList<ResolvedCustomBaselineSpec>> PrecheckAndRegisterConfiguredBaselinesAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<ResolvedCustomBaselineSpec>> PrecheckAndRegisterConfiguredBaselinesAsync(CancellationToken ct = default, string? authoritativePath = null)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -33,6 +33,17 @@ public sealed class HuggingFaceBaselineService
             ?? throw new InvalidOperationException("Custom baseline sync requires the architecture family to be resolved first.");
 
         var enabledRepos = Config.Current.Baselines.CustomRepositories.Where(x => x.Enabled).ToList();
+        bool canPlanCompetitive = false;
+        if (enabledRepos.Count != 0 && Config.FreezeFormats.Length != 0 &&
+            !Config.Current.Source.StrictExternalFreezeFormats && authoritativePath != null)
+        {
+            var source = await new GgufMetadataReader(_python).ReadAsync(authoritativePath, Cache.OutputDirectory!, ct,
+                freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames,
+                fingerprintProtectedPayloads: false, readProtectedOptions: true);
+            var strict = Config.FreezeTensorNames.ToHashSet(StringComparer.Ordinal);
+            canPlanCompetitive = source.ProtectedTensors.Keys.Any(name => source.EncodingLayouts.Keys.Any(format =>
+                SourceRelativeRecipePolicy.CanReleaseFormatFreeze(source, name, format, strict)));
+        }
         var resolved = new List<ResolvedCustomBaselineSpec>();
         BaselineQuants.ResetDynamicCustomBaselines();
 
@@ -108,136 +119,143 @@ public sealed class HuggingFaceBaselineService
                     if (!repoFiles.Contains(shard, StringComparer.Ordinal))
                         throw new InvalidOperationException($"Configured split baseline '{resolvedFileName}' is missing shard '{shard}'.");
                 }
-                string normalizedRepo = BaselineDefinitionResolver.NormalizeRepoId(repo.RepoId);
-                string normalizedFile = BaselineDefinitionResolver.NormalizeFileName(resolvedFileName);
-                string canonicalKey = BuildCanonicalKey(Cache.CurrentArchitectureFamilyName, repo.RepoId, resolvedFileName);
-                string normalizedCanonicalKey = BaselineDefinitionResolver.NormalizeCanonicalKey(canonicalKey);
-
-                string displayName = string.IsNullOrWhiteSpace(include.DisplayName)
-                    ? $"{shortSourceName}-{standardFamily.Names[0]}"
-                    : include.DisplayName!.Trim();
-
-                bool requiresImatrix = include.RequiresImatrix ?? standardFamily.RequiresImatrix;
-                bool allowAsLearning = include.AllowAsLearningBaseline ?? repo.AllowAsLearningBaseline;
-                bool allowAsCarrier = include.AllowAsCombinationCarrier ?? repo.AllowAsCombinationCarrier;
-                bool allowAsExplicit = include.AllowAsExplicitGroupCandidate ?? repo.AllowAsExplicitGroupCandidate;
-                string quantizeBaseName = string.IsNullOrWhiteSpace(include.QuantizeBaseName)
-                    ? standardFamily.Names[0]
-                    : include.QuantizeBaseName!.Trim();
-
-                var bannedGroups = include.BannedGroupIds.Count > 0
-                    ? include.BannedGroupIds.ToArray()
-                    : standardFamily.BannedGroupIds.ToArray();
-
-                var definition = existingDefinitions.FirstOrDefault(x =>
-                    string.Equals(x.NormalizedSourceRepository, normalizedRepo, StringComparison.Ordinal) &&
-                    string.Equals(x.NormalizedSourceFileName, normalizedFile, StringComparison.Ordinal));
-
-                if (definition != null && !string.Equals(definition.BaselineFamily, standardFamily.Names[0], StringComparison.Ordinal) && !include.ForceRelearn)
+                foreach (bool competitive in canPlanCompetitive ? new[] { false, true } : [false])
                 {
-                    throw new InvalidOperationException(
-                        $"Custom baseline semantic family changed for {repo.RepoId}/{resolvedFileName}: " +
-                        $"DB has '{definition.BaselineFamily}', YAML now says '{standardFamily.Names[0]}'. " +
-                        "This is destructive. Set this include's force_relearn: true so MagicQuant can plan and confirm targeted invalidation before resyncing the definition.");
+                    string variant = competitive ? QuantizationService.CompetitiveExternalRecipeSuffix : string.Empty;
+                    string normalizedRepo = BaselineDefinitionResolver.NormalizeRepoId(repo.RepoId);
+                    string normalizedFile = BaselineDefinitionResolver.NormalizeFileName(resolvedFileName) + variant;
+                    string canonicalKey = BuildCanonicalKey(Cache.CurrentArchitectureFamilyName, repo.RepoId, resolvedFileName) + variant;
+                    string normalizedCanonicalKey = BaselineDefinitionResolver.NormalizeCanonicalKey(canonicalKey);
+
+                    string displayName = string.IsNullOrWhiteSpace(include.DisplayName)
+                        ? $"{shortSourceName}-{standardFamily.Names[0]}"
+                        : include.DisplayName!.Trim();
+
+                    if (canPlanCompetitive)
+                        displayName += competitive ? "-competitive" : "-preserved";
+
+                    bool requiresImatrix = include.RequiresImatrix ?? standardFamily.RequiresImatrix;
+                    bool allowAsLearning = include.AllowAsLearningBaseline ?? repo.AllowAsLearningBaseline;
+                    bool allowAsCarrier = include.AllowAsCombinationCarrier ?? repo.AllowAsCombinationCarrier;
+                    bool allowAsExplicit = include.AllowAsExplicitGroupCandidate ?? repo.AllowAsExplicitGroupCandidate;
+                    string quantizeBaseName = string.IsNullOrWhiteSpace(include.QuantizeBaseName)
+                        ? standardFamily.Names[0]
+                        : include.QuantizeBaseName!.Trim();
+
+                    var bannedGroups = include.BannedGroupIds.Count > 0
+                        ? include.BannedGroupIds.ToArray()
+                        : standardFamily.BannedGroupIds.ToArray();
+
+                    var definition = existingDefinitions.FirstOrDefault(x =>
+                        string.Equals(x.NormalizedSourceRepository, normalizedRepo, StringComparison.Ordinal) &&
+                        string.Equals(x.NormalizedSourceFileName, normalizedFile, StringComparison.Ordinal));
+
+                    if (definition != null && !string.Equals(definition.BaselineFamily, standardFamily.Names[0], StringComparison.Ordinal) && !include.ForceRelearn)
+                    {
+                        throw new InvalidOperationException(
+                            $"Custom baseline semantic family changed for {repo.RepoId}/{resolvedFileName}: " +
+                            $"DB has '{definition.BaselineFamily}', YAML now says '{standardFamily.Names[0]}'. " +
+                            "This is destructive. Set this include's force_relearn: true so MagicQuant can plan and confirm targeted invalidation before resyncing the definition.");
+                    }
+
+                    byte dynamicBaselineId = definition?.RuntimeBaselineId ?? ResolveDynamicBaselineId(
+                        normalizedCanonicalKey,
+                        existingDynamicIdsByCanonicalKey,
+                        reservedIds,
+                        ref nextId);
+
+                    var nextDefinition = new BaselineQuantDefinition
+                    {
+                        ArchitectureFamilyId = architectureFamilyId,
+                        RuntimeBaselineId = dynamicBaselineId,
+                        CanonicalKey = canonicalKey,
+                        NormalizedCanonicalKey = normalizedCanonicalKey,
+                        BaselineName = displayName,
+                        DisplayName = displayName,
+                        QuantizeBaseArgumentName = quantizeBaseName,
+                        DefaultTensorSchemeId = standardFamily.PrimaryTensorWeightScheme.UniqueId,
+                        DefaultTensorSchemeName = standardFamily.PrimaryTensorWeightScheme.Names[0],
+                        SourceKind = repo.SourceKind,
+                        SourceOwner = DeriveSourceOwner(repo.RepoId),
+                        SourceRepository = repo.RepoId,
+                        NormalizedSourceRepository = normalizedRepo,
+                        SourceFileName = resolvedFileName,
+                        NormalizedSourceFileName = normalizedFile,
+                        ShortSourceName = shortSourceName,
+                        BaselineFamily = standardFamily.Names[0],
+                        IsCustomBaseline = true,
+                        IsLearningBaseline = allowAsLearning,
+                        IsCombinationCarrierCandidate = allowAsCarrier,
+                        IsExplicitGroupCombinationCandidate = allowAsExplicit,
+                        RequiresImatrix = requiresImatrix,
+                        BitRange = standardFamily.BitRange,
+                        ExplicitCandidateSortOrder = standardFamily.ExplicitCandidateSortOrder,
+                        IsActiveInCurrentConfig = true,
+                        FirstSeenUtc = definition?.FirstSeenUtc ?? now,
+                        LastSeenUtc = now,
+                        LastUpdatedUtc = now
+                    };
+
+                    if (definition == null)
+                    {
+                        definition = nextDefinition;
+                        db.BaselineQuantDefinitions.Add(definition);
+                        existingDefinitions.Add(definition);
+                    }
+                    else
+                    {
+                        MagicQuantContext.ApplyBaselineDefinitionUpdate(definition, nextDefinition, preserveFirstSeen: true);
+                    }
+
+                    var dynamicBaseline = BaselineQuants.CreateDynamicCustomBaseline(
+                        uniqueId: dynamicBaselineId,
+                        displayName: displayName,
+                        quantizeBaseArgumentName: quantizeBaseName,
+                        sourceRepository: repo.RepoId,
+                        sourceFileName: resolvedFileName,
+                        shortSourceName: shortSourceName,
+                        sourceOwner: DeriveSourceOwner(repo.RepoId),
+                        sourceKind: repo.SourceKind,
+                        canonicalKey: canonicalKey,
+                        primaryTensorWeightScheme: standardFamily.PrimaryTensorWeightScheme,
+                        learnedMatchTensorWeightSchemes: standardFamily.LearnedMatchTensorWeightSchemes,
+                        bannedGroupIds: bannedGroups,
+                        requiresImatrix: requiresImatrix,
+                        isLearningBaseline: allowAsLearning,
+                        isCombinationCarrierCandidate: allowAsCarrier,
+                        isExplicitGroupCombinationCandidate: allowAsExplicit,
+                        bitRange: standardFamily.BitRange,
+                        explicitCandidateSortOrder: standardFamily.ExplicitCandidateSortOrder);
+
+                    BaselineQuants.RegisterDynamicCustomBaseline(dynamicBaseline);
+
+                    var spec = new ResolvedCustomBaselineSpec
+                    {
+                        DynamicBaselineId = dynamicBaseline.UniqueId,
+                        BaselineQuantDefinitionId = definition.Id == 0 ? null : definition.Id,
+                        CanonicalKey = dynamicBaseline.CanonicalKey,
+                        DisplayName = dynamicBaseline.Names[0],
+                        RepoId = repo.RepoId,
+                        Revision = repo.Revision,
+                        SourceOwner = dynamicBaseline.SourceOwner ?? string.Empty,
+                        SourceFileName = dynamicBaseline.SourceFileName ?? string.Empty,
+                        ShardFiles = include.ShardFiles.ToArray(),
+                        ShortSourceName = dynamicBaseline.ShortSourceName ?? shortSourceName,
+                        BaselineFamily = standardFamily.Names[0],
+                        QuantizeBaseName = dynamicBaseline.QuantizeBaseArgumentName,
+                        RequiresImatrix = dynamicBaseline.RequiresImatrix,
+                        AllowAsLearningBaseline = dynamicBaseline.IsLearningBaseline,
+                        AllowAsCombinationCarrier = dynamicBaseline.IsCombinationCarrierCandidate,
+                        AllowAsExplicitGroupCandidate = dynamicBaseline.IsExplicitGroupCombinationCandidate,
+                        ForceRelearn = include.ForceRelearn,
+                        IsActiveInCurrentConfig = true,
+                        BannedGroupIds = dynamicBaseline.BannedGroupIds
+                    };
+
+                    resolved.Add(spec);
+                    AnsiConsole.MarkupLine(
+                        $"  [green]Resolved:[/] id=[cyan]{dynamicBaseline.UniqueId}[/] family=[yellow]{Markup.Escape(standardFamily.Names[0])}[/] file=[blue]{Markup.Escape(resolvedFileName)}[/] learning={allowAsLearning} carrier={allowAsCarrier} explicit={allowAsExplicit} relearn={include.ForceRelearn}");
                 }
-
-                byte dynamicBaselineId = definition?.RuntimeBaselineId ?? ResolveDynamicBaselineId(
-                    normalizedCanonicalKey,
-                    existingDynamicIdsByCanonicalKey,
-                    reservedIds,
-                    ref nextId);
-
-                var nextDefinition = new BaselineQuantDefinition
-                {
-                    ArchitectureFamilyId = architectureFamilyId,
-                    RuntimeBaselineId = dynamicBaselineId,
-                    CanonicalKey = canonicalKey,
-                    NormalizedCanonicalKey = normalizedCanonicalKey,
-                    BaselineName = displayName,
-                    DisplayName = displayName,
-                    QuantizeBaseArgumentName = quantizeBaseName,
-                    DefaultTensorSchemeId = standardFamily.PrimaryTensorWeightScheme.UniqueId,
-                    DefaultTensorSchemeName = standardFamily.PrimaryTensorWeightScheme.Names[0],
-                    SourceKind = repo.SourceKind,
-                    SourceOwner = DeriveSourceOwner(repo.RepoId),
-                    SourceRepository = repo.RepoId,
-                    NormalizedSourceRepository = normalizedRepo,
-                    SourceFileName = resolvedFileName,
-                    NormalizedSourceFileName = normalizedFile,
-                    ShortSourceName = shortSourceName,
-                    BaselineFamily = standardFamily.Names[0],
-                    IsCustomBaseline = true,
-                    IsLearningBaseline = allowAsLearning,
-                    IsCombinationCarrierCandidate = allowAsCarrier,
-                    IsExplicitGroupCombinationCandidate = allowAsExplicit,
-                    RequiresImatrix = requiresImatrix,
-                    BitRange = standardFamily.BitRange,
-                    ExplicitCandidateSortOrder = standardFamily.ExplicitCandidateSortOrder,
-                    IsActiveInCurrentConfig = true,
-                    FirstSeenUtc = definition?.FirstSeenUtc ?? now,
-                    LastSeenUtc = now,
-                    LastUpdatedUtc = now
-                };
-
-                if (definition == null)
-                {
-                    definition = nextDefinition;
-                    db.BaselineQuantDefinitions.Add(definition);
-                    existingDefinitions.Add(definition);
-                }
-                else
-                {
-                    MagicQuantContext.ApplyBaselineDefinitionUpdate(definition, nextDefinition, preserveFirstSeen: true);
-                }
-
-                var dynamicBaseline = BaselineQuants.CreateDynamicCustomBaseline(
-                    uniqueId: dynamicBaselineId,
-                    displayName: displayName,
-                    quantizeBaseArgumentName: quantizeBaseName,
-                    sourceRepository: repo.RepoId,
-                    sourceFileName: resolvedFileName,
-                    shortSourceName: shortSourceName,
-                    sourceOwner: DeriveSourceOwner(repo.RepoId),
-                    sourceKind: repo.SourceKind,
-                    canonicalKey: canonicalKey,
-                    primaryTensorWeightScheme: standardFamily.PrimaryTensorWeightScheme,
-                    learnedMatchTensorWeightSchemes: standardFamily.LearnedMatchTensorWeightSchemes,
-                    bannedGroupIds: bannedGroups,
-                    requiresImatrix: requiresImatrix,
-                    isLearningBaseline: allowAsLearning,
-                    isCombinationCarrierCandidate: allowAsCarrier,
-                    isExplicitGroupCombinationCandidate: allowAsExplicit,
-                    bitRange: standardFamily.BitRange,
-                    explicitCandidateSortOrder: standardFamily.ExplicitCandidateSortOrder);
-
-                BaselineQuants.RegisterDynamicCustomBaseline(dynamicBaseline);
-
-                var spec = new ResolvedCustomBaselineSpec
-                {
-                    DynamicBaselineId = dynamicBaseline.UniqueId,
-                    BaselineQuantDefinitionId = definition.Id == 0 ? null : definition.Id,
-                    CanonicalKey = dynamicBaseline.CanonicalKey,
-                    DisplayName = dynamicBaseline.Names[0],
-                    RepoId = repo.RepoId,
-                    Revision = repo.Revision,
-                    SourceOwner = dynamicBaseline.SourceOwner ?? string.Empty,
-                    SourceFileName = dynamicBaseline.SourceFileName ?? string.Empty,
-                    ShardFiles = include.ShardFiles.ToArray(),
-                    ShortSourceName = dynamicBaseline.ShortSourceName ?? shortSourceName,
-                    BaselineFamily = standardFamily.Names[0],
-                    QuantizeBaseName = dynamicBaseline.QuantizeBaseArgumentName,
-                    RequiresImatrix = dynamicBaseline.RequiresImatrix,
-                    AllowAsLearningBaseline = dynamicBaseline.IsLearningBaseline,
-                    AllowAsCombinationCarrier = dynamicBaseline.IsCombinationCarrierCandidate,
-                    AllowAsExplicitGroupCandidate = dynamicBaseline.IsExplicitGroupCombinationCandidate,
-                    ForceRelearn = include.ForceRelearn,
-                    IsActiveInCurrentConfig = true,
-                    BannedGroupIds = dynamicBaseline.BannedGroupIds
-                };
-
-                resolved.Add(spec);
-                AnsiConsole.MarkupLine(
-                    $"  [green]Resolved:[/] id=[cyan]{dynamicBaseline.UniqueId}[/] family=[yellow]{Markup.Escape(standardFamily.Names[0])}[/] file=[blue]{Markup.Escape(resolvedFileName)}[/] learning={allowAsLearning} carrier={allowAsCarrier} explicit={allowAsExplicit} relearn={include.ForceRelearn}");
             }
         }
 

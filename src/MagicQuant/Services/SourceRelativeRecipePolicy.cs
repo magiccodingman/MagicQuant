@@ -43,6 +43,27 @@ internal static class SourceRelativeRecipePolicy
         return null;
     }
 
+    internal static bool CanReleaseFormatFreeze(GgufTensorReadResult source, string name, string target,
+        IReadOnlySet<string> explicitlyFrozen)
+    {
+        if (!source.ProtectedTensors.TryGetValue(name, out var native) ||
+            !source.TensorTypes.TryGetValue(name, out var type) || native.Scheme != type ||
+            explicitlyFrozen.Contains(name) ||
+            (name.EndsWith(".scale", StringComparison.Ordinal) &&
+                source.TensorTypes.ContainsKey(name[..^".scale".Length] + ".weight")) ||
+            (name.EndsWith(".input_scale", StringComparison.Ordinal) &&
+                source.TensorTypes.ContainsKey(name[..^".input_scale".Length] + ".weight")))
+            return false;
+
+        if (source.ProtectedOptions.ValueKind == System.Text.Json.JsonValueKind.Object &&
+            source.ProtectedOptions.EnumerateObject().Any(option => option.Value.TryGetProperty(name, out _)))
+            return false;
+
+        return NominalBits(type) is int sourceBits && NominalBits(target) is int targetBits && targetBits < sourceBits &&
+               NativeConversionBlocker(type, target, CompanionNames(source, name).Length > 0) == null &&
+               ProjectEncodedBytes(source, name, target) is long projected && projected < native.ByteCount;
+    }
+
     internal static int? NominalBits(string format) => format switch
     {
         "F32" => 32,

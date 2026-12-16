@@ -68,6 +68,26 @@ public class SourceRelativeRecipePolicyTests
     }
 
     [Fact]
+    public void Competitive_replay_only_releases_the_exact_eligible_unscaled_weight()
+    {
+        const string weight = "blk.0.ffn_down_exps.weight";
+        const string scale = "blk.0.ffn_down_exps.scale";
+        var source = new GgufTensorReadResult
+        {
+            TensorTypes = { [weight] = "MXFP4" },
+            TensorShapes = { [weight] = "256,2" },
+            ProtectedTensors = { [weight] = new("MXFP4", "256,2", 272, "native-digest") },
+            EncodingLayouts = { ["IQ3_S"] = new(256, 110), ["Q4_K"] = new(256, 144) },
+        };
+        var empty = new HashSet<string>(StringComparer.Ordinal);
+        Assert.True(CanReleaseFormatFreeze(source, weight, "IQ3_S", empty));
+        Assert.False(CanReleaseFormatFreeze(source, weight, "Q4_K", empty));
+        Assert.False(CanReleaseFormatFreeze(source, weight, "IQ3_S", new HashSet<string> { weight }));
+        source.TensorTypes[scale] = "F32";
+        Assert.False(CanReleaseFormatFreeze(source, weight, "IQ3_S", empty));
+    }
+
+    [Fact]
     public void Oversized_group_is_restored_without_discarding_other_groups()
     {
         Proposal[] recipe =
