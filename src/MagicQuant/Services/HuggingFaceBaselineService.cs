@@ -121,7 +121,8 @@ public sealed class HuggingFaceBaselineService
                 }
                 foreach (bool competitive in canPlanCompetitive ? new[] { false, true } : [false])
                 {
-                    string variant = competitive ? QuantizationService.CompetitiveExternalRecipeSuffix : string.Empty;
+                    string variant = competitive
+                        ? QuantizationService.CompetitiveExternalRecipeSuffix : "|preserved-source-relative-v1";
                     string normalizedRepo = BaselineDefinitionResolver.NormalizeRepoId(repo.RepoId);
                     string normalizedFile = BaselineDefinitionResolver.NormalizeFileName(resolvedFileName) + variant;
                     string canonicalKey = BuildCanonicalKey(Cache.CurrentArchitectureFamilyName, repo.RepoId, resolvedFileName) + variant;

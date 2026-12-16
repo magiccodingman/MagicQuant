@@ -72,6 +72,10 @@ public class QuantizationService
     private readonly ImatrixService _imatrixService;
     private readonly HuggingFaceBaselineService _huggingFaceBaselineService;
     private readonly ConcurrentDictionary<int, string> _missingBaselineCalibration = new();
+    private sealed record MeasuredExternalRecipe(string CanonicalKey, string Evidence);
+    private readonly ConcurrentDictionary<string, MeasuredExternalRecipe> _measuredExternalRecipes
+        = new(StringComparer.Ordinal);
+
     private readonly ConcurrentDictionary<string, PinnedGgufDonor> _prefetchedDirectories = new(StringComparer.Ordinal);
 
     private readonly TensorGroupingAuditService _tensorGroupingAuditService;
@@ -728,12 +732,19 @@ public class QuantizationService
                             forceBaselineRelearn: forceBaselineRelearn,
                             ct: ct,
                             pinnedParity: pinnedParity,
-                            graphPreparationOnly: planGraphBeforeConstruction);
+                            graphPreparationOnly: planGraphBeforeConstruction,
+                            allowIndependentGpuTopology: allowIndependentGpuTopology);
                         if (preparedExternalBaseline.DuplicateCompetitiveRecipe)
                         {
                             trace?.SetOutcome(new { route = "identical-preserved-external-recipe" });
                             return SampleProcessState.Skipped;
                         }
+                        if (preparedExternalBaseline.ReusedEquivalentMeasurement)
+                        {
+                            trace?.SetOutcome(new { route = "equivalent-external-recipe-reuse" });
+                            return SampleProcessState.Skipped;
+                        }
+                        providerTruthPersisted = preparedExternalBaseline.LearningTruthPersisted;
                         constructionInput = preparedExternalBaseline.NativeSourcePath;
                         temporaryCarrierOverrides = preparedExternalBaseline.NormalizedOverrides;
                         if (pinnedDirectory != null)
@@ -784,7 +795,7 @@ public class QuantizationService
                     // staged GGUF to protect while waiting for the evaluator.
                     if (quantizationReport.PreparedNativeMetadata == null)
                         await preparationLease.DisposeAsync();
-                    if (preparedExternalBaseline?.HasPreparedLearningTruth == true)
+                    if (preparedExternalBaseline?.HasPreparedLearningTruth == true && !providerTruthPersisted)
                     {
                         await _benchmarker.EnsureUnmeasuredBenchmarkIdentityAsync(quant, ct);
                         await PersistLearnedBaselineTensorMapFromPreparedAsync(quant, preparedExternalBaseline, ct);
@@ -899,6 +910,20 @@ public class QuantizationService
                         throw new InvalidDataException("Measured GGUF differs from the finalized graph reconstruction.");
                     await BenchmarkEvidenceService.AtomicWriteAsync(
                         Path.Combine(modelBenchDir, StandaloneTensorIdentity.FileName), graphIdentity, ct);
+                }
+
+                if (preparedExternalBaseline?.ConstructionIdentity is string identity &&
+                    benchmarkResult.Evidence is { SelectedGraph: null } evidence &&
+                    quantizationReport?.CalibrationNormalization == null)
+                {
+                    var emitted = await _ggufMetadataReader.ReadAsync(benchmarkModelPath, modelBenchDir, ct,
+                        fingerprintProtectedPayloads: false);
+                    if (NativeTensorPolicyPlanner.FindDifferences(preparedExternalBaseline.NormalizedOverrides, emitted.TensorTypes).Length == 0)
+                    {
+                        var receipt = new MeasuredExternalRecipe(quant.BaseQuant.CanonicalKey, evidence.IdentityHash);
+                        await BenchmarkEvidenceService.AtomicWriteAsync(ExternalMeasurementReceiptPath(identity), receipt, ct);
+                        _measuredExternalRecipes[identity] = receipt;
+                    }
                 }
 
                 stageMilliseconds["benchmark_with_identity_and_persistence"] = benchmarkClock.Elapsed.TotalMilliseconds;
@@ -1098,7 +1123,8 @@ public class QuantizationService
         bool forceBaselineRelearn,
         CancellationToken ct,
         ExternalBaselineTensorParityResult? pinnedParity = null,
-        bool graphPreparationOnly = false)
+        bool graphPreparationOnly = false,
+        bool allowIndependentGpuTopology = true)
     {
         if (!quant.BaseQuant.IsExternalRepositoryBaseline)
             throw new InvalidOperationException(
@@ -1286,18 +1312,9 @@ public class QuantizationService
                 "after tensor-map validation and before the component-aware rebuild");
         }
 
-        AnsiConsole.MarkupLine(
-            $"[cyan]Rebuilding normalized benchmark artifact for custom baseline:[/] {Markup.Escape(quant.BaseQuant.Names[0])}");
-        var quantizationReport = await RunLlamaQuantizeAsync(
-            nativeBasePath,
-            rebuiltOutputPath,
-            quant,
-            normalizedOverrides,
-            logPath: logPath,
-            metadataWorkingDirectory: metadataWorkingDirectory,
-            ct: ct, deferQualifiedSelectedBuild: graphPreparationOnly, selectedGraphOnly: graphPreparationOnly);
-
-        return new PreparedExternalBaselineBuild
+        string constructionIdentity = competitive
+            ? recipePlans.CompetitiveConstructionIdentity : recipePlans.PreservedConstructionIdentity;
+        var prepared = new PreparedExternalBaselineBuild
         {
             BenchmarkModelPath = rebuiltOutputPath,
             NativeSourcePath = nativeBasePath,
@@ -1309,9 +1326,55 @@ public class QuantizationService
             UnresolvedTensorNames = audit.IllegalUnresolved.Select(x => x.TensorName).ToList(),
             BaseQuantExceptionRows = audit.BaseQuantExceptions,
             Verification = verification,
-            QuantizationReport = quantizationReport,
-            HasPreparedLearningTruth = true
+            HasPreparedLearningTruth = true,
+            ConstructionIdentity = constructionIdentity,
         };
+
+        var existing = forceBaselineRelearn ? null : await ReadExternalMeasurementReceiptAsync(constructionIdentity, ct);
+        var measuredBaseline = existing == null ? null : BaselineQuants.GetAllRecognizedBaselines()
+            .FirstOrDefault(baseline => baseline.CanonicalKey == existing.CanonicalKey);
+        if (existing != null && measuredBaseline != null && measuredBaseline.CanonicalKey != quant.BaseQuant.CanonicalKey)
+        {
+            await _benchmarker.EnsureUnmeasuredBenchmarkIdentityAsync(quant, ct);
+            await PersistLearnedBaselineTensorMapFromPreparedAsync(quant, prepared, ct);
+            prepared.LearningTruthPersisted = true;
+            if (await _benchmarker.TryReuseEquivalentStandaloneAsync(HybridQuant.CreatePureBaseline(measuredBaseline),
+                    existing.Evidence, quant,
+                    _paths.GetBenchmarkDir(GetHybridName(quant)), GetBaseLogitsDirectory(),
+                    allowIndependentGpuTopology, ct))
+            {
+                prepared.ReusedEquivalentMeasurement = true;
+                return prepared;
+            }
+        }
+
+        AnsiConsole.MarkupLine(
+            $"[cyan]Rebuilding normalized benchmark artifact for custom baseline:[/] {Markup.Escape(quant.BaseQuant.Names[0])}");
+        prepared.QuantizationReport = await RunLlamaQuantizeAsync(
+            nativeBasePath, rebuiltOutputPath, quant, normalizedOverrides, logPath: logPath,
+            metadataWorkingDirectory: metadataWorkingDirectory, ct: ct,
+            deferQualifiedSelectedBuild: graphPreparationOnly, selectedGraphOnly: graphPreparationOnly);
+        return prepared;
+    }
+
+    private string ExternalMeasurementReceiptPath(string identity) =>
+        Path.Combine(_paths.BenchDir, "_external-equivalent", identity + ".json");
+
+    private async Task<MeasuredExternalRecipe?> ReadExternalMeasurementReceiptAsync(string identity, CancellationToken ct)
+    {
+        if (_measuredExternalRecipes.TryGetValue(identity, out var receipt))
+            return receipt;
+        try
+        {
+            string path = ExternalMeasurementReceiptPath(identity);
+            return File.Exists(path)
+                ? JsonSerializer.Deserialize<MeasuredExternalRecipe>(await File.ReadAllTextAsync(path, ct))
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     private sealed record SourceRelativeExternalRecipePlans(
@@ -1416,8 +1479,9 @@ public class QuantizationService
             {
                 Policy = "source-relative-recipe-v1",
                 Source = Cache.CurrentModelId,
-                Calibration = Cache.ActiveImatrixIdentityHash,
+                Calibration = ShouldApplyImatrix(quant) ? Cache.ActiveImatrixIdentityHash : null,
                 Toolchain = toolchain,
+                Threads = _quantThreadsPerProcess,
                 QuantizerPolicy = policy,
                 Map = decisions.Select(decision => new
                 {
@@ -4625,6 +4689,9 @@ public class QuantizationService
     private sealed class PreparedExternalBaselineBuild
     {
         public bool DuplicateCompetitiveRecipe { get; init; }
+        public bool ReusedEquivalentMeasurement { get; set; }
+        public bool LearningTruthPersisted { get; set; }
+        public string? ConstructionIdentity { get; init; }
         public string BenchmarkModelPath { get; set; } = string.Empty;
         public required string NativeSourcePath { get; init; }
         public required IReadOnlyDictionary<string, string> NormalizedOverrides { get; init; }

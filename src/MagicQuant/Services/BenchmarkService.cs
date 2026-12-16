@@ -1521,6 +1521,50 @@ public class BenchmarkService
         return true;
     }
 
+    internal async Task<bool> TryReuseEquivalentStandaloneAsync(HybridQuant sourceQuant, string sourceEvidenceIdentity,
+        HybridQuant targetQuant, string targetDirectory, string logitsDirectory, bool allowIndependentGpuTopology,
+        CancellationToken ct)
+    {
+        if (Config.Current.Discovery.ForceFreshCandidateScores || Cache.SuppressBenchmarkPersistence ||
+            CurrentExecutionPlanFingerprint().StartsWith("undiscovered", StringComparison.Ordinal))
+            return false;
+
+        var source = await BenchmarkEvidenceService.ReadCurrentAsync(sourceQuant, sourceEvidenceIdentity, ct, SampleDomains);
+        if (source is not { } measured || measured.Result.Evidence is not { SelectedGraph: null } evidence ||
+            evidence.AllowIndependentGpuTopology != allowIndependentGpuTopology)
+            return false;
+
+        var target = await BenchmarkEvidenceService.CreateAsync(targetQuant, string.Empty, targetDirectory,
+            logitsDirectory, SampleDomains, evidence.TokenTarget, saveLogits: false, allowIndependentGpuTopology, ct);
+        if (!BenchmarkEvidenceService.TryBindEquivalentStandalone(evidence, target))
+            return false;
+
+        var equivalent = new BenchmarkResult
+        {
+            Evidence = target,
+            ModelSizeBytes = measured.Result.ModelSizeBytes,
+            Perplexity = measured.Result.Perplexity,
+            LlamaBench = measured.Result.LlamaBench,
+        };
+        var sourceResource = await SourcePreservationResourceReceipt.TryReadAsync(
+            measured.BenchmarkDirectory, measured.Result, ct);
+        if (SourcePreservationResourceReceipt.RequiredForDiscovery && sourceResource == null)
+            return false;
+
+        await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(targetDirectory, ct);
+        if (sourceResource != null)
+            await BenchmarkEvidenceService.AtomicWriteAsync(
+                Path.Combine(targetDirectory, SourcePreservationResourceReceipt.FileName),
+                sourceResource.ForEquivalentMeasurement(measured.Result, equivalent), ct);
+        await WriteMetricsJsonAsync(targetDirectory, equivalent);
+
+        await using var db = new MagicQuantContext();
+        var identity = await GetOrCreateBenchmarkIdentityAsync(db, targetQuant, ct);
+        await SaveBenchmarkToDbAsync(db, identity.AiModelHash, identity.TensorCombo, identity.ImatrixDefinitionId,
+            equivalent, string.Empty, []);
+        return true;
+    }
+
     public async Task<BenchmarkResult> RunAllBenchmarksAsync(
         HybridQuant quantConfig,
         string modelPath,
