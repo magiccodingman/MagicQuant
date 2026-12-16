@@ -12,6 +12,7 @@ If you are new to quantization or just want to run MagicQuant, start with the [p
 ## Level 2 — Understand the discovery engine
 
 - [Learning from existing quantizations](docs/Learning-From-Existing-Quantizations.md) — tensor configuration sources.
+- [Competitive native preservation](docs/Competitive-Native-Preservation.md) — strict versus competitive freezing, source-relative compression and mixed packed weights.
 - [Prediction engine](docs/Prediction-Engine.md) — how isolation measurements guide candidate selection.
 - [Nonlinear winners and survivor selection](docs/Nonlinear-Winners-And-Survivors.md) — why a candidate earns a place.
 - [Bad trades, early pruning and search-space collapse](docs/Bad-Trades-And-Early-Pruning.md).
