@@ -5,21 +5,24 @@ namespace MagicQuant.Services;
 /// <summary>Row-local formats implemented by ggml_quantize_chunk and represented directly in GGUF.</summary>
 internal static class CalibratedDenseEncodingScope
 {
-    internal static bool Supports(IndexedTensor source, string targetType)
+    internal static bool Supports(IndexedTensor source, string targetType, bool allowPacked = false)
     {
-        int sourceBytes = source.Type switch
+        var (sourceBlock, sourceBytes) = source.Type switch
         {
-            "F32" => 4,
-            "BF16" or "F16" => 2,
-            _ => 0,
+            "NVFP4" => (64, 36),
+            "MXFP4" => (32, 17),
+            _ => Geometry(source.Type),
         };
-        var (block, _) = Geometry(targetType);
+        var (targetBlock, targetBytes) = Geometry(targetType);
         var shape = source.Shape.Split(',');
-        if (sourceBytes == 0 || block == 0 || shape.Length is < 1 or > 4 || source.Length <= 0)
+        if (sourceBlock == 0 || targetBlock == 0 || shape.Length is < 1 or > 4 || source.Length <= 0 ||
+            source.Type is not ("F32" or "F16" or "BF16" or "NVFP4" or "MXFP4") ||
+            !long.TryParse(shape[0], NumberStyles.None, CultureInfo.InvariantCulture, out long width) ||
+            width <= 0 || width % sourceBlock != 0 || width % targetBlock != 0)
             return false;
 
         long remaining = source.Length;
-        foreach (string dimension in shape)
+        foreach (string dimension in shape.Skip(1))
         {
             if (!long.TryParse(dimension, NumberStyles.None, CultureInfo.InvariantCulture, out long size) ||
                 size <= 0 || remaining % size != 0)
@@ -27,16 +30,22 @@ internal static class CalibratedDenseEncodingScope
             remaining /= size;
         }
 
-        return remaining == sourceBytes && long.Parse(shape[0], CultureInfo.InvariantCulture) % block == 0;
+        if (source.Type is "NVFP4" or "MXFP4" &&
+            (!allowPacked || SourceRelativeRecipePolicy.NominalBits(targetType) is not < 4 ||
+             width / targetBlock * targetBytes >= remaining))
+            return false;
+
+        return remaining == checked(width / sourceBlock * sourceBytes);
     }
 
     internal static long PayloadBytes(IndexedTensor source, string targetType)
     {
-        var (block, bytes) = Geometry(targetType);
-        if (block == 0 || !Supports(source, targetType))
+        if (!Supports(source, targetType, allowPacked: true))
             throw new InvalidDataException("The tensor geometry is incompatible with the native row encoder.");
-        int sourceBytes = source.Type == "F32" ? 4 : 2;
-        return checked(source.Length / sourceBytes / block * bytes);
+        var (block, bytes) = Geometry(targetType);
+        long elements = source.Shape.Split(',').Aggregate(1L,
+            (total, dimension) => checked(total * long.Parse(dimension, CultureInfo.InvariantCulture)));
+        return checked(elements / block * bytes);
     }
 
     // These are ggml block layouts, not model or recipe admission rules.

@@ -274,7 +274,7 @@ public class QuantizationPipeline : ICommand
 
         var customBaselineService = new HuggingFaceBaselineService(pyManager);
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        var resolvedCustomBaselines = await customBaselineService.PrecheckAndRegisterConfiguredBaselinesAsync();
+        var resolvedCustomBaselines = await customBaselineService.PrecheckAndRegisterConfiguredBaselinesAsync(authoritativePath: bf16ModelGgufPath);
 
         if (Config.Current.Baselines.CustomRepositories.Any(x => x.Enabled) && resolvedCustomBaselines.Count == 0)
         {

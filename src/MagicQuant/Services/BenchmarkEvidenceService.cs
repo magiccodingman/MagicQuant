@@ -427,6 +427,23 @@ public static class BenchmarkEvidenceService
             actual.ReferenceLogitsSha256 == x.Value.ReferenceLogitsSha256);
     }
 
+    internal static bool TryBindEquivalentStandalone(BenchmarkEvidenceManifest source, BenchmarkEvidenceManifest target)
+    {
+        if (source.SelectedGraph != null || target.SelectedGraph != null || source.ImatrixApplied != target.ImatrixApplied)
+            return false;
+        string recipe = target.RecipeHash;
+        target.RecipeHash = source.RecipeHash;
+        bool compatible = IsCompatible(source, target);
+        target.RecipeHash = recipe;
+        if (!compatible)
+            return false;
+
+        target.ModelSha256 = source.ModelSha256;
+        target.EquivalentSourceEvidenceHash = source.IdentityHash;
+        target.IdentityHash = ComputeIdentityHash(target);
+        return true;
+    }
+
     internal static bool HasValidArtifactIdentity(BenchmarkEvidenceManifest manifest) =>
         manifest.SelectedGraph is { } graph
             ? string.IsNullOrEmpty(manifest.ModelSha256) && manifest.CompareLogits && !manifest.SaveLogits &&

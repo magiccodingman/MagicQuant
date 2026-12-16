@@ -372,6 +372,10 @@ internal sealed class GgufMetadataReader
                                       "ImatrixCheckpointIdentity": matrix_checkpoint_identity,
                                       "TensorNames": tensor_names,
                                       "TensorTypes": tensor_types,
+                                      "EncodingLayouts": {
+                                          quant_type.name: {"BlockElements": int(block), "BlockBytes": int(size)}
+                                          for quant_type, (block, size) in gguf.GGML_QUANT_SIZES.items()
+                                      },
                                       "TensorPayloadBytes": {t.name: int(t.n_bytes) for t in reader.tensors},
                                       "TensorPayloadOffsets": {t.name: int(t.data_offset) for t in reader.tensors},
                                       "TensorShapes": {t.name: ",".join(map(str, t.shape)) for t in reader.tensors},

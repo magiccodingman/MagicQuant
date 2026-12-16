@@ -36,6 +36,9 @@ public sealed class MagicQuantCloneArtifact
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public System.Text.Json.JsonElement? SourcePreservationFootprint { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CompetitiveSourceReplay? CompetitiveSourceReplay { get; set; }
+
     public double? SourceKld { get; set; }
     public double? SourcePpl { get; set; }
     public double? SourcePplDeltaPercent { get; set; }
@@ -54,6 +57,12 @@ public sealed record SourceTensorPreservation(
     string AuthoritativeSourceSha256, IReadOnlyList<string> ExactNames,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<string>? ExactComponentNames = null);
+
+public sealed record CompetitiveSourceReplay(
+    string AuthoritativeSourceSha256, IReadOnlyDictionary<string, CompetitiveTensorLayout> Tensors,
+    IReadOnlyList<string> RecipeKeys);
+
+public sealed record CompetitiveTensorLayout(string SourceFormat, string TargetFormat, long EncodedBytes);
 
 public sealed class CloneArtifactBuildRecord
 {

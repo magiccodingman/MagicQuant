@@ -65,7 +65,8 @@ public sealed class CloneManifestTensorMapBuildService
         bool allowMissingManifestTensors,
         string? missingManifestBaseQuantName = null,
         bool forceRebuild = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        CompetitiveSourceReplay? competitiveReplay = null)
     {
         if (tensorTypes == null || tensorTypes.Count == 0)
             throw new ArgumentException("A clone tensor map must contain at least one tensor entry.", nameof(tensorTypes));
@@ -94,6 +95,9 @@ public sealed class CloneManifestTensorMapBuildService
                           unexpectedInManifest.Count == 0 &&
                           sourceTensorNames.Count == tensorTypes.Count;
 
+        if (competitiveReplay != null && (!exactMatch || allowManifestSubset))
+            throw new InvalidDataException("Competitive replay requires the complete exact tensor map.");
+
         if (exactMatch)
         {
             var exactOutputPath = await _quantizationService.BuildExportArtifactFromExactTensorMapAsync(
@@ -101,7 +105,7 @@ public sealed class CloneManifestTensorMapBuildService
                 outputPath: outputPath,
                 baseQuantName: baseQuantName,
                 forceRebuild: forceRebuild,
-                ct: ct);
+                ct: ct, competitiveReplay: competitiveReplay);
 
             var resolvedTensorTypes = await CaptureResolvedTensorTypesAsync(exactOutputPath, tensorTypes, ct);
             await PersistResolvedTensorTypesToOutputManifestAsync(exactOutputPath, resolvedTensorTypes, ct);

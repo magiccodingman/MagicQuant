@@ -15,7 +15,7 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
         string library, string? matrix, string encoderIdentity, int threads, string packDirectory,
         string workingDirectory, CancellationToken ct,
         IReadOnlyDictionary<string, string>? expectedPayloads = null, SemaphoreSlim? cpuPermit = null,
-        string? nativePolicy = null)
+        string? nativePolicy = null, IReadOnlySet<string>? approvedPackedReencodes = null)
     {
         using var trace = PipelineTrace.Begin("encoding.calibrated-batch");
         if (!OperatingSystem.IsLinux() || threads < 1 || types.Count != source.Tensors.Count ||
@@ -24,21 +24,22 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
 
         var changed = source.Tensors.Where(t => types[t.Name] != t.Type).ToArray();
         if (changed.Any(t => protectedNames.Contains(t.Name) ||
-            !CalibratedDenseEncodingScope.Supports(t, types[t.Name])))
+            !CalibratedDenseEncodingScope.Supports(t, types[t.Name],
+                allowPacked: approvedPackedReencodes?.Contains(t.Name) == true)))
             throw new InvalidDataException("The calibrated plan changes a protected or unsupported tensor.");
 
         string? matrixSha = matrix == null ? null : await BenchmarkEvidenceService.HashGraphInputAsync(matrix, ct);
         string librarySha = await BenchmarkEvidenceService.HashGraphInputAsync(library, ct);
         string recipeEncoder = BenchmarkEvidenceService.HashJson(new { encoderIdentity, librarySha });
-        string options = BenchmarkEvidenceService.HashJson(new
+        string Options(IndexedTensor tensor) => BenchmarkEvidenceService.HashJson(new
         {
-            Method = "native-row-imatrix-v3",
+            Method = tensor.Type is "NVFP4" or "MXFP4" ? "native-row-packed-retained-scales-v1" : "native-row-imatrix-v3",
             threads,
             // Only this policy changes whether a Q2_K tensor requires matrix data.
             RequireQ2KMatrix = string.Equals(nativePolicy, "Q2_K_S", StringComparison.OrdinalIgnoreCase),
         });
         var contracts = changed.ToDictionary(t => t.Name, t => new TensorEncodingContract(source.Sha256,
-            $"sha256:{source.Sha256}", t.Name, t.Sha256, types[t.Name], recipeEncoder, options, matrixSha, []),
+            $"sha256:{source.Sha256}", t.Name, t.Sha256, types[t.Name], recipeEncoder, Options(t), matrixSha, []),
             StringComparer.Ordinal);
 
         var resolved = new Dictionary<string, string>(StringComparer.Ordinal);

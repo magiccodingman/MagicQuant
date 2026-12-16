@@ -151,6 +151,43 @@ public sealed class BenchmarkEvidenceTests
     }
 
     [Fact]
+    public void Equivalent_standalone_reuses_only_matching_live_evaluation_evidence()
+    {
+        string digest = new('a', 64);
+        var source = new BenchmarkEvidenceManifest
+        {
+            RecipeHash = digest, ModelSha256 = digest, CompareLogits = true, ImatrixApplied = true,
+            ExecutionPolicyHash = "same-live-route",
+            Domains = { ["general"] = new() { CorpusSha256 = "corpus", ReferenceLogitsSha256 = "reference" } },
+        };
+        source.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(source);
+        BenchmarkEvidenceManifest Target() => new()
+        {
+            RecipeHash = new string('b', 64), CompareLogits = true, ImatrixApplied = true,
+            ExecutionPolicyHash = "same-live-route",
+            Domains = { ["general"] = new() { CorpusSha256 = "corpus", ReferenceLogitsSha256 = "reference" } },
+        };
+
+        var target = Target();
+        Assert.True(BenchmarkEvidenceService.TryBindEquivalentStandalone(source, target));
+        Assert.Equal(new string('b', 64), target.RecipeHash);
+        Assert.Equal(source.IdentityHash, target.EquivalentSourceEvidenceHash);
+        Assert.Equal(digest, target.ModelSha256);
+
+        target = Target();
+        target.ExecutionPolicyHash = "different-live-route";
+        Assert.False(BenchmarkEvidenceService.TryBindEquivalentStandalone(source, target));
+
+        target = Target();
+        target.Domains["general"].ReferenceLogitsSha256 = "different-reference";
+        Assert.False(BenchmarkEvidenceService.TryBindEquivalentStandalone(source, target));
+
+        target = Target();
+        target.ImatrixApplied = false;
+        Assert.False(BenchmarkEvidenceService.TryBindEquivalentStandalone(source, target));
+    }
+
+    [Fact]
     public void Graph_measurement_never_matches_ordinary_or_another_observation()
     {
         string hash = new('a', 64);

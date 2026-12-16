@@ -346,6 +346,15 @@ public sealed class CloneRepositoryQuants : ICommand
                     artifactMissingManifestBaseQuantName, MagicQuant.Runtime.RunCancellation.Token);
                 var qualification = qualifiedArtifacts.GetValueOrDefault(artifact.FileName);
                 requestHash = QualifiedCloneRequest.Bind(requestHash, qualification);
+                if (artifact.CompetitiveSourceReplay != null)
+                {
+                    if (qualification != null || artifactAllowMissingManifestTensors || Config.Current.Source.StrictExternalFreezeFormats ||
+                        !string.Equals(artifact.CompetitiveSourceReplay.AuthoritativeSourceSha256,
+                            nativeHash ??= await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(
+                                baseModelGgufPath, MagicQuant.Runtime.RunCancellation.Token), StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Competitive replay conflicts with the authoritative source or clone settings.");
+                    requestHash = BenchmarkEvidenceService.HashJson(new { requestHash, artifact.CompetitiveSourceReplay });
+                }
                 bool artifactExists = Config.ReuseExistingFinalArtifacts && await CloneArtifactEvidenceService.CanReuseAsync(
                     outputFile, proofPath, requestHash, MagicQuant.Runtime.RunCancellation.Token);
                 double buildSeconds = 0;
@@ -371,7 +380,8 @@ public sealed class CloneRepositoryQuants : ICommand
                             allowMissingManifestTensors: artifactAllowMissingManifestTensors,
                             missingManifestBaseQuantName: artifactMissingManifestBaseQuantName,
                             forceRebuild: true,
-                            ct: MagicQuant.Runtime.RunCancellation.Token);
+                            ct: MagicQuant.Runtime.RunCancellation.Token,
+                            competitiveReplay: artifact.CompetitiveSourceReplay);
 
                         cloneBuildResults[artifact.FileName] = cloneBuildResult;
                     }
@@ -380,6 +390,12 @@ public sealed class CloneRepositoryQuants : ICommand
                         artifact.TensorTypes, baseQuantName, artifactAllowMissingManifestTensors,
                         artifactMissingManifestBaseQuantName, MagicQuant.Runtime.RunCancellation.Token);
                     completedRequestHash = QualifiedCloneRequest.Bind(completedRequestHash, qualification);
+                    if (artifact.CompetitiveSourceReplay != null)
+                        completedRequestHash = BenchmarkEvidenceService.HashJson(new
+                        {
+                            requestHash = completedRequestHash,
+                            artifact.CompetitiveSourceReplay,
+                        });
                     if (!string.Equals(requestHash, completedRequestHash, StringComparison.Ordinal))
                         throw new InvalidOperationException("Clone build inputs changed during quantization; no reusable build proof was recorded.");
                     await CloneArtifactEvidenceService.WriteAsync(outputFile, proofPath, requestHash,
