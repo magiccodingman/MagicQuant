@@ -181,6 +181,8 @@ It is **directly extracted** from real quantized models.
 
 > [Tensor graphing](Tensor-Graphing.md) separates reusable encoded weights from the donor's tensor assignments. The general-purpose design encodes missing variants and reuses compatible payloads; selected loading avoids temporary full builds when available. A pinned external GGUF directory can also supply assignments without downloading its complete weights when range reads are supported. External recipe normalization and the requirement for real benchmark evidence remain the same.
 
+For prepared sources with existing packed weights, [competitive native preservation](Competitive-Native-Preservation.md) explains how preserved and smaller competitive clones learn from the same donor without inflating native precision (PR #29).
+
 ## Step 3: Normalization (Equal-Footing Comparison)
 
 External baselines (e.g. Unsloth) are not compared as-is.
