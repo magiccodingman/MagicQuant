@@ -83,6 +83,7 @@ public sealed class RuntimeSourceConfig
     public string? SelectedGraphQualificationPath { get; set; }
     public string? SelectedGraphClassQualificationPath { get; set; }
     public List<string> FreezeFormats { get; set; } = new();
+    public bool StrictExternalFreezeFormats { get; set; }
     public List<string> FreezeTensorNames { get; set; } = new();
     public Dictionary<string, string> ExpectedFrozenTensorTypes { get; set; } = new(StringComparer.Ordinal);
 }

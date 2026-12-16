@@ -20,8 +20,11 @@ internal sealed class GgufTensorReadResult
     public Dictionary<string, string> TensorShapes { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, long> TensorPayloadOffsets { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, long> TensorPayloadBytes { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, TensorEncodingLayout> EncodingLayouts { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, string> TensorTypes { get; set; } = new(StringComparer.Ordinal);
 }
+
+internal sealed record TensorEncodingLayout(int BlockElements, int BlockBytes);
 
 internal sealed record ProtectedTensor(string Scheme, string Shape, long ByteCount, string Sha256);
 

@@ -1164,6 +1164,10 @@ public class QuantizationService
         foreach (string extra in parity.IgnoredProviderCompanions)
             truth.Remove(extra);
 
+        var providerAssignments = truth.ToDictionary(entry => entry.Key,
+            entry => NativePrecisionNormalization.NormalizeLearnedFinalQuantTypeForApplication(entry.Value.FinalQuantType),
+            StringComparer.Ordinal);
+
         foreach (var (name, tensor) in parity.NativeMetadata.ProtectedTensors)
             truth[name] = new LearnedTensorTruth(name, NormalizeQuantName(tensor.Scheme), LearningSource.InheritedFromNative);
 
@@ -1229,13 +1233,23 @@ public class QuantizationService
                 : NativePrecisionNormalization.NormalizeLearnedFinalQuantTypeForApplication(x.Value.FinalQuantType),
             StringComparer.Ordinal);
 
-        if (parity.NativeMetadata.ProtectedTensors.Count != 0 ||
+        var recipePlans = await ResolveExternalRecipePlansAsync(nativeBasePath, quant, parity.NativeMetadata,
+            normalizedOverrides, providerAssignments, audit.GroupedByTensor, ct);
+        foreach (var decision in recipePlans.Preserved)
+        {
+            normalizedOverrides[decision.Name] = decision.Effective.Format;
+            truth[decision.Name] = new LearnedTensorTruth(decision.Name, decision.Effective.Format,
+                decision.PreservesNative ? LearningSource.InheritedFromNative : LearningSource.GgufOnly);
+        }
+
+        if (recipePlans.Preserved.Count != 0 || parity.NativeMetadata.ProtectedTensors.Count != 0 ||
             parity.InheritedOptionalTensorNames.Count != 0 || parity.IgnoredProviderCompanions.Count != 0 ||
             parity.ProjectedProviderTensors.Count != 0)
             await BenchmarkEvidenceService.AtomicWriteAsync(logPath + ".provider-recipe-normalization.json", new
             {
                 ProviderTensorTypes = ggufTruth,
                 NormalizedTensorTypes = normalizedOverrides,
+                SourceRelativePlans = recipePlans,
                 parity.InheritedProtectedCompanions,
                 parity.InheritedFixedComponents,
                 parity.IgnoredProviderCompanions,
@@ -1280,6 +1294,119 @@ public class QuantizationService
             QuantizationReport = quantizationReport,
             HasPreparedLearningTruth = true
         };
+    }
+
+    private sealed record SourceRelativeExternalRecipePlans(
+        IReadOnlyList<SourceRelativeRecipePolicy.Decision> Preserved,
+        IReadOnlyList<SourceRelativeRecipePolicy.Decision> Competitive,
+        string PreservedConstructionIdentity,
+        string CompetitiveConstructionIdentity)
+    {
+        public bool IdenticalEffectiveMap => PreservedConstructionIdentity == CompetitiveConstructionIdentity;
+    }
+
+    private async Task<SourceRelativeExternalRecipePlans> ResolveExternalRecipePlansAsync(
+        string sourcePath, HybridQuant quant, GgufTensorReadResult metadata, IReadOnlyDictionary<string, string> preserved,
+        IReadOnlyDictionary<string, string> provider, IReadOnlyDictionary<string, TensorGroupingResult> grouping,
+        CancellationToken ct)
+    {
+        var companions = metadata.TensorNames.ToDictionary(name => name,
+            name => SourceRelativeRecipePolicy.CompanionNames(metadata, name), StringComparer.Ordinal);
+        var owners = companions.SelectMany(pair => pair.Value.Select(name => (Name: name, Owner: pair.Key)))
+            .ToDictionary(pair => pair.Name, pair => pair.Owner, StringComparer.Ordinal);
+        var strictNames = Config.FreezeTensorNames.ToHashSet(StringComparer.Ordinal);
+        var competitiveRequests = new Dictionary<string, string>(preserved, StringComparer.Ordinal);
+        var protections = new Dictionary<string, SourceRelativeRecipePolicy.Preservation>(StringComparer.Ordinal);
+        var unavailable = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string name in metadata.TensorNames)
+        {
+            string source = metadata.TensorTypes[name];
+            bool protectedTensor = metadata.ProtectedTensors.ContainsKey(name);
+            bool strict = strictNames.Contains(name) || owners.ContainsKey(name) ||
+                          (protectedTensor && Config.Current.Source.StrictExternalFreezeFormats);
+            var protection = strict
+                ? SourceRelativeRecipePolicy.Preservation.Strict
+                : protectedTensor ? SourceRelativeRecipePolicy.Preservation.Competitive : SourceRelativeRecipePolicy.Preservation.Mutable;
+            protections.Add(name, protection);
+            if (strict || !provider.TryGetValue(name, out string? target) || target == source)
+                continue;
+
+            var blocker = SourceRelativeRecipePolicy.NativeConversionBlocker(source, target, companions[name].Length > 0);
+            if (blocker != null)
+            {
+                unavailable.Add(name, blocker);
+                competitiveRequests[name] = source;
+                continue;
+            }
+            if (protection == SourceRelativeRecipePolicy.Preservation.Competitive &&
+                SourceRelativeRecipePolicy.NominalBits(source) is int nativeBits &&
+                SourceRelativeRecipePolicy.NominalBits(target) is int requestedBits && requestedBits < nativeBits &&
+                SourceRelativeRecipePolicy.ProjectEncodedBytes(metadata, name, target) is long targetBytes &&
+                targetBytes < metadata.TensorPayloadBytes[name])
+                competitiveRequests[name] = target;
+        }
+
+        string binary = Path.Combine(Cache.LlamaBin!,
+            RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "llama-quantize.exe" : "llama-quantize");
+        string policy = quant.BaseQuant.QuantizeBaseArgumentName;
+        async Task<NativeTensorPolicyPlanner.Plan> ReadPlanAsync(IReadOnlyDictionary<string, string> requests)
+        {
+            var options = new List<string>();
+            foreach (var (name, scheme) in requests.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            {
+                string safeScheme = protections[name] == SourceRelativeRecipePolicy.Preservation.Strict ||
+                                    unavailable.ContainsKey(name) ? metadata.TensorTypes[name] : scheme;
+                options.AddRange(["--tensor-type", $"^{System.Text.RegularExpressions.Regex.Escape(name)}$={safeScheme}"]);
+            }
+            if (ShouldApplyImatrix(quant))
+                options.AddRange(["--imatrix", _imatrixService.GetActiveImatrixPath()]);
+            return await NativeTensorPolicyPlanner.ResolvePlanAsync(binary, sourcePath, policy, options,
+                metadata.TensorTypes, metadataDirectory: null, ct);
+        }
+
+        IReadOnlyList<SourceRelativeRecipePolicy.Decision> Resolve(NativeTensorPolicyPlanner.Plan native, bool competitive)
+        {
+            var missing = NativeTensorPolicyPlanner.ResolveMissingCalibrationPreservation(native, metadata.TensorTypes, policy);
+            var proposals = metadata.TensorNames.Select(name =>
+            {
+                string original = metadata.TensorTypes[name];
+                string target = native.Types[name];
+                string request = provider.GetValueOrDefault(name, original);
+                long originalBytes = metadata.TensorPayloadBytes[name];
+                string owner = owners.GetValueOrDefault(name, name);
+                string group = grouping.GetValueOrDefault(owner)?.PrimaryGroup?.Name ?? owner;
+                long? targetBytes = target == original
+                    ? originalBytes
+                    : SourceRelativeRecipePolicy.ProjectEncodedBytes(metadata, name, target);
+                return new SourceRelativeRecipePolicy.Proposal(name, group, protections[name],
+                    new(original, SourceRelativeRecipePolicy.NominalBits(original), originalBytes),
+                    request, SourceRelativeRecipePolicy.NominalBits(request),
+                    targetBytes is long bytes ? new(target, SourceRelativeRecipePolicy.NominalBits(target), bytes) : null,
+                    missing.ContainsKey(name) ? "native-calibration-unavailable" : unavailable.GetValueOrDefault(name));
+            });
+            return SourceRelativeRecipePolicy.Resolve(proposals, competitive);
+        }
+
+        var preservedNative = await ReadPlanAsync(preserved);
+        var competitiveNative = competitiveRequests.All(pair => pair.Value == preserved[pair.Key])
+            ? preservedNative : await ReadPlanAsync(competitiveRequests);
+        var preservedDecisions = Resolve(preservedNative, competitive: false);
+        var competitiveDecisions = Resolve(competitiveNative, competitive: true);
+        string toolchain = await BenchmarkEvidenceService.ToolchainHashAtPathAsync(binary, ct, exactFileIdentity: true);
+        string Identity(IReadOnlyList<SourceRelativeRecipePolicy.Decision> decisions) =>
+            BenchmarkEvidenceService.HashJson(new
+            {
+                Policy = "source-relative-recipe-v1",
+                Source = Cache.CurrentModelId,
+                Calibration = Cache.ActiveImatrixIdentityHash,
+                Toolchain = toolchain,
+                QuantizerPolicy = policy,
+                Map = decisions.Select(decision => new
+                {
+                    decision.Name, decision.Effective.Format, decision.Effective.EncodedBytes, decision.PreservesNative
+                }),
+            });
+        return new(preservedDecisions, competitiveDecisions, Identity(preservedDecisions), Identity(competitiveDecisions));
     }
 
     private async Task PersistLearnedBaselineTensorMapFromPreparedAsync(
