@@ -123,6 +123,8 @@ Suppose we have an already optimized packed tensor, or a large protected compone
 
 The recipe resolves the source preservation policy before construction. A protected tensor keeps its original payload even if an otherwise eligible group override requests another representation. A graph can therefore reuse a protected payload across many candidates without re-encoding it. That does not prove that changes to surrounding weights are harmless: the complete candidate still needs to be measured.
 
+For the distinction between strict protection and competitive format freezes, see [Competitive Native Preservation](Competitive-Native-Preservation.md) (PR #29).
+
 See [independently qualified components](../qualified-components.md) and [prepared-source preservation](../../docs/configuration.md#discovery-anchor-and-prepared-gguf-source).
 
 ---
