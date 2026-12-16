@@ -1797,13 +1797,46 @@ public class QuantizationService
     public Task<string> EnsureBaseModelFileAsync(bool deleteProcess = false)
         => new NativeModelConversionService(_paths, _python).EnsureAsync(deleteProcess);
 
+    internal async Task<CompetitiveSourceReplay?> ReadCompetitiveReplayForExportAsync(HybridQuant quant, string artifact,
+        IReadOnlyDictionary<string, string> tensorTypes, CancellationToken ct)
+    {
+        var keys = quant.Tensors.Select(tensor => tensor.CandidateBaseline).Append(quant.BaseQuant)
+            .Where(IsCompetitiveExternalRecipe).Select(baseline => baseline!.CanonicalKey)
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        if (keys.Length == 0)
+            return null;
+
+        string path = await EnsureBaseModelFileAsync();
+        var source = await _ggufMetadataReader.ReadAsync(path, _paths.GgufDir, ct,
+            freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames,
+            fingerprintProtectedPayloads: false, readProtectedOptions: true, reuseUnchangedDirectory: true);
+        var actual = await _ggufMetadataReader.ReadAsync(artifact, Path.GetDirectoryName(artifact)!, ct,
+            fingerprintProtectedPayloads: false);
+        var exact = Config.FreezeTensorNames.ToHashSet(StringComparer.Ordinal);
+        var changes = new Dictionary<string, CompetitiveTensorLayout>(StringComparer.Ordinal);
+        foreach (var (name, initial) in source.ProtectedTensors.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            string target = tensorTypes[name];
+            if (initial.Scheme == target)
+                continue;
+            if (!SourceRelativeRecipePolicy.CanReleaseFormatFreeze(source, name, target, exact) ||
+                SourceRelativeRecipePolicy.ProjectEncodedBytes(source, name, target) != actual.TensorPayloadBytes[name])
+                throw new InvalidDataException($"Export contains an unapproved competitive representation for '{name}'.");
+            changes.Add(name, new(initial.Scheme, target, actual.TensorPayloadBytes[name]));
+        }
+
+        return changes.Count == 0 ? null : new CompetitiveSourceReplay(
+            await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(path, ct), changes, keys);
+    }
+
     public async Task<string> BuildExportArtifactFromExactTensorMapAsync(
         IReadOnlyDictionary<string, string> tensorTypes,
         string outputPath,
         string baseQuantName,
         bool forceRebuild = false,
         CancellationToken ct = default,
-        bool allowMissingTensors = false)
+        bool allowMissingTensors = false,
+        CompetitiveSourceReplay? competitiveReplay = null)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -1839,7 +1872,7 @@ public class QuantizationService
                 baseQuant: baseQuant,
                 logPath: outputPath + ".quantize.log",
                 ct: ct,
-                allowMissingTensors: allowMissingTensors, scratchWriterHeld: false);
+                allowMissingTensors: allowMissingTensors, scratchWriterHeld: false, competitiveReplay: competitiveReplay);
 
             ct.ThrowIfCancellationRequested();
             File.Move(staging, outputPath, overwrite: true);
@@ -2412,7 +2445,8 @@ public class QuantizationService
         string? metadataWorkingDirectory = null,
         CancellationToken ct = default,
         bool allowMissingTensors = false,
-        bool scratchWriterHeld = true)
+        bool scratchWriterHeld = true,
+        CompetitiveSourceReplay? competitiveReplay = null)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -2439,6 +2473,17 @@ public class QuantizationService
             allTensorNames: inputTensorMetadata.TensorNames,
             requestedOverrides: requestedOverrides);
 
+        if (competitiveReplay != null)
+        {
+            if (allowMissingTensors || Config.Current.Source.GgufPath == null || Config.Current.Source.StrictExternalFreezeFormats)
+                throw new InvalidDataException("Competitive replay requires the configured authoritative source and a complete exact map.");
+            string sourceDigest = await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(inputFile, ct);
+            ValidateCompetitiveReplay(competitiveReplay, sourceDigest, inputTensorMetadata, tensorTypes,
+                Config.FreezeTensorNames.ToHashSet(StringComparer.Ordinal));
+            foreach (string name in competitiveReplay.Tensors.Keys)
+                inputTensorMetadata.ProtectedTensors.Remove(name);
+        }
+
         ApplyProtectedOverrides(inputTensorMetadata.ProtectedTensors, concreteOverrides, exact: true);
 
         var missingInManifest = inputTensorMetadata.TensorNames
@@ -2462,8 +2507,14 @@ public class QuantizationService
 
         var args = new List<string>(capacity: concreteOverrides.Count + 8);
 
+        if (competitiveReplay != null)
+            args.Add("--allow-requantize");
         foreach (var overrideItem in concreteOverrides)
-            args.AddRange(["--tensor-type", $"{ResolveTypeSelector(overrideItem)}={overrideItem.SchemeName}"]);
+        {
+            string selector = competitiveReplay?.Tensors.ContainsKey(overrideItem.TensorName) == true
+                ? $"^{Regex.Escape(overrideItem.TensorName)}$" : ResolveTypeSelector(overrideItem);
+            args.AddRange(["--tensor-type", $"{selector}={overrideItem.SchemeName}"]);
+        }
 
         string? matrix = null;
         if (_imatrixService.ShouldUseImatrixForQuant(HybridQuant.CreatePureBaseline(baseQuant)))
@@ -2490,8 +2541,19 @@ public class QuantizationService
 
         string quantizeLogPath = string.IsNullOrWhiteSpace(logPath) ? outputFile + ".quantize.log" : logPath;
         Directory.CreateDirectory(Path.GetDirectoryName(quantizeLogPath)!);
+        if (competitiveReplay != null)
+        {
+            var plan = await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, inputFile, baseQuant.QuantizeBaseArgumentName,
+                nativeOptions, inputTensorMetadata.TensorTypes, metadataDirectory: null, ct);
+            if (competitiveReplay.Tensors.Any(pair => plan.Types[pair.Key] != pair.Value.TargetFormat ||
+                plan.MissingCalibration.Contains(pair.Key) &&
+                NativeTensorPolicyPlanner.RequiresCalibration(pair.Value.TargetFormat, baseQuant.QuantizeBaseArgumentName)) ||
+                inputTensorMetadata.TensorTypes.Any(pair => pair.Value is not ("F32" or "F16" or "BF16") &&
+                    !competitiveReplay.Tensors.ContainsKey(pair.Key) && plan.Types[pair.Key] != pair.Value))
+                throw new InvalidDataException("Native quantization cannot replay the approved competitive tensor map.");
+        }
         QualifiedGraphConstruction? construction = null;
-        if (!scratchWriterHeld && _tensorGraphBuilder != null && PathSafety.ResolveFilePath(inputFile) == _tensorGraphSourcePath &&
+        if (competitiveReplay == null && !scratchWriterHeld && _tensorGraphBuilder != null && PathSafety.ResolveFilePath(inputFile) == _tensorGraphSourcePath &&
             inputTensorMetadata.Architecture is string architecture)
         {
             try
@@ -2554,6 +2616,14 @@ public class QuantizationService
         }
 
         await VerifyProtectedOutputAsync(inputTensorMetadata, outputFile, metadataDir, quantizeLogPath, ct);
+
+        if (competitiveReplay != null)
+        {
+            var actual = await _ggufMetadataReader.ReadAsync(outputFile, metadataDir, ct, fingerprintProtectedPayloads: false);
+            if (NativeTensorPolicyPlanner.FindDifferences(tensorTypes, actual.TensorTypes).Length != 0 ||
+                competitiveReplay.Tensors.Any(pair => actual.TensorPayloadBytes.GetValueOrDefault(pair.Key, -1) != pair.Value.EncodedBytes))
+                throw new InvalidDataException("The cloned artifact differs from its competitive tensor map.");
+        }
 
         if (construction != null)
             await _tensorGraphBuilder!.RetainNativeOutputAsync(outputFile, construction, inputTensorMetadata, metadataDir, ct);
@@ -3128,6 +3198,25 @@ public class QuantizationService
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         ApplyProtectedOverrides(retained, overrides, exact: false);
         return changes;
+    }
+
+    internal static void ValidateCompetitiveReplay(CompetitiveSourceReplay replay, string sourceDigest,
+        GgufTensorReadResult source, IReadOnlyDictionary<string, string> tensorTypes, IReadOnlySet<string> strictNames)
+    {
+        if (replay.AuthoritativeSourceSha256 is not { Length: 64 } digest || !digest.All(Uri.IsHexDigit) ||
+            !string.Equals(digest, sourceDigest, StringComparison.OrdinalIgnoreCase) ||
+            replay.Tensors is not { Count: > 0 } || replay.RecipeKeys is not { Count: > 0 } ||
+            !source.TensorTypes.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(tensorTypes.Keys))
+            throw new InvalidDataException("Competitive replay does not identify the authoritative source and exact tensor map.");
+
+        foreach (var (name, layout) in replay.Tensors)
+        {
+            if (layout == null || source.TensorTypes.GetValueOrDefault(name) != layout.SourceFormat ||
+                tensorTypes.GetValueOrDefault(name) != layout.TargetFormat ||
+                !SourceRelativeRecipePolicy.CanReleaseFormatFreeze(source, name, layout.TargetFormat, strictNames) ||
+                SourceRelativeRecipePolicy.ProjectEncodedBytes(source, name, layout.TargetFormat) != layout.EncodedBytes)
+                throw new InvalidDataException($"Competitive replay does not authorize the requested representation of '{name}'.");
+        }
     }
 
     internal const string CompetitiveExternalRecipeSuffix = "|competitive-native-v1";

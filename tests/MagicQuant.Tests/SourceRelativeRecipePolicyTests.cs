@@ -88,6 +88,42 @@ public class SourceRelativeRecipePolicyTests
     }
 
     [Fact]
+    public void Competitive_clone_manifest_round_trips_and_checks_the_exact_source_and_map()
+    {
+        const string weight = "blk.0.ffn_down_exps.weight";
+        const string table = "per_layer_token_embd.weight";
+        string digest = new('a', 64);
+        var manifest = new MagicQuant.Models.MagicQuantCloneArtifact
+        {
+            TensorTypes = { [weight] = "IQ3_S", [table] = "F8_E4M3" },
+            CompetitiveSourceReplay = new(digest,
+                new Dictionary<string, MagicQuant.Models.CompetitiveTensorLayout> { [weight] = new("MXFP4", "IQ3_S", 220) },
+                ["example|competitive-native-v1"]),
+        };
+        var source = new GgufTensorReadResult
+        {
+            TensorTypes = { [weight] = "MXFP4", [table] = "F8_E4M3" },
+            TensorShapes = { [weight] = "256,2", [table] = "256,2" },
+            ProtectedTensors = { [weight] = new("MXFP4", "256,2", 272, "expert"), [table] = new("F8_E4M3", "256,2", 512, "table") },
+            EncodingLayouts = { ["IQ3_S"] = new(256, 110) },
+        };
+        var loaded = System.Text.Json.JsonSerializer.Deserialize<MagicQuant.Models.MagicQuantCloneArtifact>(
+            System.Text.Json.JsonSerializer.Serialize(manifest))!;
+        var replay = Assert.IsType<MagicQuant.Models.CompetitiveSourceReplay>(loaded.CompetitiveSourceReplay);
+        var strict = new HashSet<string>(StringComparer.Ordinal) { table };
+        QuantizationService.ValidateCompetitiveReplay(replay, digest, source, loaded.TensorTypes, strict);
+        Assert.Throws<InvalidDataException>(() =>
+            QuantizationService.ValidateCompetitiveReplay(replay, new string('b', 64), source, loaded.TensorTypes, strict));
+        strict.Add(weight);
+        Assert.Throws<InvalidDataException>(() =>
+            QuantizationService.ValidateCompetitiveReplay(replay, digest, source, loaded.TensorTypes, strict));
+        strict.Remove(weight);
+        loaded.TensorTypes[weight] = "Q8_0";
+        Assert.Throws<InvalidDataException>(() =>
+            QuantizationService.ValidateCompetitiveReplay(replay, digest, source, loaded.TensorTypes, strict));
+    }
+
+    [Fact]
     public void Oversized_group_is_restored_without_discarding_other_groups()
     {
         Proposal[] recipe =
