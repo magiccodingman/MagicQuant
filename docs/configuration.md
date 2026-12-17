@@ -412,3 +412,26 @@ for the interactive timeline. On Linux,
 process-tree and device resource stream. Device-wide VRAM and busy
 samples include activity outside the run. Process I/O counters and RSS
 are snapshots, and short-lived workers can fall between samples.
+
+### Optional discovery development controls
+
+Leave these settings absent for the ordinary control. In the runtime YAML under
+`discovery`, use `stop_after` with one of `isolation`, `pruning`, `archive`,
+`prediction`, `anomaly` or `selection`. A stop returns before manual export.
+Remove the stop or advance it to continue. Set `resume_isolation: true` to look
+up compatible group probes before scheduling remaining work. Provider learning
+and baseline preparation still run. Existing derived caches follow their own
+dependency keys. A pinned `resume_measured_frontier_sha256` skips earlier
+stages and permits only the selection stop or normal interactive review.
+
+Enable `trace_decisions: true` for validation events or
+`deduplicate_validation_maps: true` to try equivalent validated maps before
+dispatch. Forced fresh scores conflict with explicit reuse.
+
+For a CPU proposal report on the migrated Qwen4 selection, pin the measured
+frontier, use `stop_after: selection` and supply `local_subdivision` with
+`parent_evidence` (unspaced winner SHA-256), `donor_evidence` (different
+measured SHA-256), `group` (exact registry name), and positive
+`layers_per_band`. Optional positive `max_proposals` and
+`stop_after_flat_bands` bound this report only. The enclosing pipeline can
+still perform preparation. See [scope and costs](research/mqe038.md).

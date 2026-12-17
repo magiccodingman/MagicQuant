@@ -62,3 +62,10 @@ Large benchmark, quantization, and selection services remain candidates for incr
 Follow the [permanent engineering requirements](../AGENTS.md#permanent-production-engineering-requirements) for every feature. Start with physical measurements, then mappings and construction knowledge, then predictions and choices, then presentation. Track dependencies separately. A new ranking consumes existing observations. A new effective payload may require a new score. A changed file stamp may require a digest check without any new score.
 
 Resolve compatible proof before downloads, planning, materialization or evaluation. Test historical absence, restart and a genuine mismatch. Budget the cumulative cost across the campaign and seek explicit owner approval for expanded requirements. See the [recovery ledger](research/evidence-recovery.md).
+
+### Optional discovery inspection
+
+[MQE-038](research/mqe038.md) uses the existing probe repository and measured
+frontier as resume boundaries. Decisions can share a construction request key
+only within the current run and still require the normal equivalent-evidence
+binding. Local subdivisions are read-only projections outside ranking.

@@ -3,6 +3,7 @@
 MagicQuant looks for useful size and fidelity trade-offs. Model and architecture can determine whether an opportunity exists. Conditional mechanisms earn their place through bounded probes, confirmation, and measured costs.
 
 Start with the [application guides](../index.md) for usage and the [research wiki](../../wiki/index.md) for methodology and published examples.
+- [Discovery checkpoints and local graph proposals](mqe038.md) records the migrated control and CPU-only scope.
 
 - [Production evidence recovery](evidence-recovery.md) traces reuse, migration and invalidation.
 - [Original group candidates](original-groups.md) explains exact source choices, carrier damage and rediscovery.

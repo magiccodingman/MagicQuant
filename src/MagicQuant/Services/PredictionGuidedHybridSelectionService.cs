@@ -57,6 +57,7 @@ public sealed class PredictionGuidedHybridSelectionService
         CancellationToken ct = default,
         IReadOnlyList<IsolationRescueCandidate>? isolationRescueCandidates = null)
     {
+        _validatedMaps.Clear();
         var eliminationRecords = new List<BaselineEliminationRecord>();
         var validationFailures = new List<CandidateValidationResult>();
         var validationAttempts = new List<CandidateValidationResult>();
@@ -1728,6 +1729,8 @@ public sealed class PredictionGuidedHybridSelectionService
         return accepted;
     }
 
+    private readonly Dictionary<string, HybridQuant> _validatedMaps = new(StringComparer.Ordinal);
+
     private async Task<CandidateValidationResult> BuildAndValidateSingleAsync(
         HybridSelectionCandidate candidate,
         Func<BenchmarkSnapshotRecord, bool> accept,
@@ -1740,8 +1743,20 @@ public sealed class PredictionGuidedHybridSelectionService
             $"[grey]| window=[/] {Markup.Escape(candidate.WindowLabel)}");
         PrintCandidatePredictionLine(candidate);
 
+        var options = Config.Current.Discovery;
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
         var existing = await _repository.LoadReusableProbesAsync([candidate.Prediction.Config], ct);
         var snapshot = existing.GetValueOrDefault(TensorConfigIdentity.ToKey(candidate.Prediction.Config));
+        string? map = options.TraceDecisions || options.DeduplicateValidationMaps
+            ? await _quantizationService.ResolveConstructionRequestKeyAsync(candidate.Prediction.Quant, ct) : null;
+        string route = snapshot == null ? "dispatch" : "retained";
+        if (snapshot == null && options.DeduplicateValidationMaps && map != null &&
+            _validatedMaps.TryGetValue(map, out var source) &&
+            await _quantizationService.ReuseValidationMapAsync(source, candidate.Prediction.Quant, ct))
+        {
+            snapshot = await _repository.LoadBenchmarkSnapshotAsync(candidate.Prediction.Config, ct);
+            if (snapshot != null) route = "equivalent-map";
+        }
         var summary = snapshot != null ? new SampleProcessingSummary { Requested = 1, Skipped = 1 } :
             await _quantizationService.ProcessHybridBatchAsync(new[] { candidate.Prediction.Quant }, ct);
         snapshot ??= await _repository.LoadBenchmarkSnapshotAsync(candidate.Prediction.Config, ct);
@@ -1753,6 +1768,24 @@ public sealed class PredictionGuidedHybridSelectionService
                 ? $"no benchmark snapshot was available after build attempt (completed={summary.Completed}, skipped={summary.Skipped}, failed={summary.Failed})"
                 : BuildDetailedFailureMessage(candidate, snapshot, $"failed expectation: {expectation}");
 
+        if (snapshot != null && options.DeduplicateValidationMaps && map != null)
+            _validatedMaps.TryAdd(map, snapshot.Quant);
+        if (options.TraceDecisions)
+        {
+            var parent = candidate.HigherDamageAnchor;
+            var prediction = candidate.Prediction;
+            MagicQuant.Runtime.PipelineTrace.Event("discovery.validation-decision", new
+            {
+                stage = candidate.Reason.ToString(), key = TensorConfigIdentity.ToKey(prediction.Config),
+                map, route, accepted, message, parent = parent.EvidenceIdentityHash,
+                otherAnchor = candidate.LowerDamageAnchor.EvidenceIdentityHash,
+                evidence = snapshot?.EvidenceIdentityHash,
+                predictedGain = double.IsFinite(prediction.PredictedKld) ? parent.Kld - prediction.PredictedKld : (double?)null,
+                actualGain = parent.Kld - snapshot?.Kld, parentBytes = parent.SizeBytes,
+                predictedBytes = prediction.IsSizePredictable ? prediction.PredictedSizeBytes : (ulong?)null,
+                actualBytes = snapshot?.SizeBytes, elapsedMs = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds
+            });
+        }
         if (accepted && snapshot != null)
         {
             PrintCandidateValidationOutcome(candidate, snapshot, accepted: true, "validated");

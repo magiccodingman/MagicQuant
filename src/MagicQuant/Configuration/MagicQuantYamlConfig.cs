@@ -34,8 +34,23 @@ public sealed class MagicQuantYamlConfig
     public static MagicQuantYamlConfig CreateDefault() => new();
 }
 
+public sealed class LocalSubdivisionOptions
+{
+    public string ParentEvidence { get; set; } = "";
+    public string DonorEvidence { get; set; } = "";
+    public string Group { get; set; } = "";
+    public int LayersPerBand { get; set; }
+    public int? MaxProposals { get; set; }
+    public int? StopAfterFlatBands { get; set; }
+}
+
 public sealed class RuntimeDiscoveryConfig
 {
+    public string? StopAfter { get; set; }
+    public bool ResumeIsolation { get; set; }
+    public bool TraceDecisions { get; set; }
+    public bool DeduplicateValidationMaps { get; set; }
+    public LocalSubdivisionOptions? LocalSubdivision { get; set; }
     public bool ForceFreshCandidateScores { get; set; }
     // Legacy key retained for parsing only. Never reactivate reconciliation on restart.
     public bool VerifyStandaloneFinalists { get; set; }

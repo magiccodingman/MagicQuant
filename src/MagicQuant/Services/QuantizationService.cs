@@ -4709,6 +4709,38 @@ public class QuantizationService
     }
 
 
+    internal async Task<SampleProcessingSummary> ProcessIsolationStageAsync(
+        IReadOnlyCollection<RequiredSamplePlan> plans, StageProgressOptions progress, CancellationToken ct)
+    {
+        if (!Config.Current.Discovery.ResumeIsolation)
+            return await ProcessHybridBatchAsync(plans, progress, ct);
+        // Keep provider registration, baseline learning and anchor setup intact.
+        var candidates = plans.Where(p => p.Kind is RequiredSampleKind.GroupIsolationProbe or
+            RequiredSampleKind.GroupIsolationContinuation).Where(p => !IsLearnableBaselineRun(p.Quant)).ToList();
+        var current = await new HybridBenchmarkRepository().LoadReusableProbesAsync(
+            candidates.Select(p => (TensorConfig)p.Quant), ct);
+        var retained = candidates.Where(p => current.ContainsKey(TensorConfigIdentity.ToKey((TensorConfig)p.Quant))).ToHashSet();
+        var pending = plans.Where(p => !retained.Contains(p)).ToList();
+        AnsiConsole.WriteLine($"{progress.StageName}: restored {retained.Count}, pending {pending.Count}.");
+        var remaining = await ProcessHybridBatchAsync(pending, new StageProgressOptions
+        {
+            StageName = progress.StageName, Total = pending.Count, ShowEta = progress.ShowEta,
+            MinimumNonSkippedSamplesBeforeEta = progress.MinimumNonSkippedSamplesBeforeEta,
+            CountSkippedForEta = progress.CountSkippedForEta
+        }, ct);
+        return new SampleProcessingSummary
+        {
+            Requested = plans.Count, Completed = remaining.Completed, Failed = remaining.Failed,
+            Skipped = remaining.Skipped + retained.Count,
+            Records = remaining.Records.Concat(retained.Select(p => new SampleProcessingRecord
+                { Plan = p, State = SampleProcessState.Skipped, ModelName = GetHybridName(p.Quant) })).ToList()
+        };
+    }
+
+    internal Task<bool> ReuseValidationMapAsync(HybridQuant source, HybridQuant target, CancellationToken ct) =>
+        CloneEquivalentIsolationBenchmarkAsync(new() { Quant = source, Key = TensorConfigIdentity.ToKey((TensorConfig)source) },
+            new() { Quant = target, Key = TensorConfigIdentity.ToKey((TensorConfig)target) }, ct);
+
     private async Task<Dictionary<string, string>> BuildIsolationDeduplicationPlanAsync(
         IReadOnlyCollection<RequiredSamplePlan> plans,
         CancellationToken ct)

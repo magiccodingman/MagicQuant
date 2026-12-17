@@ -116,7 +116,7 @@ internal sealed partial class TensorInventoryStore
         return new(sha256, primary, directory, ordered);
     }
 
-    private static string IdentifyRecipe(string directory, IEnumerable<TensorRecipeEntry> entries)
+    internal static string IdentifyRecipe(string directory, IEnumerable<TensorRecipeEntry> entries)
     {
         return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
