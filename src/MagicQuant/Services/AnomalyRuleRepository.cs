@@ -53,6 +53,27 @@ public sealed class AnomalyRuleRepository
         await db.SaveChangesAsync(ct);
     }
 
+    internal static string? PairIdentity(AnomalyProbeResult result)
+    {
+        if (result.ReferenceSnapshot?.EvidenceIdentityHash is not { Length: 64 } reference ||
+            result.ProbeSnapshot?.EvidenceIdentityHash is not { Length: 64 } probe)
+            return null;
+        return BenchmarkEvidenceService.HashJson(new
+        {
+            reference, probe,
+            Reference = TensorConfigIdentity.ToKey(result.Plan.ReferenceConfig),
+            Probe = TensorConfigIdentity.ToKey(result.Plan.ProbeConfig)
+        });
+    }
+
+    internal static HashSet<string> ReadEvidencePairs(string? metadata)
+    {
+        if (string.IsNullOrWhiteSpace(metadata)) return [];
+        using var json = JsonDocument.Parse(metadata);
+        return json.RootElement.TryGetProperty("evidencePairs", out var pairs)
+            ? pairs.Deserialize<HashSet<string>>() ?? [] : [];
+    }
+
     public async Task<IReadOnlyList<AnomalyProbeObservation>> PersistProbeResultsAsync(
         Guid sessionId,
         IReadOnlyCollection<AnomalyProbeResult> results,
@@ -78,6 +99,20 @@ public sealed class AnomalyRuleRepository
             _movement.EnsureAllActiveGroupsExplicit(result.Plan.ReferenceConfig, "persist-observation-reference");
             _movement.EnsureAllActiveGroupsExplicit(result.Plan.ProbeConfig, "persist-observation-probe");
 
+            Guid observationId = Guid.NewGuid();
+            if (PairIdentity(result) is { } pair)
+            {
+                string key = BenchmarkEvidenceService.HashJson(new
+                {
+                    scope, pair, result.Plan.ProbeType, result.Plan.HypothesisLabel,
+                    result.Classification, result.RuleDirection, result.Accepted,
+                    Groups = _movement.BuildChangedGroupHash(result.Plan.ProbeGroups)
+                });
+                observationId = new Guid(Convert.FromHexString(key[..32]));
+                if (await db.AnomalyProbeObservations.FindAsync([observationId], ct) != null)
+                    continue;
+            }
+
             var referenceCombo = await EnsureTensorComboAsync(db, result.Plan.ReferenceConfig, ct);
             var probeCombo = await EnsureTensorComboAsync(db, result.Plan.ProbeConfig, ct);
             var groups = result.Plan.ProbeGroups.OrderBy(x => x.Group.UniqueId).ToList();
@@ -85,7 +120,7 @@ public sealed class AnomalyRuleRepository
 
             var observation = new AnomalyProbeObservation
             {
-                SessionId = sessionId,
+                Id = observationId, SessionId = sessionId,
                 ArchitectureFamilyId = scope.ArchitectureFamilyId,
                 TensorGroupProfileId = scope.TensorGroupProfileId,
                 AiModelHashId = scope.AiModelHashId,
@@ -210,7 +245,9 @@ public sealed class AnomalyRuleRepository
             rule.Status = rule.RuleStatus;
             rule.MovementClassification = first.Plan.Seed.Movement.Classification.ToString();
             rule.GroupCount = probeGroups.Count;
-            rule.EvidenceCount = Math.Max(rule.EvidenceCount, 0) + rows.Count;
+            var evidencePairs = ReadEvidencePairs(rule.MetadataJson);
+            int added = rows.Count(row => PairIdentity(row) is not string pair || evidencePairs.Add(pair));
+            rule.EvidenceCount = Math.Max(rule.EvidenceCount, 0) + added;
             rule.MeanActualGainVsTwin = rows.Average(x => x.ActualGainVsTwin);
             rule.BestActualGainVsTwin = rows.Max(x => x.ActualGainVsTwin);
             rule.MeanPredictionSpaceGap = rows.Average(x => x.Plan.Seed.PredictionSpaceGapVsTwin);
@@ -227,6 +264,7 @@ public sealed class AnomalyRuleRepository
             rule.MetadataJson = JsonSerializer.Serialize(new
             {
                 source = "counterfactual-twin-probe",
+                evidencePairs = evidencePairs.Order(StringComparer.Ordinal).ToArray(),
                 isContextualAnomalyProbe = true,
                 oldBf16Isolation = false,
                 allActiveGroupsExplicit = true,

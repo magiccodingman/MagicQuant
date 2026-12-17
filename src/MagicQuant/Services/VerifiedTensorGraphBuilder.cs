@@ -125,15 +125,21 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
     internal async Task<TensorRecipe?> FindRetainedConstructionAsync(QualifiedGraphConstruction construction,
         IReadOnlyDictionary<string, string> plannedTypes, CancellationToken ct)
     {
+        var recipe = await ReadRetainedRecipeAsync(construction, ct);
+        if (recipe == null || recipe.Entries.Count != plannedTypes.Count ||
+            recipe.Entries.Any(entry => plannedTypes.GetValueOrDefault(entry.TensorName) != entry.Type))
+            return null;
+        return recipe;
+    }
+
+    internal async Task<TensorRecipe?> ReadRetainedRecipeAsync(QualifiedGraphConstruction construction, CancellationToken ct)
+    {
         string receipt = ConstructionRecipePath(construction);
         if (!File.Exists(receipt))
             return null;
         string? key = System.Text.Json.JsonSerializer.Deserialize<string>(await File.ReadAllTextAsync(receipt, ct));
         var recipe = key == null ? null : store.ReadRecipe(key);
-        if (recipe?.PrimarySourceSha256 != source.Sha256 || recipe.Entries.Count != plannedTypes.Count ||
-            recipe.Entries.Any(entry => plannedTypes.GetValueOrDefault(entry.TensorName) != entry.Type))
-            return null;
-        return recipe;
+        return recipe?.PrimarySourceSha256 == source.Sha256 ? recipe : null;
     }
 
     private string ConstructionRecipePath(QualifiedGraphConstruction construction) =>

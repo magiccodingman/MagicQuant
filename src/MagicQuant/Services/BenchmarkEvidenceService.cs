@@ -27,6 +27,7 @@ public static class BenchmarkEvidenceService
     private const string QuantizationRecipeContract = "mq-quantization-recipe-v1";
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private static readonly ConcurrentDictionary<string, Lazy<Task<string>>> FileHashes = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<(string Path, string Stamp, string LogHash, Guid Observation), double?> VerifiedLogMetrics = new();
     private static readonly AsyncLocal<bool> RecordedDiagnosticRead = new();
 
     /// <summary>Explicit offline diagnostics may select an already measured imatrix bucket
@@ -683,9 +684,19 @@ public static class BenchmarkEvidenceService
                 {
                     string log = Path.Combine(inventoryDirectory, "selected-evaluations", receipt.Contract.Identify().Sha256,
                         observation.ObservationId.ToString("N") + ".log");
-                    if (await HashGraphInputAsync(log, ct) != observation.LogSha256 ||
-                        metrics.Kld != SelectedTensorGraphBenchmark.ReadOrdinaryPrecisionMetrics(log, observation.Trace).Kld)
-                        return null;
+                    string? stamp = LinuxEvidenceFileStamp.Read(log);
+                    var key = (log, stamp ?? "", observation.LogSha256, observation.ObservationId);
+                    if (stamp == null || !VerifiedLogMetrics.TryGetValue(key, out var kld))
+                    {
+                        if (await HashGraphInputAsync(log, ct) != observation.LogSha256) return null;
+                        kld = SelectedTensorGraphBenchmark.ReadOrdinaryPrecisionMetrics(log, observation.Trace).Kld;
+                        if (stamp != null)
+                        {
+                            if (LinuxEvidenceFileStamp.Read(log) != stamp) return null;
+                            VerifiedLogMetrics.TryAdd(key, kld);
+                        }
+                    }
+                    if (metrics.Kld != kld) return null;
                 }
                 expected.SelectedGraph = recorded.SelectedGraph;
             }

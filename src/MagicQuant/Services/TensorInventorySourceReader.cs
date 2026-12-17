@@ -80,7 +80,22 @@ internal static class TensorInventorySourceReader
         }
     }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Stamp, long Length), string> Prefixes = new();
+
     internal static async Task<string> HashPrefixAsync(string path, long length, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (LinuxEvidenceFileStamp.Read(path) is not string stamp)
+            return await ReadPrefixAsync(path, length, ct);
+        if (Prefixes.TryGetValue((stamp, length), out var digest)) return digest;
+        digest = await ReadPrefixAsync(path, length, ct);
+        if (LinuxEvidenceFileStamp.Read(path) != stamp)
+            throw new IOException($"Directory changed during verification: {path}");
+        Prefixes.TryAdd((stamp, length), digest);
+        return digest;
+    }
+
+    private static async Task<string> ReadPrefixAsync(string path, long length, CancellationToken ct)
     {
         await using var source = File.OpenRead(path);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);

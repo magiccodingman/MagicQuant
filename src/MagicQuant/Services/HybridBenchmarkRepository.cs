@@ -10,6 +10,17 @@ namespace MagicQuant.Services;
 
 public sealed class HybridBenchmarkRepository
 {
+    internal async Task<Dictionary<string, BenchmarkSnapshotRecord>> LoadReusableProbesAsync(
+        IEnumerable<TensorConfig> configs, CancellationToken ct)
+    {
+        if (Config.Current.Discovery.ForceFreshCandidateScores || Cache.SuppressBenchmarkPersistence ||
+            BenchmarkService.CurrentExecutionPlanFingerprint().StartsWith("undiscovered", StringComparison.Ordinal))
+            return new(StringComparer.Ordinal);
+        var measured = await LoadBenchmarkSnapshotsAsync(configs, ct);
+        return measured.Where(kv => MeasuredFrontierArchive.HasValidMetrics(kv.Value))
+            .ToDictionary(StringComparer.Ordinal);
+    }
+
     public async Task<Dictionary<string, BenchmarkSnapshotRecord>> LoadBenchmarkSnapshotsAsync(
         IEnumerable<TensorConfig> configs,
         CancellationToken ct = default)

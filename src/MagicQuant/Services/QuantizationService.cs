@@ -2587,7 +2587,7 @@ public class QuantizationService
 
     internal async Task<string?> TryFindRetainedPureProbeAsync(BaselineQuants baseline, CancellationToken ct)
     {
-        if (_tensorGraphBuilder == null || Config.Current.Source.SelectedGraphQualificationPath == null ||
+        if (_tensorGraphBuilder == null || !Config.Current.Source.PreferVerifiedTensorGraph ||
             baseline.IsExternalRepositoryBaseline)
             return null;
 
@@ -2615,7 +2615,7 @@ public class QuantizationService
         };
 
         string modelName = GenerateHybridName(pureProbe);
-        await using var preparation = Config.Current.Source.CalibratedDenseGraph && _tensorGraphBuilder != null &&
+        await using var preparation = Config.Current.Source.PreferVerifiedTensorGraph && _tensorGraphBuilder != null &&
             !baseline.IsExternalRepositoryBaseline
             ? await _scratchStorage.AcquireAsync(ScratchArtifactKind.MetadataRead, modelName, ct: ct)
             : null;
@@ -3033,7 +3033,25 @@ public class QuantizationService
         if (retainedProbeOnly)
         {
             string? retained = null;
-            if (_tensorGraphBuilder != null &&
+            if (_tensorGraphBuilder != null && _tensorInventory != null &&
+                string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal))
+            {
+                var options = args.GetRange(0, nativeOptionCount);
+                var key = await _tensorGraphBuilder.IdentifyConstructionAsync(policy, options, _quantThreadsPerProcess, ct);
+                if (await _tensorGraphBuilder.ReadRetainedRecipeAsync(key, ct) is { } recipe)
+                {
+                    var plan = await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, inputFile, policy, options,
+                        inputTensorMetadata.TensorTypes, metadataDir, ct);
+                    if (plan.Metadata != null && recipe.Entries.Count == plan.Types.Count &&
+                        recipe.Entries.All(t => plan.Types.GetValueOrDefault(t.TensorName) == t.Type))
+                    {
+                        var layout = await new TensorRecipeExporter(_python, _tensorInventory)
+                            .MeasureLayoutAsync(recipe.Sha256, metadataDir, ct, plan.Metadata);
+                        retained = await _tensorGraphBuilder.TryResolveExactCompositionStandaloneAsync(recipe, layout, metadataDir, ct);
+                    }
+                }
+            }
+            if (retained == null && Config.Current.Discovery.DiagnoseLegacyGraphControls && _tensorGraphBuilder != null &&
                 Config.Current.Source.SelectedGraphQualificationPath is string probeQualificationPath &&
                 string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal))
             {
@@ -3185,7 +3203,7 @@ public class QuantizationService
             }
         }
 
-        if (deferQualifiedSelectedBuild && _tensorGraphBuilder != null &&
+        if (Config.Current.Discovery.DiagnoseLegacyGraphControls && deferQualifiedSelectedBuild && _tensorGraphBuilder != null &&
             Config.Current.Source.SelectedGraphQualificationPath is string qualificationPath &&
             ((!quant.BaseQuant.IsExternalRepositoryBaseline && temporaryCarrierOverrides == null) ||
                 (Config.Current.Source.CalibratedDenseGraph && temporaryCarrierOverrides is { Count: > 0 })) &&
