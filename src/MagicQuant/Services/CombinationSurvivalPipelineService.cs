@@ -101,13 +101,9 @@ public sealed class CombinationSurvivalPipelineService
             ct);
 
         PipelineTrace.Event("brrr.finalization-start", new { boundary = "discovery-selection-complete" });
-        var finalSurvivors = selection.Survivors;
-        if (StandaloneFinalistReconciliation.IsEnabled)
-        {
-            finalSurvivors = await PipelineTrace.MeasureAsync("finalist.verify", () => StandaloneFinalistReconciliation.VerifyAsync(selection,
-                _quantizationService.RebuildAndMeasureFinalistAsync, _finalEliminator,
-                Path.Combine(Cache.OutputDirectory!, "magicquant-manifest", StandaloneFinalistReconciliation.ReportFileName), ct));
-        }
+        var finalSurvivors = await StandaloneFinalistReconciliation.ForApprovalAsync(selection, Config.Current,
+            _quantizationService.RebuildAndMeasureFinalistAsync,
+            Path.Combine(Cache.OutputDirectory!, "magicquant-manifest", StandaloneFinalistReconciliation.ReportFileName), ct);
         var selectedRows = _selectionCli.Prompt(finalSurvivors, pureBaselines, nativeReference);
 
         var exportedArtifacts = await PipelineTrace.MeasureAsync("finalist.export", () => _exportService.ExportAsync(selectedRows, pureBaselines, ct));

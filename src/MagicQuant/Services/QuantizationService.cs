@@ -2277,11 +2277,12 @@ public class QuantizationService
     }
 
     private async Task<QuantizationExecutionReport?> PrepareMeasuredFinalistGraphAsync(
-        BenchmarkSnapshotRecord snapshot, string workingDirectory, CancellationToken ct)
+        BenchmarkSnapshotRecord snapshot, string workingDirectory, CancellationToken ct,
+        (BenchmarkResult Result, string BenchmarkDirectory)? verified = null)
     {
         if (_tensorInventory == null)
             return null;
-        var current = await BenchmarkEvidenceService.ReadCurrentAsync(snapshot.Quant, snapshot.EvidenceIdentityHash, ct);
+        var current = verified ?? await BenchmarkEvidenceService.ReadCurrentAsync(snapshot.Quant, snapshot.EvidenceIdentityHash, ct);
         if (current?.Result.Evidence is not { SelectedGraph: { } graph } evidence)
             return null;
 
@@ -2392,13 +2393,80 @@ public class QuantizationService
         HybridQuant quant, string outputPath, bool forceRebuild, CancellationToken ct) =>
         BuildExportArtifactWithFootprintAsync(quant, outputPath, forceRebuild, ct, null);
 
-    internal Task<ModelResourceFootprint?> BuildMeasuredFinalistArtifactAsync(
-        BenchmarkSnapshotRecord snapshot, string outputPath, CancellationToken ct) =>
-        BuildExportArtifactWithFootprintAsync(snapshot.Quant, outputPath, true, ct, measuredFinalist: snapshot);
+    internal async Task<ModelResourceFootprint?> BuildMeasuredFinalistArtifactAsync(
+        BenchmarkSnapshotRecord snapshot, string outputPath, CancellationToken ct)
+    {
+        EnsureSeparateExportPath(outputPath);
+        var current = await BenchmarkEvidenceService.ReadCurrentAsync(snapshot.Quant, snapshot.EvidenceIdentityHash, ct)
+            ?? throw new InvalidDataException($"Missing or incompatible export measurement for {snapshot.DisplayName}.");
+        var evidence = current.Result.Evidence!;
+        var contract = BenchmarkEvidenceService.HashJson(new
+        {
+            Version = 1, snapshot.CandidateIdentity, snapshot.EvidenceIdentityHash, snapshot.SizeBytes,
+            Config.FreezeFormats, Config.FreezeTensorNames, Config.Current.Source.StrictExternalFreezeFormats,
+            Config.Current.Discovery.ExcludeExactSourceComponent, Config.ExactSourceComponentTensorNames,
+            Path = Path.GetFullPath(outputPath)
+        });
+        string receipt = Path.Combine(current.BenchmarkDirectory, $"export-{contract}.json");
+        if (await MeasuredExportProof.ReadAsync(receipt, outputPath, contract, ct) is { } proof)
+        {
+            var footprint = ModelResourceFootprint.Restore(proof);
+            await CheckComponentAsync(footprint, proof.ArtifactSha256);
+            AnsiConsole.WriteLine($"Reused verified export {Path.GetFileName(outputPath)}.");
+            return footprint;
+        }
+
+        string? digest = null;
+        var result = await BuildExportArtifactWithFootprintAsync(snapshot.Quant, outputPath, false, ct,
+            measuredFinalist: snapshot, verified: current, validate: async (path, report) =>
+            {
+                var identity = report.StandaloneIdentity;
+                digest = identity?.ArtifactSha256 ?? await BenchmarkEvidenceService.HashBenchmarkArtifactAsync(path, ct);
+                if (evidence.SelectedGraph is { } graph)
+                {
+                    if (identity == null || report.ExportRecipe != graph.RecipeSha256)
+                        throw new InvalidDataException("Export did not reproduce the measured graph.");
+                    var graphReceipt = JsonSerializer.Deserialize<GraphBenchmarkReceipt>(await File.ReadAllTextAsync(
+                        Path.Combine(current.BenchmarkDirectory, GraphBenchmarkReceipt.FileName), ct));
+                    if (graphReceipt?.Bind(evidence, "general") != graph ||
+                        (graphReceipt.Production?.NativeMetadataSha256 ?? graphReceipt.Composition?.NativeMetadataSha256)
+                            is string expected && identity.MetadataSha256 != expected)
+                        throw new InvalidDataException("Export metadata does not match measured graph.");
+                }
+                else if (digest != evidence.ModelSha256)
+                {
+                    string originalPath = Path.Combine(current.BenchmarkDirectory, StandaloneTensorIdentity.FileName);
+                    var original = File.Exists(originalPath) ? JsonSerializer.Deserialize<StandaloneTensorIdentity>(
+                        await File.ReadAllTextAsync(originalPath, ct)) : null;
+                    if (identity == null || original?.ArtifactSha256 != evidence.ModelSha256 ||
+                        !original.HasSameEffectiveContent(identity))
+                        throw new InvalidDataException("Export differs from the measured ordinary artifact.");
+                }
+                await CheckComponentAsync(report.SourcePreservationFootprint, digest);
+            }, publishProof: async footprint =>
+            {
+                if (MeasuredExportProof.Capture(outputPath, contract, digest!, footprint) is { } verified)
+                    await BenchmarkEvidenceService.AtomicWriteAsync(receipt, verified, ct);
+            });
+        return result;
+
+        async Task CheckComponentAsync(ModelResourceFootprint? footprint, string hash)
+        {
+            if (!Config.Current.Discovery.ExcludeExactSourceComponent) return;
+            if (footprint == null) throw new InvalidDataException("Component export lacks a verified footprint.");
+            var measured = await SourcePreservationResourceReceipt.VerifySnapshotAsync(snapshot,
+                checked((ulong)footprint.ExcludedComponentBytes), ct);
+            if (measured.GraphRecipeSha256 == null && measured.ArtifactSha256 != hash)
+                throw new InvalidDataException("Preserved export differs from the measured artifact.");
+        }
+    }
 
     private async Task<ModelResourceFootprint?> BuildExportArtifactWithFootprintAsync(
         HybridQuant quant, string outputPath, bool forceRebuild, CancellationToken ct, string? logPath = null, ScratchArtifactLease? scratchLease = null,
-        QuantizationExecutionReport? preparedGraph = null, BenchmarkSnapshotRecord? measuredFinalist = null)
+        QuantizationExecutionReport? preparedGraph = null, BenchmarkSnapshotRecord? measuredFinalist = null,
+        (BenchmarkResult Result, string BenchmarkDirectory)? verified = null,
+        Func<string, QuantizationExecutionReport, Task>? validate = null,
+        Func<ModelResourceFootprint?, Task>? publishProof = null)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -2416,7 +2484,7 @@ public class QuantizationService
         string directory = Path.GetDirectoryName(outputPath)!;
         Directory.CreateDirectory(directory);
         string nativeBasePath = await EnsureBaseModelFileAsync();
-        if (!forceRebuild && !Config.HasSourcePreservation && Config.Current.Source.GgufPath == null && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
+        if (measuredFinalist == null && !forceRebuild && !Config.HasSourcePreservation && Config.Current.Source.GgufPath == null && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
             return null;
 
         string staging = scratchLease == null
@@ -2428,7 +2496,7 @@ public class QuantizationService
             ? await _scratchStorage.AcquireAsync(ScratchArtifactKind.MetadataRead, GenerateHybridName(quant), ct: ct)
             : null;
         var prepared = preparation == null ? preparedGraph :
-            measuredFinalist != null ? await PrepareMeasuredFinalistGraphAsync(measuredFinalist, preparation.LeaseDirectory, ct) : null;
+            measuredFinalist != null ? await PrepareMeasuredFinalistGraphAsync(measuredFinalist, preparation.LeaseDirectory, ct, verified) : null;
         if (preparation != null && prepared == null)
             prepared = await RunLlamaQuantizeAsync(
             nativeBasePath, preparation.GgufPath, quantToExecute, temporaryCarrierOverrides,
@@ -2456,8 +2524,10 @@ public class QuantizationService
                 ct: ct);
 
             ct.ThrowIfCancellationRequested();
+            if (validate != null) await validate(staging, report);
             if (staging != outputPath)
                 File.Move(staging, outputPath, overwrite: true);
+            if (publishProof != null) await publishProof(report.SourcePreservationFootprint);
             await BenchmarkEvidenceService.AtomicWriteAsync(outputPath + ".success.json", new { status = "success" }, ct);
             return report.SourcePreservationFootprint;
         }
@@ -4828,6 +4898,7 @@ public class QuantizationService
             ResolvedOverrides = prepared.ResolvedOverrides,
             CalibrationNormalization = prepared.CalibrationNormalization,
             SourcePreservationFootprint = footprint,
+            ExportRecipe = recipeSha,
             StandaloneIdentity = identity,
             ConstructionIdentity = prepared.ConstructionIdentity,
             NativeInvocation = prepared.NativeInvocation,
@@ -4911,6 +4982,7 @@ public class QuantizationService
         public CalibrationNormalizedRecipe? CalibrationNormalization { get; set; }
         public List<ConcreteTensorOverride> ResolvedOverrides { get; set; } = new();
         public ModelResourceFootprint? SourcePreservationFootprint { get; set; }
+        public string? ExportRecipe { get; init; }
         public StandaloneTensorIdentity? StandaloneIdentity { get; set; }
         public QualifiedGraphConstruction? ConstructionIdentity { get; set; }
         public NativeConstructionInvocation? NativeInvocation { get; set; }

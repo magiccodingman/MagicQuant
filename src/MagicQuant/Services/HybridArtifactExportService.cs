@@ -49,9 +49,7 @@ public sealed class HybridArtifactExportService
             throw new InvalidOperationException("Cache.OutputDirectory is not set.");
 
         Directory.CreateDirectory(Cache.OutputDirectory);
-        bool hasSourcePolicy = Config.HasSourcePreservation || Config.Current.Source.GgufPath != null;
-        bool reuseSizeMatched = Config.ReuseExistingFinalArtifacts && !hasSourcePolicy && !Config.Current.Source.PreferVerifiedTensorGraph;
-        await CleanOutputDirectoryAsync(Cache.OutputDirectory!, Config.ReuseExistingFinalArtifacts, ct);
+        await CleanOutputDirectoryAsync(Cache.OutputDirectory!, preserveReusableGgufs: true, ct);
 
         var output = new List<ExportedArtifactRecord>();
         var reservedFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -136,18 +134,16 @@ public sealed class HybridArtifactExportService
                 EffectiveState = await _effectiveResolver.ResolveAsync(snap.Config, ct)
             };
 
-            if (reuseSizeMatched &&
-                TryReuseExistingFinalArtifact(Cache.OutputDirectory!, row, name.FileName, out var existingFullPath, out var actualSizeBytes))
-            {
-                record.ActualSizeBytes = actualSizeBytes;
-                AnsiConsole.MarkupLine($"[green]Reused existing final GGUF:[/] {Markup.Escape(existingFullPath)} [grey]({actualSizeBytes:N0} bytes matched benchmark truth)[/]");
-                output.Add(record);
-                continue;
-            }
-
             output.Add(record);
             localBuilds.Add((record, snap.Quant, fullPath, snap.SizeBytes));
         }
+
+        // Files outside this approved set must never be included in the new release.
+        var approved = localBuilds.Select(item => item.FullPath).ToHashSet(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (var file in Directory.EnumerateFiles(Cache.OutputDirectory!, "*.gguf"))
+            if (!approved.Contains(file))
+                await HardDeleteHelper.DeleteFileIfExistsAsync(file);
 
         StageProgressTracker? exportProgress = localBuilds.Count > 0
             ? new StageProgressTracker(new StageProgressOptions
@@ -172,41 +168,6 @@ public sealed class HybridArtifactExportService
 
                 ulong actualBytes = File.Exists(item.FullPath) ? (ulong)new FileInfo(item.FullPath).Length : 0UL;
                 item.Record.ActualSizeBytes = actualBytes;
-
-                if (Config.Current.Discovery.ExcludeExactSourceComponent)
-                {
-                    try
-                    {
-                        var measured = item.Record.SourcePreservationFootprint
-                            ?? throw new InvalidDataException("The component-preserved export has no verified footprint.");
-                        var receipt = await SourcePreservationResourceReceipt.VerifySnapshotAsync(item.Record.Snapshot,
-                            checked((ulong)measured.ExcludedComponentBytes), ct);
-                        string outputHash = await BenchmarkEvidenceService.HashBenchmarkArtifactAsync(item.FullPath, ct);
-                        if (receipt.GraphRecipeSha256 == null &&
-                            (actualBytes != item.ExpectedBytes || outputHash != receipt.ArtifactSha256))
-                            throw new InvalidDataException($"Export '{fileName}' differs from its measured artifact.");
-                    }
-                    catch
-                    {
-                        await HardDeleteHelper.DeleteFileIfExistsAsync(item.FullPath);
-                        await HardDeleteHelper.DeleteFileIfExistsAsync(item.FullPath + ".success.json");
-                        throw;
-                    }
-                }
-
-                if (Config.Current.Source.PreferVerifiedTensorGraph)
-                {
-                    try
-                    {
-                        await _quantizationService.VerifyStandaloneFinalistAsync(item.Record.Snapshot, item.FullPath, ct);
-                    }
-                    catch
-                    {
-                        await HardDeleteHelper.DeleteFileIfExistsAsync(item.FullPath);
-                        await HardDeleteHelper.DeleteFileIfExistsAsync(item.FullPath + ".success.json");
-                        throw;
-                    }
-                }
 
                 if (actualBytes != item.ExpectedBytes)
                 {
@@ -271,37 +232,6 @@ public sealed class HybridArtifactExportService
         return HybridBenchmarkRepository.ResolveProviderName(snapshot.Quant, exportNaming: false);
     }
 
-    private static bool TryReuseExistingFinalArtifact(
-        string outputDirectory,
-        FinalSelectionRow row,
-        string plannedFileName,
-        out string fullPath,
-        out ulong actualSizeBytes)
-    {
-        actualSizeBytes = 0UL;
-        fullPath = Path.Combine(outputDirectory, plannedFileName);
-
-        if (string.IsNullOrWhiteSpace(plannedFileName))
-            return false;
-
-        string expectedFileName = string.IsNullOrWhiteSpace(row.PlannedFileName)
-            ? plannedFileName
-            : row.PlannedFileName.Trim();
-
-        if (!string.Equals(Path.GetFileName(fullPath), expectedFileName, StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        if (!File.Exists(fullPath))
-            return false;
-
-        var info = new FileInfo(fullPath);
-        if (info.Length <= 0)
-            return false;
-
-        actualSizeBytes = (ulong)info.Length;
-        return actualSizeBytes == row.Snapshot.SizeBytes;
-    }
-
     private static async Task CleanOutputDirectoryAsync(string outputDirectory, bool preserveReusableGgufs, CancellationToken ct)
     {
         if (!Directory.Exists(outputDirectory))
@@ -334,7 +264,7 @@ public sealed class HybridArtifactExportService
                 {
                     string name = Path.GetFileName(file);
                     if (name == "magicquant.measured-frontier.json" ||
-                        (StandaloneFinalistReconciliation.IsEnabled && name == StandaloneFinalistReconciliation.ReportFileName) ||
+                        (Config.Current.Discovery.DiagnoseStandaloneFinalists && name == StandaloneFinalistReconciliation.ReportFileName) ||
                         (Config.AnomalyDetection.Enabled && name == "magicquant.anomaly-selection-reconciliation.json"))
                         continue;
 

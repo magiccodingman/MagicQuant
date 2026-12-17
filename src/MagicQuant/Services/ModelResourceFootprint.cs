@@ -17,6 +17,14 @@ internal sealed record ModelResourceFootprint
         SerializedOverheadBytes = serializedBytes - tensorPayloadBytes;
     }
 
+    internal static ModelResourceFootprint? Restore(MeasuredExportProof proof)
+    {
+        if (proof.Excluded is not long excluded) return null;
+        if (excluded < 0 || excluded >= proof.Bytes || proof.Other < 0 || proof.Other > proof.Bytes - excluded)
+            throw new InvalidDataException("Invalid persisted export footprint.");
+        return new(proof.Bytes, excluded, proof.Other + excluded);
+    }
+
     public static ModelResourceFootprint Measure(
         long serializedBytes,
         GgufTensorReadResult metadata,
