@@ -427,7 +427,8 @@ public class QuantizationService
             new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = ct },
             async (baseline, token) =>
             {
-                if (!ShouldForceBaselineRelearn(baseline) && await HasLearnedTruthForBaselineAsync(baseline, token))
+                if (!ShouldForceBaselineRelearn(baseline) && (await PriorProviderDecisionAsync(baseline, token) == true ||
+                    await HasLearnedTruthForBaselineAsync(baseline, token)))
                     return;
                 using var trace = PipelineTrace.Begin("baseline.provider-prefetch");
                 var directory = await _huggingFaceBaselineService.TryReadPinnedDirectoryAsync(baseline, _paths.GgufDir, token);
@@ -636,6 +637,13 @@ public class QuantizationService
         DateTime startedUtc = DateTime.UtcNow;
         bool forceBaselineRelearn = ShouldForceBaselineRelearn(quant.BaseQuant);
         bool pureExternalBaseline = ShouldDownloadExternalBaselineInsteadOfQuantizing(quant);
+        if (pureExternalBaseline && !forceBaselineRelearn && IsCompetitiveExternalRecipe(quant.BaseQuant) &&
+            await PriorProviderDecisionAsync(quant.BaseQuant, ct) == true)
+        {
+            BaselineQuants.ExcludeDuplicateDynamicBaseline(quant.BaseQuant.UniqueId);
+            trace?.SetOutcome(new { route = "retained-identical-external-recipe" });
+            return SampleProcessState.Skipped;
+        }
         bool baselineLearnedTruthExists = await HasLearnedTruthForBaselineAsync(quant.BaseQuant, ct);
 
         if (!forceBaselineRelearn && baselineLearnedTruthExists && await _benchmarker.TryReuseExistingBenchmarksAsync(
@@ -694,6 +702,7 @@ public class QuantizationService
                     modelBenchDir, forceBaselineRelearn, ct, pinnedParity);
                 if (preparedExternalBaseline.DuplicateCompetitiveRecipe)
                 {
+                    await RecordProviderDecisionAsync(quant.BaseQuant, true, ct);
                     BaselineQuants.ExcludeDuplicateDynamicBaseline(quant.BaseQuant.UniqueId);
                     trace?.SetOutcome(new { route = "identical-preserved-external-recipe" });
                     return SampleProcessState.Skipped;
@@ -1119,6 +1128,47 @@ public class QuantizationService
             freezeTensorNames: Config.FreezeTensorNames, fingerprintProtectedPayloads: false, readProtectedOptions: true,
             reuseUnchangedDirectory: true);
 
+    private sealed record ProviderDecision(string Contract, bool Duplicate);
+
+    private string DecisionPath(BaselineQuants baseline) => Path.Combine(
+        _paths.GetBenchmarkDir(GenerateHybridName(HybridQuant.CreatePureBaseline(baseline))), "provider-decision.json");
+
+    private async Task<string?> ProviderContractAsync(BaselineQuants baseline, CancellationToken ct)
+    {
+        if (!baseline.IsExternalRepositoryBaseline) return null;
+        var spec = Config.GetResolvedCustomBaseline(baseline.CanonicalKey);
+        if (spec?.Revision is not { Length: 40 } revision || !revision.All(Uri.IsHexDigit)) return null;
+        var binary = Path.Combine(Cache.LlamaBin!, OperatingSystem.IsWindows() ? "llama-quantize.exe" : "llama-quantize");
+        return BenchmarkEvidenceService.HashJson(new
+        {
+            Version = 1, spec.RepoId, spec.Revision, spec.SourceFileName, spec.ShardFiles,
+            baseline.CanonicalKey, baseline.QuantizeBaseArgumentName, baseline.RequiresImatrix,
+            Cache.CurrentModelId, Cache.CurrentTensorGroupProfileFingerprintHash, Cache.ActiveImatrixIdentityHash,
+            Config.FreezeTensorNames, Config.FreezeFormats, Config.Current.Source.StrictExternalFreezeFormats,
+            Threads = _quantThreadsPerProcess,
+            Encoder = await BenchmarkEvidenceService.ToolchainHashAtPathAsync(binary, ct, exactFileIdentity: true)
+        });
+    }
+
+    private async Task<bool?> PriorProviderDecisionAsync(BaselineQuants baseline, CancellationToken ct)
+    {
+        if (!baseline.IsExternalRepositoryBaseline || !File.Exists(DecisionPath(baseline))) return null;
+        try
+        {
+            var decision = JsonSerializer.Deserialize<ProviderDecision>(await File.ReadAllTextAsync(DecisionPath(baseline), ct));
+            if (decision?.Contract is { Length: 64 } key &&
+                key == await ProviderContractAsync(baseline, ct)) return decision.Duplicate;
+        }
+        catch (JsonException) { }
+        return null;
+    }
+
+    private async Task RecordProviderDecisionAsync(BaselineQuants baseline, bool duplicate, CancellationToken ct)
+    {
+        if (await ProviderContractAsync(baseline, ct) is string contract)
+            await BenchmarkEvidenceService.AtomicWriteAsync(DecisionPath(baseline), new ProviderDecision(contract, duplicate), ct);
+    }
+
     private async Task<bool> HasLearnedTruthForBaselineAsync(BaselineQuants baseline, CancellationToken ct = default)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
@@ -1126,6 +1176,11 @@ public class QuantizationService
         ct.ThrowIfCancellationRequested();
         if (baseline.UniqueId == BaselineQuants.NativeSourceUniqueId)
             return await HasNativeSourceLearnedTruthAsync(ct);
+
+        if (baseline.IsExternalRepositoryBaseline &&
+            Config.GetResolvedCustomBaseline(baseline.CanonicalKey)?.Revision is { Length: 40 } revision &&
+            revision.All(Uri.IsHexDigit) && await PriorProviderDecisionAsync(baseline, ct) != false)
+            return false;
 
         if (string.IsNullOrWhiteSpace(Cache.CurrentModelId))
             return false;
@@ -1638,6 +1693,7 @@ public class QuantizationService
 
         db.LearnedBaselineTensorQuants.AddRange(rows);
         await db.SaveChangesAsync(ct);
+        await RecordProviderDecisionAsync(quant.BaseQuant, false, ct);
 
         await WriteLearningDiagnosticArtifactAsync(
             baselineName: quant.BaseQuant.Names[0],
@@ -1885,7 +1941,7 @@ public class QuantizationService
         => new NativeModelConversionService(_paths, _python).EnsureAsync(deleteProcess);
 
     internal async Task<CompetitiveSourceReplay?> ReadCompetitiveReplayForExportAsync(HybridQuant quant, string artifact,
-        IReadOnlyDictionary<string, string> tensorTypes, CancellationToken ct)
+        IReadOnlyDictionary<string, string> tensorTypes, CancellationToken ct, MeasuredExportProof? verified = null)
     {
         var keys = quant.Tensors.Select(tensor => tensor.CandidateBaseline).Append(quant.BaseQuant)
             .Where(IsCompetitiveExternalRecipe).Select(baseline => baseline!.CanonicalKey)
@@ -1897,8 +1953,10 @@ public class QuantizationService
         var source = await _ggufMetadataReader.ReadAsync(path, _paths.GgufDir, ct,
             freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames,
             fingerprintProtectedPayloads: false, readProtectedOptions: true, reuseUnchangedDirectory: true);
-        var actual = await _ggufMetadataReader.ReadAsync(artifact, Path.GetDirectoryName(artifact)!, ct,
-            fingerprintProtectedPayloads: false);
+        if (verified != null && LinuxEvidenceFileStamp.Read(artifact) != verified.Stamp)
+            throw new InvalidDataException("Export changed before competitive map generation.");
+        var bytes = verified?.TensorBytes ?? (await _ggufMetadataReader.ReadAsync(artifact, Path.GetDirectoryName(artifact)!, ct,
+            fingerprintProtectedPayloads: false)).TensorPayloadBytes;
         var exact = Config.FreezeTensorNames.ToHashSet(StringComparer.Ordinal);
         var changes = new Dictionary<string, CompetitiveTensorLayout>(StringComparer.Ordinal);
         foreach (var (name, initial) in source.ProtectedTensors.OrderBy(pair => pair.Key, StringComparer.Ordinal))
@@ -1907,9 +1965,9 @@ public class QuantizationService
             if (initial.Scheme == target)
                 continue;
             if (!SourceRelativeRecipePolicy.CanReleaseFormatFreeze(source, name, target, exact) ||
-                SourceRelativeRecipePolicy.ProjectEncodedBytes(source, name, target) != actual.TensorPayloadBytes[name])
+                SourceRelativeRecipePolicy.ProjectEncodedBytes(source, name, target) != bytes[name])
                 throw new InvalidDataException($"Export contains an unapproved competitive representation for '{name}'.");
-            changes.Add(name, new(initial.Scheme, target, actual.TensorPayloadBytes[name]));
+            changes.Add(name, new(initial.Scheme, target, bytes[name]));
         }
 
         return changes.Count == 0 ? null : new CompetitiveSourceReplay(
@@ -2436,22 +2494,27 @@ public class QuantizationService
         BuildExportArtifactWithFootprintAsync(quant, outputPath, forceRebuild, ct, null);
 
     internal async Task<ModelResourceFootprint?> BuildMeasuredFinalistArtifactAsync(
-        BenchmarkSnapshotRecord snapshot, string outputPath, CancellationToken ct)
+        ExportedArtifactRecord artifact, string outputPath, CancellationToken ct)
     {
+        var snapshot = artifact.Snapshot;
         EnsureSeparateExportPath(outputPath);
         var current = await BenchmarkEvidenceService.ReadCurrentAsync(snapshot.Quant, snapshot.EvidenceIdentityHash, ct)
             ?? throw new InvalidDataException($"Missing or incompatible export measurement for {snapshot.DisplayName}.");
         var evidence = current.Result.Evidence!;
         var contract = BenchmarkEvidenceService.HashJson(new
         {
-            Version = 1, snapshot.CandidateIdentity, snapshot.EvidenceIdentityHash, snapshot.SizeBytes,
+            Version = 2, snapshot.CandidateIdentity, snapshot.EvidenceIdentityHash, snapshot.SizeBytes,
             Config.FreezeFormats, Config.FreezeTensorNames, Config.Current.Source.StrictExternalFreezeFormats,
             Config.Current.Discovery.ExcludeExactSourceComponent, Config.ExactSourceComponentTensorNames,
             Path = Path.GetFullPath(outputPath)
         });
         string receipt = Path.Combine(current.BenchmarkDirectory, $"export-{contract}.json");
-        if (await MeasuredExportProof.ReadAsync(receipt, outputPath, contract, ct) is { } proof)
+        string preservationPath = outputPath + ".quantize.log.preservation.json";
+        if (await MeasuredExportProof.ReadAsync(receipt, outputPath, contract, ct) is { TensorTypes.Count: > 0 } proof &&
+            (Config.FreezeTensorNames.Length == 0 || proof.Preservation != null))
         {
+            artifact.VerifiedExport = proof;
+            if (proof.Preservation != null) await File.WriteAllTextAsync(preservationPath, proof.Preservation, ct);
             var footprint = ModelResourceFootprint.Restore(proof);
             await CheckComponentAsync(footprint, proof.ArtifactSha256);
             AnsiConsole.WriteLine($"Reused verified export {Path.GetFileName(outputPath)}.");
@@ -2459,6 +2522,8 @@ public class QuantizationService
         }
 
         string? digest = null;
+        Dictionary<string, string>? exportTypes = null;
+        Dictionary<string, long>? exportBytes = null;
         var result = await BuildExportArtifactWithFootprintAsync(snapshot.Quant, outputPath, false, ct,
             measuredFinalist: snapshot, verified: current, validate: async (path, report) =>
             {
@@ -2484,11 +2549,19 @@ public class QuantizationService
                         !original.HasSameEffectiveContent(identity))
                         throw new InvalidDataException("Export differs from the measured ordinary artifact.");
                 }
+                var metadata = report.OutputMetadata ?? await _ggufMetadataReader.ReadAsync(path,
+                    Path.GetDirectoryName(path)!, ct, fingerprintProtectedPayloads: false);
+                var types = metadata.TensorTypes;
+                exportBytes = metadata.TensorPayloadBytes;
+                exportTypes = types.ToDictionary(t => t.Key, t => NormalizeQuantName(t.Value), StringComparer.Ordinal);
                 await CheckComponentAsync(report.SourcePreservationFootprint, digest);
             }, publishProof: async footprint =>
             {
-                if (MeasuredExportProof.Capture(outputPath, contract, digest!, footprint) is { } verified)
-                    await BenchmarkEvidenceService.AtomicWriteAsync(receipt, verified, ct);
+                var preservation = Config.HasSourcePreservation && File.Exists(preservationPath)
+                    ? await File.ReadAllTextAsync(preservationPath, ct) : null;
+                artifact.VerifiedExport = MeasuredExportProof.Capture(outputPath, contract, digest!, footprint, exportTypes, preservation, exportBytes);
+                if (artifact.VerifiedExport != null)
+                    await BenchmarkEvidenceService.AtomicWriteAsync(receipt, artifact.VerifiedExport, ct);
             });
         return result;
 
@@ -2566,7 +2639,13 @@ public class QuantizationService
                 ct: ct);
 
             ct.ThrowIfCancellationRequested();
-            if (validate != null) await validate(staging, report);
+            if (validate != null)
+            {
+                string? before = LinuxEvidenceFileStamp.Read(staging);
+                await validate(staging, report);
+                if (before != null && before != LinuxEvidenceFileStamp.Read(staging))
+                    throw new IOException("Staged artifact changed during verification.");
+            }
             if (staging != outputPath)
                 File.Move(staging, outputPath, overwrite: true);
             if (publishProof != null) await publishProof(report.SourcePreservationFootprint);
@@ -2776,7 +2855,7 @@ public class QuantizationService
         if (competitiveReplay != null)
         {
             var plan = await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, inputFile, baseQuant.QuantizeBaseArgumentName,
-                nativeOptions, inputTensorMetadata.TensorTypes, metadataDirectory: null, ct);
+                nativeOptions, inputTensorMetadata.TensorTypes, metadataDirectory: _tensorGraphBuilder == null ? null : metadataDir, ct);
             if (NativeTensorPolicyPlanner.FindDifferences(tensorTypes, plan.Types).Length != 0 ||
                 competitiveReplay.Tensors.Any(pair =>
                     plan.MissingCalibration.Contains(pair.Key) &&
@@ -3173,6 +3252,8 @@ public class QuantizationService
                     if (composed is { } preparedRecipe)
                     {
                         var (recipe, donors) = preparedRecipe;
+                        if (cached == null)
+                            await _tensorGraphBuilder.RememberConstructionAsync(constructionKey, recipe, ct);
                         var report = new QuantizationExecutionReport
                         {
                             LogPath = quantizeLogPath,
@@ -3296,10 +3377,14 @@ public class QuantizationService
 
         if (indexedInput != null && await BenchmarkEvidenceService.ReadLinuxFileStampAsync(inputFile, ct) != inventoryStamp)
             throw new InvalidDataException("Authoritative source changed during candidate construction.");
-        var sourcePreservationFootprint = await VerifyProtectedOutputAsync(inputTensorMetadata, outputFile, metadataDir, quantizeLogPath, ct);
+        var outputMetadata = inputTensorMetadata.ProtectedTensors.Count != 0 || competitiveChanges.Count != 0 || nativeTypePlan != null
+            ? await _ggufMetadataReader.ReadAsync(outputFile, metadataDir, ct,
+                protectedNames: inputTensorMetadata.ProtectedTensors.Keys.ToArray(),
+                fingerprintProtectedPayloads: inputTensorMetadata.ProtectedTensors.Count > 0) : null;
+        var sourcePreservationFootprint = await VerifyProtectedOutputAsync(inputTensorMetadata, outputFile, metadataDir, quantizeLogPath, ct, outputMetadata);
         if (competitiveChanges.Count != 0)
         {
-            var actual = await _ggufMetadataReader.ReadAsync(outputFile, metadataDir, ct, fingerprintProtectedPayloads: false);
+            var actual = outputMetadata!;
             if (competitiveChanges.Any(change => actual.TensorTypes.GetValueOrDefault(change.Key) != change.Value.Format ||
                 actual.TensorPayloadBytes.GetValueOrDefault(change.Key, -1) != change.Value.Bytes))
             {
@@ -3309,7 +3394,7 @@ public class QuantizationService
         }
         if (nativeTypePlan != null)
         {
-            var actual = await _ggufMetadataReader.ReadAsync(outputFile, metadataDir, ct, fingerprintProtectedPayloads: false);
+            var actual = outputMetadata!;
             string[] differences = NativeTensorPolicyPlanner.FindDifferences(nativeTypePlan, actual.TensorTypes);
             await BenchmarkEvidenceService.AtomicWriteAsync(quantizeLogPath + ".native-policy.json",
                 new { Policy = policy, Types = nativeTypePlan, Differences = differences, Matches = differences.Length == 0 }, ct);
@@ -3330,6 +3415,7 @@ public class QuantizationService
         {
             LogPath = quantizeLogPath,
             ResolvedOverrides = concreteOverrides,
+            OutputMetadata = outputMetadata,
             SourcePreservationFootprint = sourcePreservationFootprint,
             ConstructionIdentity = construction,
             NativeInvocation = nativeInvocation,
@@ -4614,22 +4700,37 @@ public class QuantizationService
     {
         ct.ThrowIfCancellationRequested();
         string nativePath = await EnsureBaseModelFileAsync();
-        var metadata = await _ggufMetadataReader.ReadAsync(nativePath, _paths.GgufDir, ct,
-            freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames, fingerprintProtectedPayloads: false, readProtectedOptions: true, reuseUnchangedDirectory: true);
-        var overrides = ResolveConcreteTensorOverrides(metadata.TensorNames,
-            BuildRequestedTensorOverrides(quant, metadata.TensorNames));
-        var competitive = ApplyRecipeProtection(metadata, quant, overrides, Config.Current.Source.GgufPath != null);
-        if (ShouldApplyLearnedBaseCarrierBlanket(quant) && overrides.Count != metadata.TensorNames.Count)
-            throw new InvalidOperationException("Restoration requires a complete learned tensor map.");
-
-        return BenchmarkEvidenceService.HashJson(new
+        var inputs = new
         {
-            argument = ResolveQuantizeBaseArgument(quant, overrides),
-            imatrix = ShouldApplyImatrix(quant),
-            requantize = competitive.Count != 0,
-            tensors = overrides.OrderBy(x => x.TensorName, StringComparer.Ordinal)
-                .Select(x => new { x.TensorName, x.SchemeName }).ToArray()
-        });
+            Source = await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(nativePath, ct),
+            Cache.CurrentTensorGroupProfileFingerprintHash, Cache.ActiveImatrixIdentityHash,
+            Config.FreezeFormats, Config.FreezeTensorNames, Config.Current.Source.StrictExternalFreezeFormats,
+            Authoritative = Config.Current.Source.GgufPath != null, Imatrix = ShouldApplyImatrix(quant),
+            quant.BaseQuant.CanonicalKey, quant.BaseQuant.QuantizeBaseArgumentName,
+            Groups = quant.Tensors.Select(t => new { t.TGroup.Name, t.OverrideMode,
+                Donor = t.CandidateBaseline?.CanonicalKey, Exact = t.ExactTensorScheme?.Names.FirstOrDefault() }),
+            Patterns = TReg.All.Select(g => new { g.Name, g.Tensors }), Exceptions = TReg.GetBaseQuantExceptionPatterns(),
+            Learned = await BenchmarkEvidenceService.LearnedRecipeInputsAsync(quant, ct)
+        };
+        return await DerivedEvidenceCache.GetAsync("concrete-request-v1", inputs, async () =>
+        {
+            var metadata = await _ggufMetadataReader.ReadAsync(nativePath, _paths.GgufDir, ct,
+                freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames, fingerprintProtectedPayloads: false, readProtectedOptions: true, reuseUnchangedDirectory: true);
+            var overrides = ResolveConcreteTensorOverrides(metadata.TensorNames,
+                BuildRequestedTensorOverrides(quant, metadata.TensorNames));
+            var competitive = ApplyRecipeProtection(metadata, quant, overrides, Config.Current.Source.GgufPath != null);
+            if (ShouldApplyLearnedBaseCarrierBlanket(quant) && overrides.Count != metadata.TensorNames.Count)
+                throw new InvalidOperationException("Restoration requires a complete learned tensor map.");
+
+            return BenchmarkEvidenceService.HashJson(new
+            {
+                argument = ResolveQuantizeBaseArgument(quant, overrides),
+                imatrix = ShouldApplyImatrix(quant),
+                requantize = competitive.Count != 0,
+                tensors = overrides.OrderBy(x => x.TensorName, StringComparer.Ordinal)
+                    .Select(x => new { x.TensorName, x.SchemeName }).ToArray()
+            });
+        }, ct);
     }
 
     private async Task<bool> CloneEquivalentIsolationBenchmarkAsync(
@@ -4700,26 +4801,11 @@ public class QuantizationService
         string sourceDir = source.BenchmarkDirectory;
         var sourceResult = source.Result;
 
-        // The planning dedupe key is only a proposal. Prove that the complete quantizer
-        // command would apply the same concrete types to the same native tensors.
-        string nativePath = await EnsureBaseModelFileAsync();
-        var nativeMetadata = await _ggufMetadataReader.ReadAsync(nativePath, _paths.GgufDir, ct,
-            freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames, fingerprintProtectedPayloads: false, readProtectedOptions: true, reuseUnchangedDirectory: true);
-        var sourceOverrides = ResolveConcreteTensorOverrides(nativeMetadata.TensorNames,
-            BuildRequestedTensorOverrides(sourcePlan.Quant, nativeMetadata.TensorNames));
-        var duplicateOverrides = ResolveConcreteTensorOverrides(nativeMetadata.TensorNames,
-            BuildRequestedTensorOverrides(duplicatePlan.Quant, nativeMetadata.TensorNames));
-        bool authoritative = Config.Current.Source.GgufPath != null;
-        var sourceCompetitive = ApplyRecipeProtection(nativeMetadata, sourcePlan.Quant, sourceOverrides, authoritative);
-        var duplicateCompetitive = ApplyRecipeProtection(nativeMetadata, duplicatePlan.Quant, duplicateOverrides, authoritative);
-        if ((sourceCompetitive.Count != 0) != (duplicateCompetitive.Count != 0) ||
-            !EquivalentConcreteRecipes(
-                ResolveQuantizeBaseArgument(sourcePlan.Quant, sourceOverrides),
-                sourceOverrides.Select(x => new KeyValuePair<string, string>(x.TensorName, x.SchemeName)),
-                ResolveQuantizeBaseArgument(duplicatePlan.Quant, duplicateOverrides),
-                duplicateOverrides.Select(x => new KeyValuePair<string, string>(x.TensorName, x.SchemeName))) ||
-            ShouldApplyImatrix(sourcePlan.Quant) != ShouldApplyImatrix(duplicatePlan.Quant))
-            return false;
+        // The learned group signature is only a proposal. Compare the complete
+        // protected command maps, independently of the live evaluation contract.
+        string sourceMap = await ResolveConstructionRequestKeyAsync(sourcePlan.Quant, ct);
+        string targetMap = await ResolveConstructionRequestKeyAsync(duplicatePlan.Quant, ct);
+        if (sourceMap != targetMap) return false;
 
         string duplicateDir = _paths.GetBenchmarkDir(GetHybridName(duplicatePlan.Quant));
         var duplicateEvidence = await BenchmarkEvidenceService.CreateAsync(duplicatePlan.Quant, string.Empty,
@@ -4745,6 +4831,12 @@ public class QuantizationService
 
         sourceResult.Evidence = duplicateEvidence;
         await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(duplicateDir, ct);
+        await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(duplicateDir, "isolation-alias.json"), new
+        {
+            Version = 1, EffectiveRequest = sourceMap, Source = sourcePlan.Key, Target = duplicatePlan.Key,
+            SourceEvidence = sourceEvidence.IdentityHash, TargetEvidence = duplicateEvidence.IdentityHash,
+            sourceEvidence.ExecutionPolicyHash, sourceEvidence.SelectedGraph, sourceEvidence.ModelSha256
+        }, ct);
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(duplicateDir, "bench_metrics.json"), sourceResult, ct);
         if (duplicateResource != null)
             await BenchmarkEvidenceService.AtomicWriteAsync(
@@ -4955,6 +5047,7 @@ public class QuantizationService
             CalibrationNormalization = prepared.CalibrationNormalization,
             SourcePreservationFootprint = footprint,
             ExportRecipe = recipeSha,
+            OutputMetadata = metadata,
             StandaloneIdentity = identity,
             ConstructionIdentity = prepared.ConstructionIdentity,
             NativeInvocation = prepared.NativeInvocation,
@@ -5038,6 +5131,7 @@ public class QuantizationService
         public CalibrationNormalizedRecipe? CalibrationNormalization { get; set; }
         public List<ConcreteTensorOverride> ResolvedOverrides { get; set; } = new();
         public ModelResourceFootprint? SourcePreservationFootprint { get; set; }
+        public GgufTensorReadResult? OutputMetadata { get; init; }
         public string? ExportRecipe { get; init; }
         public StandaloneTensorIdentity? StandaloneIdentity { get; set; }
         public QualifiedGraphConstruction? ConstructionIdentity { get; set; }

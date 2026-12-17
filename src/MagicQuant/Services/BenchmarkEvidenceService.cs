@@ -28,6 +28,7 @@ public static class BenchmarkEvidenceService
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private static readonly ConcurrentDictionary<string, Lazy<Task<string>>> FileHashes = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<(string Path, string Stamp, string LogHash, Guid Observation), double?> VerifiedLogMetrics = new();
+    private static readonly ConcurrentDictionary<(string Path, string Stamp), double?> OrdinaryLogKld = new();
     private static readonly AsyncLocal<bool> RecordedDiagnosticRead = new();
 
     /// <summary>Explicit offline diagnostics may select an already measured imatrix bucket
@@ -74,6 +75,8 @@ public static class BenchmarkEvidenceService
         return await TryReadVerifiedInventoryDigestAsync(path, ct) ?? await HashGraphInputAsync(path, ct);
     }
 
+    private static readonly ConcurrentDictionary<(string, string, string), string> InventoryDigests = new();
+
     private static async Task<string?> TryReadVerifiedInventoryDigestAsync(string path, CancellationToken ct)
     {
         string directory = Config.Current.Source.TensorInventoryDirectory!;
@@ -81,11 +84,13 @@ public static class BenchmarkEvidenceService
         string database = Path.Combine(directory, "tensor-inventory.sqlite");
         if (File.Exists(database) && await ReadLinuxFileStampAsync(path, ct) is { } stamp)
         {
+            var key = (database, path, stamp);
+            if (InventoryDigests.TryGetValue(key, out string? digest)) return digest;
             var store = new TensorInventoryStore(database);
             if (store.ReadVerifiedSource(path, stamp) is { } source &&
                 await TensorInventorySourceReader.HashPrefixAsync(path, source.Tensors[0].Offset, ct) == source.DirectorySha256 &&
                 await ReadLinuxFileStampAsync(path, ct) == stamp)
-                return source.Sha256;
+                return InventoryDigests[key] = source.Sha256;
         }
 
         return null;
@@ -436,7 +441,12 @@ public static class BenchmarkEvidenceService
             source.ImatrixApplied != target.ImatrixApplied) return false;
         var receipt = JsonSerializer.Deserialize<GraphBenchmarkReceipt>(await File.ReadAllTextAsync(
             Path.Combine(sourceDir, GraphBenchmarkReceipt.FileName), ct));
-        if (receipt?.Production == null || receipt.Bind(target, "general") != source.SelectedGraph) return false;
+        if (receipt?.Production == null) return false;
+        try
+        {
+            if (receipt.Bind(target, "general") != source.SelectedGraph) return false;
+        }
+        catch (InvalidDataException) { return false; }
         // Retain the exact observation and execution route. Only the logical recipe label can change.
         string recipe = target.RecipeHash;
         target.RecipeHash = source.RecipeHash;
@@ -501,8 +511,14 @@ public static class BenchmarkEvidenceService
             string log = Path.Combine(directory, metric.LogPath);
             if (!File.Exists(log))
                 continue;
-            var parsed = BenchmarkLogParser.ParsePerplexity(log, allowMissingKld: false);
-            if (parsed.Kld != kld)
+            string? stamp = LinuxEvidenceFileStamp.Read(log);
+            if (stamp == null || !OrdinaryLogKld.TryGetValue((log, stamp), out var parsed))
+            {
+                parsed = BenchmarkLogParser.ParsePerplexity(log, allowMissingKld: false).Kld;
+                if (stamp != null && stamp == LinuxEvidenceFileStamp.Read(log))
+                    OrdinaryLogKld.TryAdd((log, stamp), parsed);
+            }
+            if (parsed != kld)
                 return false;
         }
         return true;
@@ -842,7 +858,7 @@ public static class BenchmarkEvidenceService
         return manifest;
     }
 
-    private static async Task<object[]> LearnedRecipeInputsAsync(HybridQuant quant, CancellationToken ct)
+    internal static async Task<object[]> LearnedRecipeInputsAsync(HybridQuant quant, CancellationToken ct)
     {
         if (quant.Tensors.Count == 0 && !quant.BaseQuant.IsExternalRepositoryBaseline) return [];
         var keys = quant.Tensors.Where(x => x.CandidateBaseline != null).Select(x => x.CandidateBaseline!.CanonicalKey)

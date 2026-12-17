@@ -164,7 +164,7 @@ public sealed class HybridArtifactExportService
             try
             {
                 item.Record.SourcePreservationFootprint = await _quantizationService.BuildMeasuredFinalistArtifactAsync(
-                    item.Record.Snapshot, item.FullPath, ct);
+                    item.Record, item.FullPath, ct);
 
                 ulong actualBytes = File.Exists(item.FullPath) ? (ulong)new FileInfo(item.FullPath).Length : 0UL;
                 item.Record.ActualSizeBytes = actualBytes;

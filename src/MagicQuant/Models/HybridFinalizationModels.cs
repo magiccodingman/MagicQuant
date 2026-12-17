@@ -218,6 +218,7 @@ public sealed class ExportedArtifactRecord
     public string DownloadTarget { get; init; } = string.Empty;
     public ulong ExpectedSizeBytes { get; init; }
     public ulong? ActualSizeBytes { get; set; }
+    internal Services.MeasuredExportProof? VerifiedExport { get; set; }
     internal Services.ModelResourceFootprint? SourcePreservationFootprint { get; set; }
     public EffectiveStateResolutionResult? EffectiveState { get; init; }
 }

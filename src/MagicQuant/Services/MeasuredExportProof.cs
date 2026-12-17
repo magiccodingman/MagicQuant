@@ -4,15 +4,17 @@ namespace MagicQuant.Services;
 
 // Persist outside the release tree so that cleaning generated metadata cannot discard restart evidence.
 internal sealed record MeasuredExportProof(string Contract, string Stamp, string ArtifactSha256,
-    long Bytes, long? Excluded, long? Other, string Digest)
+    long Bytes, long? Excluded, long? Other, string Digest,
+    Dictionary<string, string>? TensorTypes, string? Preservation, Dictionary<string, long>? TensorBytes)
 {
     private string Checksum() => BenchmarkEvidenceService.HashJson(this with { Digest = "" });
 
-    internal static MeasuredExportProof? Capture(string path, string contract, string sha256, ModelResourceFootprint? footprint)
+    internal static MeasuredExportProof? Capture(string path, string contract, string sha256, ModelResourceFootprint? footprint,
+        Dictionary<string, string>? types = null, string? preservation = null, Dictionary<string, long>? bytes = null)
     {
         if (LinuxEvidenceFileStamp.Read(path) is not string stamp) return null;
         var proof = new MeasuredExportProof(contract, stamp, sha256, new FileInfo(path).Length,
-            footprint?.ExcludedComponentBytes, footprint?.NonComponentTensorPayloadBytes, "");
+            footprint?.ExcludedComponentBytes, footprint?.NonComponentTensorPayloadBytes, "", types, preservation, bytes);
         return proof with { Digest = proof.Checksum() };
     }
 
