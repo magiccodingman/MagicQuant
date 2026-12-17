@@ -2276,6 +2276,70 @@ public class QuantizationService
             GetBaseLogitsDirectory(), evidence, ct, equivalent, verifiedRecipe);
     }
 
+    private async Task<QuantizationExecutionReport?> PrepareMeasuredFinalistGraphAsync(
+        BenchmarkSnapshotRecord snapshot, string workingDirectory, CancellationToken ct)
+    {
+        if (_tensorInventory == null)
+            return null;
+        var current = await BenchmarkEvidenceService.ReadCurrentAsync(snapshot.Quant, snapshot.EvidenceIdentityHash, ct);
+        if (current?.Result.Evidence is not { SelectedGraph: { } graph } evidence)
+            return null;
+
+        var receipt = JsonSerializer.Deserialize<GraphBenchmarkReceipt>(await File.ReadAllTextAsync(
+            Path.Combine(current.Value.BenchmarkDirectory, GraphBenchmarkReceipt.FileName), ct));
+        if (receipt?.Production is not { } production)
+            return null;
+        if (receipt.Bind(evidence, "general") != graph || production.NativeSourceSha256 != _tensorGraphSourceSha256)
+            throw new InvalidDataException("Production finalist receipt does not match its measured graph.");
+
+        var recipe = _tensorInventory.ReadRecipe(graph.RecipeSha256)
+            ?? throw new InvalidDataException("Production finalist recipe is missing.");
+        string sourcePath = await EnsureBaseModelFileAsync();
+        var stamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(sourcePath, ct);
+        var indexed = stamp == null ? null : _tensorInventory.ReadVerifiedSource(sourcePath, stamp);
+        if (indexed?.Sha256 != production.NativeSourceSha256)
+            throw new InvalidDataException("Production finalist source no longer matches the verified tensor inventory.");
+        var source = await _ggufMetadataReader.ReadAsync(sourcePath, workingDirectory, ct,
+            freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames,
+            fingerprintProtectedPayloads: false, readProtectedOptions: true, reuseUnchangedDirectory: true);
+        if (await TensorInventorySourceReader.HashPrefixAsync(sourcePath, indexed.Tensors[0].Offset, ct) != indexed.DirectorySha256 ||
+            await BenchmarkEvidenceService.ReadLinuxFileStampAsync(sourcePath, ct) != stamp)
+            throw new InvalidDataException("Production finalist source changed during metadata read.");
+        GgufMetadataReader.BindIndexedProtectedPayloads(source, indexed);
+        var types = recipe.Entries.ToDictionary(entry => entry.TensorName, entry => entry.Type, StringComparer.Ordinal);
+        var strict = Config.FreezeTensorNames.ToHashSet(StringComparer.Ordinal);
+        foreach (var name in source.ProtectedTensors.Keys.Where(name => types.GetValueOrDefault(name) != source.TensorTypes[name]).ToArray())
+        {
+            if (Config.Current.Source.StrictExternalFreezeFormats ||
+                !types.TryGetValue(name, out var type) ||
+                !SourceRelativeRecipePolicy.CanReleaseFormatFreeze(source, name, type, strict))
+                throw new InvalidDataException($"Measured finalist changes protected tensor '{name}'.");
+            source.ProtectedTensors.Remove(name);
+        }
+
+        var invocation = production.Invocation;
+        var options = invocation.Arguments.ToArray();
+        for (int i = 0; i + 1 < options.Length; i++)
+            if (options[i] == "--imatrix")
+                options[++i] = _imatrixService.GetActiveImatrixPath();
+        var replay = await QualifiedGraphConstruction.DescribeAsync(invocation.Policy, options, invocation.Threads, ct);
+        if (!replay.BindSource(production.NativeSourceSha256).MatchesInvocation(invocation.BindSource(production.NativeSourceSha256)))
+            throw new InvalidDataException("Production finalist quantizer or calibration identity changed.");
+        string bin = Path.Combine(Cache.LlamaBin!, OperatingSystem.IsWindows() ? "llama-quantize.exe" : "llama-quantize");
+        var plan = await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, sourcePath, invocation.Policy,
+            options, source.TensorTypes, workingDirectory, ct);
+        if (plan.Metadata == null || NativeTensorPolicyPlanner.FindDifferences(types, plan.Types).Length != 0)
+            throw new InvalidDataException("Production finalist header cannot be reconstructed from its measured recipe.");
+        return new QuantizationExecutionReport
+        {
+            PreparedCalibratedRecipe = recipe,
+            PreparedSourceMetadata = source,
+            PreparedNativeMetadata = plan.Metadata,
+            NativeInvocation = invocation,
+            RequiresExactGraphReconstruction = true,
+        };
+    }
+
     internal async Task<BenchmarkResult> RebuildAndMeasureFinalistAsync(
         MagicQuant.Models.BenchmarkSnapshotRecord snapshot, CancellationToken ct)
     {
@@ -2283,6 +2347,8 @@ public class QuantizationService
             await _scratchStorage.AcquireAsync(ScratchArtifactKind.MetadataRead, GenerateHybridName(snapshot.Quant), ct: ct);
         QuantizationExecutionReport? prepared = null;
         if (graphLease != null)
+            prepared = await PrepareMeasuredFinalistGraphAsync(snapshot, graphLease.LeaseDirectory, ct);
+        if (graphLease != null && prepared == null)
         {
             var (carrier, overrides) = ResolveExportCarrier(snapshot.Quant);
             prepared = await RunLlamaQuantizeAsync(await EnsureBaseModelFileAsync(), graphLease.GgufPath,
@@ -2326,9 +2392,13 @@ public class QuantizationService
         HybridQuant quant, string outputPath, bool forceRebuild, CancellationToken ct) =>
         BuildExportArtifactWithFootprintAsync(quant, outputPath, forceRebuild, ct, null);
 
+    internal Task<ModelResourceFootprint?> BuildMeasuredFinalistArtifactAsync(
+        BenchmarkSnapshotRecord snapshot, string outputPath, CancellationToken ct) =>
+        BuildExportArtifactWithFootprintAsync(snapshot.Quant, outputPath, true, ct, measuredFinalist: snapshot);
+
     private async Task<ModelResourceFootprint?> BuildExportArtifactWithFootprintAsync(
         HybridQuant quant, string outputPath, bool forceRebuild, CancellationToken ct, string? logPath = null, ScratchArtifactLease? scratchLease = null,
-        QuantizationExecutionReport? preparedGraph = null)
+        QuantizationExecutionReport? preparedGraph = null, BenchmarkSnapshotRecord? measuredFinalist = null)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -2357,7 +2427,10 @@ public class QuantizationService
         await using var preparation = scratchLease == null && _tensorGraphBuilder != null
             ? await _scratchStorage.AcquireAsync(ScratchArtifactKind.MetadataRead, GenerateHybridName(quant), ct: ct)
             : null;
-        var prepared = preparation == null ? preparedGraph : await RunLlamaQuantizeAsync(
+        var prepared = preparation == null ? preparedGraph :
+            measuredFinalist != null ? await PrepareMeasuredFinalistGraphAsync(measuredFinalist, preparation.LeaseDirectory, ct) : null;
+        if (preparation != null && prepared == null)
+            prepared = await RunLlamaQuantizeAsync(
             nativeBasePath, preparation.GgufPath, quantToExecute, temporaryCarrierOverrides,
             logPath: preparation.PrimaryLogPath, metadataWorkingDirectory: preparation.LeaseDirectory,
             ct: ct, selectedGraphOnly: true, allowCompositionScoring: false);
@@ -2371,6 +2444,8 @@ public class QuantizationService
             using var trace = PipelineTrace.Begin("finalist.export-construction");
             string buildLog = logPath ?? outputPath + ".quantize.log";
             var graphReport = await TryReconstructQualifiedFallbackAsync(prepared, staging, directory, buildLog, ct);
+            if (graphReport == null && prepared?.RequiresExactGraphReconstruction == true)
+                throw new InvalidDataException("Could not reconstruct the measured production finalist graph.");
             trace?.SetOutcome(new { route = graphReport != null ? "graph-standalone" : "native-standalone" });
             var report = graphReport ?? await RunLlamaQuantizeAsync(
                 inputFile: nativeBasePath,
@@ -4842,6 +4917,7 @@ public class QuantizationService
         public (SelectedTensorGraphLoad Load, TensorRecipeLayout Layout)? SelectedGraph { get; set; }
         public TensorRecipe? SelectedBaselineRecipe { get; set; }
         public TensorRecipe? PreparedCalibratedRecipe { get; set; }
+        public bool RequiresExactGraphReconstruction { get; set; }
         public GgufTensorReadResult? PreparedSourceMetadata { get; set; }
         public NativeTensorMetadata? PreparedNativeMetadata { get; set; }
         public SelectedGraphClassCandidate? SelectedClassCandidate { get; set; }
