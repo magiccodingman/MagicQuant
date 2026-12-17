@@ -25,6 +25,13 @@ public record BaselineQuants(
     string? ShortSourceName = null,
     int ExplicitCandidateSortOrder = int.MaxValue)
 {
+    // Group-only sentinel. 250 already names the reference model and encodes F32 exact slots.
+    public const byte OriginalGroupId = 203;
+    public static BaselineQuants OriginalGroup => GetNativeQuant() with
+    {
+        UniqueId = OriginalGroupId, Names = ["ORG"], CanonicalKey = "group:original:v1",
+        PrimaryTensorWeightScheme = TensorWeightScheme.Original, LearnedMatchTensorWeightSchemes = []
+    };
     public const byte NativeSourceUniqueId = 250;
     public const byte FirstDynamicCustomBaselineId = 100;
 
@@ -660,7 +667,7 @@ public record BaselineQuants(
 
     public static bool IsNativeExactAlias(byte baselineId)
     {
-        return baselineId == NativeSourceUniqueId ||
+        return baselineId == OriginalGroupId || baselineId == NativeSourceUniqueId ||
                baselineId == BF16_Hybrid.UniqueId ||
                baselineId == F16_Hybrid.UniqueId;
     }
@@ -677,6 +684,7 @@ public record BaselineQuants(
 
     public static byte GetExactOverrideStorageId(TensorWeightScheme scheme)
     {
+        if (scheme == TensorWeightScheme.Original) return OriginalGroupId;
         if (scheme.UniqueId == TensorWeightScheme.BF16.UniqueId)
             return BF16_Hybrid.UniqueId;
 
@@ -694,6 +702,7 @@ public record BaselineQuants(
     {
         return baselineId switch
         {
+            OriginalGroupId => TensorWeightScheme.Original,
             NativeSourceUniqueId => TensorWeightScheme.GetCurrentNativePrecisionScheme(),
             201 => TensorWeightScheme.BF16,
             202 => TensorWeightScheme.F16,
@@ -740,6 +749,7 @@ public record BaselineQuants(
 
     public static BaselineQuants FromId(byte id)
     {
+        if (id == OriginalGroupId) return OriginalGroup;
         if (id == NativeSourceUniqueId)
             return GetNativeQuant();
 

@@ -180,6 +180,7 @@ public class QuantizationPipeline : ICommand
             return receipt;
         }
 
+        IReadOnlyDictionary<string, string>? originalTypes = null;
         IReadOnlyCollection<string> frozenNames = [];
         ModelResourceFootprint? nativeSourceFootprint = null;
         var freezeFormats = Config.FreezeFormats;
@@ -188,6 +189,7 @@ public class QuantizationPipeline : ICommand
             var source = await new GgufMetadataReader(pyManager).ReadAsync(
                 bf16ModelGgufPath, new ModelArtifactPathService().GgufDir,
                 MagicQuant.Runtime.RunCancellation.Token, freezeFormats: freezeFormats, fingerprintProtectedPayloads: false, freezeTensorNames: Config.FreezeTensorNames);
+            originalTypes = source.TensorTypes;
             frozenNames = source.ProtectedTensors.Keys;
             if (Config.FreezeTensorNames.Length > 0 && source.HasUnprotectedMultidimensionalTensors)
                 nativeSourceFootprint = ModelResourceFootprint.MeasureAuthoritativeComponent(
@@ -419,8 +421,24 @@ public class QuantizationPipeline : ICommand
         RuntimeSearchSpace.SetImatrixAvailability(imatrixEnsureResult.Enabled);
         RuntimeSearchSpace.AllowHighPrecisionHybrids = Config.Current.Flags.AllowHighPrecisionHybrids;
 
+        OriginalGroups.Reset();
+        if (Config.Current.Flags.OriginalGroupCandidates)
+        {
+            originalTypes ??= sourceReceipt?.Tensors.ToDictionary(t => t.Name, t => t.Type)
+                ?? await quantizationService.ReadExactTensorTypesAsync(bf16ModelGgufPath, RunCancellation.Token);
+            OriginalGroups.Configure(originalTypes, frozenNames,
+                TReg.All.Where(g => !Cache.UnusedTensorGroups.Any(u => u.UniqueId == g.UniqueId)), true);
+        }
         PrintCustomBaselineRuntimeSummary(resolvedCustomBaselines, imatrixEnsureResult.Enabled);
 
+        void ReportOriginalChoices(string stage)
+        {
+            var slots = ComboLogic.GetAllowedCandidateIdsPerGroup(BaselineQuants.DiscoveryAnchor);
+            foreach (var (group, choices) in TReg.All.OrderBy(g => g.UniqueId).Zip(slots))
+                if (OriginalGroups.Enabled(group))
+                    AnsiConsole.WriteLine($"ORG {stage} {group.Name}: {choices.Length} slots [{string.Join(",", choices)}]");
+        }
+        ReportOriginalChoices("before");
         var comboCountBefore = ComboCounter.CountAll();
         var totalLearnedPruningResult = new LearnedBaselinePruningResult();
 
@@ -485,10 +503,15 @@ public class QuantizationPipeline : ICommand
 
         }
 
+        if (!resume && Config.Current.Flags.OriginalGroupCandidates &&
+            initialPlan.Plans.FirstOrDefault(p => p.Key == $"carrier-baseonly:{BaselineQuants.DiscoveryAnchor.UniqueId}") is { } anchorPlan)
+            OriginalGroups.BindAnchor(anchorPlan.Quant,
+                inventory, sourceReceipt);
         var isolationOptimizer = Config.Current.UsesComponentExcludedIsolationRatios
             ? new IsolationOptimizationService(checked((ulong)(nativeSourceFootprint?.ExcludedComponentBytes
                 ?? throw new InvalidOperationException("Component-excluded isolation requires a verified native footprint."))))
-            : new IsolationOptimizationService();
+                { Inventory = inventory, ProtectedNames = frozenNames }
+            : new IsolationOptimizationService { Inventory = inventory, ProtectedNames = frozenNames };
 
         AnsiConsole.Write(new Rule("[yellow]Initial Probe Analysis[/]") { Justification = Justify.Left });
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
@@ -572,7 +595,9 @@ public class QuantizationPipeline : ICommand
 
         if (!resume)
         {
+            ReportOriginalChoices("after");
             var comboCountAfterRulePruning = ComboCounter.CountAll();
+            AnsiConsole.WriteLine($"Before materialization: {comboCountAfterRulePruning:N0} combinations");
 
             var dbService = new QuantDatabaseService();
             MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
@@ -614,6 +639,25 @@ public class QuantizationPipeline : ICommand
             groupIdsToArchive: archivalGroupIds,
             existingPlanKeys: mergedPlan.Plans.Select(x => x.Key),
             missingTensorGroups: Cache.UnusedTensorGroups);
+
+        var activeGroupsForExact = TReg.All.Where(OriginalGroups.Enabled).ToList();
+        foreach (var group in activeGroupsForExact)
+        {
+            var additional = OriginalGroups.DistinctExactChoices(group).ToList();
+            AnsiConsole.WriteLine($"ORG {group.Name}: native anchor shared={OriginalGroups.IsAnchor(group, BaselineQuants.OriginalGroupId)}, distinct isolation={string.Join(",", additional.Select(x => x.Names[0]))}");
+            foreach (var choice in additional)
+            {
+                archivalCoveragePlan.Plans.Add(new RequiredSamplePlan
+                {
+                    Kind = RequiredSampleKind.GroupIsolationContinuation,
+                    Key = $"exact:{group.UniqueId}:{choice.UniqueId}", TargetGroupId = group.UniqueId,
+                    TestedBaselineId = BaselineQuants.DiscoveryAnchor.UniqueId, TestedCandidateId = choice.UniqueId,
+                    TestedCandidateCanonicalKey = choice.CanonicalKey,
+                    Quant = OriginalGroups.Isolation(activeGroupsForExact, group, choice)
+                });
+                archivalCoveragePlan.GroupIsolationCount++;
+            }
+        }
 
         var archivalCoverageGroups = archivalCoveragePlan.Plans
             .Where(x => x.TargetGroupId.HasValue)
@@ -686,7 +730,8 @@ public class QuantizationPipeline : ICommand
             ? checked((ulong)(nativeSourceFootprint?.ExcludedComponentBytes
                 ?? throw new InvalidOperationException("Component-excluded near-baseline growth requires a verified native footprint.")))
             : 0;
-        var survivalPipeline = new CombinationSurvivalPipelineService(quantizationService, nearBaselineExcludedBytes);
+        var survivalPipeline = new CombinationSurvivalPipelineService(quantizationService, nearBaselineExcludedBytes,
+            checked((ulong)(nativeSourceFootprint?.ExcludedComponentBytes ?? 0)));
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         var finalizationResult = await PipelineTrace.MeasureAsync("selection.and-export", () => survivalPipeline.RunAsync(
             isolationSamplePlan: finalIsolationManifestPlan,
@@ -1036,6 +1081,7 @@ public class QuantizationPipeline : ICommand
         AnsiConsole.WriteLine("  --source-gguf <path>   Use a prepared GGUF as construction and evaluation source.");
         AnsiConsole.WriteLine("  --freeze-formats <types>   Preserve GGUF formats and their companion scales, comma separated.");
         AnsiConsole.MarkupLine("  [green]--use-imatrix[/]    Enable imatrix acquisition/build and allow imatrix-required search candidates (Optional)");
+        AnsiConsole.MarkupLine("  [green]--no-original-group-candidates[/]    Disable exact source group choices (ORG)");
         AnsiConsole.MarkupLine("  [green]--allow-high-precision-hybrids[/]    Keep BF16/F16 explicit group candidates in final surviving combos (Optional, default false)");
         AnsiConsole.MarkupLine("  [green]--imatrix-force-rebuild[/]    Delete/rebuild canonical imatrix artifacts before run (Optional)");
         AnsiConsole.MarkupLine("  [green]--imatrix-url[/]    HTTPS URL for direct imatrix artifact download (Optional)");

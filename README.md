@@ -198,3 +198,11 @@ I build and maintain MagicQuant on the side, for free. Developing it and experim
 MagicQuant is open source under **GNU AGPL version 3 only** (`AGPL-3.0-only`). Commercial use is permitted subject to its terms; distribution and remote interaction with modified versions carry source-availability obligations. See the [license](https://github.com/magiccodingman/MagicQuant/blob/main/LICENSE).
 
 Model weights, generated GGUFs, datasets, and external dependencies retain their applicable licenses. See [third-party notices](https://github.com/magiccodingman/MagicQuant/blob/main/THIRD-PARTY-NOTICES.md).
+
+### Keep original groups during discovery
+
+MagicQuant can keep individual groups of weights exactly as supplied while compressing others. **ORG** preserves the actual tensor payloads, including mixed precision and scales. An explicit BF16 or F16 override requests one format instead. The normal compression ceiling still applies to learned choices.
+
+Original is on by default. Set `flags.original_group_candidates: false` in YAML or pass `pipeline --no-original-group-candidates` to omit it. See [how Original is measured and cloned](docs/research/original-groups.md).
+
+The smallest isolation probe is a first observation. Before dropping a group, MagicQuant compares measured alternatives against both the model footprint excluding configured fixed components and the bytes that can change in that group. This lets small shared weights compete even when most expert weights stay fixed.

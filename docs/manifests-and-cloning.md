@@ -33,6 +33,8 @@ For source-relative recipes, the CLI and manifest report the quant family separa
 
 ### Reading the size columns
 
+Final Survivor Selection shows **GPU size (GB)** and **Total (GB)** when MagicQuant has measured a fixed Engram component. The note below the table gives its shared size. Both columns use the same decimal units and byte accounting as the README. Other models keep the single size column.
+
 For a release with an accounted-for Engram (N-gram lookup table), the generated README shows **GPU size (GB)\***, **Engram (GB)**, **GPU size savings\*** and **Total (GB)**. GPU size subtracts the exact excluded component bytes from the full GGUF size. This helps compare how much model remains when the lookup table is kept in RAM or on disk. Actual VRAM depends on runtime placement, KV cache, context and buffers. Total is the full download size, and all GB values are decimal. GPU size savings compare the same component-excluded size against the native reference when available. Other preserved components use a generic component-excluded size label because they may need GPU memory. Ordinary models retain the usual size column. The detailed byte accounting remains below the table.
 
 ## For publishers: what to upload

@@ -67,7 +67,8 @@ public sealed class ReadmeGenerationService
                         ? checked((ulong)preserved.ExcludedComponentBytes)
                         : null,
                     ResourceFootprint = artifact.SourcePreservationFootprint,
-                    IsEngramComponent = IsEngramComponent(Config.ExactSourceComponentTensorNames),
+                    HasOriginal = artifact.Snapshot.Quant.Tensors.Any(t => t.ExactTensorScheme == MQ.DB.Models.TensorWeightScheme.Original),
+                    IsEngramComponent = ArtifactSizeDisplay.IsEngramComponent(Config.ExactSourceComponentTensorNames),
                     HasNativePolicyTag = HasNativePolicyTag(shortName),
                     ComponentRepresentation = artifact.SourcePreservationFootprint != null &&
                         Config.ExactSourceComponentTensorNames is [var componentName] &&
@@ -137,7 +138,8 @@ public sealed class ReadmeGenerationService
                     SizeBytes = record.ActualSizeBytes,
                     QualifiedComponentBytes = record.MeasuredComponentBytes,
                     ResourceFootprint = record.ResourceFootprint,
-                    IsEngramComponent = IsEngramComponent(artifact.SourcePreservation?.ExactComponentNames ??
+                    HasOriginal = artifact.OriginalTensorNames is { Length: > 0 },
+                    IsEngramComponent = ArtifactSizeDisplay.IsEngramComponent(artifact.SourcePreservation?.ExactComponentNames ??
                         artifact.SourcePreservation?.ExactNames ?? qualification?.SelectedPayload?.Tensors.Keys.ToArray() ?? []),
                     HasNativePolicyTag = HasNativePolicyTag(rawName),
                     DownloadTarget = MagicQuantManifestPathService.HuggingFaceGgufResolvePath(artifact.FileName)
@@ -185,6 +187,11 @@ public sealed class ReadmeGenerationService
 
         string resolvedModelName = ResolveReadmeTitleModelName(modelName);
         sb.AppendLine($"# MagicQuant Hybrids - {resolvedModelName}");
+        if (rows.Any(r => r.HasOriginal))
+        {
+            sb.AppendLine();
+            sb.AppendLine("**ORG (Original)** keeps each selected tensor and its scales exactly as stored in the source. See the clone manifest for the tensor names.");
+        }
         sb.AppendLine();
         sb.AppendLine(
             "[MagicQuant](https://github.com/magiccodingman/MagicQuant) is a benchmark driven GGUF hybrid discovery and validation system focused on finding real, practical GGUF quants specific to each architecture.");
@@ -646,15 +653,14 @@ public sealed class ReadmeGenerationService
             /*string pplDelta = row.PplDeltaPercent.HasValue
                 ? row.PplDeltaPercent.Value.ToString("0.000", CultureInfo.InvariantCulture) + "%"
                 : "n/a";*/
-            string sizeGb = ToGB(row.SizeBytes);
+            string sizeGb = ArtifactSizeDisplay.ToGB(row.SizeBytes);
             string download = string.IsNullOrWhiteSpace(row.DownloadTarget) ? "n/a" : $"[Link]({row.DownloadTarget})";
 
             string componentColumns = string.Empty;
             if (hasComponents)
             {
-                string payload = row.QualifiedComponentBytes is ulong componentBytes && componentBytes < row.SizeBytes
-                    ? ToGB(row.SizeBytes - componentBytes) : "n/a";
-                string component = row.QualifiedComponentBytes is ulong excluded ? ToGB(excluded) : "n/a";
+                string payload = ArtifactSizeDisplay.ExcludingComponent(row.SizeBytes, row.QualifiedComponentBytes);
+                string component = row.QualifiedComponentBytes is ulong excluded ? ArtifactSizeDisplay.ToGB(excluded) : "n/a";
                 if (row.ComponentRepresentation is string representation)
                     component = $"{EscapePipe(representation)} · {component}";
                 string savings = row.ComponentExcludedSavingsPercent is double percent
@@ -670,15 +676,6 @@ public sealed class ReadmeGenerationService
         }
     }
 
-    private static bool IsEngramComponent(IEnumerable<string> names)
-    {
-        var tensors = names.ToArray();
-        return tensors.Length > 0 && tensors.All(name =>
-            name.Contains("engram", StringComparison.OrdinalIgnoreCase) ||
-            name.Contains("ngram", StringComparison.OrdinalIgnoreCase) ||
-            name.Contains("n_gram", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("per_layer_token_embd.", StringComparison.OrdinalIgnoreCase));
-    }
 
     private static bool HasNativePolicyTag(string name) =>
         name.Contains("-P-", StringComparison.OrdinalIgnoreCase) ||
@@ -809,9 +806,6 @@ public sealed class ReadmeGenerationService
             ?.Ppl;
     }
 
-    private static string ToGB(ulong bytes) =>
-        (bytes / 1000d / 1000d / 1000d).ToString("0.00", CultureInfo.InvariantCulture);
-
     private static string EscapePipe(string value) => (value ?? string.Empty).Replace("|", "\\|");
 
     private static string EscapeTooltip(string value) =>
@@ -833,6 +827,7 @@ public sealed class ReadmeGenerationService
         public double? ComponentExcludedSavingsPercent { get; init; }
         public string? ComponentRepresentation { get; init; }
         public ModelResourceFootprint? ResourceFootprint { get; init; }
+        public bool HasOriginal { get; init; }
         public bool IsEngramComponent { get; init; }
         public bool HasNativePolicyTag { get; init; }
         public string DownloadTarget { get; init; } = string.Empty;

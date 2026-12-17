@@ -773,10 +773,11 @@ public static class BenchmarkEvidenceService
         });
         string executionPolicyHash = SelectRecordedExecutionPolicy(
             recordedPolicy?.ExecutionPolicyHash, plan, RecordedDiagnosticRead.Value) ?? Policy(Cache.SysInfo);
-        if (recordedPolicy != null && recordedPolicy.ExecutionPolicyHash != executionPolicyHash &&
-            Config.Current.Discovery.ResumeMeasuredFrontierSha256 != null &&
+        string? policyHint = recordedPolicy?.ExecutionPolicyHash ?? BenchmarkService.ReferencePolicyHint;
+        if (policyHint != null && policyHint != executionPolicyHash &&
+            (Config.Current.Discovery.ResumeMeasuredFrontierSha256 != null || Config.Current.Discovery.ReuseCompatibleGpuPlan) &&
             BenchmarkService.PinnedPlanRam is double ram && Cache.SysInfo is { } live)
-            executionPolicyHash = ResolvePinnedPolicy(live, ram, executionPolicyHash, recordedPolicy.ExecutionPolicyHash, Policy);
+            executionPolicyHash = ResolvePinnedPolicy(live, ram, executionPolicyHash, policyHint, Policy);
         string? imatrixHash = null;
         if (Cache.IsImatrixAvailable)
             imatrixHash = recordedPolicy != null

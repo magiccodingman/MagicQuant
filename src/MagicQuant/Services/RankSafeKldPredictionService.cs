@@ -1,3 +1,4 @@
+using MagicQuant.Helpers;
 using MagicQuant.Models;
 using MQ.DB;
 using MQ.DB.Models;
@@ -246,6 +247,13 @@ public sealed class RankSafeKldPredictionService
 
         foreach (var group in activeGroups)
         {
+            foreach (var choice in OriginalGroups.DistinctExactChoices(group))
+            {
+                var exact = OriginalGroups.Isolation(activeGroups, group, choice);
+                var measured = await _repository.LoadBenchmarkSnapshotAsync((TensorConfig)exact, ct);
+                if (measured != null)
+                    isolationByGroupAndBaseline[(group.UniqueId, choice.UniqueId)] = measured;
+            }
             foreach (var baseline in BaselineQuants.GetAllRecognizedBaselines()
                          .Where(x => !BaselineQuants.IsNativeExactAlias(x.UniqueId))
                          .OrderBy(x => x.UniqueId))
@@ -689,7 +697,7 @@ public sealed class RankSafeKldPredictionService
 
         foreach (var (group, effectiveBaselineId) in EnumerateEffectiveBaselines(config, context.ActiveGroups))
         {
-            if (IsZeroDamageAlias(effectiveBaselineId))
+            if (OriginalGroups.IsAnchor(group, effectiveBaselineId))
                 continue;
 
             if (!TryResolveIsolationBaselineForPrediction(group, effectiveBaselineId, context, notes, out var resolved))
@@ -702,6 +710,11 @@ public sealed class RankSafeKldPredictionService
             total += Math.Max(0d, resolved.Snapshot.Kld);
         }
 
+        // A carrier can still quantize tensors outside the active groups.
+        if (total == 0 && EnumerateEffectiveBaselines(config, context.ActiveGroups)
+                .All(x => OriginalGroups.IsAnchor(x.Group, x.EffectiveBaselineId)) &&
+            context.BaseOnlySnapshotsByBaselineId.TryGetValue(config.BaseQuant, out var anchor))
+            return Math.Max(0d, anchor.Kld);
         return Math.Max(0d, total);
     }
 
@@ -714,7 +727,7 @@ public sealed class RankSafeKldPredictionService
 
         foreach (var (group, effectiveBaselineId) in EnumerateEffectiveBaselines(config, context.ActiveGroups))
         {
-            if (IsZeroDamageAlias(effectiveBaselineId))
+            if (OriginalGroups.IsAnchor(group, effectiveBaselineId))
                 continue;
 
             if (TryResolveIsolationBaselineForPrediction(group, effectiveBaselineId, context, notes, out var resolved))
@@ -748,7 +761,7 @@ public sealed class RankSafeKldPredictionService
         {
             // Base-only anchors already hold every active group at native exact precision.
             // Exact aliases therefore contribute no size delta.
-            if (BaselineQuants.IsNativeExactAlias(effectiveBaselineId))
+            if (OriginalGroups.IsAnchor(group, effectiveBaselineId))
                 continue;
 
             if (!TryResolveIsolationBaselineForPrediction(group, effectiveBaselineId, context, notes, out var resolved))
@@ -871,7 +884,7 @@ public sealed class RankSafeKldPredictionService
 
         foreach (var (group, effectiveBaselineId) in EnumerateEffectiveBaselines(config, context.ActiveGroups))
         {
-            if (IsZeroDamageAlias(effectiveBaselineId))
+            if (OriginalGroups.IsAnchor(group, effectiveBaselineId))
                 continue;
 
             if (!TryResolveIsolationBaselineForPrediction(group, effectiveBaselineId, context, notes: null, out var resolved))

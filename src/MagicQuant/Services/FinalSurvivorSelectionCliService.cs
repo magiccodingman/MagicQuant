@@ -3,7 +3,7 @@ using Spectre.Console;
 
 namespace MagicQuant.Services;
 
-public sealed class FinalSurvivorSelectionCliService
+public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes = 0)
 {
     internal static void RequireTerminal(bool recovery, bool redirected)
     {
@@ -103,7 +103,10 @@ public sealed class FinalSurvivorSelectionCliService
         }
     }
 
-    private static void Render(IReadOnlyCollection<FinalSelectionRow> rows, double? referencePpl)
+    internal static bool ShowEngram(ulong bytes, IEnumerable<string> names) =>
+        bytes > 0 && ArtifactSizeDisplay.IsEngramComponent(names);
+
+    private void Render(IReadOnlyCollection<FinalSelectionRow> rows, double? referencePpl)
     {
         AnsiConsole.Clear();
         AnsiConsole.Write(new Rule("[yellow]Final Survivor Selection[/]") { Justification = Justify.Left });
@@ -116,7 +119,10 @@ public sealed class FinalSurvivorSelectionCliService
         table.AddColumn("Quant Family");
         table.AddColumn("KLD");
         table.AddColumn("PPL Δ %");
-        table.AddColumn("Size (GB)");
+        bool showEngram = ShowEngram(displayComponentBytes, Config.ExactSourceComponentTensorNames);
+        if (showEngram)
+            table.AddColumn("GPU size (GB)*");
+        table.AddColumn(showEngram ? "Total (GB)" : "Size (GB)");
 
         foreach (var row in rows)
         {
@@ -132,20 +138,17 @@ public sealed class FinalSurvivorSelectionCliService
             string kld = row.Enabled ? $"[cyan]{snap.Kld:0.000000}[/]" : $"[grey]{snap.Kld:0.000000}[/]";
             string pplDelta = FormatPplDeltaPercent(snap.Ppl, referencePpl);
             string ppl = row.Enabled ? $"[cyan]{pplDelta}[/]" : $"[grey]{pplDelta}[/]";
-            string sizeGb = (snap.SizeBytes / 1000d / 1000d / 1000d).ToString("0.00");
-
-            table.AddRow(
-                row.Id.ToString(),
-                state,
-                display,
-                provider,
-                family,
-                kld,
-                ppl,
-                row.Enabled ? $"[cyan]{sizeGb}[/]" : $"[grey]{sizeGb}[/]");
+            string SizeCell(string value) => row.Enabled ? $"[cyan]{value}[/]" : $"[grey]{value}[/]";
+            var cells = new List<string> { row.Id.ToString(), state, display, provider, family, kld, ppl };
+            if (showEngram)
+                cells.Add(SizeCell(ArtifactSizeDisplay.ExcludingComponent(snap.SizeBytes, displayComponentBytes)));
+            cells.Add(SizeCell(ArtifactSizeDisplay.ToGB(snap.SizeBytes)));
+            table.AddRow(cells.ToArray());
         }
 
         AnsiConsole.Write(table);
+        if (showEngram)
+            AnsiConsole.MarkupLine($"[grey]* GPU size excludes {ArtifactSizeDisplay.ToGB(displayComponentBytes)} GB of Engram (N-gram table and companions). Actual VRAM depends on offload, KV cache and buffers.[/]");
         AnsiConsole.MarkupLine("[grey]PPL Δ % is measured against the native/reference PPL when available. Negative is better; larger positive values are worse.[/]");
     }
 

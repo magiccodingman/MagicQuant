@@ -421,6 +421,9 @@ public sealed class HybridBenchmarkRepository
         if (activeTensors.Count == 0)
             return false;
 
+        if (activeTensors.Any(x => x.ExactTensorScheme == TensorWeightScheme.Original))
+            return true;
+
         if (activeTensors.All(x => x.OverrideMode == HybridTensorOverrideMode.ExactTensorScheme))
             return false;
 

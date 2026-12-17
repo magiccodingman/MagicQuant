@@ -39,6 +39,9 @@ public sealed class MagicQuantCloneArtifact
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CompetitiveSourceReplay? CompetitiveSourceReplay { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? OriginalTensorNames { get; set; }
+
     public double? SourceKld { get; set; }
     public double? SourcePpl { get; set; }
     public double? SourcePplDeltaPercent { get; set; }

@@ -277,6 +277,7 @@ CREATE TEMP TABLE temp_effective_group_prediction (
 
 CREATE TEMP TABLE temp_base_predicted_size (
     BaseQuant UTINYINT,
+    BaseKld DOUBLE,
     BaseSizeBytes UBIGINT,
     IsSizePredictable BOOLEAN
 );
@@ -327,7 +328,7 @@ CREATE TEMP TABLE temp_group_size_delta (
                 out var baseOnly);
 
             await ExecuteAsync(c,
-                $"INSERT INTO temp_base_predicted_size VALUES ({baseline.UniqueId}, {SqlULong(hasBaseSize ? baseOnly.SizeBytes : 0UL)}, {SqlBool(hasBaseSize)});",
+                $"INSERT INTO temp_base_predicted_size VALUES ({baseline.UniqueId}, {SqlDouble(hasBaseSize ? Math.Max(0d, baseOnly.Kld) : 0d)}, {SqlULong(hasBaseSize ? baseOnly.SizeBytes : 0UL)}, {SqlBool(hasBaseSize)});",
                 ct);
 
             foreach (var slot in activeGroups)
@@ -336,7 +337,7 @@ CREATE TEMP TABLE temp_group_size_delta (
                 foreach (byte storedSlot in storedSlotsForGroup)
                 {
                     var effectiveBaselineId = GetEffectiveBaselineId(baseline.UniqueId, storedSlot);
-                    bool zeroDamage = IsZeroDamageAlias(effectiveBaselineId);
+                    bool zeroDamage = OriginalGroups.IsAnchor(slot.Group, effectiveBaselineId);
 
                     byte resolvedBaselineId = effectiveBaselineId;
                     string isolationSource = zeroDamage ? "zero" : "missing";
@@ -404,7 +405,7 @@ INSERT INTO temp_effective_group_prediction VALUES (
                     // effective group contributes its measured exact isolation size delta.
                     // External/custom surrogate fallbacks are intentionally disabled by
                     // TryResolveIsolationBaselineForPrediction and will throw before this point.
-                    if (!BaselineQuants.IsNativeExactAlias(effectiveBaselineId))
+                    if (!zeroDamage)
                     {
                         if (resolvedIsolation != null)
                         {
@@ -452,6 +453,11 @@ INSERT INTO temp_group_size_delta VALUES (
             ? "0.0"
             : string.Join(" + ", active.Select((_, i) => $"COALESCE(e{i}.KldContribution, 0.0)"));
 
+        if (active.Count > 0)
+        {
+            string unchanged = string.Join(" AND ", active.Select((_, i) => $"e{i}.IsZeroDamage"));
+            kldSum = $"CASE WHEN {unchanged} THEN b.BaseKld ELSE ({kldSum}) END";
+        }
         string sizeSum = active.Count == 0
             ? "0"
             : string.Join(" + ", active.Select((_, i) => $"COALESCE(d{i}.DeltaBytes, 0)"));

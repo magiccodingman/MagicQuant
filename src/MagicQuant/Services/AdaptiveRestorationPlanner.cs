@@ -14,7 +14,7 @@ internal sealed record RestorationRegion(
     {
         var quant = new HybridQuant(Incumbent.Config);
         foreach (var swap in swaps)
-            quant.SetLearnedCandidateOverride(swap.Group, swap.Donor);
+            quant.SetGroupCandidate(swap.Group, swap.Donor);
         return quant;
     }
 }
@@ -44,8 +44,10 @@ internal static class AdaptiveRestorationPlanner
             var swaps = RankSafeKldPredictionService.EnumerateEffectiveBaselines(ceiling.Config, groups)
                 .Where(x => before[x.Group.UniqueId] != x.EffectiveBaselineId)
                 .Select(x => new RestorationSwap(x.Group, BaselineQuants.FromId(x.EffectiveBaselineId)))
-                .Where(x => !x.Donor.IsHighPrecisionExactAlias && x.Donor.BitRange > 0 &&
-                    x.Donor.UniqueId != BaselineQuants.NativeSourceUniqueId)
+                .Where(x => x.Donor.UniqueId == BaselineQuants.OriginalGroupId
+                    ? MagicQuant.Helpers.OriginalGroups.Enabled(x.Group)
+                    : !x.Donor.IsHighPrecisionExactAlias && x.Donor.BitRange > 0 &&
+                      x.Donor.UniqueId != BaselineQuants.NativeSourceUniqueId)
                 .OrderBy(x => Math.Abs(x.Donor.BitRange - carrier.BitRange))
                 .ThenBy(x => x.Group.UniqueId).ToArray();
             if (swaps.Length > 0)

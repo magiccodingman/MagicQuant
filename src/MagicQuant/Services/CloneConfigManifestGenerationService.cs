@@ -138,6 +138,7 @@ public sealed class CloneConfigManifestGenerationService
                 UsedImatrix = Cache.UseImatrix && Cache.IsImatrixAvailable,
                 SourcePreservation = sourcePreservation,
                 CompetitiveSourceReplay = competitiveReplay,
+                OriginalTensorNames = MagicQuant.Helpers.OriginalGroups.Names(artifact.Snapshot.Quant) is { Length: > 0 } names ? names : null,
                 SourcePreservationFootprint = artifact.SourcePreservationFootprint is { } footprint
                     ? JsonSerializer.SerializeToElement(footprint)
                     : null,

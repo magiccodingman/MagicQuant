@@ -10,7 +10,7 @@ public static class CliOptionValidator
     {
         "allow-architecture-family-alias-override",
         "allow-eight-bit-anchor-replacements",
-        "allow-high-precision-hybrids",
+        "allow-high-precision-hybrids", "no-original-group-candidates",
         "allow-missing-manifest-tensors",
         "check-config",
         "disable-tensor-group-rebucket",
