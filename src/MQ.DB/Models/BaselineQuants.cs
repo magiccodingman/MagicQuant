@@ -26,10 +26,11 @@ public record BaselineQuants(
     int ExplicitCandidateSortOrder = int.MaxValue)
 {
     public const byte NativeSourceUniqueId = 250;
-    private const byte FirstDynamicCustomBaselineId = 100;
+    public const byte FirstDynamicCustomBaselineId = 100;
 
     private static readonly object DynamicLock = new();
     private static readonly List<BaselineQuants> DynamicCustomBaselines = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<byte, byte> DuplicateDynamicBaselineIds = new();
     private static HashSet<byte>? EnabledStandardLearningBaselineIds;
     private static HashSet<byte>? EnabledStandardCombinationCarrierIds;
     private static HashSet<byte>? EnabledStandardExplicitCandidateIds;
@@ -326,8 +327,17 @@ public record BaselineQuants(
         lock (DynamicLock)
         {
             DynamicCustomBaselines.Clear();
+            DuplicateDynamicBaselineIds.Clear();
         }
     }
+
+    // Leave the identity resolvable for history, while removing an unmeasured
+    // alias from the candidate universe that requires exact isolation evidence.
+    public static void ExcludeDuplicateDynamicBaseline(byte id) =>
+        DuplicateDynamicBaselineIds.TryAdd(id, 0);
+
+    private static bool IsDistinctDynamicBaseline(BaselineQuants baseline) =>
+        !DuplicateDynamicBaselineIds.ContainsKey(baseline.UniqueId);
 
     public static byte GetFirstAvailableDynamicBaselineId()
     {
@@ -560,7 +570,7 @@ public record BaselineQuants(
     {
         var standard = FilterStandardByRole(StandardBaselines.Where(x => x.IsLearningBaseline),
             EnabledStandardLearningBaselineIds);
-        var custom = DynamicCustomBaselines.Where(x => x.IsLearningBaseline);
+        var custom = DynamicCustomBaselines.Where(x => x.IsLearningBaseline && IsDistinctDynamicBaseline(x));
 
         return ApplyDiscoveryFamily(standard.Concat(custom))
             .Where(x => hasUsableImatrix || !x.RequiresImatrix)
@@ -575,7 +585,7 @@ public record BaselineQuants(
     {
         var standard = FilterStandardByRole(StandardBaselines.Where(x => x.IsCombinationCarrierCandidate),
             EnabledStandardCombinationCarrierIds);
-        var custom = DynamicCustomBaselines.Where(x => x.IsCombinationCarrierCandidate);
+        var custom = DynamicCustomBaselines.Where(x => x.IsCombinationCarrierCandidate && IsDistinctDynamicBaseline(x));
 
         var result = ApplyDiscoveryFamily(standard.Concat(custom))
             .Where(x => hasUsableImatrix || !x.RequiresImatrix)
@@ -590,7 +600,7 @@ public record BaselineQuants(
     {
         var standard = FilterStandardByRole(StandardBaselines.Where(x => x.IsExplicitGroupCombinationCandidate),
             EnabledStandardExplicitCandidateIds);
-        var custom = DynamicCustomBaselines.Where(x => x.IsExplicitGroupCombinationCandidate);
+        var custom = DynamicCustomBaselines.Where(x => x.IsExplicitGroupCombinationCandidate && IsDistinctDynamicBaseline(x));
 
         return ApplyDiscoveryFamily(standard.Concat(custom))
             .Where(x => hasUsableImatrix || !x.RequiresImatrix)

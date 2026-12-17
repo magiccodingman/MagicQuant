@@ -72,7 +72,8 @@ public sealed class HuggingFaceBaselineService
         foreach (var persistedId in existingDefinitions.Select(x => x.RuntimeBaselineId))
             reservedIds.Add(persistedId);
 
-        byte nextId = BaselineQuants.GetFirstAvailableDynamicBaselineId();
+        // An entirely allocated catalog can still resume using its existing IDs.
+        byte nextId = BaselineQuants.FirstDynamicCustomBaselineId;
         var now = DateTime.UtcNow;
 
         foreach (var repo in enabledRepos)
