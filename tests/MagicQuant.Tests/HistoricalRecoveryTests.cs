@@ -30,6 +30,31 @@ public sealed class HistoricalRecoveryTests
     }
 
     [Fact]
+    public void Mtp_migration_is_directional_and_limited_to_recorded_trunk_observations()
+    {
+        var migration = new MtpSourceMigration("old", "new", "runtime", ["seen"]);
+        var observation = new MQ.DB.Models.BenchmarkEvidenceManifest
+        {
+            NativeSourceSha256 = "old", EvaluatorHash = "runtime", IdentityHash = "seen"
+        };
+        Assert.True(migration.Covers(observation, "runtime"));
+        Assert.False(migration.Covers(observation, "another"));
+        observation.IdentityHash = "unseen";
+        Assert.False(migration.Covers(observation, "runtime"));
+        var trunk = new TensorRecipeEntry("blk.4.x", "old", "BF16", "4", 8, "a");
+        var mtp = trunk with { TensorName = "blk.40.x" };
+        var previous = new TensorRecipe("one", "old", "directory", [trunk, mtp]);
+        var next = new TensorRecipe("two", "new", "directory",
+            [trunk with { BackingSourceSha256 = "new" }, mtp with { PayloadSha256 = "b" }]);
+        Assert.True(migration.SameEvaluatedPayloads(previous, next));
+        Assert.False(migration.SameEvaluatedPayloads(next, previous));
+        Assert.False(migration.SameEvaluatedPayloads(previous, next with
+            { Entries = [trunk with { PayloadSha256 = "x" }, mtp] }));
+        Assert.False(migration.SameEvaluatedPayloads(previous, next with
+            { Entries = [trunk, mtp with { Type = "Q8_0" }] }));
+    }
+
+    [Fact]
     public void Observation_recovers_exact_invocation_and_header_only()
     {
         string source = Guid.NewGuid().ToString();
