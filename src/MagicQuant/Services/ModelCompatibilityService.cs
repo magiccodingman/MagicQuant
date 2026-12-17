@@ -57,7 +57,7 @@ public class ModelCompatibilityService
             string pyCode = GeneratePythonScript(JsonSerializer.Serialize(payload));
             var stamp = LinuxEvidenceFileStamp.Read(ggufPath);
             var jsonResult = stamp == null ? await InspectAsync() :
-                await DerivedEvidenceCache.GetAsync("compatibility-v1", new { stamp, pyCode }, InspectAsync,
+                await DerivedEvidenceCache.GetAsync("compatibility-v1", new { stamp = BenchmarkEvidenceService.PriorPlanStamp(ggufPath, stamp) ?? stamp, pyCode }, InspectAsync,
                     MagicQuant.Runtime.RunCancellation.Token);
             var result = JsonSerializer.Deserialize<CompatResult>(jsonResult)
                 ?? throw new InvalidDataException("Empty GGUF compatibility result.");

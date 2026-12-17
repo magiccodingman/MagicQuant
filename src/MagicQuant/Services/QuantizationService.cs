@@ -700,6 +700,18 @@ public class QuantizationService
                 preparedExternalBaseline = await PrepareExternalBaselineRebuildAsync(
                     quant, inputPath, Path.Combine(modelBenchDir, "external-recipe"),
                     modelBenchDir, forceBaselineRelearn, ct, pinnedParity);
+                if (preparedExternalBaseline.LearningTruthPersisted)
+                {
+                    baselineLearnedTruthExists = true;
+                    // Keep the ordinary live evaluation checks. A recovered map
+                    // never confers measurement compatibility by itself.
+                    if (await _benchmarker.TryReuseExistingBenchmarksAsync(quant, string.Empty, modelBenchDir,
+                            baseLogitsDir, ["general"], allowIndependentGpuTopology))
+                    {
+                        trace?.SetOutcome(new { route = "benchmark-reuse" });
+                        return SampleProcessState.Skipped;
+                    }
+                }
                 if (preparedExternalBaseline.DuplicateCompetitiveRecipe)
                 {
                     await RecordProviderDecisionAsync(quant.BaseQuant, true, ct);
@@ -1237,9 +1249,7 @@ public class QuantizationService
             };
         }
 
-        string truthOrigin = pinnedParity != null ? "pinned directory" : "downloaded artifact";
-        AnsiConsole.MarkupLine(
-            $"[cyan]Learning external baseline truth from {truthOrigin}:[/] {Markup.Escape(quant.BaseQuant.Names[0])}");
+
         var parity = pinnedParity ?? await ValidateExternalBaselineTensorParityOrThrow(nativeBasePath, downloadedExternalBaselinePath);
 
         var ggufMetadata = parity.ExternalMetadata;
@@ -1343,6 +1353,37 @@ public class QuantizationService
                 decision.PreservesNative ? LearningSource.InheritedFromNative : LearningSource.GgufOnly);
         }
 
+        string normalizationPath = logPath + ".provider-recipe-normalization.json";
+        // The plan cache key includes the pinned provider, source, actual calibration,
+        // encoder, threads, grouping and preservation inputs. The older sidecar
+        // alone cannot establish these. Never promote an existing mismatched receipt.
+        if (!forceBaselineRelearn && pinnedParity != null && !File.Exists(DecisionPath(quant.BaseQuant)) &&
+            File.Exists(normalizationPath) && await ProviderContractAsync(quant.BaseQuant, ct) is string contract)
+        {
+            var duplicate = competitive && recipePlans.IdenticalEffectiveMap;
+            var learned = duplicate ? null : TryLoadAllLearnedTensorMappings(quant.BaseQuant.CanonicalKey,
+                quant.BaseQuant.DefaultTensorScheme, allowDominantFallback: false);
+            var recovered = HistoricalProviderDecision.Resolve(
+                await File.ReadAllTextAsync(normalizationPath, ct), ggufTruth, recipePlans, competitive, learned);
+            if (recovered.HasValue)
+            {
+                if (!duplicate) // Duplicate publication belongs to the caller.
+                    await BenchmarkEvidenceService.AtomicWriteAsync(DecisionPath(quant.BaseQuant),
+                        new ProviderDecision(contract, false), ct);
+                PipelineTrace.Event("provider.recovered-decision", new { quant.BaseQuant.CanonicalKey, duplicate });
+                return new PreparedExternalBaselineBuild
+                {
+                    NativeSourcePath = nativeBasePath,
+                    NormalizedOverrides = normalizedOverrides,
+                    DuplicateCompetitiveRecipe = duplicate,
+                    LearningTruthPersisted = !duplicate
+                };
+            }
+        }
+
+        string truthOrigin = pinnedParity != null ? "pinned directory" : "downloaded artifact";
+        AnsiConsole.MarkupLine(
+            $"[cyan]Learning external baseline truth from {truthOrigin}:[/] {Markup.Escape(quant.BaseQuant.Names[0])}");
         if (recipePlans.Preserved.Count != 0 || parity.NativeMetadata.ProtectedTensors.Count != 0 ||
             parity.InheritedOptionalTensorNames.Count != 0 || parity.IgnoredProviderCompanions.Count != 0 ||
             parity.ProjectedProviderTensors.Count != 0)
@@ -1439,7 +1480,7 @@ public class QuantizationService
         }
     }
 
-    private sealed record SourceRelativeExternalRecipePlans(
+    internal sealed record SourceRelativeExternalRecipePlans(
         IReadOnlyList<SourceRelativeRecipePolicy.Decision> Preserved,
         IReadOnlyList<SourceRelativeRecipePolicy.Decision> Competitive,
         string PreservedConstructionIdentity,
@@ -1458,9 +1499,10 @@ public class QuantizationService
         string policy = quant.BaseQuant.QuantizeBaseArgumentName;
         string toolchain = await BenchmarkEvidenceService.ToolchainHashAtPathAsync(binary, ct, exactFileIdentity: true);
         var spec = Config.GetResolvedCustomBaseline(quant.BaseQuant.CanonicalKey);
+        var physicalSource = await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(sourcePath, ct);
         var inputs = new
         {
-            Source = await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(sourcePath, ct),
+            Source = MtpSourceMigration.For(physicalSource)?.Previous ?? physicalSource,
             Calibration = ShouldApplyImatrix(quant) ? Cache.ActiveImatrixIdentityHash : null,
             toolchain, policy, Threads = _quantThreadsPerProcess,
             spec?.RepoId, spec?.Revision, spec?.SourceFileName, spec?.ShardFiles,
@@ -2390,7 +2432,10 @@ public class QuantizationService
             Path.Combine(current.Value.BenchmarkDirectory, GraphBenchmarkReceipt.FileName), ct));
         if (receipt?.Production is not { } production)
             return null;
-        if (receipt.Bind(evidence, "general") != graph || production.NativeSourceSha256 != _tensorGraphSourceSha256)
+        var migration = MtpSourceMigration.For(_tensorGraphSourceSha256);
+        bool migrated = migration?.Covers(evidence, evidence.EvaluatorHash) == true;
+        if (receipt.Bind(evidence, "general") != graph ||
+            (!migrated && production.NativeSourceSha256 != _tensorGraphSourceSha256))
             throw new InvalidDataException("Production finalist receipt does not match its measured graph.");
 
         var recipe = _tensorInventory.ReadRecipe(graph.RecipeSha256)
@@ -2398,7 +2443,7 @@ public class QuantizationService
         string sourcePath = await EnsureBaseModelFileAsync();
         var stamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(sourcePath, ct);
         var indexed = stamp == null ? null : _tensorInventory.ReadVerifiedSource(sourcePath, stamp);
-        if (indexed?.Sha256 != production.NativeSourceSha256)
+        if (indexed == null || indexed.Sha256 != _tensorGraphSourceSha256)
             throw new InvalidDataException("Production finalist source no longer matches the verified tensor inventory.");
         var source = await _ggufMetadataReader.ReadAsync(sourcePath, workingDirectory, ct,
             freezeFormats: Config.FreezeFormats, freezeTensorNames: OriginalGroups.ProtectedNames(snapshot.Quant),
@@ -2427,15 +2472,39 @@ public class QuantizationService
         if (!replay.BindSource(production.NativeSourceSha256).MatchesInvocation(invocation.BindSource(production.NativeSourceSha256)))
             throw new InvalidDataException("Production finalist quantizer or calibration identity changed.");
         string bin = Path.Combine(Cache.LlamaBin!, OperatingSystem.IsWindows() ? "llama-quantize.exe" : "llama-quantize");
-        var plan = await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, sourcePath, invocation.Policy,
-            options, source.TensorTypes, workingDirectory, ct);
-        if (plan.Metadata == null || NativeTensorPolicyPlanner.FindDifferences(types, plan.Types).Length != 0)
-            throw new InvalidDataException("Production finalist header cannot be reconstructed from its measured recipe.");
+        var key = invocation.BindSource(production.NativeSourceSha256);
+        var header = HistoricalGraphPlans.Recipe(key) == recipe.Sha256
+            ? await HistoricalGraphPlans.HeaderAsync(key, Cache.ModelMagicQuantDirectory, ct) : null;
+        if (header == null)
+        {
+            var plan = await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, sourcePath, invocation.Policy,
+                options, source.TensorTypes, workingDirectory, ct);
+            if (plan.Metadata == null || NativeTensorPolicyPlanner.FindDifferences(types, plan.Types).Length != 0)
+                throw new InvalidDataException("Production finalist header cannot be reconstructed from its measured recipe.");
+            header = plan.Metadata;
+        }
+        if (header.Sha256 != production.NativeMetadataSha256)
+            throw new InvalidDataException("Measured native header differs from the replay header.");
+        if (migrated)
+        {
+            // Never export the historical MTP weights. Resolve their current
+            // encodings on demand and compare every evaluated payload.
+            var updated = await _tensorGraphBuilder!.TryComposeCalibratedAsync(
+                source.Architecture!, types, source.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal),
+                bin, invocation.Arguments.Contains("--imatrix") ? _imatrixService.GetActiveImatrixPath() : null,
+                invocation.Threads, workingDirectory, ct, _cpuQuantLock, invocation.Policy,
+                indexed.Tensors.Where(t => t.Type is "NVFP4" or "MXFP4" && types[t.Name] != t.Type)
+                    .Select(t => t.Name).ToHashSet(StringComparer.Ordinal));
+            if (updated == null || !migration!.SameEvaluatedPayloads(recipe, updated.Value.Recipe))
+                throw new InvalidDataException("Migrated export changed evaluated payloads or tensor assignments.");
+            recipe = updated.Value.Recipe;
+        }
         return new QuantizationExecutionReport
         {
             PreparedCalibratedRecipe = recipe,
             PreparedSourceMetadata = source,
-            PreparedNativeMetadata = plan.Metadata,
+            PreparedNativeMetadata = header,
+            MigratedFromRecipe = migrated ? graph.RecipeSha256 : null,
             NativeInvocation = invocation,
             RequiresExactGraphReconstruction = true,
         };
@@ -2508,6 +2577,8 @@ public class QuantizationService
             Config.Current.Discovery.ExcludeExactSourceComponent, Config.ExactSourceComponentTensorNames,
             Path = Path.GetFullPath(outputPath)
         });
+        if (MtpSourceMigration.For(_tensorGraphSourceSha256) is { } migration)
+            contract = BenchmarkEvidenceService.HashJson(new { contract, migration.Current });
         string receipt = Path.Combine(current.BenchmarkDirectory, $"export-{contract}.json");
         string preservationPath = outputPath + ".quantize.log.preservation.json";
         if (await MeasuredExportProof.ReadAsync(receipt, outputPath, contract, ct) is { TensorTypes.Count: > 0 } proof &&
@@ -2531,7 +2602,7 @@ public class QuantizationService
                 digest = identity?.ArtifactSha256 ?? await BenchmarkEvidenceService.HashBenchmarkArtifactAsync(path, ct);
                 if (evidence.SelectedGraph is { } graph)
                 {
-                    if (identity == null || report.ExportRecipe != graph.RecipeSha256)
+                    if (identity == null || (report.ExportRecipe != graph.RecipeSha256 && report.MigratedFromRecipe != graph.RecipeSha256))
                         throw new InvalidDataException("Export did not reproduce the measured graph.");
                     var graphReceipt = JsonSerializer.Deserialize<GraphBenchmarkReceipt>(await File.ReadAllTextAsync(
                         Path.Combine(current.BenchmarkDirectory, GraphBenchmarkReceipt.FileName), ct));
@@ -2613,7 +2684,7 @@ public class QuantizationService
         var prepared = preparation == null ? preparedGraph :
             measuredFinalist != null ? await PrepareMeasuredFinalistGraphAsync(measuredFinalist, preparation.LeaseDirectory, ct, verified) : null;
         if (measuredFinalist != null && verified?.Result.Evidence?.SelectedGraph is { } selected &&
-            prepared?.PreparedCalibratedRecipe?.Sha256 != selected.RecipeSha256)
+            prepared?.PreparedCalibratedRecipe?.Sha256 != selected.RecipeSha256 && prepared?.MigratedFromRecipe != selected.RecipeSha256)
             throw new InvalidDataException($"Measured graph {selected.RecipeSha256} unavailable for exact replay.");
         if (preparation != null && prepared == null)
             prepared = await RunLlamaQuantizeAsync(
@@ -3241,14 +3312,28 @@ public class QuantizationService
             try
             {
                 var nativeOptions = args.GetRange(0, nativeOptionCount);
-                var (types, nativeMetadata, _) = coveragePlan ?? await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, inputFile, policy,
-                    nativeOptions, inputTensorMetadata.TensorTypes, metadataDir, ct);
+                var invocation = await QualifiedGraphConstruction.DescribeAsync(policy, nativeOptions,
+                    _quantThreadsPerProcess, ct);
+                var constructionKey = invocation.BindSource(_tensorGraphSourceSha256!);
+                // A recorded effective map cannot answer missing-calibration questions.
+                // Only bypass ordinary planning when no coverage decision is required.
+                var nativeMetadata = coveragePlan == null
+                    ? await HistoricalGraphPlans.HeaderAsync(constructionKey, Cache.ModelMagicQuantDirectory, ct)
+                    : null;
+                var cached = nativeMetadata == null ? null :
+                    await _tensorGraphBuilder.ReadRetainedRecipeAsync(constructionKey, ct);
+                IReadOnlyDictionary<string, string> types;
+                if (cached != null && cached.Sha256 == HistoricalGraphPlans.Recipe(constructionKey))
+                    types = cached.Entries.ToDictionary(e => e.TensorName, e => e.Type);
+                else
+                {
+                    (types, nativeMetadata, _) = coveragePlan ?? await NativeTensorPolicyPlanner.ResolvePlanAsync(bin,
+                        inputFile, policy, nativeOptions, inputTensorMetadata.TensorTypes, metadataDir, ct);
+                    cached = nativeMetadata == null ? null :
+                        await _tensorGraphBuilder.FindRetainedConstructionAsync(constructionKey, types, ct);
+                }
                 if (nativeMetadata != null)
                 {
-                    var invocation = await QualifiedGraphConstruction.DescribeAsync(policy, nativeOptions,
-                        _quantThreadsPerProcess, ct);
-                    var constructionKey = invocation.BindSource(_tensorGraphSourceSha256!);
-                    var cached = await _tensorGraphBuilder.FindRetainedConstructionAsync(constructionKey, types, ct);
                     var composed = cached == null
                         ? await _tensorGraphBuilder.TryComposeCalibratedAsync(architecture,
                             types, inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal),
@@ -4717,9 +4802,10 @@ public class QuantizationService
     {
         ct.ThrowIfCancellationRequested();
         string nativePath = await EnsureBaseModelFileAsync();
+        string physicalSource = await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(nativePath, ct);
         var inputs = new
         {
-            Source = await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(nativePath, ct),
+            Source = MtpSourceMigration.For(physicalSource)?.Previous ?? physicalSource,
             Cache.CurrentTensorGroupProfileFingerprintHash, Cache.ActiveImatrixIdentityHash,
             Config.FreezeFormats, Config.FreezeTensorNames, Config.Current.Source.StrictExternalFreezeFormats,
             Authoritative = Config.Current.Source.GgufPath != null, Imatrix = ShouldApplyImatrix(quant),
@@ -5065,6 +5151,7 @@ public class QuantizationService
             CalibrationNormalization = prepared.CalibrationNormalization,
             SourcePreservationFootprint = footprint,
             ExportRecipe = recipeSha,
+            MigratedFromRecipe = prepared.MigratedFromRecipe,
             OutputMetadata = metadata,
             StandaloneIdentity = identity,
             ConstructionIdentity = prepared.ConstructionIdentity,
@@ -5151,6 +5238,7 @@ public class QuantizationService
         public ModelResourceFootprint? SourcePreservationFootprint { get; set; }
         public GgufTensorReadResult? OutputMetadata { get; init; }
         public string? ExportRecipe { get; init; }
+        public string? MigratedFromRecipe { get; init; }
         public StandaloneTensorIdentity? StandaloneIdentity { get; set; }
         public QualifiedGraphConstruction? ConstructionIdentity { get; set; }
         public NativeConstructionInvocation? NativeInvocation { get; set; }

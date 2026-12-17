@@ -30,6 +30,8 @@ public static class MagicQuantModelId
         string? sourceHash = gguf == null
             ? null
             : await Services.BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(gguf, Runtime.RunCancellation.Token);
+        // Preserve the existing logical namespace only for the audited trunk.
+        sourceHash = Services.MtpSourceMigration.For(sourceHash)?.Previous ?? sourceHash;
         string policyHash = Services.BenchmarkEvidenceService.HashJson(new { Source = sourceHash, Formats = formats });
         if (names.Length != 0)
             policyHash = Services.BenchmarkEvidenceService.HashJson(new { Policy = policyHash, PreserveSourceTensorNames = names });

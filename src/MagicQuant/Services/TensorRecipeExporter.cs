@@ -44,6 +44,8 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
         if (nativeMetadata != null &&
             await BenchmarkEvidenceService.HashGraphInputAsync(nativeMetadata.Path, ct) != nativeMetadata.Sha256)
             throw new InvalidDataException("Native header changed before layout projection.");
+        if (nativeMetadata != null && HistoricalGraphPlans.Layout(recipe, nativeMetadata.Sha256) is { } retained)
+            return retained;
         return await DerivedEvidenceCache.GetAsync("recipe-layout-v1",
             new { recipe.Sha256, recipe.DirectorySha256, Header = nativeMetadata?.Sha256 },
             () => ProjectLayoutAsync(recipe, workingDirectory, ct, nativeMetadata), ct);
@@ -238,7 +240,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
                     if (!donorStamps.TryGetValue(fileKey, out var stamp))
                     {
                         stamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(location.Path, ct);
-                        if (stamp != null && !store.IsVerifiedLocation(location.Path, stamp, location.SourceSha256))
+                        if (stamp != null && !await store.VerifyPackLocationAsync(location, stamp, ct))
                             stamp = null;
                         donorStamps.Add(fileKey, stamp);
                     }

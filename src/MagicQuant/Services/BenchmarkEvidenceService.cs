@@ -77,6 +77,13 @@ public static class BenchmarkEvidenceService
 
     private static readonly ConcurrentDictionary<(string, string, string), string> InventoryDigests = new();
 
+    internal static string? PriorPlanStamp(string path, string stamp)
+    {
+        if (Config.Current.Source.TensorInventoryDirectory is not string root) return null;
+        var key = (Path.Combine(root, "tensor-inventory.sqlite"), Path.GetFullPath(path), stamp);
+        return InventoryDigests.TryGetValue(key, out var sha) ? MtpSourceMigration.For(sha)?.PreviousStamp : null;
+    }
+
     private static async Task<string?> TryReadVerifiedInventoryDigestAsync(string path, CancellationToken ct)
     {
         string directory = Config.Current.Source.TensorInventoryDirectory!;
@@ -543,8 +550,9 @@ public static class BenchmarkEvidenceService
             if (result?.Evidence == null || !HasValidMetrics(result, domains,
                     RequiresComparison(quant, klLogitsDir, saveLogits)) ||
                 !HasConsistentRetainedKld(result, benchDir, domains)) return null;
-            var expected = await CreateAsync(quant, modelPath, benchDir, klLogitsDir, domains,
-                tokenTarget, saveLogits, allowIndependentGpuTopology, ct, corpusOverrides);
+            var expected = await CreateCoreAsync(quant, modelPath, benchDir, klLogitsDir, domains,
+                tokenTarget, saveLogits, allowIndependentGpuTopology, ct, corpusOverrides, null,
+                historicalReference: saveLogits ? result.Evidence : null);
             if (!IsCompatible(result.Evidence, expected)) return null;
             if (saveLogits && !await ReferencesAreCompatibleAsync(expected, klLogitsDir, ct)) return null;
             return result;
@@ -690,7 +698,7 @@ public static class BenchmarkEvidenceService
                         return null;
                     qualification.Verify(store, receipt.Contract);
                 }
-                var observation = receipt.VerifyObservation(store, expected.NativeSourceSha256);
+                var observation = receipt.VerifyObservation(store, expected.NativeSourceSha256, out var observedRecipe);
                 var metrics = stored.Perplexity["general"];
                 if (metrics.Ppl != observation.Perplexity)
                     return null;
@@ -713,6 +721,12 @@ public static class BenchmarkEvidenceService
                     if (metrics.Kld != kld) return null;
                 }
                 expected.SelectedGraph = recorded.SelectedGraph;
+                if (!native && !RecordedDiagnosticRead.Value && receipt.Production is { } verifiedProduction)
+                {
+                    if (!IsCompatible(recorded, expected)) return null;
+                    HistoricalGraphPlans.Remember(verifiedProduction, observedRecipe, receipt.Layout);
+                    return (stored, benchDir);
+                }
             }
             return IsCompatible(recorded, expected) &&
                    (!native || await ReferencesAreCompatibleAsync(expected, paths.GetBaseLogitsDirectory(), ct))
@@ -755,13 +769,18 @@ public static class BenchmarkEvidenceService
     private static async Task<BenchmarkEvidenceManifest> CreateCoreAsync(HybridQuant quant, string modelPath,
         string benchDir, string? klLogitsDir, IReadOnlyCollection<string> domains, int tokenTarget, bool saveLogits,
         bool allowIndependentGpuTopology, CancellationToken ct, IReadOnlyDictionary<string, string>? corpusOverrides,
-        BenchmarkEvidenceManifest? recordedPolicy, string? qualifiedPayloadIdentity = null, string? normalizedRecipeIdentity = null)
+        BenchmarkEvidenceManifest? recordedPolicy, string? qualifiedPayloadIdentity = null, string? normalizedRecipeIdentity = null,
+        BenchmarkEvidenceManifest? historicalReference = null)
     {
         if (tokenTarget <= 0) throw new ArgumentOutOfRangeException(nameof(tokenTarget));
         var paths = new ModelArtifactPathService();
         string nativePath = paths.GetNativeBaseGgufPath();
         string nativeHash = await HashConfiguredAuthoritativeSourceAsync(nativePath, ct);
         string evaluatorHash = await ToolchainHashAsync("llama-perplexity", ct);
+        var migration = MtpSourceMigration.For(nativeHash);
+        if (migration != null && migration.Covers(recordedPolicy ?? historicalReference, evaluatorHash) &&
+            (string.IsNullOrEmpty(modelPath) || Path.GetFullPath(modelPath) == Path.GetFullPath(nativePath)))
+            nativeHash = migration.Previous; // reconstruct the historical comparison envelope only
         string plan = BenchmarkService.CurrentExecutionPlanFingerprint();
         string Policy(SystemInfo? hardware) => HashJson(new
         {
@@ -871,8 +890,17 @@ public static class BenchmarkEvidenceService
             {
                 if (string.IsNullOrWhiteSpace(klLogitsDir))
                     throw new InvalidOperationException("Non-native measurements require identified native reference logits.");
-                evidence.ReferenceLogitsSha256 = await ReadCompatibleReferenceAsync(klLogitsDir, domain, evidence, ct)
-                    ?? throw new InvalidOperationException($"Native logits for '{domain}' have missing or incompatible evidence. Regenerate native benchmarks first.");
+                var logits = await ReadCompatibleReferenceAsync(klLogitsDir, domain, evidence, ct);
+                if (logits == null && migration != null && nativeHash == migration.Current &&
+                    migration.Evaluator == evaluatorHash && Config.Current.QualifiedRehearsal == null)
+                {
+                    // New candidates use the original, unchanged reference cohort.
+                    evidence.ReferenceDefinitionHash = HashJson(new { SchemaVersion, NativeSource = migration.Previous,
+                        Corpus = corpusHash, Evaluator = evaluatorHash, Execution = executionPolicyHash, Context = 2048,
+                        Threads = 4, Policy = "llama-perplexity-stored-logits-v1" });
+                    logits = await ReadCompatibleReferenceAsync(klLogitsDir, domain, evidence, ct);
+                }
+                evidence.ReferenceLogitsSha256 = logits ?? throw new InvalidOperationException($"Native logits for '{domain}' have missing or incompatible evidence. Regenerate native benchmarks first.");
             }
             manifest.Domains.Add(domain, evidence);
         }

@@ -4,6 +4,7 @@ MagicQuant looks for useful size and fidelity trade-offs. Model and architecture
 
 Start with the [application guides](../index.md) for usage and the [research wiki](../../wiki/index.md) for methodology and published examples.
 
+- [Production evidence recovery](evidence-recovery.md) traces reuse, migration and invalidation.
 - [Original group candidates](original-groups.md) explains exact source choices, carrier damage and rediscovery.
 - [Consolidated ledger](ledger.md) tracks findings, implementation status, negative outcomes, and open questions.
 - [Phase 3 campaign](phase3.md) documents scheduler and exact-map quality experiments.

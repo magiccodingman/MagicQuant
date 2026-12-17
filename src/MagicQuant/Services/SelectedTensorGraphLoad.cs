@@ -101,7 +101,7 @@ internal sealed class SelectedTensorGraphLoad
                 {
                     var identity = store.GetDirectoryIdentity(location.SourceSha256);
                     string? stamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(location.Path, ct);
-                    if (stamp != null && !store.IsVerifiedLocation(location.Path, stamp, location.SourceSha256))
+                    if (stamp != null && !await store.VerifyPackLocationAsync(location, stamp, ct))
                         stamp = null;
                     directory = new(location, identity.Length, identity.Sha256, stamp);
                     await VerifyDirectoryAsync(directory, ct);

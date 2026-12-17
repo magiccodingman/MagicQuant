@@ -80,7 +80,7 @@ internal sealed class DurableTensorPayloadStore(PythonManager python, TensorInve
             foreach (var location in existing[tensor.Name])
             {
                 string? stamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(location.Path, ct);
-                if (stamp != null && store.IsVerifiedLocation(location.Path, stamp, location.SourceSha256))
+                if (stamp != null && await store.VerifyPackLocationAsync(location, stamp, ct))
                 {
                     backing = location;
                     break;

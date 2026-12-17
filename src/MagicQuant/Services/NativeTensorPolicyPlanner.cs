@@ -36,7 +36,9 @@ internal static partial class NativeTensorPolicyPlanner
                 arguments[i + 1] = await BenchmarkEvidenceService.HashGraphInputAsync(arguments[i + 1], ct);
         var key = new
         {
-            stamp, policy, arguments, Source = Path.GetFullPath(inputGguf),
+            // Alias shape-only knowledge. Actual mutation detection below always uses the live stamp.
+            stamp = BenchmarkEvidenceService.PriorPlanStamp(inputGguf, stamp) ?? stamp,
+            policy, arguments, Source = Path.GetFullPath(inputGguf),
             Toolchain = await BenchmarkEvidenceService.ToolchainHashAtPathAsync(executable, ct, exactFileIdentity: true),
             SourceTypes = sourceTypes.OrderBy(t => t.Key, StringComparer.Ordinal)
         };

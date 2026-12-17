@@ -273,7 +273,7 @@ internal sealed class CalibratedDensePackEncoder(PythonManager python, TensorInv
                     if (!trustedPacks.TryGetValue(key, out var stamp))
                     {
                         stamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(candidate.Path, ct);
-                        if (stamp != null && !store.IsVerifiedLocation(candidate.Path, stamp, candidate.SourceSha256))
+                        if (stamp != null && !await store.VerifyPackLocationAsync(candidate, stamp, ct))
                             stamp = null;
                         trustedPacks.Add(key, stamp);
                     }
