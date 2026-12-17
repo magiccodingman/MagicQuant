@@ -130,7 +130,7 @@ public sealed class CloneConfigManifestGenerationService
             {
                 FileName = ResolveManifestFileName(artifact),
                 DisplayName = artifact.DisplayName,
-                ShortName = _namingService.ToShortDisplayName(artifact.DisplayName),
+                ShortName = _namingService.ToShortDisplayName(ResolveManifestFileName(artifact)),
                 Provider = artifact.ProviderName,
                 QuantFamily = artifact.BaselineFamily,
                 BaseQuant = ResolveBaseQuantName(artifact),

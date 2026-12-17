@@ -41,7 +41,7 @@ public sealed class FinalArtifactNamingService
         {
             var sourceBaseline = HybridBenchmarkRepository.ResolveSourceBaselineForProvider(snapshot.Quant);
             string externalProviderToken = ResolveExternalProviderToken(sourceBaseline);
-            string externalFamily = NormalizeExternalDisplayName(sourceBaseline.Names[0], externalProviderToken);
+            string externalFamily = BuildExternalTag(sourceBaseline, externalProviderToken, prefix);
 
             providerToken = externalProviderToken;
             // Rebuilt/materialized external baselines are still external baselines.
@@ -83,7 +83,7 @@ public sealed class FinalArtifactNamingService
         if (sourceBaseline.IsExternalRepositoryBaseline)
         {
             string providerToken = ResolveExternalProviderToken(sourceBaseline);
-            string family = SanitizeToken(NormalizeExternalDisplayName(sourceBaseline.Names[0], providerToken));
+            string family = SanitizeToken(BuildExternalTag(sourceBaseline, providerToken, prefix));
             return $"{prefix}-{family}";
         }
 
@@ -128,11 +128,7 @@ public sealed class FinalArtifactNamingService
 
         if (!string.IsNullOrWhiteSpace(preferred))
         {
-            string candidate = Path.GetFileNameWithoutExtension(preferred.Trim());
-            string fullPrefix = prefix + "-";
-
-            if (candidate.StartsWith(fullPrefix, StringComparison.OrdinalIgnoreCase))
-                candidate = candidate[fullPrefix.Length..];
+            string candidate = ToShortDisplayName(preferred);
 
             if (!LooksLikeModelOnlyLabel(candidate, prefix))
                 return candidate;
@@ -305,6 +301,46 @@ public sealed class FinalArtifactNamingService
             return SanitizeToken(baseline.ShortSourceName!);
 
         return "EXT";
+    }
+
+    internal static string BuildExternalTag(BaselineQuants baseline, string providerToken, string modelPrefix)
+    {
+        string name = NormalizeExternalDisplayName(baseline.Names[0], providerToken);
+        string? policy = baseline.CanonicalKey.EndsWith(QuantizationService.CompetitiveExternalRecipeSuffix, StringComparison.OrdinalIgnoreCase)
+            ? "C" : baseline.CanonicalKey.EndsWith("|preserved-source-relative-v1", StringComparison.OrdinalIgnoreCase)
+                ? "P" : null;
+        if (policy == null)
+            return name;
+
+        string suffix = policy == "C" ? "-competitive" : "-preserved";
+        if (name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            name = name[..^suffix.Length];
+
+        // The public model prefix and provider are already supplied by the naming service.
+        // Also recognize the donor repository's model prefix when the output model is a variant.
+        string donorModel = baseline.SourceRepository?.Split('/').LastOrDefault() ?? "";
+        if (donorModel.EndsWith("-GGUF", StringComparison.OrdinalIgnoreCase))
+            donorModel = donorModel[..^"-GGUF".Length];
+        string[] prefixes = [providerToken, SanitizeToken(modelPrefix), SanitizeToken(donorModel)];
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach (string prefix in prefixes.Where(p => !string.IsNullOrEmpty(p)))
+            {
+                if (name.StartsWith(prefix + "-", StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith(prefix + "_", StringComparison.OrdinalIgnoreCase))
+                {
+                    name = name[(prefix.Length + 1)..];
+                    changed = true;
+                    break;
+                }
+            }
+        } while (changed);
+
+        if (string.IsNullOrWhiteSpace(name))
+            name = SanitizeToken(baseline.QuantizeBaseArgumentName);
+        return $"{providerToken}-{policy}-{name}";
     }
 
     private static string NormalizeExternalDisplayName(string displayName, string providerToken)

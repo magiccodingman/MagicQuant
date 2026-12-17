@@ -13,9 +13,25 @@ Use `{ModelName}-MagicQuant-GGUF` for ordinary releases and `{ModelName}-MagicQu
 
 **QO (Quantization-Optimized)** is a MagicQuant release designation: start with a precision-optimized checkpoint, preserve designated authoritative encoded tensors and applicable companion scales/options, and discover further compression in the eligible remainder. QO does not assert a particular upstream training method: QAT, QAD, post-training optimization and calibrated quantization are distinct and should be described accurately. Ordinary quantization alone does not qualify a release for this designation. The source-format suffix identifies numerical lineage, not a uniform output tensor type or a hardware performance guarantee. Omit it when no specific source format applies, and explain the source in the card.
 
-The maintainer generally intends to select one preferred optimized foundation per model generation based on measured fidelity and suitability for further compression, rather than publish every FP4 variant. Other publishers may choose differently. A QO campaign normally targets smaller overall footprints than its chosen source; eligible individual tensors may still use higher precision where useful. Keep existing individual recipe names unchanged.
+The maintainer generally intends to select one preferred optimized foundation per model generation based on measured fidelity and suitability for further compression, rather than publish every FP4 variant. Other publishers may choose differently. A QO campaign normally targets smaller overall footprints than its chosen source; eligible individual tensors may still use higher precision where useful. Previously published artifact names remain valid.
 
 In the model card, identify the upstream checkpoint and revision, actual upstream optimization method (or unknown), protected tensor scope and verification, mutable tensor source, and evaluation reference. Distinguish divergence from the optimized source from divergence against BF16; report the latter separately only when measured compatibly. Do not imply that cloning transfers optimized weights or that a recipe is qualified on different weights. Preserve upstream attribution and licenses.
+
+### Individual GGUF names
+
+MagicQuant uses the configured output model prefix once, followed by a short recipe label. Source-relative external variants use the provider token, a preservation-policy letter and the donor quant label, in that order.
+
+| GGUF filename | Short label in the CLI and model card | Meaning |
+| --- | --- | --- |
+| `Qwen4-35B-A3B-TNG-P-Q8_K_L.gguf` | `TNG-P-Q8_K_L` | Preserved native formats |
+| `Qwen4-35B-A3B-UD-C-Q3_K_XL.gguf` | `UD-C-Q3_K_XL` | Competitive native formats |
+| `Qwen4-35B-A3B-MQ-Q6_K_1.gguf` | `MQ-Q6_K_1` | MagicQuant hybrid |
+
+**P** keeps the frozen native formats. **C** may replace eligible frozen formats with genuinely smaller supported encodings. Both respect strict tensor-name freezes and required companions. These letters describe the construction policy; a competitive recipe may still retain native tensors. The manifest records the actual assignments and preservation evidence. See [competitive native preservation](../wiki/docs/Competitive-Native-Preservation.md). Ordinary recipes and MagicQuant hybrid naming retain their existing conventions. Internal baseline identities and previously saved measurements are unchanged.
+
+### Reading the size columns
+
+For a release with an accounted-for Engram (N-gram lookup table), the generated README shows **GPU size (GB)\***, **Engram (GB)**, **GPU size savings\*** and **Total (GB)**. GPU size subtracts the exact excluded component bytes from the full GGUF size. This helps compare how much model remains when the lookup table is kept in RAM or on disk. Actual VRAM depends on runtime placement, KV cache, context and buffers. Total is the full download size, and all GB values are decimal. GPU size savings compare the same component-excluded size against the native reference when available. Other preserved components use a generic component-excluded size label because they may need GPU memory. Ordinary models retain the usual size column. The detailed byte accounting remains below the table.
 
 ## For publishers: what to upload
 

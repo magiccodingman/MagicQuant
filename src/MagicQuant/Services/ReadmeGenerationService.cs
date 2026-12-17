@@ -62,11 +62,13 @@ public sealed class ReadmeGenerationService
                         FinalReleaseMetadataService.CalculatePplDeltaPercent(artifact.Snapshot.Ppl, referencePpl),
                     SizeBytes = artifact.SourcePreservationFootprint is { } footprint
                         ? checked((ulong)footprint.SerializedBytes)
-                        : artifact.Snapshot.SizeBytes,
+                        : artifact.ActualSizeBytes ?? artifact.Snapshot.SizeBytes,
                     QualifiedComponentBytes = artifact.SourcePreservationFootprint is { } preserved
                         ? checked((ulong)preserved.ExcludedComponentBytes)
                         : null,
                     ResourceFootprint = artifact.SourcePreservationFootprint,
+                    IsEngramComponent = IsEngramComponent(Config.ExactSourceComponentTensorNames),
+                    HasNativePolicyTag = HasNativePolicyTag(shortName),
                     ComponentRepresentation = artifact.SourcePreservationFootprint != null &&
                         Config.ExactSourceComponentTensorNames is [var componentName] &&
                         Config.Current.Source.ExpectedFrozenTensorTypes is { } expectedTypes &&
@@ -109,8 +111,8 @@ public sealed class ReadmeGenerationService
             .Select(record =>
             {
                 var artifact = record.ManifestArtifact;
-                bool expectsComponentFootprint = QualifiedCloneRequest.Read(artifact) != null ||
-                    artifact.SourcePreservation != null;
+                var qualification = QualifiedCloneRequest.Read(artifact);
+                bool expectsComponentFootprint = qualification != null || artifact.SourcePreservation != null;
                 if (expectsComponentFootprint != record.MeasuredComponentBytes.HasValue)
                     throw new InvalidDataException("The clone card's measured component footprint does not match its manifest policy.");
                 if (record.ResourceFootprint is { } footprint &&
@@ -135,6 +137,9 @@ public sealed class ReadmeGenerationService
                     SizeBytes = record.ActualSizeBytes,
                     QualifiedComponentBytes = record.MeasuredComponentBytes,
                     ResourceFootprint = record.ResourceFootprint,
+                    IsEngramComponent = IsEngramComponent(artifact.SourcePreservation?.ExactComponentNames ??
+                        artifact.SourcePreservation?.ExactNames ?? qualification?.SelectedPayload?.Tensors.Keys.ToArray() ?? []),
+                    HasNativePolicyTag = HasNativePolicyTag(rawName),
                     DownloadTarget = MagicQuantManifestPathService.HuggingFaceGgufResolvePath(artifact.FileName)
                 };
             })
@@ -207,6 +212,11 @@ public sealed class ReadmeGenerationService
         sb.AppendLine();
         AppendDownloadTable(sb, rows);
         sb.AppendLine();
+        if (rows.Any(row => row.HasNativePolicyTag))
+        {
+            sb.AppendLine("**P** = preserved native formats. **C** = competitive native formats, which may be replaced by smaller supported encodings. Strictly frozen tensors stay unchanged in both. The letters describe the recipe policy; see the manifest for actual tensor assignments.");
+            sb.AppendLine();
+        }
 
         var qualifiedRows = rows.Where(row => row.QualifiedComponentBytes.HasValue).ToArray();
         if (qualifiedRows.Length > 0)
@@ -621,8 +631,11 @@ public sealed class ReadmeGenerationService
     private static void AppendDownloadTable(StringBuilder sb, IReadOnlyCollection<ReadmeArtifactRow> rows)
     {
         bool hasComponents = rows.Any(row => row.QualifiedComponentBytes.HasValue);
+        bool hasEngram = hasComponents && rows.Where(row => row.QualifiedComponentBytes.HasValue).All(row => row.IsEngramComponent);
         sb.AppendLine(hasComponents
-            ? "| Name | Provider | KLD | Main tensor payload (GB) | Preserved component (GB) | Component-excluded savings | Total (GB) | Download |"
+            ? hasEngram
+                ? "| Name | Provider | KLD | GPU size (GB)* | Engram (GB) | GPU size savings* | Total (GB) | Download |"
+                : "| Name | Provider | KLD | Size excl. component (GB) | Preserved component (GB) | Component-excluded savings | Total (GB) | Download |"
             : "| Name | Provider | KLD | Size (GB) | Download |");
         sb.AppendLine(hasComponents ? "|---|---|---:|---:|---:|---:|---:|---|" : "|---|---|---:|---:|---|");
 
@@ -639,7 +652,8 @@ public sealed class ReadmeGenerationService
             string componentColumns = string.Empty;
             if (hasComponents)
             {
-                string payload = row.ResourceFootprint?.NonComponentTensorPayloadBytes is long bytes ? ToGB((ulong)bytes) : "n/a";
+                string payload = row.QualifiedComponentBytes is ulong componentBytes && componentBytes < row.SizeBytes
+                    ? ToGB(row.SizeBytes - componentBytes) : "n/a";
                 string component = row.QualifiedComponentBytes is ulong excluded ? ToGB(excluded) : "n/a";
                 if (row.ComponentRepresentation is string representation)
                     component = $"{EscapePipe(representation)} · {component}";
@@ -649,7 +663,26 @@ public sealed class ReadmeGenerationService
             }
             sb.AppendLine($"| {row.NameCell} | {EscapePipe(row.Provider)} | {kld} | {componentColumns}{sizeGb} | {download} |");
         }
+        if (hasEngram)
+        {
+            sb.AppendLine();
+            sb.AppendLine(@"\* GPU size is the full GGUF minus the Engram (N-gram lookup table) and its excluded companions. Engram can stay in system RAM or on disk with a compatible runtime. Savings compare that smaller footprint with the native model. Actual VRAM depends on layer offload, KV cache and runtime buffers. Total is the full download size (decimal GB).");
+        }
     }
+
+    private static bool IsEngramComponent(IEnumerable<string> names)
+    {
+        var tensors = names.ToArray();
+        return tensors.Length > 0 && tensors.All(name =>
+            name.Contains("engram", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("ngram", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("n_gram", StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("per_layer_token_embd.", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool HasNativePolicyTag(string name) =>
+        name.Contains("-P-", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("-C-", StringComparison.OrdinalIgnoreCase);
 
     private string BuildNameCell(
         string shortName,
@@ -800,6 +833,8 @@ public sealed class ReadmeGenerationService
         public double? ComponentExcludedSavingsPercent { get; init; }
         public string? ComponentRepresentation { get; init; }
         public ModelResourceFootprint? ResourceFootprint { get; init; }
+        public bool IsEngramComponent { get; init; }
+        public bool HasNativePolicyTag { get; init; }
         public string DownloadTarget { get; init; } = string.Empty;
     }
 
