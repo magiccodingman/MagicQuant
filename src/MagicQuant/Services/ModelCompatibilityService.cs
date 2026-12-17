@@ -55,26 +55,27 @@ public class ModelCompatibilityService
             };
 
             string pyCode = GeneratePythonScript(JsonSerializer.Serialize(payload));
-            await File.WriteAllTextAsync(scriptPath, pyCode);
+            var stamp = LinuxEvidenceFileStamp.Read(ggufPath);
+            var jsonResult = stamp == null ? await InspectAsync() :
+                await DerivedEvidenceCache.GetAsync("compatibility-v1", new { stamp, pyCode }, InspectAsync,
+                    MagicQuant.Runtime.RunCancellation.Token);
+            var result = JsonSerializer.Deserialize<CompatResult>(jsonResult)
+                ?? throw new InvalidDataException("Empty GGUF compatibility result.");
 
-            AnsiConsole.MarkupLine("[grey]Inspecting GGUF structure...[/]");
-            await _pyManager.RunPythonScriptAsync(scriptPath);
-
-            if (!File.Exists(resultPath))
-                throw new Exception("Compatibility script finished but produced no result file.");
-
-            string jsonResult = await File.ReadAllTextAsync(resultPath);
-
-            if (jsonResult.Contains("\"Error\"", StringComparison.Ordinal))
+            async Task<string> InspectAsync()
             {
-                var errorRes = JsonSerializer.Deserialize<CompatResult>(jsonResult);
-                if (!string.IsNullOrEmpty(errorRes?.Error))
-                    throw new Exception($"Python Inspection Failed: {errorRes.Error}");
+                await File.WriteAllTextAsync(scriptPath, pyCode);
+                AnsiConsole.MarkupLine("[grey]Inspecting GGUF structure...[/]");
+                File.Delete(resultPath);
+                await _pyManager.RunPythonScriptAsync(scriptPath);
+                string json = await File.ReadAllTextAsync(resultPath);
+                var parsed = JsonSerializer.Deserialize<CompatResult>(json);
+                if (parsed == null || !string.IsNullOrEmpty(parsed.Error))
+                    throw new InvalidDataException($"Python inspection failed: {parsed?.Error}");
+                if (stamp != null && stamp != LinuxEvidenceFileStamp.Read(ggufPath))
+                    throw new IOException("GGUF changed during compatibility inspection.");
+                return json;
             }
-
-            var result = JsonSerializer.Deserialize<CompatResult>(jsonResult);
-            if (result == null)
-                return;
 
             bool compatVerbose = IsCompatVerbose();
             var focusCandidates = GetFocusCandidates();

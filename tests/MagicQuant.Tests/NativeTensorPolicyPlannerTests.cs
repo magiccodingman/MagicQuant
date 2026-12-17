@@ -123,4 +123,44 @@ public sealed class NativeTensorPolicyPlannerTests
         Assert.Throws<InvalidDataException>(() => NativeTensorPolicyPlanner.Parse(Log.Replace("2/ 2]", "1/ 2]"), Source));
         Assert.Throws<InvalidDataException>(() => NativeTensorPolicyPlanner.Parse(Log.Replace("(q8_0)", ""), Source));
     }
+
+    [Fact]
+    public async Task Compatible_plan_reuses_header_and_replans_only_for_changed_inputs()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string root = Directory.CreateTempSubdirectory().FullName;
+        var prior = MQ.DB.Cache.ModelMagicQuantDirectory;
+        try
+        {
+            MQ.DB.Cache.ModelMagicQuantDirectory = root;
+            string script = Path.Combine(root, "fake-planner");
+            string source = Path.Combine(root, "source");
+            string matrix = Path.Combine(root, "matrix");
+            await File.WriteAllTextAsync(source, "input");
+            await File.WriteAllTextAsync(matrix, "calibration");
+            await File.WriteAllTextAsync(script, "#!/bin/sh\necho run >> \"$0.calls\"\necho header > \"$MQ_GRAPH_NATIVE_HEADER\"\ncat <<'EOF'\n" + Log + "\nEOF\n");
+            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Task<NativeTensorPolicyPlanner.Plan> Plan(string policy = "Q8_0") =>
+                NativeTensorPolicyPlanner.ResolvePlanAsync(script, source, policy, ["--imatrix", matrix], Source, root, default);
+            var first = await Plan();
+            Assert.NotNull(first.Metadata);
+            Assert.Equal(first.Metadata.Sha256, (await Plan()).Metadata!.Sha256);
+            Assert.Single(File.ReadAllLines(script + ".calls"));
+            await File.WriteAllTextAsync(first.Metadata.Path, "broken");
+            await Plan();
+            await File.AppendAllTextAsync(matrix, " changed");
+            await Plan();
+            await File.AppendAllTextAsync(source, " changed");
+            await Plan();
+            await File.AppendAllTextAsync(script, "# encoder changed\n");
+            await Plan();
+            await Plan("Q6_K");
+            Assert.Equal(6, File.ReadAllLines(script + ".calls").Length);
+        }
+        finally
+        {
+            MQ.DB.Cache.ModelMagicQuantDirectory = prior;
+            Directory.Delete(root, true);
+        }
+    }
 }

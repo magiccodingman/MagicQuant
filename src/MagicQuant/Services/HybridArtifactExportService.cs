@@ -138,13 +138,6 @@ public sealed class HybridArtifactExportService
             localBuilds.Add((record, snap.Quant, fullPath, snap.SizeBytes));
         }
 
-        // Files outside this approved set must never be included in the new release.
-        var approved = localBuilds.Select(item => item.FullPath).ToHashSet(
-            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        foreach (var file in Directory.EnumerateFiles(Cache.OutputDirectory!, "*.gguf"))
-            if (!approved.Contains(file))
-                await HardDeleteHelper.DeleteFileIfExistsAsync(file);
-
         StageProgressTracker? exportProgress = localBuilds.Count > 0
             ? new StageProgressTracker(new StageProgressOptions
             {
@@ -184,6 +177,20 @@ public sealed class HybridArtifactExportService
         });
 
         await Task.WhenAll(buildTasks);
+
+        // Files outside this approved set must never be included in the new release.
+        var approved = localBuilds.Select(item => item.FullPath).ToHashSet(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (var file in Directory.EnumerateFiles(Cache.OutputDirectory!, "*.gguf"))
+            if (!approved.Contains(file))
+            {
+                // Keep earlier selections recoverable without including them in this release.
+                string prior = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Cache.OutputDirectory!))!,
+                    ".magicquant-prior-exports", Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(prior);
+                File.Move(file, Path.Combine(prior, Path.GetFileName(file)));
+                AnsiConsole.WriteLine($"Previous export retained outside release at {prior}");
+            }
 
         try
         {

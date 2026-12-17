@@ -1516,7 +1516,7 @@ public class BenchmarkService
             modelPath: modelPath,
             executedRunTimings: new List<PendingBenchmarkRunTiming>());
 
-        await WriteMetricsJsonAsync(benchDir, reused);
+        // Both hit paths loaded this exact metrics file. Preserve its stamp and provenance.
 
         return true;
     }
@@ -2597,6 +2597,19 @@ public class BenchmarkService
 
             if (!BenchmarkEvidenceService.HasValidMetrics(res, res.Perplexity.Keys, requireKld: res.Evidence.CompareLogits))
                 throw new InvalidOperationException("Refusing to persist nonfinite, negative or incomplete benchmark metrics.");
+
+            if (executedRunTimings.Count == 0 && bench.EvidenceIdentityHash == res.Evidence.IdentityHash &&
+                bench.SizeBytes == sizeBytes && bench.TokensPerSecond == (res.LlamaBench?.Tps ?? 0) &&
+                bench.Ngl == (byte)(res.LlamaBench?.Ngl ?? 0) &&
+                bench.CategorBenchmarks.Count == res.Perplexity.Count &&
+                res.Perplexity.All(pair => bench.CategorBenchmarks.Any(row =>
+                    row.Category == DomainToCategory(pair.Key.ToLowerInvariant()) &&
+                    row.Ppl == pair.Value.Ppl && row.PplError == pair.Value.PplError &&
+                    row.Kld == (isBaseModel && !res.Evidence.CompareLogits ? 0d : pair.Value.Kld))))
+            {
+                await transaction.CommitAsync();
+                return;
+            }
 
             bench.TokensPerSecond = res.LlamaBench?.Tps ?? 0;
             bench.Ngl = (byte)(res.LlamaBench?.Ngl ?? 0);

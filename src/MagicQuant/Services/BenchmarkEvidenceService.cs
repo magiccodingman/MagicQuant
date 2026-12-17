@@ -653,9 +653,7 @@ public static class BenchmarkEvidenceService
                 var store = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
                 if (receipt.Production is { } production)
                 {
-                    if (store.ReadRecipe(receipt.Contract.RecipeSha256) is not { } recipe ||
-                        recipe.PrimarySourceSha256 != production.NativeSourceSha256)
-                        return null;
+                    // Bind checked the source digest. VerifyObservation checks the recipe against it once.
                     if (!RecordedDiagnosticRead.Value)
                     {
                         if (production.Invocation.Toolchain != await ToolchainHashAsync("llama-quantize", ct, exactFileIdentity: true))
@@ -760,7 +758,7 @@ public static class BenchmarkEvidenceService
         if (Cache.IsImatrixAvailable)
             imatrixHash = recordedPolicy != null
                 ? await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync(ct)
-                : await HashFileAsync(Cache.ActiveImatrixPath ?? throw new InvalidOperationException(
+                : await HashGraphInputAsync(Cache.ActiveImatrixPath ?? throw new InvalidOperationException(
                     "New measurements need --imatrix-path (actual calibration bytes); a hash-only context is read-only."), ct);
         if (Cache.IsImatrixAvailable && string.IsNullOrWhiteSpace(imatrixHash))
             throw new InvalidOperationException("Active imatrix context has no proven artifact or explicit identity.");
