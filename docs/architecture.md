@@ -56,3 +56,9 @@ Tests currently disable parallel execution because these globals are shared. Tes
 Large benchmark, quantization, and selection services remain candidates for incremental extraction. Extract a cohesive responsibility behind regression tests instead of splitting files by arbitrary line count or changing numerical policy during a readability patch.
 
 `NativeModelConversionService` owns native artifact completion, while `QuantizationConcurrencyPlan` computes CPU/storage limits without IO. `IProcessRunner` permits failure/cancellation tests at that boundary. `RunCancellation` is an async-scoped bridge for legacy service APIs; new APIs should accept explicit cancellation tokens as well. Numerical policy and persisted evidence remain in their existing services.
+
+## Evidence dependencies and production cost
+
+Follow the [permanent engineering requirements](../AGENTS.md#permanent-production-engineering-requirements) for every feature. Start with physical measurements, then mappings and construction knowledge, then predictions and choices, then presentation. Track dependencies separately. A new ranking consumes existing observations. A new effective payload may require a new score. A changed file stamp may require a digest check without any new score.
+
+Resolve compatible proof before downloads, planning, materialization or evaluation. Test historical absence, restart and a genuine mismatch. Budget the cumulative cost across the campaign and seek explicit owner approval for expanded requirements. See the [recovery ledger](research/evidence-recovery.md).

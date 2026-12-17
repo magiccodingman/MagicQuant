@@ -700,6 +700,18 @@ public class QuantizationService
                 preparedExternalBaseline = await PrepareExternalBaselineRebuildAsync(
                     quant, inputPath, Path.Combine(modelBenchDir, "external-recipe"),
                     modelBenchDir, forceBaselineRelearn, ct, pinnedParity);
+                if (preparedExternalBaseline.LearningTruthPersisted)
+                {
+                    baselineLearnedTruthExists = true;
+                    // Keep the ordinary live evaluation checks. A recovered map
+                    // never confers measurement compatibility by itself.
+                    if (await _benchmarker.TryReuseExistingBenchmarksAsync(quant, string.Empty, modelBenchDir,
+                            baseLogitsDir, ["general"], allowIndependentGpuTopology))
+                    {
+                        trace?.SetOutcome(new { route = "benchmark-reuse" });
+                        return SampleProcessState.Skipped;
+                    }
+                }
                 if (preparedExternalBaseline.DuplicateCompetitiveRecipe)
                 {
                     await RecordProviderDecisionAsync(quant.BaseQuant, true, ct);
@@ -1237,9 +1249,7 @@ public class QuantizationService
             };
         }
 
-        string truthOrigin = pinnedParity != null ? "pinned directory" : "downloaded artifact";
-        AnsiConsole.MarkupLine(
-            $"[cyan]Learning external baseline truth from {truthOrigin}:[/] {Markup.Escape(quant.BaseQuant.Names[0])}");
+
         var parity = pinnedParity ?? await ValidateExternalBaselineTensorParityOrThrow(nativeBasePath, downloadedExternalBaselinePath);
 
         var ggufMetadata = parity.ExternalMetadata;
@@ -1343,6 +1353,37 @@ public class QuantizationService
                 decision.PreservesNative ? LearningSource.InheritedFromNative : LearningSource.GgufOnly);
         }
 
+        string normalizationPath = logPath + ".provider-recipe-normalization.json";
+        // The plan cache key includes the pinned provider, source, actual calibration,
+        // encoder, threads, grouping and preservation inputs. The older sidecar
+        // alone cannot establish these. Never promote an existing mismatched receipt.
+        if (!forceBaselineRelearn && pinnedParity != null && !File.Exists(DecisionPath(quant.BaseQuant)) &&
+            File.Exists(normalizationPath) && await ProviderContractAsync(quant.BaseQuant, ct) is string contract)
+        {
+            var duplicate = competitive && recipePlans.IdenticalEffectiveMap;
+            var learned = duplicate ? null : TryLoadAllLearnedTensorMappings(quant.BaseQuant.CanonicalKey,
+                quant.BaseQuant.DefaultTensorScheme, allowDominantFallback: false);
+            var recovered = HistoricalProviderDecision.Resolve(
+                await File.ReadAllTextAsync(normalizationPath, ct), ggufTruth, recipePlans, competitive, learned);
+            if (recovered.HasValue)
+            {
+                if (!duplicate) // Duplicate publication belongs to the caller.
+                    await BenchmarkEvidenceService.AtomicWriteAsync(DecisionPath(quant.BaseQuant),
+                        new ProviderDecision(contract, false), ct);
+                PipelineTrace.Event("provider.recovered-decision", new { quant.BaseQuant.CanonicalKey, duplicate });
+                return new PreparedExternalBaselineBuild
+                {
+                    NativeSourcePath = nativeBasePath,
+                    NormalizedOverrides = normalizedOverrides,
+                    DuplicateCompetitiveRecipe = duplicate,
+                    LearningTruthPersisted = !duplicate
+                };
+            }
+        }
+
+        string truthOrigin = pinnedParity != null ? "pinned directory" : "downloaded artifact";
+        AnsiConsole.MarkupLine(
+            $"[cyan]Learning external baseline truth from {truthOrigin}:[/] {Markup.Escape(quant.BaseQuant.Names[0])}");
         if (recipePlans.Preserved.Count != 0 || parity.NativeMetadata.ProtectedTensors.Count != 0 ||
             parity.InheritedOptionalTensorNames.Count != 0 || parity.IgnoredProviderCompanions.Count != 0 ||
             parity.ProjectedProviderTensors.Count != 0)
@@ -1439,7 +1480,7 @@ public class QuantizationService
         }
     }
 
-    private sealed record SourceRelativeExternalRecipePlans(
+    internal sealed record SourceRelativeExternalRecipePlans(
         IReadOnlyList<SourceRelativeRecipePolicy.Decision> Preserved,
         IReadOnlyList<SourceRelativeRecipePolicy.Decision> Competitive,
         string PreservedConstructionIdentity,
@@ -3241,14 +3282,28 @@ public class QuantizationService
             try
             {
                 var nativeOptions = args.GetRange(0, nativeOptionCount);
-                var (types, nativeMetadata, _) = coveragePlan ?? await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, inputFile, policy,
-                    nativeOptions, inputTensorMetadata.TensorTypes, metadataDir, ct);
+                var invocation = await QualifiedGraphConstruction.DescribeAsync(policy, nativeOptions,
+                    _quantThreadsPerProcess, ct);
+                var constructionKey = invocation.BindSource(_tensorGraphSourceSha256!);
+                // A recorded effective map cannot answer missing-calibration questions.
+                // Only bypass ordinary planning when no coverage decision is required.
+                var nativeMetadata = coveragePlan == null
+                    ? await HistoricalGraphPlans.HeaderAsync(constructionKey, Cache.ModelMagicQuantDirectory, ct)
+                    : null;
+                var cached = nativeMetadata == null ? null :
+                    await _tensorGraphBuilder.ReadRetainedRecipeAsync(constructionKey, ct);
+                IReadOnlyDictionary<string, string> types;
+                if (cached != null && cached.Sha256 == HistoricalGraphPlans.Recipe(constructionKey))
+                    types = cached.Entries.ToDictionary(e => e.TensorName, e => e.Type);
+                else
+                {
+                    (types, nativeMetadata, _) = coveragePlan ?? await NativeTensorPolicyPlanner.ResolvePlanAsync(bin,
+                        inputFile, policy, nativeOptions, inputTensorMetadata.TensorTypes, metadataDir, ct);
+                    cached = nativeMetadata == null ? null :
+                        await _tensorGraphBuilder.FindRetainedConstructionAsync(constructionKey, types, ct);
+                }
                 if (nativeMetadata != null)
                 {
-                    var invocation = await QualifiedGraphConstruction.DescribeAsync(policy, nativeOptions,
-                        _quantThreadsPerProcess, ct);
-                    var constructionKey = invocation.BindSource(_tensorGraphSourceSha256!);
-                    var cached = await _tensorGraphBuilder.FindRetainedConstructionAsync(constructionKey, types, ct);
                     var composed = cached == null
                         ? await _tensorGraphBuilder.TryComposeCalibratedAsync(architecture,
                             types, inputTensorMetadata.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal),

@@ -690,7 +690,7 @@ public static class BenchmarkEvidenceService
                         return null;
                     qualification.Verify(store, receipt.Contract);
                 }
-                var observation = receipt.VerifyObservation(store, expected.NativeSourceSha256);
+                var observation = receipt.VerifyObservation(store, expected.NativeSourceSha256, out var observedRecipe);
                 var metrics = stored.Perplexity["general"];
                 if (metrics.Ppl != observation.Perplexity)
                     return null;
@@ -713,6 +713,12 @@ public static class BenchmarkEvidenceService
                     if (metrics.Kld != kld) return null;
                 }
                 expected.SelectedGraph = recorded.SelectedGraph;
+                if (!native && !RecordedDiagnosticRead.Value && receipt.Production is { } verifiedProduction)
+                {
+                    if (!IsCompatible(recorded, expected)) return null;
+                    HistoricalGraphPlans.Remember(verifiedProduction, observedRecipe, receipt.Layout);
+                    return (stored, benchDir);
+                }
             }
             return IsCompatible(recorded, expected) &&
                    (!native || await ReferencesAreCompatibleAsync(expected, paths.GetBaseLogitsDirectory(), ct))

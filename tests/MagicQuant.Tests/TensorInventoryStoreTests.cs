@@ -11,6 +11,27 @@ namespace MagicQuant.Tests;
 public sealed class TensorInventoryStoreTests
 {
     [Fact]
+    public async Task Changed_pack_stamp_is_recovered_once_but_corruption_is_rejected()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using var fixture = new Fixture();
+        var source = fixture.Source("pack.gguf");
+        var store = new TensorInventoryStore(fixture.Database);
+        store.RegisterSource(source, "durable-encoded:test", "prior-stamp");
+        var location = store.Locate(source.Sha256, "tensor").Single();
+        var stamp = LinuxEvidenceFileStamp.Read(source.Path)!;
+        Assert.True(await store.VerifyPackLocationAsync(location, stamp, default));
+        var reopened = new TensorInventoryStore(fixture.Database);
+        Assert.True(reopened.IsVerifiedLocation(source.Path, stamp, source.Sha256));
+        await File.WriteAllBytesAsync(source.Path, [71, 71, 85, 70, 4, 6]);
+        File.SetLastWriteTimeUtc(source.Path, source.LastWriteUtc);
+        var changed = LinuxEvidenceFileStamp.Read(source.Path)!;
+        Assert.NotEqual(stamp, changed);
+        await Assert.ThrowsAsync<InvalidDataException>(() => reopened.VerifyPackLocationAsync(location, changed, default));
+        Assert.False(reopened.IsVerifiedLocation(source.Path, changed, source.Sha256));
+    }
+
+    [Fact]
     public void Retained_output_lookup_filters_by_verified_location_and_size()
     {
         using var fixture = new Fixture();

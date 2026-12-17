@@ -252,6 +252,33 @@ internal sealed partial class TensorInventoryStore
         return rows.Read() ? (rows.GetInt64(0), rows.GetInt64(1)) : (0, 0);
     }
 
+    // Only recover previously attested durable packs. Other locations keep
+    // their existing per-payload checks, including partially valid donors.
+    internal async Task<bool> VerifyPackLocationAsync(TensorInventoryLocation location, string stamp,
+        CancellationToken ct)
+    {
+        if (IsVerifiedLocation(location.Path, stamp, location.SourceSha256)) return true;
+        if (!location.Revision.StartsWith("durable-encoded:", StringComparison.Ordinal)) return false;
+        using (var connection = Open())
+            if (!Equals(Scalar(connection, null, "SELECT source_sha FROM verified_file WHERE path = $path;",
+                    ("$path", location.Path)), location.SourceSha256)) return false;
+
+        using var claim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync($"pack-verification:{stamp}", ct);
+        if (LinuxEvidenceFileStamp.Read(location.Path) != stamp)
+            throw new IOException("Pack changed before verification.");
+        if (IsVerifiedLocation(location.Path, stamp, location.SourceSha256)) return true;
+
+        // SHA-256 of the entire indexed source binds the directory and all
+        // payloads. Never authorize a ctime change by metadata alone.
+        var info = new FileInfo(location.Path);
+        if (info.Length != location.FileLength || info.LastWriteTimeUtc != location.LastWriteUtc ||
+            await BenchmarkEvidenceService.HashGraphInputAsync(location.Path, ct) != location.SourceSha256 ||
+            LinuxEvidenceFileStamp.Read(location.Path) != stamp)
+            throw new InvalidDataException("Retained tensor pack differs from its indexed source.");
+        RecordVerifiedLocation(location, stamp);
+        return true;
+    }
+
     internal bool IsVerifiedLocation(string path, string stamp, string sourceSha256)
     {
         using var connection = Open();

@@ -35,9 +35,9 @@ internal sealed record GraphBenchmarkReceipt(TensorGraphEvaluationContract Contr
             Construction == null ? null : BenchmarkEvidenceService.HashJson(Construction));
     }
 
-    public TensorGraphObservation VerifyObservation(TensorInventoryStore store, string nativeSourceSha256)
+    public TensorGraphObservation VerifyObservation(TensorInventoryStore store, string nativeSourceSha256, out TensorRecipe recipe)
     {
-        var recipe = store.ReadRecipe(Contract.RecipeSha256)
+        recipe = store.ReadRecipe(Contract.RecipeSha256)
             ?? throw new InvalidDataException("Selected benchmark recipe is missing from the tensor inventory.");
         if ((recipe.PrimarySourceSha256 != nativeSourceSha256 &&
              (Construction is not { HasStandaloneProof: true } proof || proof.NativeSourceSha256 != nativeSourceSha256)) ||

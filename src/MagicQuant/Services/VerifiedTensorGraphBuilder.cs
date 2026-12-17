@@ -142,9 +142,13 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         string receipt = ConstructionRecipePath(construction);
         if (!File.Exists(receipt))
             receipt = Path.Combine(inventoryDirectory, "native-constructions", construction.NativeInvocationSha256 + ".recipe");
-        if (!File.Exists(receipt)) return null;
         string? key;
-        try { key = System.Text.Json.JsonSerializer.Deserialize<string>(await File.ReadAllTextAsync(receipt, ct)); }
+        try
+        {
+            key = File.Exists(receipt)
+                ? System.Text.Json.JsonSerializer.Deserialize<string>(await File.ReadAllTextAsync(receipt, ct))
+                : HistoricalGraphPlans.Recipe(construction);
+        }
         catch (System.Text.Json.JsonException) { return null; }
         var recipe = key == null ? null : store.ReadRecipe(key);
         return recipe?.PrimarySourceSha256 == source.Sha256 ? recipe : null;
