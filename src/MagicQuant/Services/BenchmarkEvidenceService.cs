@@ -427,6 +427,32 @@ public static class BenchmarkEvidenceService
             actual.ReferenceLogitsSha256 == x.Value.ReferenceLogitsSha256);
     }
 
+    internal static async Task<bool> BindEquivalentMeasurementAsync(BenchmarkEvidenceManifest source,
+        BenchmarkEvidenceManifest target, string sourceDir, string targetDir, CancellationToken ct)
+    {
+        if (source.SelectedGraph == null) return TryBindEquivalentStandalone(source, target);
+        if (target.SelectedGraph != null || !string.IsNullOrEmpty(target.ModelSha256) ||
+            source.ImatrixApplied != target.ImatrixApplied) return false;
+        var receipt = JsonSerializer.Deserialize<GraphBenchmarkReceipt>(await File.ReadAllTextAsync(
+            Path.Combine(sourceDir, GraphBenchmarkReceipt.FileName), ct));
+        if (receipt?.Production == null || receipt.Bind(target, "general") != source.SelectedGraph) return false;
+        // Retain the exact observation and execution route. Only the logical recipe label can change.
+        string recipe = target.RecipeHash;
+        target.RecipeHash = source.RecipeHash;
+        target.SelectedGraph = source.SelectedGraph;
+        bool compatible = IsCompatible(source, target);
+        target.RecipeHash = recipe;
+        if (!compatible)
+        {
+            target.SelectedGraph = null;
+            return false;
+        }
+        target.EquivalentSourceEvidenceHash = source.IdentityHash;
+        target.IdentityHash = ComputeIdentityHash(target);
+        await AtomicWriteAsync(Path.Combine(targetDir, GraphBenchmarkReceipt.FileName), receipt, ct);
+        return true;
+    }
+
     internal static bool TryBindEquivalentStandalone(BenchmarkEvidenceManifest source, BenchmarkEvidenceManifest target)
     {
         if (source.SelectedGraph != null || target.SelectedGraph != null || source.ImatrixApplied != target.ImatrixApplied)

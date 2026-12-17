@@ -90,7 +90,10 @@ public sealed class HuggingFaceBaselineService
             AnsiConsole.MarkupLine(
                 $"[cyan]Repo:[/] {Markup.Escape(repo.RepoId)} [grey](revision={Markup.Escape(revisionLabel)}, includes={repo.Includes.Count})[/]");
 
-            var repoFiles = await ListRepoFilesAsync(repo.RepoId, repo.Revision, ct);
+            var repoFiles = repo.Revision is { Length: 40 } pin && pin.All(Uri.IsHexDigit)
+                ? await DerivedEvidenceCache.GetAsync("provider-list-v1", new { repo.RepoId, pin },
+                    () => ListRepoFilesAsync(repo.RepoId, pin, ct), ct)
+                : await ListRepoFilesAsync(repo.RepoId, repo.Revision, ct);
             if (repoFiles.Count == 0)
                 throw new InvalidOperationException($"No files were returned from Hugging Face repo '{repo.RepoId}'.");
 
@@ -347,8 +350,15 @@ public sealed class HuggingFaceBaselineService
             var directories = new List<PinnedGgufDirectory>(files.Count);
             foreach (string file in files)
             {
-                var pinned = await remote.ResolveProviderObjectAsync(spec.RepoId, revision, file, ct);
-                directories.Add(await reader.ReadAsync(pinned, workingDirectory, ct));
+                bool fetched = false;
+                var directory = await DerivedEvidenceCache.GetAsync("provider-directory-v1",
+                    new { spec.RepoId, revision, file }, async () =>
+                    {
+                        var pinned = await remote.ResolveProviderObjectAsync(spec.RepoId, revision, file, ct);
+                        fetched = true;
+                        return await reader.ReadAsync(pinned, workingDirectory, ct);
+                    }, ct);
+                directories.Add(fetched ? directory : directory with { BytesFetched = 0 });
             }
             return PinnedGgufDonor.Combine(directories);
         }

@@ -1521,7 +1521,7 @@ public class BenchmarkService
         return true;
     }
 
-    internal async Task<bool> TryReuseEquivalentStandaloneAsync(HybridQuant sourceQuant, string sourceEvidenceIdentity,
+    internal async Task<bool> TryReuseEquivalentMeasurementAsync(HybridQuant sourceQuant, string sourceEvidenceIdentity,
         HybridQuant targetQuant, string targetDirectory, string logitsDirectory, bool allowIndependentGpuTopology,
         CancellationToken ct)
     {
@@ -1530,13 +1530,13 @@ public class BenchmarkService
             return false;
 
         var source = await BenchmarkEvidenceService.ReadCurrentAsync(sourceQuant, sourceEvidenceIdentity, ct, SampleDomains);
-        if (source is not { } measured || measured.Result.Evidence is not { SelectedGraph: null } evidence ||
+        if (source is not { } measured || measured.Result.Evidence is not { } evidence ||
             evidence.AllowIndependentGpuTopology != allowIndependentGpuTopology)
             return false;
 
         var target = await BenchmarkEvidenceService.CreateAsync(targetQuant, string.Empty, targetDirectory,
             logitsDirectory, SampleDomains, evidence.TokenTarget, saveLogits: false, allowIndependentGpuTopology, ct);
-        if (!BenchmarkEvidenceService.TryBindEquivalentStandalone(evidence, target))
+        if (!await BenchmarkEvidenceService.BindEquivalentMeasurementAsync(evidence, target, measured.BenchmarkDirectory, targetDirectory, ct))
             return false;
 
         var equivalent = new BenchmarkResult
