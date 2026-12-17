@@ -26,7 +26,7 @@ public record BaselineQuants(
     int ExplicitCandidateSortOrder = int.MaxValue)
 {
     public const byte NativeSourceUniqueId = 250;
-    private const byte FirstDynamicCustomBaselineId = 100;
+    public const byte FirstDynamicCustomBaselineId = 100;
 
     private static readonly object DynamicLock = new();
     private static readonly List<BaselineQuants> DynamicCustomBaselines = new();
