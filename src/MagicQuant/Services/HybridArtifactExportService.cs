@@ -167,8 +167,8 @@ public sealed class HybridArtifactExportService
             string fileName = Path.GetFileName(item.FullPath);
             try
             {
-                item.Record.SourcePreservationFootprint = await _quantizationService.BuildExportArtifactWithFootprintAsync(
-                    item.Quant, item.FullPath, forceRebuild: true, ct: ct);
+                item.Record.SourcePreservationFootprint = await _quantizationService.BuildMeasuredFinalistArtifactAsync(
+                    item.Record.Snapshot, item.FullPath, ct);
 
                 ulong actualBytes = File.Exists(item.FullPath) ? (ulong)new FileInfo(item.FullPath).Length : 0UL;
                 item.Record.ActualSizeBytes = actualBytes;
