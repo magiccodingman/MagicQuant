@@ -886,6 +886,7 @@ public class BenchmarkService
         }
     }
 
+    internal static string? ReferencePolicyHint => _currentPlan?.ReferencePolicy;
     internal static double? PinnedPlanRam => _currentPlan?.RecordedRam;
 
     internal static double? CompatiblePlanRam(string saved, string live)
@@ -1028,8 +1029,22 @@ public class BenchmarkService
             return null;
         }
 
+        // A fresh discovery also needs to resolve the same reference definition
+        // as its cached measurements. This hint must be reconstructed from live inputs.
+        string? referencePolicy = null;
+        if (pinned && Config.Current.Discovery.ReuseCompatibleGpuPlan && row.UsesGpu)
+        {
+            string path = Path.Combine(new ModelArtifactPathService().BenchDir,
+                (Cache.TorchType ?? Cache.MainTorchType.BF16).ToString(), "bench_metrics.json");
+            if (File.Exists(path))
+            {
+                try { referencePolicy = JsonSerializer.Deserialize<BenchmarkResult>(await File.ReadAllTextAsync(path, ct))?.Evidence?.ExecutionPolicyHash; }
+                catch (JsonException) { /* Invalid evidence supplies no hint. */ }
+            }
+        }
         return new BenchmarkExecutionPlan(
             PlanModelPath: key.PlanModelPath,
+            ReferencePolicy: referencePolicy,
             RecordedRam: pinned ? CompatiblePlanRam(row.HardwareFingerprint, key.HardwareFingerprint) : null,
             StaticNgl: row.StaticNgl,
             UsesGpu: row.UsesGpu,
@@ -3384,7 +3399,7 @@ with open(out_path, 'w', encoding='utf-8') as f:
         double SharedMeasuredSecondsPerPass = 0,
         double IndependentMeasuredJobsPerSecond = 0,
         double IndependentMeasuredSecondsPerPass = 0,
-        double? RecordedRam = null)
+        double? RecordedRam = null, string? ReferencePolicy = null)
     {
         public BenchmarkTopologyProfile SharedProfile => new(
             "shared",
