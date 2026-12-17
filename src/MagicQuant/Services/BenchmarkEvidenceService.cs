@@ -734,6 +734,24 @@ public static class BenchmarkEvidenceService
     internal static string? SelectRecordedExecutionPolicy(string? recorded, string plan, bool diagnostic) =>
         diagnostic || plan == "undiscovered" ? recorded : null;
 
+    private static readonly ConcurrentDictionary<(string Live, double Ram, string Stored), string> PinnedPolicies = new();
+
+    // The legacy policy hashed exact Linux MemTotal, but the probe stored only two
+    // decimals. Recreate the original hash with each possible KiB value in that
+    // rounding interval. Never substitute an unchecked recorded hash or alter live RAM.
+    internal static string ResolvePinnedPolicy(SystemInfo live, double ram, string current, string stored,
+        Func<SystemInfo, string> policy) => PinnedPolicies.GetOrAdd((current, ram, stored), _ =>
+    {
+        const int kib = 1024 * 1024;
+        var historical = new SystemInfo { ThreadCount = live.ThreadCount, GpuInfo = live.GpuInfo };
+        for (long n = (long)Math.Ceiling((ram - .005) * kib); n <= (ram + .005) * kib; n++)
+        {
+            historical.RamGb = n / (double)kib;
+            if (Math.Round(historical.RamGb, 2) == ram && policy(historical) == stored) return stored;
+        }
+        return current;
+    });
+
     private static async Task<BenchmarkEvidenceManifest> CreateCoreAsync(HybridQuant quant, string modelPath,
         string benchDir, string? klLogitsDir, IReadOnlyCollection<string> domains, int tokenTarget, bool saveLogits,
         bool allowIndependentGpuTopology, CancellationToken ct, IReadOnlyDictionary<string, string>? corpusOverrides,
@@ -745,15 +763,20 @@ public static class BenchmarkEvidenceService
         string nativeHash = await HashConfiguredAuthoritativeSourceAsync(nativePath, ct);
         string evaluatorHash = await ToolchainHashAsync("llama-perplexity", ct);
         string plan = BenchmarkService.CurrentExecutionPlanFingerprint();
-        string executionPolicyHash = SelectRecordedExecutionPolicy(
-            recordedPolicy?.ExecutionPolicyHash, plan, RecordedDiagnosticRead.Value) ?? HashJson(new
+        string Policy(SystemInfo? hardware) => HashJson(new
         {
             Platform = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
             Architecture = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString(),
-            Hardware = Cache.SysInfo,
+            Hardware = hardware,
             GpuMemoryLimits = Cache.GpuMemoryLimitsGb.OrderBy(x => x.Key).ToArray(),
             Plan = plan
         });
+        string executionPolicyHash = SelectRecordedExecutionPolicy(
+            recordedPolicy?.ExecutionPolicyHash, plan, RecordedDiagnosticRead.Value) ?? Policy(Cache.SysInfo);
+        if (recordedPolicy != null && recordedPolicy.ExecutionPolicyHash != executionPolicyHash &&
+            Config.Current.Discovery.ResumeMeasuredFrontierSha256 != null &&
+            BenchmarkService.PinnedPlanRam is double ram && Cache.SysInfo is { } live)
+            executionPolicyHash = ResolvePinnedPolicy(live, ram, executionPolicyHash, recordedPolicy.ExecutionPolicyHash, Policy);
         string? imatrixHash = null;
         if (Cache.IsImatrixAvailable)
             imatrixHash = recordedPolicy != null

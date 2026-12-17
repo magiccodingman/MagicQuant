@@ -109,4 +109,23 @@ public class PinnedRecoveryTests
         Assert.Equal(2, rule.EvidenceCount);
         Assert.Equal(.25, rule.MeanActualGainVsTwin);
     }
+
+    [Fact]
+    public void Boot_memory_change_requires_same_route_and_exact_original_policy()
+    {
+        const string old = "threads:32|ram:124.95|gpu:device|llama:build";
+        string current = old.Replace("124.95", "124.67");
+        string Local(string key) => key.Replace(".", System.Globalization.CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator);
+        Assert.Equal(124.95, BenchmarkService.CompatiblePlanRam(Local(old), Local(current)));
+        Assert.Null(BenchmarkService.CompatiblePlanRam(Local(old), Local(current.Replace("device", "other"))));
+        Assert.Null(BenchmarkService.CompatiblePlanRam(Local(old), Local(current.Replace("build", "changed"))));
+        Assert.Null(BenchmarkService.CompatiblePlanRam(Local(old), Local(current.Replace("124.67", "64.00"))));
+        var live = new SystemInfo { ThreadCount = 32, RamGb = 124.67 };
+        string Policy(SystemInfo info) => BenchmarkEvidenceService.HashJson(info);
+        string original = Policy(new SystemInfo { ThreadCount = 32, RamGb = 131020800 / 1048576d });
+        Assert.Equal(original, BenchmarkEvidenceService.ResolvePinnedPolicy(live, 124.95, Policy(live), original, Policy));
+        Assert.Equal(124.67, live.RamGb);
+        live.ThreadCount++;
+        Assert.Equal(Policy(live), BenchmarkEvidenceService.ResolvePinnedPolicy(live, 124.95, Policy(live), original, Policy));
+    }
 }
