@@ -41,14 +41,14 @@ public sealed class FinalArtifactNamingService
         {
             var sourceBaseline = HybridBenchmarkRepository.ResolveSourceBaselineForProvider(snapshot.Quant);
             string externalProviderToken = ResolveExternalProviderToken(sourceBaseline);
-            string externalFamily = BuildExternalTag(sourceBaseline, externalProviderToken, prefix);
+            var external = ResolveExternalName(sourceBaseline, externalProviderToken, prefix);
 
             providerToken = externalProviderToken;
             // Rebuilt/materialized external baselines are still external baselines.
             // MagicQuant may rebuild/benchmark/export the file, but the public name must
             // not imply MagicQuant invented the quant recipe (no MQ-UD-* labels).
-            quantFamily = SanitizeToken(externalFamily);
-            tag = quantFamily;
+            quantFamily = external.Family;
+            tag = external.Tag;
         }
         else
         {
@@ -303,14 +303,18 @@ public sealed class FinalArtifactNamingService
         return "EXT";
     }
 
-    internal static string BuildExternalTag(BaselineQuants baseline, string providerToken, string modelPrefix)
+    internal static string BuildExternalTag(BaselineQuants baseline, string providerToken, string modelPrefix) =>
+        ResolveExternalName(baseline, providerToken, modelPrefix).Tag;
+
+    private static (string Tag, string Family) ResolveExternalName(
+        BaselineQuants baseline, string providerToken, string modelPrefix)
     {
         string name = NormalizeExternalDisplayName(baseline.Names[0], providerToken);
         string? policy = baseline.CanonicalKey.EndsWith(QuantizationService.CompetitiveExternalRecipeSuffix, StringComparison.OrdinalIgnoreCase)
             ? "C" : baseline.CanonicalKey.EndsWith("|preserved-source-relative-v1", StringComparison.OrdinalIgnoreCase)
                 ? "P" : null;
         if (policy == null)
-            return name;
+            return (name, name);
 
         string suffix = policy == "C" ? "-competitive" : "-preserved";
         if (name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
@@ -329,7 +333,8 @@ public sealed class FinalArtifactNamingService
             foreach (string prefix in prefixes.Where(p => !string.IsNullOrEmpty(p)))
             {
                 if (name.StartsWith(prefix + "-", StringComparison.OrdinalIgnoreCase) ||
-                    name.StartsWith(prefix + "_", StringComparison.OrdinalIgnoreCase))
+                    name.StartsWith(prefix + "_", StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith(prefix + ".", StringComparison.OrdinalIgnoreCase))
                 {
                     name = name[(prefix.Length + 1)..];
                     changed = true;
@@ -340,7 +345,7 @@ public sealed class FinalArtifactNamingService
 
         if (string.IsNullOrWhiteSpace(name))
             name = SanitizeToken(baseline.QuantizeBaseArgumentName);
-        return $"{providerToken}-{policy}-{name}";
+        return ($"{providerToken}-{policy}-{name}", name);
     }
 
     private static string NormalizeExternalDisplayName(string displayName, string providerToken)
