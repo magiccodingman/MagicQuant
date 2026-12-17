@@ -42,6 +42,12 @@ A mixed group has no single native precision. Compare each tensor with its own o
 
 If both clones resolve to the same effective map, there is only one candidate to measure. Keep both origins as provenance, not as redundant work.
 
+## How do I read the model names?
+
+A short label such as `UD-P-Q5_K_XL` identifies the preserved Unsloth-derived policy. `UD-C-Q3_K_XL` identifies its competitive counterpart. The **P** or **C** comes before the donor quant label, so the actual GGUF filename remains readable, for example `Qwen4-35B-A3B-UD-C-Q3_K_XL.gguf`.
+
+P and C tell you which policy produced the recipe. To learn which tensors actually changed, inspect the manifest. MagicQuant hybrids keep their usual `MQ-Q…_1` naming because they can combine both kinds of learned groups. Read the [release naming guide](../../docs/manifests-and-cloning.md#individual-gguf-names) for more examples.
+
 ## Why compare group sizes?
 
 Imagine a group originally occupies 100 MiB, including its required companions. A donor requests a layout occupying 120 MiB. We are trying to compress the authoritative source, not inflate it to reproduce a donor's label.

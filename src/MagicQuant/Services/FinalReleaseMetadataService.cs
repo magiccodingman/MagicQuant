@@ -83,9 +83,7 @@ public sealed class FinalReleaseMetadataService
         return new
         {
             key,
-            fileName = artifact.IsExternalReference
-                ? EnsureGgufExtension(artifact.DisplayName)
-                : artifact.FileName,
+            fileName = artifact.FileName ?? EnsureGgufExtension(artifact.DisplayName),
             displayName = artifact.DisplayName,
             shortName = _namingService.ToPublicArtifactShortName(
                 artifact.DisplayName,
@@ -173,7 +171,7 @@ public sealed class FinalReleaseMetadataService
                 artifact.BaselineFamily,
                 artifact.Snapshot,
                 namingContext);
-            fileName = artifact.IsExternalReference ? EnsureGgufExtension(artifact.DisplayName) : artifact.FileName ?? EnsureGgufExtension(artifact.DisplayName);
+            fileName = artifact.FileName ?? EnsureGgufExtension(artifact.DisplayName);
             provider = artifact.ProviderName;
             quantFamily = artifact.BaselineFamily;
         }
