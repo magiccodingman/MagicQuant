@@ -372,6 +372,13 @@ public sealed class SmartBaselineTuningFallbackService
 
         foreach (var group in activeGroups)
         {
+            foreach (var choice in OriginalGroups.DistinctExactChoices(group))
+            {
+                var exact = OriginalGroups.Isolation(activeGroups, group, choice);
+                var measured = await _repository.LoadBenchmarkSnapshotAsync((TensorConfig)exact, ct);
+                if (measured != null)
+                    isolationByGroupAndBaseline[(group.UniqueId, choice.UniqueId)] = measured;
+            }
             foreach (var baseline in BaselineQuants.GetAllRecognizedBaselines()
                          .Where(x => !BaselineQuants.IsNativeExactAlias(x.UniqueId))
                          .OrderBy(x => x.UniqueId))
@@ -426,9 +433,13 @@ public sealed class SmartBaselineTuningFallbackService
                 .ThenBy(x => x.UniqueId)
                 .ToList();
 
+            if (OriginalGroups.Enabled(group)) allowed.Add(BaselineQuants.OriginalGroup);
             foreach (var candidate in allowed)
             {
-                if (!context.IsolationByGroupAndBaseline.TryGetValue((group.UniqueId, candidate.UniqueId), out var candidateIsolation))
+                BenchmarkSnapshotRecord? candidateIsolation;
+                if (OriginalGroups.IsAnchor(group, candidate.UniqueId))
+                    candidateIsolation = context.Q8BaseOnly;
+                else if (!context.IsolationByGroupAndBaseline.TryGetValue((group.UniqueId, candidate.UniqueId), out candidateIsolation))
                     continue;
 
                 double kldGain = baseIsolation.Kld - candidateIsolation.Kld;
@@ -500,7 +511,7 @@ public sealed class SmartBaselineTuningFallbackService
                 candidateBaseline: blanketBaseline);
 
             foreach (var option in chosen)
-                quant.SetLearnedCandidateOverride(option.Group, option.CandidateBaseline);
+                quant.SetGroupCandidate(option.Group, option.CandidateBaseline);
 
             var config = (TensorConfig)quant;
             string key = TensorConfigIdentity.ToKey(config);
@@ -592,7 +603,7 @@ public sealed class SmartBaselineTuningFallbackService
                     groups: context.ActiveGroups,
                     candidateBaseline: blanketBaseline);
                 foreach (var selected in trial)
-                    trialQuant.SetLearnedCandidateOverride(selected.Group, selected.CandidateBaseline);
+                    trialQuant.SetGroupCandidate(selected.Group, selected.CandidateBaseline);
 
                 if (!TryPredictSize((TensorConfig)trialQuant, blanketBaseline, blanketAnchor, context, out var trialSize, out _))
                     continue;
@@ -770,7 +781,7 @@ public sealed class SmartBaselineTuningFallbackService
         string role,
         out BenchmarkSnapshotRecord snapshot)
     {
-        if (BaselineQuants.IsNativeExactAlias(baselineId))
+        if (OriginalGroups.IsAnchor(group, baselineId))
         {
             snapshot = context.Q8BaseOnly;
             return true;

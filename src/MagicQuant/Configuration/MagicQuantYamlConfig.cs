@@ -39,6 +39,7 @@ public sealed class RuntimeDiscoveryConfig
     public bool ForceFreshCandidateScores { get; set; }
     // Legacy key retained for parsing only. Never reactivate reconciliation on restart.
     public bool VerifyStandaloneFinalists { get; set; }
+    public bool ReuseCompatibleGpuPlan { get; set; }
     public string? ResumeMeasuredFrontierSha256 { get; set; }
     public bool DiagnoseLegacyGraphControls { get; set; }
     public bool DiagnoseStandaloneFinalists { get; set; }
@@ -109,6 +110,7 @@ public sealed class RuntimeFlagConfig
     public bool UseImatrix { get; set; }
     public bool ForceImatrixRebuild { get; set; }
     public bool ForceRefreshHardwareProbe { get; set; }
+    public bool OriginalGroupCandidates { get; set; } = true;
     public bool AllowHighPrecisionHybrids { get; set; }
 }
 

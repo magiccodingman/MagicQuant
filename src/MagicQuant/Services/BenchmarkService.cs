@@ -890,7 +890,7 @@ public class BenchmarkService
 
     internal static double? CompatiblePlanRam(string saved, string live)
     {
-        // MemTotal includes boot-dependent kernel reservations. Only a pinned replay
+        // MemTotal includes boot-dependent kernel reservations. Only an explicit opt-in or pinned replay
         // can reuse a route across this difference. Keep every other field exact.
         var a = saved.Split('|');
         var b = live.Split('|');
@@ -921,7 +921,8 @@ public class BenchmarkService
         // exact model hash, imatrix identity, quantized artifact fingerprint, hardware, and token
         // target. Prefer a current-profile row when present, then fall back to the newest
         // compatible row from any prior TensorGroupProfile.
-        bool pinned = OperatingSystem.IsLinux() && Config.Current.Discovery.ResumeMeasuredFrontierSha256 != null;
+        bool pinned = OperatingSystem.IsLinux() && (Config.Current.Discovery.ResumeMeasuredFrontierSha256 != null ||
+            Config.Current.Discovery.ReuseCompatibleGpuPlan);
         var compatibleRows = await db.ExecutionPlanProbeCaches
             .AsNoTracking()
             .Where(x =>

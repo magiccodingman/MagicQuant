@@ -1981,7 +1981,7 @@ public class QuantizationService
         bool forceRebuild = false,
         CancellationToken ct = default,
         bool allowMissingTensors = false,
-        CompetitiveSourceReplay? competitiveReplay = null)
+        CompetitiveSourceReplay? competitiveReplay = null, IReadOnlyCollection<string>? originalNames = null)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -2002,7 +2002,7 @@ public class QuantizationService
         Directory.CreateDirectory(directory);
         string nativeBasePath = await EnsureBaseModelFileAsync();
 
-        if (!forceRebuild && !Config.HasSourcePreservation && Config.Current.Source.GgufPath == null &&
+        if (!forceRebuild && originalNames == null && !Config.HasSourcePreservation && Config.Current.Source.GgufPath == null &&
             File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(outputPath + ".success.json"))
             return outputPath;
 
@@ -2017,7 +2017,7 @@ public class QuantizationService
                 baseQuant: baseQuant,
                 logPath: outputPath + ".quantize.log",
                 ct: ct,
-                allowMissingTensors: allowMissingTensors, scratchWriterHeld: false, competitiveReplay: competitiveReplay);
+                allowMissingTensors: allowMissingTensors, scratchWriterHeld: false, competitiveReplay: competitiveReplay, originalNames: originalNames);
 
             ct.ThrowIfCancellationRequested();
             File.Move(staging, outputPath, overwrite: true);
@@ -2401,14 +2401,14 @@ public class QuantizationService
         if (indexed?.Sha256 != production.NativeSourceSha256)
             throw new InvalidDataException("Production finalist source no longer matches the verified tensor inventory.");
         var source = await _ggufMetadataReader.ReadAsync(sourcePath, workingDirectory, ct,
-            freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames,
+            freezeFormats: Config.FreezeFormats, freezeTensorNames: OriginalGroups.ProtectedNames(snapshot.Quant),
             fingerprintProtectedPayloads: false, readProtectedOptions: true, reuseUnchangedDirectory: true);
         if (await TensorInventorySourceReader.HashPrefixAsync(sourcePath, indexed.Tensors[0].Offset, ct) != indexed.DirectorySha256 ||
             await BenchmarkEvidenceService.ReadLinuxFileStampAsync(sourcePath, ct) != stamp)
             throw new InvalidDataException("Production finalist source changed during metadata read.");
         GgufMetadataReader.BindIndexedProtectedPayloads(source, indexed);
         var types = recipe.Entries.ToDictionary(entry => entry.TensorName, entry => entry.Type, StringComparer.Ordinal);
-        var strict = Config.FreezeTensorNames.ToHashSet(StringComparer.Ordinal);
+        var strict = OriginalGroups.ProtectedNames(snapshot.Quant).ToHashSet(StringComparer.Ordinal);
         foreach (var name in source.ProtectedTensors.Keys.Where(name => types.GetValueOrDefault(name) != source.TensorTypes[name]).ToArray())
         {
             if (Config.Current.Source.StrictExternalFreezeFormats ||
@@ -2760,7 +2760,7 @@ public class QuantizationService
         CancellationToken ct = default,
         bool allowMissingTensors = false,
         bool scratchWriterHeld = true,
-        CompetitiveSourceReplay? competitiveReplay = null)
+        CompetitiveSourceReplay? competitiveReplay = null, IReadOnlyCollection<string>? originalNames = null)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -2772,7 +2772,11 @@ public class QuantizationService
 
         string metadataDir = metadataWorkingDirectory ?? Path.GetDirectoryName(outputFile)!;
         var inputTensorMetadata = await _ggufMetadataReader.ReadAsync(inputFile, metadataDir, ct,
-            freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames);
+            freezeFormats: Config.FreezeFormats,
+            freezeTensorNames: Config.FreezeTensorNames.Concat(originalNames ?? []).Distinct(StringComparer.Ordinal).ToArray());
+        if (originalNames != null && (originalNames.Any(name => !tensorTypes.ContainsKey(name)) ||
+            competitiveReplay?.Tensors.Keys.Intersect(originalNames, StringComparer.Ordinal).Any() == true))
+            throw new InvalidDataException("Clone map omits or releases an Original tensor.");
         var requestedOverrides = tensorTypes
             .OrderBy(x => x.Key, StringComparer.Ordinal)
             .Select(x => new RequestedTensorOverride
@@ -2992,7 +2996,8 @@ public class QuantizationService
         inputFile = inventoryInputPath ?? inputFile;
         string? inventoryStamp = null;
         IndexedTensorSource? indexedInput = null;
-        if (Config.HasSourcePreservation && _tensorInventory != null &&
+        var requestFrozenNames = OriginalGroups.ProtectedNames(quant);
+        if ((Config.HasSourcePreservation || requestFrozenNames.Length != 0) && _tensorInventory != null &&
             string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal))
         {
             inventoryStamp = await BenchmarkEvidenceService.ReadLinuxFileStampAsync(inputFile, ct);
@@ -3005,8 +3010,8 @@ public class QuantizationService
         }
 
         var inputTensorMetadata = await _ggufMetadataReader.ReadAsync(inputFile, metadataDir, ct,
-            freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames,
-            fingerprintProtectedPayloads: indexedInput == null && Config.HasSourcePreservation,
+            freezeFormats: Config.FreezeFormats, freezeTensorNames: requestFrozenNames,
+            fingerprintProtectedPayloads: indexedInput == null && (Config.HasSourcePreservation || requestFrozenNames.Length != 0),
             readProtectedOptions: indexedInput != null,
             reuseUnchangedDirectory: _tensorInventory != null &&
                 string.Equals(inventoryInputPath, _tensorGraphSourcePath, StringComparison.Ordinal));
@@ -3201,7 +3206,7 @@ public class QuantizationService
 
                     var verifiedSource = await _ggufMetadataReader.ReadAsync(inputFile, metadataDir, ct,
                         freezeFormats: Config.FreezeFormats,
-                        freezeTensorNames: (Config.FreezeTensorNames ?? []).Concat(names).Distinct(StringComparer.Ordinal).ToArray(),
+                        freezeTensorNames: requestFrozenNames.Concat(names).Distinct(StringComparer.Ordinal).ToArray(),
                         fingerprintProtectedPayloads: indexedInput == null,
                         readProtectedOptions: indexedInput != null,
                         reuseUnchangedDirectory: indexedInput != null);
@@ -3255,6 +3260,13 @@ public class QuantizationService
                     if (composed is { } preparedRecipe)
                     {
                         var (recipe, donors) = preparedRecipe;
+                        if (quant.Tensors.Any(t => t.ExactTensorScheme == TensorWeightScheme.Original))
+                        {
+                            var payloads = recipe.Entries.ToDictionary(e => e.TensorName);
+                            foreach (var (name, tensor) in inputTensorMetadata.ProtectedTensors)
+                                if (!payloads.TryGetValue(name, out var entry) || entry.PayloadSha256 != tensor.Sha256)
+                                    throw new InvalidDataException($"Selected graph changed protected payload '{name}'.");
+                        }
                         if (cached == null)
                             await _tensorGraphBuilder.RememberConstructionAsync(constructionKey, recipe, ct);
                         var report = new QuantizationExecutionReport
@@ -4308,6 +4320,8 @@ public class QuantizationService
                 case HybridTensorOverrideMode.ExactTensorScheme:
                     {
                         var exactScheme = hybrid.ExactTensorScheme!;
+                        // ORG is already resolved by the per-request source protection mask.
+                        if (exactScheme == TensorWeightScheme.Original) continue;
                         if (!quant.BaseQuant.IsExternalRepositoryBaseline && baseScheme != null &&
                             exactScheme.UniqueId == baseScheme.UniqueId)
                             continue;
@@ -4718,7 +4732,7 @@ public class QuantizationService
         return await DerivedEvidenceCache.GetAsync("concrete-request-v1", inputs, async () =>
         {
             var metadata = await _ggufMetadataReader.ReadAsync(nativePath, _paths.GgufDir, ct,
-                freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames, fingerprintProtectedPayloads: false, readProtectedOptions: true, reuseUnchangedDirectory: true);
+                freezeFormats: Config.FreezeFormats, freezeTensorNames: OriginalGroups.ProtectedNames(quant), fingerprintProtectedPayloads: false, readProtectedOptions: true, reuseUnchangedDirectory: true);
             var overrides = ResolveConcreteTensorOverrides(metadata.TensorNames,
                 BuildRequestedTensorOverrides(quant, metadata.TensorNames));
             var competitive = ApplyRecipeProtection(metadata, quant, overrides, Config.Current.Source.GgufPath != null);

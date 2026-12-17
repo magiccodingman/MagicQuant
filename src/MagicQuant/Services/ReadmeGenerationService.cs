@@ -67,6 +67,7 @@ public sealed class ReadmeGenerationService
                         ? checked((ulong)preserved.ExcludedComponentBytes)
                         : null,
                     ResourceFootprint = artifact.SourcePreservationFootprint,
+                    HasOriginal = artifact.Snapshot.Quant.Tensors.Any(t => t.ExactTensorScheme == MQ.DB.Models.TensorWeightScheme.Original),
                     IsEngramComponent = ArtifactSizeDisplay.IsEngramComponent(Config.ExactSourceComponentTensorNames),
                     HasNativePolicyTag = HasNativePolicyTag(shortName),
                     ComponentRepresentation = artifact.SourcePreservationFootprint != null &&
@@ -137,6 +138,7 @@ public sealed class ReadmeGenerationService
                     SizeBytes = record.ActualSizeBytes,
                     QualifiedComponentBytes = record.MeasuredComponentBytes,
                     ResourceFootprint = record.ResourceFootprint,
+                    HasOriginal = artifact.OriginalTensorNames is { Length: > 0 },
                     IsEngramComponent = ArtifactSizeDisplay.IsEngramComponent(artifact.SourcePreservation?.ExactComponentNames ??
                         artifact.SourcePreservation?.ExactNames ?? qualification?.SelectedPayload?.Tensors.Keys.ToArray() ?? []),
                     HasNativePolicyTag = HasNativePolicyTag(rawName),
@@ -185,6 +187,11 @@ public sealed class ReadmeGenerationService
 
         string resolvedModelName = ResolveReadmeTitleModelName(modelName);
         sb.AppendLine($"# MagicQuant Hybrids - {resolvedModelName}");
+        if (rows.Any(r => r.HasOriginal))
+        {
+            sb.AppendLine();
+            sb.AppendLine("**ORG (Original)** keeps each selected tensor and its scales exactly as stored in the source. See the clone manifest for the tensor names.");
+        }
         sb.AppendLine();
         sb.AppendLine(
             "[MagicQuant](https://github.com/magiccodingman/MagicQuant) is a benchmark driven GGUF hybrid discovery and validation system focused on finding real, practical GGUF quants specific to each architecture.");
@@ -820,6 +827,7 @@ public sealed class ReadmeGenerationService
         public double? ComponentExcludedSavingsPercent { get; init; }
         public string? ComponentRepresentation { get; init; }
         public ModelResourceFootprint? ResourceFootprint { get; init; }
+        public bool HasOriginal { get; init; }
         public bool IsEngramComponent { get; init; }
         public bool HasNativePolicyTag { get; init; }
         public string DownloadTarget { get; init; } = string.Empty;

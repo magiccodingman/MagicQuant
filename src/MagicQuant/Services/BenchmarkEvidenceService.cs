@@ -774,7 +774,7 @@ public static class BenchmarkEvidenceService
         string executionPolicyHash = SelectRecordedExecutionPolicy(
             recordedPolicy?.ExecutionPolicyHash, plan, RecordedDiagnosticRead.Value) ?? Policy(Cache.SysInfo);
         if (recordedPolicy != null && recordedPolicy.ExecutionPolicyHash != executionPolicyHash &&
-            Config.Current.Discovery.ResumeMeasuredFrontierSha256 != null &&
+            (Config.Current.Discovery.ResumeMeasuredFrontierSha256 != null || Config.Current.Discovery.ReuseCompatibleGpuPlan) &&
             BenchmarkService.PinnedPlanRam is double ram && Cache.SysInfo is { } live)
             executionPolicyHash = ResolvePinnedPolicy(live, ram, executionPolicyHash, recordedPolicy.ExecutionPolicyHash, Policy);
         string? imatrixHash = null;

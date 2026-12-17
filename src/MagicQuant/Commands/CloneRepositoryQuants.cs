@@ -346,6 +346,12 @@ public sealed class CloneRepositoryQuants : ICommand
                     artifactMissingManifestBaseQuantName, MagicQuant.Runtime.RunCancellation.Token);
                 var qualification = qualifiedArtifacts.GetValueOrDefault(artifact.FileName);
                 requestHash = QualifiedCloneRequest.Bind(requestHash, qualification);
+                if (artifact.OriginalTensorNames is { } originals)
+                {
+                    if (qualification != null || artifactAllowMissingManifestTensors || originals.Length == 0)
+                        throw new InvalidDataException("Original groups require a complete exact-map clone.");
+                    requestHash = BenchmarkEvidenceService.HashJson(new { requestHash, originals });
+                }
                 if (artifact.CompetitiveSourceReplay != null)
                 {
                     if (qualification != null || artifactAllowMissingManifestTensors || Config.Current.Source.StrictExternalFreezeFormats ||
@@ -381,7 +387,7 @@ public sealed class CloneRepositoryQuants : ICommand
                             missingManifestBaseQuantName: artifactMissingManifestBaseQuantName,
                             forceRebuild: true,
                             ct: MagicQuant.Runtime.RunCancellation.Token,
-                            competitiveReplay: artifact.CompetitiveSourceReplay);
+                            competitiveReplay: artifact.CompetitiveSourceReplay, originalNames: artifact.OriginalTensorNames);
 
                         cloneBuildResults[artifact.FileName] = cloneBuildResult;
                     }
@@ -390,6 +396,8 @@ public sealed class CloneRepositoryQuants : ICommand
                         artifact.TensorTypes, baseQuantName, artifactAllowMissingManifestTensors,
                         artifactMissingManifestBaseQuantName, MagicQuant.Runtime.RunCancellation.Token);
                     completedRequestHash = QualifiedCloneRequest.Bind(completedRequestHash, qualification);
+                    if (artifact.OriginalTensorNames is { } completedOriginals)
+                        completedRequestHash = BenchmarkEvidenceService.HashJson(new { requestHash = completedRequestHash, originals = completedOriginals });
                     if (artifact.CompetitiveSourceReplay != null)
                         completedRequestHash = BenchmarkEvidenceService.HashJson(new
                         {

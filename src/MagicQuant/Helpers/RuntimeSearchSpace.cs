@@ -32,6 +32,7 @@ public static class RuntimeSearchSpace
         Bf16SuppressedTensorChoiceGroupIds.Clear();
         _imatrixAvailable = false;
         AllowHighPrecisionHybrids = false;
+        OriginalGroups.Reset();
     }
 
     public static void SetImatrixAvailability(bool available) => _imatrixAvailable = available;

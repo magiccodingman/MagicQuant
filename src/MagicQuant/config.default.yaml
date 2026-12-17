@@ -89,6 +89,8 @@ flags:
   # Whether exact high-precision hybrid aliases (BF16/F16-style explicit overrides)
   # are allowed in hybrid generation logic.
   allow_high_precision_hybrids: false
+  # Let each active group keep exact source tensors, including mixed formats.
+  original_group_candidates: true
 
 learning:
   # Destructive relearn options are intentionally targeted.

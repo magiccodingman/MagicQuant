@@ -69,6 +69,14 @@ public class HybridQuant
         Tensors.Add(HybridTensor.CreateExact(group, exactScheme));
     }
 
+    public void SetGroupCandidate(TensorGroup group, BaselineQuants candidate)
+    {
+        if (candidate.UniqueId == BaselineQuants.OriginalGroupId)
+            SetExactOverride(group, TensorWeightScheme.Original);
+        else
+            SetLearnedCandidateOverride(group, candidate);
+    }
+
     public void SetLearnedCandidateOverride(TensorGroup group, BaselineQuants candidateBaseline)
     {
         RemoveGroupIfPresent(group);

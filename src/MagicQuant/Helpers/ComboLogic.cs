@@ -25,10 +25,12 @@ public static class ComboLogic
             }
 
             var ids = new List<byte>();
+            if (OriginalGroups.Enabled(group))
+                ids.Add(BaselineQuants.EncodeTensorConfigGroupSlotBaselineId(BaselineQuants.OriginalGroupId));
 
             foreach (var alias in BaselineQuants.GetExactHighPrecisionAliases(RuntimeSearchSpace.AllowHighPrecisionHybrids))
             {
-                if (RuntimeSearchSpace.IsBf16TensorChoiceSuppressed(group))
+                if (RuntimeSearchSpace.IsBf16TensorChoiceSuppressed(group) || OriginalGroups.SameAsOriginal(group, alias.UniqueId))
                     continue;
 
                 ids.Add(BaselineQuants.EncodeTensorConfigGroupSlot(alias));

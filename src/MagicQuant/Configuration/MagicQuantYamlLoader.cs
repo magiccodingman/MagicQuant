@@ -341,6 +341,7 @@ public static class MagicQuantYamlLoader
         if (Has("relearn-baseline-mappings") || Has("force-relearn-baseline-tensor-mappings"))
             throw new InvalidOperationException("--relearn-baseline-mappings was removed because it globally wiped learned tensor truth. Use YAML learning.force_relearn_architecture_family, learning.force_relearn_standard_baselines, or custom_repositories/includes/force_relearn instead.");
         if (Has("recheck-hardware-probe") || Has("force-refresh-hardware-probe") || Has("force_refresh_hardware_probe")) config.Flags.ForceRefreshHardwareProbe = true;
+        if (Has("no-original-group-candidates")) config.Flags.OriginalGroupCandidates = false;
         if (Has("allow-high-precision-hybrids")) config.Flags.AllowHighPrecisionHybrids = true;
         if (Has("rebucket-learned-tensor-groups") || Has("rebucket-tensor-groups-from-db") || Has("relearn-tensor-groups-from-db"))
         {

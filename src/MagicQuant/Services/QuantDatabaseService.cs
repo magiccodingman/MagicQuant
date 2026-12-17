@@ -143,7 +143,7 @@ public class QuantDatabaseService
 
     internal static string UniverseKey() => BenchmarkEvidenceService.HashJson(new
     {
-        Version = 1, Cache.CurrentModelId, Cache.CurrentTensorGroupProfileFingerprintHash,
+        Version = 2, OriginalGroups.Identity, Cache.CurrentModelId, Cache.CurrentTensorGroupProfileFingerprintHash,
         Cache.ActiveImatrixIdentityHash, RuntimeSearchSpace.AllowHighPrecisionHybrids,
         Schema = CreateTableSql, Carrier = ChooseVirtualPredictionAnchorCarrier().UniqueId,
         Groups = GetVirtualPredictionAnchorActiveGroups().Select(g => g.UniqueId),

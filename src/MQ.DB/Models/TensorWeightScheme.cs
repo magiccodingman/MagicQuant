@@ -238,6 +238,10 @@ public sealed class TensorWeightScheme
             32
         );
 
+    // Logical group instruction only. Never registered as a GGML encoding.
+    public static readonly TensorWeightScheme Original =
+        new(BaselineQuants.OriginalGroupId, false, ["ORG"], null, isEligibleForBaseline: false);
+
     public static readonly TensorWeightScheme F16 =
         new(15, false, ["F16", "FLOAT16", "FP16", "HALF"], null, isEligibleForBaseline: false);
 

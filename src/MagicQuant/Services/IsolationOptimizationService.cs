@@ -1037,11 +1037,13 @@ public class IsolationOptimizationService
         double anchorPplAbs = Math.Abs(anchorPplDeltaPercent);
         double candidatePplAbs = Math.Abs(candidatePplDeltaPercent);
 
-        double kldRatio = anchorKld <= IsolationPruningConfig.FloatingPointEpsilon ? double.PositiveInfinity : candidateKld / anchorKld;
-        double pplRatio = anchorPplAbs <= IsolationPruningConfig.FloatingPointEpsilon ? double.PositiveInfinity : candidatePplAbs / anchorPplAbs;
+        bool compareKld = anchorKld > IsolationPruningConfig.FloatingPointEpsilon;
+        bool comparePpl = anchorPplAbs > IsolationPruningConfig.FloatingPointEpsilon;
+        var kldRatio = compareKld ? (candidateKld / anchorKld).ToString("F2") : "n/a";
+        var pplRatio = comparePpl ? (candidatePplAbs / anchorPplAbs).ToString("F2") : "n/a";
 
-        bool kldBadTrade = candidateKld > anchorKld * IsolationPruningConfig.BadTradeKldMultiplier;
-        bool pplBadTrade = candidatePplAbs > anchorPplAbs * IsolationPruningConfig.BadTradePplMultiplier;
+        bool kldBadTrade = compareKld && candidateKld > anchorKld * IsolationPruningConfig.BadTradeKldMultiplier;
+        bool pplBadTrade = comparePpl && candidatePplAbs > anchorPplAbs * IsolationPruningConfig.BadTradePplMultiplier;
 
         bool candidateMeaningfullyBetterKld =
             candidateKld + IsolationPruningConfig.FloatingPointEpsilon < anchorKld * 0.90;
@@ -1057,7 +1059,7 @@ public class IsolationOptimizationService
             return false;
 
         reason =
-            $"Reason: small size gain ({sizeDeltaPercent:F2}%) but disproportionate damage (KLD x{kldRatio:F2}, |PPL| x{pplRatio:F2}).";
+            $"Reason: small size gain ({sizeDeltaPercent:F2}%) but disproportionate damage (KLD x{kldRatio}, |PPL| x{pplRatio}).";
 
         return true;
     }
@@ -1157,7 +1159,7 @@ public class IsolationOptimizationService
         ulong anchorBytes, ulong candidateBytes, double anchorKld, double candidateKld,
         double maximumSizeGainPercent, double kldMultiplier, out double sizeGainPercent) =>
         HasSmallSizeGain(anchorBytes, candidateBytes, maximumSizeGainPercent, out sizeGainPercent) &&
-        candidateKld > anchorKld * kldMultiplier;
+        anchorKld > IsolationPruningConfig.FloatingPointEpsilon && candidateKld > anchorKld * kldMultiplier;
 
     internal static double SizeReductionRatio(ulong baselineBytes, ulong candidateBytes)
     {
