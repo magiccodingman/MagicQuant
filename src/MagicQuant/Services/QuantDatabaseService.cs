@@ -128,28 +128,34 @@ public class QuantDatabaseService
 
         BigInteger expectedTotal = ComboCounter.CountAll();
         bool tableShapeOk = await HasExpectedTableShapeAsync(connection, ct);
-        var (staged, generated, nonvirtual) = tableShapeOk
-            ? await GetStagingPopulationAsync(connection, ct)
-            : (-1L, -1L, -1L);
-
-        AnsiConsole.MarkupLine(
-            $"[bold]DuckDB Check:[/] Staged: [cyan]{staged:N0}[/] | Generated: [cyan]{generated:N0}[/] | Nonvirtual: [cyan]{nonvirtual:N0}[/] | Expected Generated: [yellow]{expectedTotal:N0}[/]");
-
-        if (!tableShapeOk)
-            AnsiConsole.MarkupLine("[yellow]DuckDB table shape is missing or stale. Rebuild required.[/]");
-
-        if (forceRebuild || !tableShapeOk || new BigInteger(generated) != expectedTotal)
+        var key = UniverseKey();
+        bool matches = await DiscoveryCheckpoint.MatchesAsync(connection, "universe", key,
+            DiscoveryCheckpoint.UniverseColumns, ct, tableShapeOk);
+        if (!forceRebuild && matches)
         {
-            AnsiConsole.MarkupLine("[bold red]DuckDB empty, mismatch, forced, or stale.[/] Initializing/Rebuilding...");
-            await RebuildDatabaseAsync(connection, expectedTotal, ct);
+            AnsiConsole.MarkupLine("[green]Reusing completed candidate universe and virtual anchors.[/]");
+            return;
         }
-        else
-        {
-            var virtualAnchorStats = await AppendVirtualPredictionAnchorRowsAsync(connection, ct);
-            AnsiConsole.MarkupLine(
-                $"[bold green]DuckDB is synchronized and ready.[/] [grey]Virtual anchors inserted={virtualAnchorStats.InsertedRows:N0}, marked={virtualAnchorStats.MarkedExistingRows:N0}[/]");
-        }
+
+        await RebuildDatabaseAsync(connection, expectedTotal, ct);
+        await DiscoveryCheckpoint.PublishAsync(connection, "universe", key, DiscoveryCheckpoint.UniverseColumns, ct);
     }
+
+    internal static string UniverseKey() => BenchmarkEvidenceService.HashJson(new
+    {
+        Version = 1, Cache.CurrentModelId, Cache.CurrentTensorGroupProfileFingerprintHash,
+        Cache.ActiveImatrixIdentityHash, RuntimeSearchSpace.AllowHighPrecisionHybrids,
+        Schema = CreateTableSql, Carrier = ChooseVirtualPredictionAnchorCarrier().UniqueId,
+        Groups = GetVirtualPredictionAnchorActiveGroups().Select(g => g.UniqueId),
+        Bases = RuntimeSearchSpace.GetActiveCombinationBaselines().Select(b => new
+        {
+            b.UniqueId, b.CanonicalKey, b.BitRange, Slots = ComboLogic.GetAllowedCandidateIdsPerGroup(b)
+        }),
+        Anchors = GetVirtualPredictionAnchorBaselines().Select(b => new
+        {
+            b.UniqueId, b.CanonicalKey, b.BitRange, b.ExplicitCandidateSortOrder, b.Names
+        })
+    });
 
     public async Task RebuildAsync(CancellationToken ct = default)
     {
@@ -240,6 +246,9 @@ ALTER TABLE tensor_configs_pruned RENAME TO {TableName};";
         await connection.OpenAsync(ct);
         await ConfigureFastLoadSessionAsync(connection, ct);
 
+        string universe = UniverseKey();
+        if (await DiscoveryCheckpoint.MatchesAsync(connection, "pruned", universe, DiscoveryCheckpoint.UniverseColumns, ct))
+            return 0;
         long beforeCount = await GetRowCountAsync(connection, ct);
         byte bf16Stored = BaselineQuants.EncodeTensorConfigGroupSlotBaselineId(BaselineQuants.BF16_Hybrid.UniqueId);
         byte f16Stored = BaselineQuants.EncodeTensorConfigGroupSlotBaselineId(BaselineQuants.F16_Hybrid.UniqueId);
@@ -264,6 +273,8 @@ ALTER TABLE tensor_configs_pruned RENAME TO {TableName};";
             await cmd.ExecuteNonQueryAsync(ct);
         }
         long afterCount = await GetRowCountAsync(connection, ct);
+        await DiscoveryCheckpoint.PublishAsync(connection, "universe", universe, DiscoveryCheckpoint.UniverseColumns, ct);
+        await DiscoveryCheckpoint.PublishAsync(connection, "pruned", universe, DiscoveryCheckpoint.UniverseColumns, ct);
         return beforeCount - afterCount;
     }
 
@@ -333,6 +344,11 @@ ALTER TABLE tensor_configs_pruned RENAME TO {TableName};";
     {
         AnsiConsole.MarkupLine($"[yellow]Starting SQL-native tensor combination generation for {expectedTotal:N0} rows...[/]");
 
+        using (var invalidate = connection.CreateCommand())
+        {
+            invalidate.CommandText = "DROP TABLE IF EXISTS mq_base_ranks; DELETE FROM mq_checkpoints;";
+            await invalidate.ExecuteNonQueryAsync(ct);
+        }
         await RecreateTableAsync(connection, ct);
         await ConfigureFastLoadSessionAsync(connection, ct);
 

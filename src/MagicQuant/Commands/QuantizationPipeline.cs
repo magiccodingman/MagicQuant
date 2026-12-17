@@ -546,7 +546,7 @@ public class QuantizationPipeline : ICommand
 
         var dbService = new QuantDatabaseService();
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        await dbService.InitializeAsync(forceRebuild: true);
+        await dbService.InitializeAsync(ct: MagicQuant.Runtime.RunCancellation.Token);
 
         // The old MDA/predicted-size ceiling pass is intentionally removed.
         // DuckDB now stays as the allowed candidate universe, and the rank-safe

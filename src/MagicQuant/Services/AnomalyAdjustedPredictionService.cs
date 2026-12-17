@@ -31,6 +31,11 @@ public sealed class AnomalyAdjustedPredictionService
         using var c = new DuckDBConnection($"Data Source={_store.GetDatabaseFilePath()}");
         await c.OpenAsync(ct);
         await ConfigureSessionAsync(c, ct);
+        await ExecuteAsync(c, $"""
+            CREATE TABLE IF NOT EXISTS mq_base_ranks AS
+            SELECT {CombinationDuckDbSchema.SlotColumnList}, PredictionRank FROM tensor_configs
+            WHERE BaseRankSafeKld IS NOT NULL;
+            """, ct);
 
         await ExecuteAsync(c, $@"
 UPDATE {CombinationDuckDbSchema.TableName}

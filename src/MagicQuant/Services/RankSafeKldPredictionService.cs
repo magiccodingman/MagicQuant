@@ -46,6 +46,8 @@ public sealed class RankSafeKldPredictionService
         };
 
         context.Fit = fit;
+        context.FitInputHash = BenchmarkEvidenceService.HashJson(fitRows.Select(r =>
+            new { Key = TensorConfigIdentity.ToKey(r.Config), r.ActualKld, r.AdditiveKld }).OrderBy(r => r.Key));
         context.FitTrainingConfigKeys = fitRows.Select(x => TensorConfigIdentity.ToKey(x.Config))
             .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
         context.Notes = notes;
@@ -1229,6 +1231,7 @@ public sealed class RankSafeKldPredictionService
         public Dictionary<(byte GroupId, byte BaselineId), double> IsolationDominanceBitTruthByGroupAndBaseline { get; }
         public ulong VerifiedFixedComponentBytes { get; init; }
         public IReadOnlyList<string> Notes { get; set; }
+        public string? FitInputHash { get; set; }
         public RankSafePredictionFit Fit { get; set; } = new();
         public IReadOnlyList<string> FitTrainingConfigKeys { get; set; } = Array.Empty<string>();
     }
