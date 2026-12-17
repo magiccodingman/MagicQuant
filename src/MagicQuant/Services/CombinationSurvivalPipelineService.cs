@@ -99,7 +99,9 @@ public sealed class CombinationSurvivalPipelineService
 
         AnsiConsole.MarkupLine($"[green]Final candidate/anchor survivors before manual enablement:[/] [cyan]{selection.Survivors.Count:N0}[/]");
         AnsiConsole.MarkupLine($"[yellow]Recorded baseline/anchor eliminations:[/] [cyan]{selection.Eliminations.Count:N0}[/]");
-        AnsiConsole.MarkupLine($"[yellow]Prediction validation misses:[/] [cyan]{selection.ValidationFailures.Count:N0}[/]");
+        AnsiConsole.MarkupLine(restored == null
+            ? $"[yellow]Prediction validation misses:[/] [cyan]{selection.ValidationFailures.Count:N0}[/]"
+            : "[yellow]Historical validation miss count unavailable in this frontier. Original diagnostics preserved.[/]");
         RenderEliminationSummary(selection.Eliminations, pureBaselines);
 
         var nativeReference = await _benchmarkRepository.LoadBenchmarkSnapshotAsync(
@@ -110,7 +112,7 @@ public sealed class CombinationSurvivalPipelineService
         var finalSurvivors = await StandaloneFinalistReconciliation.ForApprovalAsync(selection, Config.Current,
             _quantizationService.RebuildAndMeasureFinalistAsync,
             Path.Combine(Cache.OutputDirectory!, "magicquant-manifest", StandaloneFinalistReconciliation.ReportFileName), ct);
-        var selectedRows = _selectionCli.Prompt(finalSurvivors, pureBaselines, nativeReference);
+        var selectedRows = _selectionCli.Prompt(finalSurvivors, pureBaselines, nativeReference, recovery: restored != null);
 
         var exportedArtifacts = await PipelineTrace.MeasureAsync("finalist.export", () => _exportService.ExportAsync(selectedRows, pureBaselines, ct));
 
@@ -129,7 +131,7 @@ public sealed class CombinationSurvivalPipelineService
 
         await RunFinalOutputStageAsync(
             "selection diagnostics log",
-            () => _diagnosticsLogService.WriteAsync(benchmarkOverview, selection.ValidationFailures, ct));
+            () => _diagnosticsLogService.WriteAsync(benchmarkOverview, selection.ValidationFailures, ct, recovery: restored != null));
 
         await RunFinalOutputStageAsync(
             "hybrid map JSON",

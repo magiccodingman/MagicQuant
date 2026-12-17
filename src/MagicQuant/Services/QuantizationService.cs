@@ -2612,6 +2612,9 @@ public class QuantizationService
             : null;
         var prepared = preparation == null ? preparedGraph :
             measuredFinalist != null ? await PrepareMeasuredFinalistGraphAsync(measuredFinalist, preparation.LeaseDirectory, ct, verified) : null;
+        if (measuredFinalist != null && verified?.Result.Evidence?.SelectedGraph is { } selected &&
+            prepared?.PreparedCalibratedRecipe?.Sha256 != selected.RecipeSha256)
+            throw new InvalidDataException($"Measured graph {selected.RecipeSha256} unavailable for exact replay.");
         if (preparation != null && prepared == null)
             prepared = await RunLlamaQuantizeAsync(
             nativeBasePath, preparation.GgufPath, quantToExecute, temporaryCarrierOverrides,
@@ -5029,7 +5032,8 @@ public class QuantizationService
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
         {
-            AnsiConsole.WriteLine("Exact standalone graph reconstruction was unavailable. Using native quantization.");
+            if (prepared.RequiresExactGraphReconstruction) throw;
+            AnsiConsole.WriteLine($"Graph assembly unavailable for {recipeSha}: {ex.Message}");
             return null;
         }
 
@@ -5039,7 +5043,7 @@ public class QuantizationService
         var identity = StandaloneTensorIdentity.Create(artifact, metadata);
         await BenchmarkEvidenceService.AtomicWriteAsync(logPath + ".tensor-graph.json",
             new { Recipe = recipeSha, Artifact = artifact.Sha256, Route = expected != null ? "qualified-ordinary" : "calibrated-ordinary" }, ct);
-        AnsiConsole.WriteLine("Assembled an exact tensor recipe as a standalone for ordinary scoring.");
+        AnsiConsole.WriteLine("Assembled an exact tensor recipe into a standalone GGUF.");
         return new QuantizationExecutionReport
         {
             LogPath = logPath,

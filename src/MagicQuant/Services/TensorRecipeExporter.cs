@@ -212,7 +212,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
             var location = locations.Length == 1 ? locations[0] :
                 await ResolveAlternateAsync(store, locations, verifiedDirectories, ct, donorStamps);
             sources.Add(entry.TensorName, (location ?? throw new InvalidDataException(
-                $"No verified tensor backing file exists for {entry.TensorName}.")).Path);
+                $"Recipe {recipe.Sha256} lacks a verified donor for tensor {entry.TensorName} (payload {entry.PayloadSha256}, backing pack {entry.BackingSourceSha256}).")).Path);
         }
 
         await RunWriterAsync(primary, recipe.DirectorySha256, sources, stage, workingDirectory, pack, measurement, ct,

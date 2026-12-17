@@ -49,7 +49,7 @@ public sealed class HybridArtifactExportService
             throw new InvalidOperationException("Cache.OutputDirectory is not set.");
 
         Directory.CreateDirectory(Cache.OutputDirectory);
-        await CleanOutputDirectoryAsync(Cache.OutputDirectory!, preserveReusableGgufs: true, ct);
+
 
         var output = new List<ExportedArtifactRecord>();
         var reservedFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -176,7 +176,7 @@ public sealed class HybridArtifactExportService
             }
         });
 
-        await Task.WhenAll(buildTasks);
+        await FinishBuildsAsync(buildTasks, Cache.OutputDirectory!, ct);
 
         // Files outside this approved set must never be included in the new release.
         var approved = localBuilds.Select(item => item.FullPath).ToHashSet(
@@ -239,61 +239,42 @@ public sealed class HybridArtifactExportService
         return HybridBenchmarkRepository.ResolveProviderName(snapshot.Quant, exportNaming: false);
     }
 
-    private static async Task CleanOutputDirectoryAsync(string outputDirectory, bool preserveReusableGgufs, CancellationToken ct)
+    internal static async Task FinishBuildsAsync(IEnumerable<Task> builds, string outputDirectory, CancellationToken ct)
     {
-        if (!Directory.Exists(outputDirectory))
+        await Task.WhenAll(builds);
+        ct.ThrowIfCancellationRequested();
+        // Do not touch the prior release on build failure. Retain metadata across later
+        // generator failures by renaming on the same volume. Never copy model payloads.
+        string backup = Path.Combine(Directory.GetParent(Path.TrimEndingDirectorySeparator(outputDirectory))!.FullName,
+            ".magicquant-prior-exports", Guid.NewGuid().ToString("N"));
+        void Retain(string path)
         {
-            Directory.CreateDirectory(outputDirectory);
-            return;
+            string target = Path.Combine(backup, Path.GetRelativePath(outputDirectory, path));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            if (Directory.Exists(path)) Directory.Move(path, target);
+            else File.Move(path, target);
         }
 
-        foreach (var file in Directory.EnumerateFiles(outputDirectory, "*", SearchOption.TopDirectoryOnly))
+        foreach (string path in Directory.GetFileSystemEntries(outputDirectory))
         {
-            ct.ThrowIfCancellationRequested();
-
-            if (preserveReusableGgufs &&
-                string.Equals(Path.GetExtension(file), ".gguf", StringComparison.OrdinalIgnoreCase) &&
-                new FileInfo(file).Length > 0)
+            string name = Path.GetFileName(path);
+            if (name == "magicquant-manifest" && Directory.Exists(path))
             {
-                continue;
-            }
-
-            await HardDeleteHelper.DeleteFileIfExistsAsync(file);
-        }
-
-        foreach (var directory in Directory.EnumerateDirectories(outputDirectory, "*", SearchOption.TopDirectoryOnly))
-        {
-            ct.ThrowIfCancellationRequested();
-            if (string.Equals(Path.GetFileName(directory), "magicquant-manifest", StringComparison.Ordinal))
-            {
-                // Selection writes current-run diagnostics here before final artifacts are exported.
-                foreach (var file in Directory.EnumerateFiles(directory))
+                foreach (string child in Directory.GetFileSystemEntries(path))
                 {
-                    string name = Path.GetFileName(file);
-                    if (name == "magicquant.measured-frontier.json" ||
-                        (Config.Current.Discovery.DiagnoseStandaloneFinalists && name == StandaloneFinalistReconciliation.ReportFileName) ||
-                        (Config.AnomalyDetection.Enabled && name == "magicquant.anomaly-selection-reconciliation.json"))
+                    string file = Path.GetFileName(child);
+                    if (file == MeasuredSelectionCheckpoint.FileName ||
+                        (Config.Current.Discovery.DiagnoseStandaloneFinalists && file == StandaloneFinalistReconciliation.ReportFileName) ||
+                        (Config.AnomalyDetection.Enabled && file == "magicquant.anomaly-selection-reconciliation.json"))
                         continue;
-
-                    ct.ThrowIfCancellationRequested();
-                    await HardDeleteHelper.DeleteFileIfExistsAsync(file);
+                    Retain(child);
                 }
-
-                foreach (var child in Directory.EnumerateDirectories(directory))
-                {
-                    ct.ThrowIfCancellationRequested();
-                    await HardDeleteHelper.DeleteDirectoryIfExistsAsync(child, ct);
-                }
-
-                continue;
             }
-
-            await HardDeleteHelper.DeleteDirectoryIfExistsAsync(directory, ct);
+            else if (!name.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) &&
+                !name.Contains(".gguf.", StringComparison.OrdinalIgnoreCase))
+                Retain(path);
         }
-
-        AnsiConsole.MarkupLine(preserveReusableGgufs
-            ? $"[grey]Cleaned final export directory metadata/non-GGUF files; preserved existing non-empty GGUFs for reuse validation:[/] {Markup.Escape(outputDirectory)}"
-            : $"[grey]Cleaned final export directory:[/] {Markup.Escape(outputDirectory)}");
+        if (Directory.Exists(backup)) AnsiConsole.WriteLine($"Previous release metadata retained at {backup}");
     }
 
     private static async Task CleanExportSidecarsAsync(string outputDirectory, CancellationToken ct)

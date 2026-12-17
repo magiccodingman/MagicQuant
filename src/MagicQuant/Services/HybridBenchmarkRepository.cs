@@ -301,6 +301,12 @@ public sealed class HybridBenchmarkRepository
         query = query.Where(x => x.ImatrixDefinitionId == activeImatrixId);
 
         var rows = await query.ToListAsync(ct);
+        var paths = await db.QuantizationRuns.AsNoTracking()
+            .Where(x => x.ArchitectureFamilyId == architectureFamilyId && x.TensorGroupProfileId == tensorGroupProfileId &&
+                x.AiModelHashId == scopedAiModelHashId.Value && x.ImatrixDefinitionId == activeImatrixId && x.Succeeded)
+            .GroupBy(x => x.TensorComboId)
+            .Select(g => new { Id = g.Key, Path = g.OrderByDescending(x => x.CompletedUtc).Select(x => x.OutputModelPath).FirstOrDefault() })
+            .ToDictionaryAsync(x => x.Id, x => x.Path, ct);
         var result = new List<BenchmarkSnapshotRecord>();
 
         foreach (var benchmark in rows)
@@ -350,7 +356,7 @@ public sealed class HybridBenchmarkRepository
                 SizeBytes = benchmark.SizeBytes,
                 Kld = metric.Kld,
                 Ppl = metric.Ppl,
-                OutputModelPath = await FindLatestSuccessfulOutputPathAsync(config, ct),
+                OutputModelPath = paths.GetValueOrDefault(combo.Id),
                 ExternalRepositoryUrl = BuildExternalRepositoryUrl(sourceBaseline)
             });
         }

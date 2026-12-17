@@ -555,6 +555,18 @@ public sealed class TensorInventoryStoreTests
         var resolved = await TensorRecipeExporter.ResolveAlternateAsync(store,
             donors[entry.TensorName], [], default);
         Assert.Equal(alternate.Path, resolved?.Path);
+
+        File.Delete(alternate.Path);
+        File.Delete(corrupt.Path);
+        string output = primary.Path + ".missing.gguf";
+        var failure = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new TensorRecipeExporter(null!, store).ExportAsync(recipe.Sha256, output,
+                Path.GetDirectoryName(output)!, default, scratchWriterHeld: true));
+        Assert.Contains(recipe.Sha256, failure.Message);
+        Assert.Contains(entry.TensorName, failure.Message);
+        Assert.Contains(entry.PayloadSha256, failure.Message);
+        Assert.Contains(entry.BackingSourceSha256, failure.Message);
+        Assert.False(File.Exists(output));
     }
 
     [Fact]

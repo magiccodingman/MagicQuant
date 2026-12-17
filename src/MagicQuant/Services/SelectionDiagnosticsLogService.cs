@@ -16,8 +16,9 @@ public sealed class SelectionDiagnosticsLogService
     public async Task WriteAsync(
         IReadOnlyCollection<BenchmarkSnapshotRecord> benchmarkOverview,
         IReadOnlyCollection<CandidateValidationResult> validationFailures,
-        CancellationToken ct = default)
+        CancellationToken ct = default, bool recovery = false)
     {
+        if (recovery) return;
         string directory = ResolveGgufDirectory();
         Directory.CreateDirectory(directory);
 
