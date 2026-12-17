@@ -686,7 +686,8 @@ public class QuantizationPipeline : ICommand
             ? checked((ulong)(nativeSourceFootprint?.ExcludedComponentBytes
                 ?? throw new InvalidOperationException("Component-excluded near-baseline growth requires a verified native footprint.")))
             : 0;
-        var survivalPipeline = new CombinationSurvivalPipelineService(quantizationService, nearBaselineExcludedBytes);
+        var survivalPipeline = new CombinationSurvivalPipelineService(quantizationService, nearBaselineExcludedBytes,
+            checked((ulong)(nativeSourceFootprint?.ExcludedComponentBytes ?? 0)));
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         var finalizationResult = await PipelineTrace.MeasureAsync("selection.and-export", () => survivalPipeline.RunAsync(
             isolationSamplePlan: finalIsolationManifestPlan,

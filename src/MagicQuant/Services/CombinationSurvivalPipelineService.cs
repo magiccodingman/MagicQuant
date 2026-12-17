@@ -29,7 +29,8 @@ public sealed class CombinationSurvivalPipelineService
     private readonly IsolationDiagnosticsManifestService _isolationDiagnosticsManifestService;
     private readonly AnomalyWorkflowService _anomalyWorkflowService;
 
-    public CombinationSurvivalPipelineService(QuantizationService quantizationService, ulong nearBaselineExcludedBytes = 0)
+    public CombinationSurvivalPipelineService(QuantizationService quantizationService, ulong nearBaselineExcludedBytes = 0,
+        ulong displayComponentBytes = 0)
     {
         _quantizationService = quantizationService;
         _combinationStore = new RemainingCombinationStore();
@@ -39,7 +40,7 @@ public sealed class CombinationSurvivalPipelineService
         _finalEliminator = new FinalRealBenchmarkEliminationService();
         _materializationService = new DuckDbPredictionMaterializationService(_combinationStore, _predictionService);
         _selectionEngine = new PredictionGuidedHybridSelectionService(_quantizationService, _benchmarkRepository, _finalEliminator, _combinationStore, nearBaselineExcludedBytes);
-        _selectionCli = new FinalSurvivorSelectionCliService();
+        _selectionCli = new FinalSurvivorSelectionCliService(displayComponentBytes);
         var pyManager = new PythonManager(Cache.MagicQuantDirectory!);
         var sidecarService = new ModelSidecarArtifactService(pyManager);
         _exportService = new HybridArtifactExportService(_quantizationService, _effectiveResolver, sidecarService);
