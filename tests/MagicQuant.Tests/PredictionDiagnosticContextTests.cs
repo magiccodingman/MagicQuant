@@ -89,6 +89,39 @@ public sealed class PredictionDiagnosticContextTests
         Assert.Null(Cache.CurrentTensorGroupProfileId);
     }
 
+    [Fact]
+    public void Identical_competitive_recipe_is_resolvable_but_not_eligible_for_prediction_roles()
+    {
+        using var state = new RuntimeState();
+        BaselineQuants.ResetDynamicCustomBaselines();
+        var preserved = BaselineQuants.Q4_K_M with
+        {
+            UniqueId = 100, CanonicalKey = "fixture|preserved", IsCustomBaseline = true,
+            IsLearningBaseline = true, IsCombinationCarrierCandidate = true, IsExplicitGroupCombinationCandidate = true
+        };
+        var competitive = preserved with { UniqueId = 101, CanonicalKey = "fixture|competitive" };
+        BaselineQuants.RegisterDynamicCustomBaseline(preserved);
+        BaselineQuants.RegisterDynamicCustomBaseline(competitive);
+
+        BaselineQuants.ExcludeDuplicateDynamicBaseline(competitive.UniqueId);
+
+        Assert.Equal(competitive, BaselineQuants.FromId(competitive.UniqueId));
+        foreach (var candidates in new[]
+        {
+            BaselineQuants.GetLearningBaselines(true),
+            BaselineQuants.GetCombinationCarrierBaselines(true),
+            BaselineQuants.GetGroupCombinationCandidates(true, false),
+        })
+        {
+            Assert.Contains(preserved, candidates);
+            Assert.DoesNotContain(competitive, candidates);
+        }
+
+        BaselineQuants.ResetDynamicCustomBaselines();
+        BaselineQuants.RegisterDynamicCustomBaseline(competitive);
+        Assert.Contains(competitive, BaselineQuants.GetLearningBaselines(true));
+    }
+
     private static ArchitectureFamily Family() => new()
     {
         Id = 7, DisplayName = "diagnostic-family", NormalizedName = "diagnostic-family",

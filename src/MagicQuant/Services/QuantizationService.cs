@@ -673,6 +673,7 @@ public class QuantizationService
                     modelBenchDir, forceBaselineRelearn, ct, pinnedParity);
                 if (preparedExternalBaseline.DuplicateCompetitiveRecipe)
                 {
+                    BaselineQuants.ExcludeDuplicateDynamicBaseline(quant.BaseQuant.UniqueId);
                     trace?.SetOutcome(new { route = "identical-preserved-external-recipe" });
                     return SampleProcessState.Skipped;
                 }
