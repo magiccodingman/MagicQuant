@@ -49,9 +49,7 @@ public sealed class HybridArtifactExportService
             throw new InvalidOperationException("Cache.OutputDirectory is not set.");
 
         Directory.CreateDirectory(Cache.OutputDirectory);
-        bool hasSourcePolicy = Config.HasSourcePreservation || Config.Current.Source.GgufPath != null;
-        bool reuseSizeMatched = Config.ReuseExistingFinalArtifacts && !hasSourcePolicy && !Config.Current.Source.PreferVerifiedTensorGraph;
-        await CleanOutputDirectoryAsync(Cache.OutputDirectory!, Config.ReuseExistingFinalArtifacts, ct);
+
 
         var output = new List<ExportedArtifactRecord>();
         var reservedFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -136,15 +134,6 @@ public sealed class HybridArtifactExportService
                 EffectiveState = await _effectiveResolver.ResolveAsync(snap.Config, ct)
             };
 
-            if (reuseSizeMatched &&
-                TryReuseExistingFinalArtifact(Cache.OutputDirectory!, row, name.FileName, out var existingFullPath, out var actualSizeBytes))
-            {
-                record.ActualSizeBytes = actualSizeBytes;
-                AnsiConsole.MarkupLine($"[green]Reused existing final GGUF:[/] {Markup.Escape(existingFullPath)} [grey]({actualSizeBytes:N0} bytes matched benchmark truth)[/]");
-                output.Add(record);
-                continue;
-            }
-
             output.Add(record);
             localBuilds.Add((record, snap.Quant, fullPath, snap.SizeBytes));
         }
@@ -167,46 +156,11 @@ public sealed class HybridArtifactExportService
             string fileName = Path.GetFileName(item.FullPath);
             try
             {
-                item.Record.SourcePreservationFootprint = await _quantizationService.BuildExportArtifactWithFootprintAsync(
-                    item.Quant, item.FullPath, forceRebuild: true, ct: ct);
+                item.Record.SourcePreservationFootprint = await _quantizationService.BuildMeasuredFinalistArtifactAsync(
+                    item.Record, item.FullPath, ct);
 
                 ulong actualBytes = File.Exists(item.FullPath) ? (ulong)new FileInfo(item.FullPath).Length : 0UL;
                 item.Record.ActualSizeBytes = actualBytes;
-
-                if (Config.Current.Discovery.ExcludeExactSourceComponent)
-                {
-                    try
-                    {
-                        var measured = item.Record.SourcePreservationFootprint
-                            ?? throw new InvalidDataException("The component-preserved export has no verified footprint.");
-                        var receipt = await SourcePreservationResourceReceipt.VerifySnapshotAsync(item.Record.Snapshot,
-                            checked((ulong)measured.ExcludedComponentBytes), ct);
-                        string outputHash = await BenchmarkEvidenceService.HashBenchmarkArtifactAsync(item.FullPath, ct);
-                        if (receipt.GraphRecipeSha256 == null &&
-                            (actualBytes != item.ExpectedBytes || outputHash != receipt.ArtifactSha256))
-                            throw new InvalidDataException($"Export '{fileName}' differs from its measured artifact.");
-                    }
-                    catch
-                    {
-                        await HardDeleteHelper.DeleteFileIfExistsAsync(item.FullPath);
-                        await HardDeleteHelper.DeleteFileIfExistsAsync(item.FullPath + ".success.json");
-                        throw;
-                    }
-                }
-
-                if (Config.Current.Source.PreferVerifiedTensorGraph)
-                {
-                    try
-                    {
-                        await _quantizationService.VerifyStandaloneFinalistAsync(item.Record.Snapshot, item.FullPath, ct);
-                    }
-                    catch
-                    {
-                        await HardDeleteHelper.DeleteFileIfExistsAsync(item.FullPath);
-                        await HardDeleteHelper.DeleteFileIfExistsAsync(item.FullPath + ".success.json");
-                        throw;
-                    }
-                }
 
                 if (actualBytes != item.ExpectedBytes)
                 {
@@ -222,7 +176,21 @@ public sealed class HybridArtifactExportService
             }
         });
 
-        await Task.WhenAll(buildTasks);
+        await FinishBuildsAsync(buildTasks, Cache.OutputDirectory!, ct);
+
+        // Files outside this approved set must never be included in the new release.
+        var approved = localBuilds.Select(item => item.FullPath).ToHashSet(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (var file in Directory.EnumerateFiles(Cache.OutputDirectory!, "*.gguf"))
+            if (!approved.Contains(file))
+            {
+                // Keep earlier selections recoverable without including them in this release.
+                string prior = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Cache.OutputDirectory!))!,
+                    ".magicquant-prior-exports", Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(prior);
+                File.Move(file, Path.Combine(prior, Path.GetFileName(file)));
+                AnsiConsole.WriteLine($"Previous export retained outside release at {prior}");
+            }
 
         try
         {
@@ -271,92 +239,42 @@ public sealed class HybridArtifactExportService
         return HybridBenchmarkRepository.ResolveProviderName(snapshot.Quant, exportNaming: false);
     }
 
-    private static bool TryReuseExistingFinalArtifact(
-        string outputDirectory,
-        FinalSelectionRow row,
-        string plannedFileName,
-        out string fullPath,
-        out ulong actualSizeBytes)
+    internal static async Task FinishBuildsAsync(IEnumerable<Task> builds, string outputDirectory, CancellationToken ct)
     {
-        actualSizeBytes = 0UL;
-        fullPath = Path.Combine(outputDirectory, plannedFileName);
-
-        if (string.IsNullOrWhiteSpace(plannedFileName))
-            return false;
-
-        string expectedFileName = string.IsNullOrWhiteSpace(row.PlannedFileName)
-            ? plannedFileName
-            : row.PlannedFileName.Trim();
-
-        if (!string.Equals(Path.GetFileName(fullPath), expectedFileName, StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        if (!File.Exists(fullPath))
-            return false;
-
-        var info = new FileInfo(fullPath);
-        if (info.Length <= 0)
-            return false;
-
-        actualSizeBytes = (ulong)info.Length;
-        return actualSizeBytes == row.Snapshot.SizeBytes;
-    }
-
-    private static async Task CleanOutputDirectoryAsync(string outputDirectory, bool preserveReusableGgufs, CancellationToken ct)
-    {
-        if (!Directory.Exists(outputDirectory))
+        await Task.WhenAll(builds);
+        ct.ThrowIfCancellationRequested();
+        // Do not touch the prior release on build failure. Retain metadata across later
+        // generator failures by renaming on the same volume. Never copy model payloads.
+        string backup = Path.Combine(Directory.GetParent(Path.TrimEndingDirectorySeparator(outputDirectory))!.FullName,
+            ".magicquant-prior-exports", Guid.NewGuid().ToString("N"));
+        void Retain(string path)
         {
-            Directory.CreateDirectory(outputDirectory);
-            return;
+            string target = Path.Combine(backup, Path.GetRelativePath(outputDirectory, path));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            if (Directory.Exists(path)) Directory.Move(path, target);
+            else File.Move(path, target);
         }
 
-        foreach (var file in Directory.EnumerateFiles(outputDirectory, "*", SearchOption.TopDirectoryOnly))
+        foreach (string path in Directory.GetFileSystemEntries(outputDirectory))
         {
-            ct.ThrowIfCancellationRequested();
-
-            if (preserveReusableGgufs &&
-                string.Equals(Path.GetExtension(file), ".gguf", StringComparison.OrdinalIgnoreCase) &&
-                new FileInfo(file).Length > 0)
+            string name = Path.GetFileName(path);
+            if (name == "magicquant-manifest" && Directory.Exists(path))
             {
-                continue;
-            }
-
-            await HardDeleteHelper.DeleteFileIfExistsAsync(file);
-        }
-
-        foreach (var directory in Directory.EnumerateDirectories(outputDirectory, "*", SearchOption.TopDirectoryOnly))
-        {
-            ct.ThrowIfCancellationRequested();
-            if (string.Equals(Path.GetFileName(directory), "magicquant-manifest", StringComparison.Ordinal))
-            {
-                // Selection writes current-run diagnostics here before final artifacts are exported.
-                foreach (var file in Directory.EnumerateFiles(directory))
+                foreach (string child in Directory.GetFileSystemEntries(path))
                 {
-                    string name = Path.GetFileName(file);
-                    if (name == "magicquant.measured-frontier.json" ||
-                        (StandaloneFinalistReconciliation.IsEnabled && name == StandaloneFinalistReconciliation.ReportFileName) ||
-                        (Config.AnomalyDetection.Enabled && name == "magicquant.anomaly-selection-reconciliation.json"))
+                    string file = Path.GetFileName(child);
+                    if (file == MeasuredSelectionCheckpoint.FileName ||
+                        (Config.Current.Discovery.DiagnoseStandaloneFinalists && file == StandaloneFinalistReconciliation.ReportFileName) ||
+                        (Config.AnomalyDetection.Enabled && file == "magicquant.anomaly-selection-reconciliation.json"))
                         continue;
-
-                    ct.ThrowIfCancellationRequested();
-                    await HardDeleteHelper.DeleteFileIfExistsAsync(file);
+                    Retain(child);
                 }
-
-                foreach (var child in Directory.EnumerateDirectories(directory))
-                {
-                    ct.ThrowIfCancellationRequested();
-                    await HardDeleteHelper.DeleteDirectoryIfExistsAsync(child, ct);
-                }
-
-                continue;
             }
-
-            await HardDeleteHelper.DeleteDirectoryIfExistsAsync(directory, ct);
+            else if (!name.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) &&
+                !name.Contains(".gguf.", StringComparison.OrdinalIgnoreCase))
+                Retain(path);
         }
-
-        AnsiConsole.MarkupLine(preserveReusableGgufs
-            ? $"[grey]Cleaned final export directory metadata/non-GGUF files; preserved existing non-empty GGUFs for reuse validation:[/] {Markup.Escape(outputDirectory)}"
-            : $"[grey]Cleaned final export directory:[/] {Markup.Escape(outputDirectory)}");
+        if (Directory.Exists(backup)) AnsiConsole.WriteLine($"Previous release metadata retained at {backup}");
     }
 
     private static async Task CleanExportSidecarsAsync(string outputDirectory, CancellationToken ct)

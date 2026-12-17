@@ -54,6 +54,15 @@ public class QuantizationPipeline : ICommand
             throw new DirectoryNotFoundException($"The directory '{fullModelPath}' does not exist.");
         }
 
+        string? resumeDigest = Config.Current.Discovery.ResumeMeasuredFrontierSha256;
+        bool resume = resumeDigest != null;
+        if (resume && (resumeDigest!.Length != 64 || !resumeDigest.All(Uri.IsHexDigit) ||
+            Config.Current.Discovery.ForceFreshCandidateScores || Config.Current.Discovery.DiagnoseStandaloneFinalists ||
+            Config.Current.QualifiedRehearsal != null || Config.Current.Flags.ForceRefreshHardwareProbe ||
+            Config.Current.Flags.ForceImatrixRebuild ||
+            args.Any(a => string.Equals(a.Name, "ensure-qualified-tensor-config", StringComparison.OrdinalIgnoreCase))))
+            throw new InvalidOperationException("Measured frontier resume requires a SHA-256 and cannot run fresh or diagnostic work.");
+
         var safeTensorFiles = Directory.GetFiles(fullModelPath, "*.safetensors", SearchOption.TopDirectoryOnly);
 
         if (safeTensorFiles.Length == 0)
@@ -284,18 +293,18 @@ public class QuantizationPipeline : ICommand
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         string? requiredImatrix = Config.Current.Imatrix.RequiredExistingSha256;
-        if (requiredImatrix == null)
+        if (requiredImatrix == null && !resume)
             await new TargetedRelearnService().PlanConfirmAndExecuteAsync(resolvedCustomBaselines);
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         var imatrixEnsureResult = await PipelineTrace.MeasureAsync("imatrix.ensure", () =>
             imatrixService.EnsureImatrixAsync(imatrixRequest,
-                ct: MagicQuant.Runtime.RunCancellation.Token, reuseOnly: requiredImatrix != null));
+                ct: MagicQuant.Runtime.RunCancellation.Token, reuseOnly: resume || requiredImatrix != null));
         if (requiredImatrix != null)
         {
             await ImatrixService.ValidateRequiredExistingAsync(imatrixEnsureResult, pyManager,
                 MagicQuant.Runtime.RunCancellation.Token);
-            await new TargetedRelearnService().PlanConfirmAndExecuteAsync(resolvedCustomBaselines);
+            if (!resume) await new TargetedRelearnService().PlanConfirmAndExecuteAsync(resolvedCustomBaselines);
         }
 
         if (imatrixEnsureResult.Enabled)
@@ -345,6 +354,7 @@ public class QuantizationPipeline : ICommand
 
             if (!fixedRoute && !loadedPlanFromCache)
             {
+                if (resume) throw new InvalidDataException("Saved hardware plan incompatible. No probe started during frontier resume.");
                 AnsiConsole.MarkupLine($"[grey]Dynamic execution-plan cache not usable; probing {q8QuantizationKey} and the evaluation reference...[/]");
                 string? retained = await quantizationService.TryFindRetainedPureProbeAsync(BaselineQuants.DiscoveryAnchor,
                     MagicQuant.Runtime.RunCancellation.Token);
@@ -378,9 +388,12 @@ public class QuantizationPipeline : ICommand
         var baseModelQuant = HybridQuant.CreatePureBaseline(BaselineQuants.GetBF16Quant());
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        var providerPreparation = quantizationService.PrefetchPinnedProviderDirectoriesAsync(
-            resolvedCustomBaselines, MagicQuant.Runtime.RunCancellation.Token);
-        await Task.WhenAll(PrepareNativeReferenceAsync(), providerPreparation);
+        if (!resume)
+        {
+            var providerPreparation = quantizationService.PrefetchPinnedProviderDirectoriesAsync(
+                resolvedCustomBaselines, MagicQuant.Runtime.RunCancellation.Token);
+            await Task.WhenAll(PrepareNativeReferenceAsync(), providerPreparation);
+        }
 
         async Task PrepareNativeReferenceAsync()
         {
@@ -432,30 +445,45 @@ public class QuantizationPipeline : ICommand
 
         });
         await CampaignBenchmarkCommits.RecoverAsync(RunCancellation.Token);
+        PredictionGuidedSelectionResult? restored = null;
+        if (resume)
+        {
+            var repository = new HybridBenchmarkRepository();
+            if (!nativeTruthAlreadyLearned || await repository.LoadBenchmarkSnapshotAsync((TensorConfig)baseModelQuant, RunCancellation.Token) == null)
+                throw new InvalidDataException("Native reference or learned truth unavailable during frontier resume.");
+            restored = await MeasuredSelectionCheckpoint.ReadAsync(resumeDigest!, repository, RunCancellation.Token);
+            quantizationService.RestoreMeasuredAliases(restored);
+            AnsiConsole.WriteLine($"Recovered {restored.MeasuredSnapshots.Count} compatible measurements and {restored.Survivors.Count} selections.");
+        }
+
         var isolationPlanner = new IsolationPlanningService();
         var initialPlan = isolationPlanner.BuildInitialPlan(Cache.UnusedTensorGroups);
 
         AnsiConsole.MarkupLine($"[grey]Queued initial startup samples:[/] [cyan]{initialPlan.TotalCount:N0}[/]");
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        var initialSummary = await quantizationService.ProcessHybridBatchAsync(
-            initialPlan.Plans,
-            new StageProgressOptions
-            {
-                StageName = "Initial isolation startup samples",
-                Total = initialPlan.TotalCount,
-                MinimumNonSkippedSamplesBeforeEta = 2,
-                ShowEta = true,
-                CountSkippedForEta = false
-            },
-            default);
+        if (!resume)
+        {
+            var initialSummary = await quantizationService.ProcessHybridBatchAsync(
+                initialPlan.Plans,
+                new StageProgressOptions
+                {
+                    StageName = "Initial isolation startup samples",
+                    Total = initialPlan.TotalCount,
+                    MinimumNonSkippedSamplesBeforeEta = 2,
+                    ShowEta = true,
+                    CountSkippedForEta = false
+                },
+                default);
 
-        AnsiConsole.MarkupLine("[bold green]Initial startup sampling complete.[/]");
-        AnsiConsole.MarkupLine($"  [green]Completed:[/] {initialSummary.Completed:N0}");
-        AnsiConsole.MarkupLine($"  [yellow]Skipped existing:[/] {initialSummary.Skipped:N0}");
-        AnsiConsole.MarkupLine($"  [red]Failed:[/] {initialSummary.Failed:N0}");
+            AnsiConsole.MarkupLine("[bold green]Initial startup sampling complete.[/]");
+            AnsiConsole.MarkupLine($"  [green]Completed:[/] {initialSummary.Completed:N0}");
+            AnsiConsole.MarkupLine($"  [yellow]Skipped existing:[/] {initialSummary.Skipped:N0}");
+            AnsiConsole.MarkupLine($"  [red]Failed:[/] {initialSummary.Failed:N0}");
 
-        AnsiConsole.MarkupLine("[bold magenta]Pipeline progress:[/] startup sampling finished. Learned-baseline early pruning remains disabled for subsequent phases.");
+            AnsiConsole.MarkupLine("[bold magenta]Pipeline progress:[/] startup sampling finished. Learned-baseline early pruning remains disabled for subsequent phases.");
+
+        }
 
         var isolationOptimizer = Config.Current.UsesComponentExcludedIsolationRatios
             ? new IsolationOptimizationService(checked((ulong)(nativeSourceFootprint?.ExcludedComponentBytes
@@ -482,7 +510,7 @@ public class QuantizationPipeline : ICommand
             initialAnalysis.GroupsToContinue,
             Cache.UnusedTensorGroups);
 
-        if (continuationPlan.TotalCount > 0)
+        if (!resume && continuationPlan.TotalCount > 0)
         {
             AnsiConsole.MarkupLine($"[grey]Queued continuation samples:[/] [cyan]{continuationPlan.TotalCount:N0}[/]");
 
@@ -503,7 +531,7 @@ public class QuantizationPipeline : ICommand
             AnsiConsole.MarkupLine($"  [yellow]Skipped existing:[/] {continuationSummary.Skipped:N0}");
             AnsiConsole.MarkupLine($"  [red]Failed:[/] {continuationSummary.Failed:N0}");
         }
-        else
+        else if (!resume)
         {
             AnsiConsole.MarkupLine("[grey]No continuation samples were required after smallest-first gating.[/]");
         }
@@ -542,39 +570,43 @@ public class QuantizationPipeline : ICommand
                 AnsiConsole.MarkupLine($"  [grey]- {Markup.Escape(line)}[/]");
         }
 
-        var comboCountAfterRulePruning = ComboCounter.CountAll();
+        if (!resume)
+        {
+            var comboCountAfterRulePruning = ComboCounter.CountAll();
 
-        var dbService = new QuantDatabaseService();
-        MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        await dbService.InitializeAsync(forceRebuild: true);
+            var dbService = new QuantDatabaseService();
+            MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
+            await dbService.InitializeAsync(ct: MagicQuant.Runtime.RunCancellation.Token);
 
-        // The old MDA/predicted-size ceiling pass is intentionally removed.
-        // DuckDB now stays as the allowed candidate universe, and the rank-safe
-        // isolation predictor chooses which candidates deserve real validation.
-        long predictedSizePruned = 0;
-        long highPrecisionPruned = await dbService.PruneHighPrecisionHybridCandidatesAsync();
+            // The old MDA/predicted-size ceiling pass is intentionally removed.
+            // DuckDB now stays as the allowed candidate universe, and the rank-safe
+            // isolation predictor chooses which candidates deserve real validation.
+            long predictedSizePruned = 0;
+            long highPrecisionPruned = await dbService.PruneHighPrecisionHybridCandidatesAsync();
 
-        AnsiConsole.MarkupLine($"[green]Learned-baseline eliminations:[/] {totalLearnedPruningResult.GroupCandidateEliminations:N0} [grey](early pruning disabled)[/]");
-        AnsiConsole.MarkupLine($"[green]Baselines skipped without learned rows:[/] {totalLearnedPruningResult.BaselinesSkippedWithoutLearnedRows:N0} [grey](early pruning disabled)[/]");
-        AnsiConsole.MarkupLine($"[green]Groups reduced to explicit-banned->{BaselineQuants.DiscoveryAnchor.Names[0]}-fallback:[/] {isolationResult.ExplicitQuantBannedGroups:N0}");
-        AnsiConsole.MarkupLine($"[green]BF16-suppressed groups:[/] {isolationResult.Bf16SuppressedGroups:N0}");
-        AnsiConsole.MarkupLine($"[green]Hard damage eliminations:[/] {isolationResult.HardDamageEliminations:N0}");
-        AnsiConsole.MarkupLine($"[green]Dominance eliminations:[/] {isolationResult.DominatedGroupCandidatesBanned:N0}");
-        AnsiConsole.MarkupLine($"[green]Bad trade eliminations:[/] {isolationResult.BadTradeEliminations:N0}");
-        AnsiConsole.MarkupLine($"[green]Synergy second-chance reinstatements:[/] {isolationResult.SynergySecondChanceReinstatements:N0}");
-        AnsiConsole.MarkupLine($"[green]Final KLD cleanup eliminations:[/] {isolationResult.FinalKldCleanupEliminations:N0}");
-        AnsiConsole.MarkupLine($"[green]Disabled combination baselines:[/] {isolationResult.DisabledBaselines:N0}");
-        AnsiConsole.MarkupLine($"[green]Combination count before pruning:[/] {comboCountBefore:N0}");
-        AnsiConsole.MarkupLine($"[green]Combination count after rule pruning:[/] {comboCountAfterRulePruning:N0}");
-        AnsiConsole.MarkupLine($"[green]Predicted-size combo removals:[/] {predictedSizePruned:N0} [grey](obsolete MDA ceiling pruning removed)[/]");
-        AnsiConsole.MarkupLine($"[green]Late-stage high-precision combo removals:[/] {highPrecisionPruned:N0}");
+            AnsiConsole.MarkupLine($"[green]Learned-baseline eliminations:[/] {totalLearnedPruningResult.GroupCandidateEliminations:N0} [grey](early pruning disabled)[/]");
+            AnsiConsole.MarkupLine($"[green]Baselines skipped without learned rows:[/] {totalLearnedPruningResult.BaselinesSkippedWithoutLearnedRows:N0} [grey](early pruning disabled)[/]");
+            AnsiConsole.MarkupLine($"[green]Groups reduced to explicit-banned->{BaselineQuants.DiscoveryAnchor.Names[0]}-fallback:[/] {isolationResult.ExplicitQuantBannedGroups:N0}");
+            AnsiConsole.MarkupLine($"[green]BF16-suppressed groups:[/] {isolationResult.Bf16SuppressedGroups:N0}");
+            AnsiConsole.MarkupLine($"[green]Hard damage eliminations:[/] {isolationResult.HardDamageEliminations:N0}");
+            AnsiConsole.MarkupLine($"[green]Dominance eliminations:[/] {isolationResult.DominatedGroupCandidatesBanned:N0}");
+            AnsiConsole.MarkupLine($"[green]Bad trade eliminations:[/] {isolationResult.BadTradeEliminations:N0}");
+            AnsiConsole.MarkupLine($"[green]Synergy second-chance reinstatements:[/] {isolationResult.SynergySecondChanceReinstatements:N0}");
+            AnsiConsole.MarkupLine($"[green]Final KLD cleanup eliminations:[/] {isolationResult.FinalKldCleanupEliminations:N0}");
+            AnsiConsole.MarkupLine($"[green]Disabled combination baselines:[/] {isolationResult.DisabledBaselines:N0}");
+            AnsiConsole.MarkupLine($"[green]Combination count before pruning:[/] {comboCountBefore:N0}");
+            AnsiConsole.MarkupLine($"[green]Combination count after rule pruning:[/] {comboCountAfterRulePruning:N0}");
+            AnsiConsole.MarkupLine($"[green]Predicted-size combo removals:[/] {predictedSizePruned:N0} [grey](obsolete MDA ceiling pruning removed)[/]");
+            AnsiConsole.MarkupLine($"[green]Late-stage high-precision combo removals:[/] {highPrecisionPruned:N0}");
 
-        foreach (var note in isolationResult.Notes)
-            AnsiConsole.MarkupLine($"  [grey]- {Markup.Escape(note)}[/]");
+            foreach (var note in isolationResult.Notes)
+                AnsiConsole.MarkupLine($"  [grey]- {Markup.Escape(note)}[/]");
 
-        long finalRemainingCombinationCount = await dbService.GetRemainingCombinationCountAsync();
+            long finalRemainingCombinationCount = await dbService.GetRemainingCombinationCountAsync();
 
-        AnsiConsole.MarkupLine($"[green]Final surviving combinations after stage-1 pruning:[/] {finalRemainingCombinationCount:N0}");
+            AnsiConsole.MarkupLine($"[green]Final surviving combinations after stage-1 pruning:[/] {finalRemainingCombinationCount:N0}");
+
+        }
 
         AnsiConsole.Write(new Rule("[yellow]Archival Isolation Coverage[/]") { Justification = Justify.Left });
 
@@ -593,7 +625,7 @@ public class QuantizationPipeline : ICommand
         AnsiConsole.MarkupLine($"[grey]Non-continuing groups targeted for archival fill:[/] [cyan]{archivalGroupIds.Count:N0}[/]");
         AnsiConsole.MarkupLine("[grey]This pass does not feed current-run pruning; it only fills missing isolated-sample coverage in the database for groups that were fixed/collapsed out of combo exploration.[/]");
 
-        if (archivalCoveragePlan.TotalCount > 0)
+        if (!resume && archivalCoveragePlan.TotalCount > 0)
         {
             AnsiConsole.MarkupLine($"[grey]Queued archival isolation samples:[/] [cyan]{archivalCoveragePlan.TotalCount:N0}[/]");
 
@@ -614,7 +646,7 @@ public class QuantizationPipeline : ICommand
             AnsiConsole.MarkupLine($"  [yellow]Skipped existing:[/] {archivalCoverageSummary.Skipped:N0}");
             AnsiConsole.MarkupLine($"  [red]Failed:[/] {archivalCoverageSummary.Failed:N0}");
         }
-        else
+        else if (!resume)
         {
             AnsiConsole.MarkupLine("[grey]No archival isolation coverage samples were required.[/]");
         }
@@ -658,7 +690,7 @@ public class QuantizationPipeline : ICommand
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         var finalizationResult = await PipelineTrace.MeasureAsync("selection.and-export", () => survivalPipeline.RunAsync(
             isolationSamplePlan: finalIsolationManifestPlan,
-            isolationOptimizationResult: isolationResult,
+            isolationOptimizationResult: isolationResult, restored: restored,
             ct: MagicQuant.Runtime.RunCancellation.Token));
 
         if (requestedQualification != null)

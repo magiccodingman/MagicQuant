@@ -5,13 +5,20 @@ namespace MagicQuant.Services;
 
 public sealed class FinalSurvivorSelectionCliService
 {
+    internal static void RequireTerminal(bool recovery, bool redirected)
+    {
+        if (recovery && redirected)
+            throw new InvalidOperationException("Pinned frontier recovery requires interactive approval. Attach a terminal (tmux) and type ready after reviewing the selection.");
+    }
+
     private readonly FinalArtifactNamingService _namingService = new();
 
     public IReadOnlyList<FinalSelectionRow> Prompt(
         IReadOnlyCollection<BenchmarkSnapshotRecord> survivors,
         IReadOnlyCollection<BenchmarkSnapshotRecord> pureBaselineSnapshots,
-        BenchmarkSnapshotRecord? pplReference = null)
+        BenchmarkSnapshotRecord? pplReference = null, bool recovery = false)
     {
+        RequireTerminal(recovery, Console.IsInputRedirected);
         var namingContext = _namingService.CreateContext(pureBaselineSnapshots);
         var reservedFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         double? referencePpl = ResolveReferencePpl(pplReference, pureBaselineSnapshots, survivors);
@@ -64,7 +71,7 @@ public sealed class FinalSurvivorSelectionCliService
                         .AllowEmpty())
                 .Trim();
 
-            if (string.IsNullOrWhiteSpace(input) ||
+            if ((!recovery && string.IsNullOrWhiteSpace(input)) ||
                 string.Equals(input, "ready", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(input, "continue", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(input, "done", StringComparison.OrdinalIgnoreCase))

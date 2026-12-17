@@ -53,6 +53,99 @@ public sealed class AnomalyRuleRepository
         await db.SaveChangesAsync(ct);
     }
 
+    internal static string? PairIdentity(AnomalyProbeResult result)
+    {
+        if (result.ReferenceSnapshot?.EvidenceIdentityHash is not { Length: 64 } reference ||
+            result.ProbeSnapshot?.EvidenceIdentityHash is not { Length: 64 } probe)
+            return null;
+        return BenchmarkEvidenceService.HashJson(new
+        {
+            ReferenceEvidence = reference, ProbeEvidence = probe,
+            Reference = TensorConfigIdentity.ToKey(result.Plan.ReferenceConfig),
+            Probe = TensorConfigIdentity.ToKey(result.Plan.ProbeConfig)
+        });
+    }
+
+    internal static HashSet<string> ReadEvidencePairs(string? metadata)
+    {
+        if (string.IsNullOrWhiteSpace(metadata)) return [];
+        using var json = JsonDocument.Parse(metadata);
+        return json.RootElement.TryGetProperty("evidencePairs", out var pairs)
+            ? pairs.Deserialize<HashSet<string>>() ?? [] : [];
+    }
+
+    private static Dictionary<Guid, string> ReadLegacyLinks(string? metadata)
+    {
+        if (string.IsNullOrWhiteSpace(metadata)) return [];
+        using var doc = JsonDocument.Parse(metadata);
+        return doc.RootElement.TryGetProperty("legacyObservations", out var ids)
+            ? ids.Deserialize<Dictionary<Guid, string>>() ?? [] : [];
+    }
+
+    // Older observations have random IDs and no measurement hash. Use only the
+    // scoped, exact recorded comparison as a bridge to the first identified pair.
+    internal static bool MatchesLegacy(AnomalyProbeObservation old, AnomalyProbeResult row, string groups) =>
+        old.Id.Version == 4 && old.IsContextualAnomalyProbe &&
+        old.ReferenceTensorConfigKey == TensorConfigIdentity.ToKey(row.Plan.ReferenceConfig) &&
+        old.ProbeTensorConfigKey == TensorConfigIdentity.ToKey(row.Plan.ProbeConfig) &&
+        old.ChangedGroupSetHash == groups && old.ProbeType == row.Plan.ProbeType &&
+        old.HypothesisLabel == row.Plan.HypothesisLabel && old.Classification == row.Classification.ToString() &&
+        old.RuleDirection == row.RuleDirection.ToString() && old.Accepted == row.Accepted &&
+        old.ReferenceActualKld == row.ReferenceSnapshot?.Kld && old.ActualKld == row.ProbeSnapshot?.Kld &&
+        old.SizeSavingsBytes == ComputeSizeSavings(row.ReferenceSnapshot, row.ProbeSnapshot);
+
+    internal static List<AnomalyProbeResult> NewEvidence(AnomalyInteractionRule rule,
+        IEnumerable<AnomalyProbeResult> incoming, HashSet<string> pairs, IReadOnlyList<AnomalyProbeObservation> legacy, Dictionary<Guid, string>? boundLegacy = null)
+    {
+        var fresh = new List<AnomalyProbeResult>();
+        bool metadataBridge = rule.EvidenceCount > 0 && pairs.Count == 0 && legacy.Count == 0;
+        var matched = boundLegacy ?? [];
+        foreach (var row in incoming)
+        {
+            if (PairIdentity(row) is not string key)
+            {
+                // An unidentifiable legacy sample cannot be credited as new support.
+                continue;
+            }
+            if (!pairs.Add(key)) continue;
+            if (metadataBridge && MatchesLegacyMetadata(rule, row))
+            {
+                metadataBridge = false;
+                continue;
+            }
+            if (rule.EvidenceCount >= pairs.Count && legacy.FirstOrDefault(x => !matched.ContainsKey(x.Id) &&
+                x.CreatedUtc <= rule.UpdatedUtc && MatchesLegacy(x, row, rule.GroupSetHash)) is { } old)
+            {
+                matched.Add(old.Id, key);
+                continue;
+            }
+            fresh.Add(row);
+        }
+        return fresh;
+    }
+
+    private static bool MatchesLegacyMetadata(AnomalyInteractionRule rule, AnomalyProbeResult row)
+    {
+        if (rule.FullTensorConfigKey != TensorConfigIdentity.ToKey(row.Plan.ProbeConfig) ||
+            string.IsNullOrWhiteSpace(rule.MetadataJson)) return false;
+        using var document = JsonDocument.Parse(rule.MetadataJson);
+        var data = document.RootElement;
+        return data.TryGetProperty("actualCandidateKld", out var probe) && probe.ValueKind == JsonValueKind.Number &&
+            probe.GetDouble() == row.ProbeSnapshot?.Kld &&
+            data.TryGetProperty("actualTwinKld", out var twin) && twin.ValueKind == JsonValueKind.Number &&
+            twin.GetDouble() == row.ReferenceSnapshot?.Kld &&
+            data.TryGetProperty("ProbeType", out var kind) && kind.GetString() == row.Plan.ProbeType &&
+            data.TryGetProperty("HypothesisLabel", out var label) && label.GetString() == row.Plan.HypothesisLabel;
+    }
+
+    private static async Task<List<AnomalyProbeObservation>> LegacyObservationsAsync(
+        MagicQuantContext db, AnomalyScope scope, CancellationToken ct) =>
+        (await db.AnomalyProbeObservations.AsNoTracking().Where(x =>
+            x.ArchitectureFamilyId == scope.ArchitectureFamilyId && x.TensorGroupProfileId == scope.TensorGroupProfileId &&
+            x.AiModelHashId == scope.AiModelHashId && x.ImatrixDefinitionId == scope.ImatrixDefinitionId &&
+            x.BenchmarkCategory == (byte)BenchmarkCategory.General && x.IsContextualAnomalyProbe)
+            .ToListAsync(ct)).Where(x => x.Id.Version == 4).ToList();
+
     public async Task<IReadOnlyList<AnomalyProbeObservation>> PersistProbeResultsAsync(
         Guid sessionId,
         IReadOnlyCollection<AnomalyProbeResult> results,
@@ -64,6 +157,8 @@ public sealed class AnomalyRuleRepository
         await using var db = new MagicQuantContext();
         var scope = await ResolveScopeAsync(db, ct);
         var observations = new List<AnomalyProbeObservation>();
+        var matchedLegacy = new Dictionary<Guid, string>();
+        List<AnomalyProbeObservation>? legacy = null;
 
         foreach (var result in results)
         {
@@ -78,6 +173,48 @@ public sealed class AnomalyRuleRepository
             _movement.EnsureAllActiveGroupsExplicit(result.Plan.ReferenceConfig, "persist-observation-reference");
             _movement.EnsureAllActiveGroupsExplicit(result.Plan.ProbeConfig, "persist-observation-probe");
 
+            Guid observationId = Guid.NewGuid();
+            if (PairIdentity(result) is { } pair)
+            {
+                string key = BenchmarkEvidenceService.HashJson(new
+                {
+                    scope, pair, result.Plan.ProbeType, result.Plan.HypothesisLabel,
+                    result.Classification, result.RuleDirection, result.Accepted,
+                    Groups = _movement.BuildChangedGroupHash(result.Plan.ProbeGroups)
+                });
+                var bytes = Convert.FromHexString(key[..32]);
+                bytes[7] = (byte)((bytes[7] & 0x0f) | 0x80); // custom UUID, distinct from legacy random v4
+                bytes[8] = (byte)((bytes[8] & 0x3f) | 0x80);
+                observationId = new Guid(bytes);
+                if (await db.AnomalyProbeObservations.FindAsync([observationId], ct) != null)
+                    continue;
+                if (legacy == null)
+                {
+                    legacy = await LegacyObservationsAsync(db, scope, ct);
+                    if (legacy.Count > 0)
+                    {
+                        var metadata = await db.AnomalyInteractionRules.AsNoTracking().Where(x =>
+                            x.ArchitectureFamilyId == scope.ArchitectureFamilyId && x.TensorGroupProfileId == scope.TensorGroupProfileId &&
+                            x.AiModelHashId == scope.AiModelHashId && x.ImatrixDefinitionId == scope.ImatrixDefinitionId &&
+                            x.BenchmarkCategory == (byte)BenchmarkCategory.General).Select(x => x.MetadataJson).ToListAsync(ct);
+                        foreach (string? json in metadata)
+                            foreach (var link in ReadLegacyLinks(json))
+                            {
+                                matchedLegacy[link.Key] = link.Value;
+                            }
+                    }
+                }
+
+                var hash = _movement.BuildChangedGroupHash(result.Plan.ProbeGroups);
+                if (legacy.Any(x => matchedLegacy.GetValueOrDefault(x.Id) == pair && MatchesLegacy(x, result, hash)))
+                    continue;
+                if (legacy.FirstOrDefault(x => !matchedLegacy.ContainsKey(x.Id) && MatchesLegacy(x, result, hash)) is { } prior)
+                {
+                    matchedLegacy[prior.Id] = pair;
+                    continue;
+                }
+            }
+
             var referenceCombo = await EnsureTensorComboAsync(db, result.Plan.ReferenceConfig, ct);
             var probeCombo = await EnsureTensorComboAsync(db, result.Plan.ProbeConfig, ct);
             var groups = result.Plan.ProbeGroups.OrderBy(x => x.Group.UniqueId).ToList();
@@ -85,7 +222,7 @@ public sealed class AnomalyRuleRepository
 
             var observation = new AnomalyProbeObservation
             {
-                SessionId = sessionId,
+                Id = observationId, SessionId = sessionId,
                 ArchitectureFamilyId = scope.ArchitectureFamilyId,
                 TensorGroupProfileId = scope.TensorGroupProfileId,
                 AiModelHashId = scope.AiModelHashId,
@@ -153,6 +290,7 @@ public sealed class AnomalyRuleRepository
         await using var db = new MagicQuantContext();
         var scope = await ResolveScopeAsync(db, ct);
         var upserted = new List<AnomalyInteractionRule>();
+        List<AnomalyProbeObservation>? legacy = null;
 
         foreach (var group in eligible.GroupBy(BuildRuleKey, StringComparer.Ordinal))
         {
@@ -202,7 +340,29 @@ public sealed class AnomalyRuleRepository
                 db.AnomalyInteractionRules.Add(rule);
             }
 
-            var rows = group.ToList();
+            var evidencePairs = ReadEvidencePairs(rule.MetadataJson);
+            var boundLegacy = ReadLegacyLinks(rule.MetadataJson);
+            bool migrate = rule.EvidenceCount > evidencePairs.Count;
+            if (migrate) legacy ??= await LegacyObservationsAsync(db, scope, ct);
+            var rows = NewEvidence(rule, group, evidencePairs, legacy?.Where(x =>
+                x.ChangedGroupSetHash == groupSetHash && x.RuleDirection == direction &&
+                x.ReferenceTensorConfigKey == TensorConfigIdentity.ToKey(first.Plan.ReferenceConfig) &&
+                x.ProbeTensorConfigKey == TensorConfigIdentity.ToKey(first.Plan.ProbeConfig)).ToList() ?? [], boundLegacy);
+            if (rows.Count == 0)
+            {
+                if (isNew) { db.Entry(rule).State = EntityState.Detached; continue; }
+                if (migrate && evidencePairs.Count > 0)
+                {
+                    var metadata = string.IsNullOrWhiteSpace(rule.MetadataJson) ? new System.Text.Json.Nodes.JsonObject()
+                        : System.Text.Json.Nodes.JsonNode.Parse(rule.MetadataJson)!.AsObject();
+                    metadata["evidencePairs"] = JsonSerializer.SerializeToNode(evidencePairs.Order(StringComparer.Ordinal));
+                    metadata["legacyObservations"] = JsonSerializer.SerializeToNode(boundLegacy);
+                    rule.MetadataJson = metadata.ToJsonString();
+                }
+                upserted.Add(rule);
+                continue;
+            }
+            first = rows[0];
             rule.RuleType = ResolveRuleType(rows);
             rule.RuleStatus = first.RuleDirection == AnomalyRuleDirection.Beneficial || first.RuleDirection == AnomalyRuleDirection.Harmful
                 ? AnomalyRuleStatus.Confirmed.ToString()
@@ -210,11 +370,14 @@ public sealed class AnomalyRuleRepository
             rule.Status = rule.RuleStatus;
             rule.MovementClassification = first.Plan.Seed.Movement.Classification.ToString();
             rule.GroupCount = probeGroups.Count;
-            rule.EvidenceCount = Math.Max(rule.EvidenceCount, 0) + rows.Count;
-            rule.MeanActualGainVsTwin = rows.Average(x => x.ActualGainVsTwin);
-            rule.BestActualGainVsTwin = rows.Max(x => x.ActualGainVsTwin);
-            rule.MeanPredictionSpaceGap = rows.Average(x => x.Plan.Seed.PredictionSpaceGapVsTwin);
-            rule.BestPredictionSpaceGap = rows.Min(x => x.Plan.Seed.PredictionSpaceGapVsTwin);
+            int priorCount = Math.Max(rule.EvidenceCount, 0);
+            rule.EvidenceCount = priorCount + rows.Count;
+            rule.MeanActualGainVsTwin = (priorCount * rule.MeanActualGainVsTwin + rows.Sum(x => x.ActualGainVsTwin)) / rule.EvidenceCount;
+            double bestGain = rows.Max(x => x.ActualGainVsTwin);
+            rule.BestActualGainVsTwin = priorCount == 0 ? bestGain : Math.Max(rule.BestActualGainVsTwin, bestGain);
+            rule.MeanPredictionSpaceGap = (priorCount * rule.MeanPredictionSpaceGap + rows.Sum(x => x.Plan.Seed.PredictionSpaceGapVsTwin)) / rule.EvidenceCount;
+            double bestGap = rows.Min(x => x.Plan.Seed.PredictionSpaceGapVsTwin);
+            rule.BestPredictionSpaceGap = priorCount == 0 ? bestGap : Math.Min(rule.BestPredictionSpaceGap, bestGap);
             rule.ShrinkFactor = Config.AnomalyDetection.AnomalyAdjustmentShrinkFactor;
             rule.Confidence = ComputeConfidence(rows);
             rule.AppliedPredictionSpaceAdjustmentKld = ComputePredictionAdjustment(first, rule.Confidence);
@@ -227,6 +390,8 @@ public sealed class AnomalyRuleRepository
             rule.MetadataJson = JsonSerializer.Serialize(new
             {
                 source = "counterfactual-twin-probe",
+                evidencePairs = evidencePairs.Order(StringComparer.Ordinal).ToArray(),
+                legacyObservations = boundLegacy,
                 isContextualAnomalyProbe = true,
                 oldBf16Isolation = false,
                 allActiveGroupsExplicit = true,

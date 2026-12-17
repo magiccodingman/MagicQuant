@@ -85,6 +85,8 @@ try
         return;
     }
     if (commandInput.Equals("pipeline", StringComparison.OrdinalIgnoreCase))
+        FinalSurvivorSelectionCliService.RequireTerminal(loaded.Settings.Discovery.ResumeMeasuredFrontierSha256 != null, Console.IsInputRedirected);
+    if (commandInput.Equals("pipeline", StringComparison.OrdinalIgnoreCase))
         trace = PipelineTrace.OpenProduction(loaded.Settings.Paths.ModelDir!,
             Environment.GetEnvironmentVariable("MAGICQUANT_TRACE_PATH"),
             BenchmarkEvidenceService.HashJson(loaded.Settings));

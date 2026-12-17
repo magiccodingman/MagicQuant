@@ -96,7 +96,7 @@ public sealed class CloneConfigManifestGenerationService
                 if (artifact.FullPath == null)
                     throw new InvalidDataException("Cannot record source preservation without a local export.");
                 string proofPath = artifact.FullPath + ".quantize.log.preservation.json";
-                using var proof = JsonDocument.Parse(await File.ReadAllTextAsync(proofPath, ct));
+                using var proof = JsonDocument.Parse(artifact.VerifiedExport?.Preservation ?? await File.ReadAllTextAsync(proofPath, ct));
                 var verifiedNames = proof.RootElement.GetProperty("ExactNames").Deserialize<string[]>();
                 if (verifiedNames == null || !verifiedNames.SequenceEqual(frozenNames, StringComparer.Ordinal))
                     throw new InvalidDataException("The export preservation proof does not match the exact-name policy.");
@@ -123,7 +123,7 @@ public sealed class CloneConfigManifestGenerationService
 
             var competitiveReplay = !artifact.IsExternalReference && artifact.FullPath != null
                 ? await _quantizationService.ReadCompetitiveReplayForExportAsync(artifact.Snapshot.Quant,
-                    artifact.FullPath, resolution.TensorTypes, ct)
+                    artifact.FullPath, resolution.TensorTypes, ct, artifact.VerifiedExport)
                 : null;
 
             manifest.Artifacts.Add(new MagicQuantCloneArtifact
@@ -188,6 +188,12 @@ public sealed class CloneConfigManifestGenerationService
 
         if (!string.IsNullOrWhiteSpace(artifact.FullPath) && File.Exists(artifact.FullPath))
         {
+            if (artifact.VerifiedExport is { TensorTypes: { } types } proof)
+            {
+                if (LinuxEvidenceFileStamp.Read(artifact.FullPath) != proof.Stamp)
+                    throw new InvalidDataException("Verified export changed before clone manifest generation.");
+                return new CloneTensorMapResolution(types, "verified final export map");
+            }
             var tensorTypes = await _quantizationService.ReadExactTensorTypesAsync(artifact.FullPath, ct);
             return new CloneTensorMapResolution(
                 tensorTypes.ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal),

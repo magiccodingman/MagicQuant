@@ -1714,26 +1714,61 @@ public sealed class AnomalyWorkflowService
         foreach (var plan in safeProbes)
             WriteContextualProbeConsoleLog(plan);
 
-        var quants = safeProbes
-            .SelectMany(x => new[] { x.ReferenceConfig, x.ProbeConfig })
-            .DistinctBy(TensorConfigIdentity.ToKey)
-            .Select(x => (HybridQuant)x)
-            .ToList();
-
-        AnsiConsole.MarkupLine($"[grey]Validating anomaly probes:[/] unique quant builds/benchmarks=[cyan]{quants.Count:N0}[/] probe plans=[cyan]{safeProbes.Count:N0}[/]");
-        await _quantizationService.ProcessHybridBatchAsync(quants, ct);
+        var configs = safeProbes.SelectMany(x => new[] { x.ReferenceConfig, x.ProbeConfig })
+            .DistinctBy(TensorConfigIdentity.ToKey).ToList();
+        var measured = await _repository.LoadReusableProbesAsync(configs, ct);
+        var missing = configs.Where(x => !measured.ContainsKey(TensorConfigIdentity.ToKey(x))).ToList();
+        AnsiConsole.WriteLine($"Anomaly probes: {safeProbes.Count} plans, {measured.Count} reused, {missing.Count} pending.");
+        if (missing.Count > 0)
+        {
+            await _quantizationService.ProcessHybridBatchAsync(missing.Select(x => (HybridQuant)x).ToList(), ct);
+            foreach (var pair in await _repository.LoadBenchmarkSnapshotsAsync(missing, ct))
+                measured[pair.Key] = pair.Value;
+        }
 
         foreach (var plan in safeProbes)
         {
-            var reference = await _repository.LoadBenchmarkSnapshotAsync(plan.ReferenceConfig, ct);
-            var probe = await _repository.LoadBenchmarkSnapshotAsync(plan.ProbeConfig, ct);
-            var result = ClassifyProbe(plan, reference, probe);
+            var reference = measured.GetValueOrDefault(TensorConfigIdentity.ToKey(plan.ReferenceConfig));
+            var probe = measured.GetValueOrDefault(TensorConfigIdentity.ToKey(plan.ProbeConfig));
+            var result = await ResolveProbeAsync(plan, reference, probe, ct);
             results.Add(result);
 
             WriteProbeOutcome(result);
         }
 
         return results;
+    }
+
+    private sealed record ProbeOutcome(AnomalyProbeClassification Classification,
+        AnomalyRuleDirection Direction, bool Accepted, double Gain, string Failure, string Message);
+
+    private async Task<AnomalyProbeResult> ResolveProbeAsync(AnomalyProbePlan plan,
+        BenchmarkSnapshotRecord? reference, BenchmarkSnapshotRecord? probe, CancellationToken ct)
+    {
+        if (reference?.EvidenceIdentityHash == null || probe?.EvidenceIdentityHash == null)
+            return ClassifyProbe(plan, reference, probe);
+        var key = new
+        {
+            Cache.CurrentTensorGroupProfileFingerprintHash,
+            Config.AnomalyDetection, Config.SynergyDetection,
+            Reference = new { reference.CandidateIdentity, reference.EvidenceIdentityHash, reference.Kld, reference.SizeBytes },
+            Probe = new { probe.CandidateIdentity, probe.EvidenceIdentityHash, probe.Kld, probe.SizeBytes },
+            plan.ProbeType, plan.SeedClass, plan.HypothesisLabel, plan.ProbePriorityClass,
+            Groups = _movement.BuildChangedGroupHash(plan.ProbeGroups)
+        };
+        var outcome = await DerivedEvidenceCache.GetAsync("probe-outcome-v1", key, () =>
+        {
+            var result = ClassifyProbe(plan, reference, probe);
+            return Task.FromResult(new ProbeOutcome(result.Classification, result.RuleDirection, result.Accepted,
+                result.ActualGainVsTwin, result.FailureCode, result.Message));
+        }, ct);
+        return new AnomalyProbeResult
+        {
+            Plan = plan, ReferenceSnapshot = reference, ProbeSnapshot = probe,
+            Classification = outcome.Classification, RuleDirection = outcome.Direction,
+            Accepted = outcome.Accepted, ActualGainVsTwin = outcome.Gain,
+            FailureCode = outcome.Failure, Message = outcome.Message
+        };
     }
 
     private AnomalyProbeResult ClassifyProbe(

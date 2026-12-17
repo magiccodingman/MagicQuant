@@ -106,6 +106,12 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
 
         var recipe = store.ComposeRecipe(source.Sha256, backing,
             authoritative.ProtectedTensors.Keys.ToHashSet(StringComparer.Ordinal));
+        await RememberConstructionAsync(construction, recipe, ct);
+        trace?.SetOutcome(new { recipe = recipe.Sha256, tensors = changed.Length });
+    }
+
+    internal async Task RememberConstructionAsync(QualifiedGraphConstruction construction, TensorRecipe recipe, CancellationToken ct)
+    {
         string receipt = ConstructionRecipePath(construction);
         Directory.CreateDirectory(Path.GetDirectoryName(receipt)!);
         using var claim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync($"native-construction:{receipt}", ct);
@@ -119,25 +125,33 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
             await BenchmarkEvidenceService.AtomicWriteAsync(receipt, recipe.Sha256, ct);
             DurablePublication.SyncDirectory(Path.GetDirectoryName(receipt)!);
         }
-        trace?.SetOutcome(new { recipe = recipe.Sha256, tensors = changed.Length });
     }
 
     internal async Task<TensorRecipe?> FindRetainedConstructionAsync(QualifiedGraphConstruction construction,
         IReadOnlyDictionary<string, string> plannedTypes, CancellationToken ct)
     {
-        string receipt = ConstructionRecipePath(construction);
-        if (!File.Exists(receipt))
-            return null;
-        string? key = System.Text.Json.JsonSerializer.Deserialize<string>(await File.ReadAllTextAsync(receipt, ct));
-        var recipe = key == null ? null : store.ReadRecipe(key);
-        if (recipe?.PrimarySourceSha256 != source.Sha256 || recipe.Entries.Count != plannedTypes.Count ||
+        var recipe = await ReadRetainedRecipeAsync(construction, ct);
+        if (recipe == null || recipe.Entries.Count != plannedTypes.Count ||
             recipe.Entries.Any(entry => plannedTypes.GetValueOrDefault(entry.TensorName) != entry.Type))
             return null;
         return recipe;
     }
 
+    internal async Task<TensorRecipe?> ReadRetainedRecipeAsync(QualifiedGraphConstruction construction, CancellationToken ct)
+    {
+        string receipt = ConstructionRecipePath(construction);
+        if (!File.Exists(receipt))
+            receipt = Path.Combine(inventoryDirectory, "native-constructions", construction.NativeInvocationSha256 + ".recipe");
+        if (!File.Exists(receipt)) return null;
+        string? key;
+        try { key = System.Text.Json.JsonSerializer.Deserialize<string>(await File.ReadAllTextAsync(receipt, ct)); }
+        catch (System.Text.Json.JsonException) { return null; }
+        var recipe = key == null ? null : store.ReadRecipe(key);
+        return recipe?.PrimarySourceSha256 == source.Sha256 ? recipe : null;
+    }
+
     private string ConstructionRecipePath(QualifiedGraphConstruction construction) =>
-        Path.Combine(inventoryDirectory, "native-constructions", construction.NativeInvocationSha256 + ".recipe");
+        Path.Combine(inventoryDirectory, "native-constructions", construction.NativeSourceSha256, construction.NativeInvocationSha256 + ".recipe");
 
     internal async Task<(TensorRecipe Recipe, IReadOnlyDictionary<string, string> Donors)?> TryComposeCalibratedAsync(
         string architecture, IReadOnlyDictionary<string, string> plannedTypes, IReadOnlySet<string> protectedNames,

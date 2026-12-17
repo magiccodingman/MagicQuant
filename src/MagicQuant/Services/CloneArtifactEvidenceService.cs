@@ -10,7 +10,7 @@ namespace MagicQuant.Services;
 /// does not prove that the requested source, exact tensor recipe and imatrix were built.</summary>
 public static class CloneArtifactEvidenceService
 {
-    public sealed record Proof(int SchemaVersion, string RequestHash, string ArtifactSha256);
+    public sealed record Proof(int SchemaVersion, string RequestHash, string ArtifactSha256, string? FileStamp = null, string? ReceiptHash = null);
 
     public static string ComputeRequestHash(string nativeSha256, string quantizerHash,
         string? imatrixSha256, string baseQuant, IReadOnlyDictionary<string, string> tensorTypes,
@@ -55,8 +55,13 @@ public static class CloneArtifactEvidenceService
         try
         {
             var proof = JsonSerializer.Deserialize<Proof>(await File.ReadAllTextAsync(proofPath, ct));
-            return proof is { SchemaVersion: 1 } && proof.RequestHash == requestHash
-                && proof.ArtifactSha256 == await BenchmarkEvidenceService.HashFileAsync(outputPath, ct);
+            if (proof is not { SchemaVersion: 1 or 2 } || proof.RequestHash != requestHash) return false;
+            if (proof.SchemaVersion == 2)
+            {
+                if (proof.ReceiptHash != BenchmarkEvidenceService.HashJson(proof with { ReceiptHash = null })) return false;
+                if (proof.FileStamp != null && proof.FileStamp == LinuxEvidenceFileStamp.Read(outputPath)) return true;
+            }
+            return proof.ArtifactSha256 == await BenchmarkEvidenceService.HashGraphInputAsync(outputPath, ct);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -67,7 +72,11 @@ public static class CloneArtifactEvidenceService
     public static async Task WriteAsync(string outputPath, string proofPath, string requestHash,
         CancellationToken ct = default)
     {
-        var proof = new Proof(1, requestHash, await BenchmarkEvidenceService.HashFileAsync(outputPath, ct));
+        string? stamp = LinuxEvidenceFileStamp.Read(outputPath);
+        var proof = new Proof(2, requestHash, await BenchmarkEvidenceService.HashGraphInputAsync(outputPath, ct), stamp);
+        if (stamp != null && LinuxEvidenceFileStamp.Read(outputPath) != stamp)
+            throw new IOException("Clone artifact changed during verification.");
+        proof = proof with { ReceiptHash = BenchmarkEvidenceService.HashJson(proof) };
         Directory.CreateDirectory(Path.GetDirectoryName(proofPath)!);
         string temporary = proofPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try

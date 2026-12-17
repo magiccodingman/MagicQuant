@@ -27,6 +27,8 @@ public static class BenchmarkEvidenceService
     private const string QuantizationRecipeContract = "mq-quantization-recipe-v1";
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private static readonly ConcurrentDictionary<string, Lazy<Task<string>>> FileHashes = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<(string Path, string Stamp, string LogHash, Guid Observation), double?> VerifiedLogMetrics = new();
+    private static readonly ConcurrentDictionary<(string Path, string Stamp), double?> OrdinaryLogKld = new();
     private static readonly AsyncLocal<bool> RecordedDiagnosticRead = new();
 
     /// <summary>Explicit offline diagnostics may select an already measured imatrix bucket
@@ -73,6 +75,8 @@ public static class BenchmarkEvidenceService
         return await TryReadVerifiedInventoryDigestAsync(path, ct) ?? await HashGraphInputAsync(path, ct);
     }
 
+    private static readonly ConcurrentDictionary<(string, string, string), string> InventoryDigests = new();
+
     private static async Task<string?> TryReadVerifiedInventoryDigestAsync(string path, CancellationToken ct)
     {
         string directory = Config.Current.Source.TensorInventoryDirectory!;
@@ -80,11 +84,13 @@ public static class BenchmarkEvidenceService
         string database = Path.Combine(directory, "tensor-inventory.sqlite");
         if (File.Exists(database) && await ReadLinuxFileStampAsync(path, ct) is { } stamp)
         {
+            var key = (database, path, stamp);
+            if (InventoryDigests.TryGetValue(key, out string? digest)) return digest;
             var store = new TensorInventoryStore(database);
             if (store.ReadVerifiedSource(path, stamp) is { } source &&
                 await TensorInventorySourceReader.HashPrefixAsync(path, source.Tensors[0].Offset, ct) == source.DirectorySha256 &&
                 await ReadLinuxFileStampAsync(path, ct) == stamp)
-                return source.Sha256;
+                return InventoryDigests[key] = source.Sha256;
         }
 
         return null;
@@ -427,6 +433,37 @@ public static class BenchmarkEvidenceService
             actual.ReferenceLogitsSha256 == x.Value.ReferenceLogitsSha256);
     }
 
+    internal static async Task<bool> BindEquivalentMeasurementAsync(BenchmarkEvidenceManifest source,
+        BenchmarkEvidenceManifest target, string sourceDir, string targetDir, CancellationToken ct)
+    {
+        if (source.SelectedGraph == null) return TryBindEquivalentStandalone(source, target);
+        if (target.SelectedGraph != null || !string.IsNullOrEmpty(target.ModelSha256) ||
+            source.ImatrixApplied != target.ImatrixApplied) return false;
+        var receipt = JsonSerializer.Deserialize<GraphBenchmarkReceipt>(await File.ReadAllTextAsync(
+            Path.Combine(sourceDir, GraphBenchmarkReceipt.FileName), ct));
+        if (receipt?.Production == null) return false;
+        try
+        {
+            if (receipt.Bind(target, "general") != source.SelectedGraph) return false;
+        }
+        catch (InvalidDataException) { return false; }
+        // Retain the exact observation and execution route. Only the logical recipe label can change.
+        string recipe = target.RecipeHash;
+        target.RecipeHash = source.RecipeHash;
+        target.SelectedGraph = source.SelectedGraph;
+        bool compatible = IsCompatible(source, target);
+        target.RecipeHash = recipe;
+        if (!compatible)
+        {
+            target.SelectedGraph = null;
+            return false;
+        }
+        target.EquivalentSourceEvidenceHash = source.IdentityHash;
+        target.IdentityHash = ComputeIdentityHash(target);
+        await AtomicWriteAsync(Path.Combine(targetDir, GraphBenchmarkReceipt.FileName), receipt, ct);
+        return true;
+    }
+
     internal static bool TryBindEquivalentStandalone(BenchmarkEvidenceManifest source, BenchmarkEvidenceManifest target)
     {
         if (source.SelectedGraph != null || target.SelectedGraph != null || source.ImatrixApplied != target.ImatrixApplied)
@@ -474,8 +511,14 @@ public static class BenchmarkEvidenceService
             string log = Path.Combine(directory, metric.LogPath);
             if (!File.Exists(log))
                 continue;
-            var parsed = BenchmarkLogParser.ParsePerplexity(log, allowMissingKld: false);
-            if (parsed.Kld != kld)
+            string? stamp = LinuxEvidenceFileStamp.Read(log);
+            if (stamp == null || !OrdinaryLogKld.TryGetValue((log, stamp), out var parsed))
+            {
+                parsed = BenchmarkLogParser.ParsePerplexity(log, allowMissingKld: false).Kld;
+                if (stamp != null && stamp == LinuxEvidenceFileStamp.Read(log))
+                    OrdinaryLogKld.TryAdd((log, stamp), parsed);
+            }
+            if (parsed != kld)
                 return false;
         }
         return true;
@@ -515,7 +558,7 @@ public static class BenchmarkEvidenceService
     internal static async Task<BenchmarkResult?> TryReadCompatibleSelectedResultAsync(HybridQuant quant,
         string benchmarkDirectory, IReadOnlyCollection<string> domains, bool allowIndependentGpuTopology, CancellationToken ct)
     {
-        if ((Config.Current.Source.SelectedGraphQualificationPath == null && Config.Current.Source.SelectedGraphClassQualificationPath == null) ||
+        if (!Config.Current.Source.PreferVerifiedTensorGraph ||
             BenchmarkService.CurrentExecutionPlanFingerprint().StartsWith("undiscovered", StringComparison.Ordinal) ||
             domains.Count != 1 || !domains.Contains("general", StringComparer.Ordinal))
             return null;
@@ -610,9 +653,7 @@ public static class BenchmarkEvidenceService
                 var store = new TensorInventoryStore(Path.Combine(inventoryDirectory, "tensor-inventory.sqlite"));
                 if (receipt.Production is { } production)
                 {
-                    if (store.ReadRecipe(receipt.Contract.RecipeSha256) is not { } recipe ||
-                        recipe.PrimarySourceSha256 != production.NativeSourceSha256)
-                        return null;
+                    // Bind checked the source digest. VerifyObservation checks the recipe against it once.
                     if (!RecordedDiagnosticRead.Value)
                     {
                         if (production.Invocation.Toolchain != await ToolchainHashAsync("llama-quantize", ct, exactFileIdentity: true))
@@ -657,9 +698,19 @@ public static class BenchmarkEvidenceService
                 {
                     string log = Path.Combine(inventoryDirectory, "selected-evaluations", receipt.Contract.Identify().Sha256,
                         observation.ObservationId.ToString("N") + ".log");
-                    if (await HashGraphInputAsync(log, ct) != observation.LogSha256 ||
-                        metrics.Kld != SelectedTensorGraphBenchmark.ReadOrdinaryPrecisionMetrics(log, observation.Trace).Kld)
-                        return null;
+                    string? stamp = LinuxEvidenceFileStamp.Read(log);
+                    var key = (log, stamp ?? "", observation.LogSha256, observation.ObservationId);
+                    if (stamp == null || !VerifiedLogMetrics.TryGetValue(key, out var kld))
+                    {
+                        if (await HashGraphInputAsync(log, ct) != observation.LogSha256) return null;
+                        kld = SelectedTensorGraphBenchmark.ReadOrdinaryPrecisionMetrics(log, observation.Trace).Kld;
+                        if (stamp != null)
+                        {
+                            if (LinuxEvidenceFileStamp.Read(log) != stamp) return null;
+                            VerifiedLogMetrics.TryAdd(key, kld);
+                        }
+                    }
+                    if (metrics.Kld != kld) return null;
                 }
                 expected.SelectedGraph = recorded.SelectedGraph;
             }
@@ -683,6 +734,24 @@ public static class BenchmarkEvidenceService
     internal static string? SelectRecordedExecutionPolicy(string? recorded, string plan, bool diagnostic) =>
         diagnostic || plan == "undiscovered" ? recorded : null;
 
+    private static readonly ConcurrentDictionary<(string Live, double Ram, string Stored), string> PinnedPolicies = new();
+
+    // The legacy policy hashed exact Linux MemTotal, but the probe stored only two
+    // decimals. Recreate the original hash with each possible KiB value in that
+    // rounding interval. Never substitute an unchecked recorded hash or alter live RAM.
+    internal static string ResolvePinnedPolicy(SystemInfo live, double ram, string current, string stored,
+        Func<SystemInfo, string> policy) => PinnedPolicies.GetOrAdd((current, ram, stored), _ =>
+    {
+        const int kib = 1024 * 1024;
+        var historical = new SystemInfo { ThreadCount = live.ThreadCount, GpuInfo = live.GpuInfo };
+        for (long n = (long)Math.Ceiling((ram - .005) * kib); n <= (ram + .005) * kib; n++)
+        {
+            historical.RamGb = n / (double)kib;
+            if (Math.Round(historical.RamGb, 2) == ram && policy(historical) == stored) return stored;
+        }
+        return current;
+    });
+
     private static async Task<BenchmarkEvidenceManifest> CreateCoreAsync(HybridQuant quant, string modelPath,
         string benchDir, string? klLogitsDir, IReadOnlyCollection<string> domains, int tokenTarget, bool saveLogits,
         bool allowIndependentGpuTopology, CancellationToken ct, IReadOnlyDictionary<string, string>? corpusOverrides,
@@ -694,20 +763,25 @@ public static class BenchmarkEvidenceService
         string nativeHash = await HashConfiguredAuthoritativeSourceAsync(nativePath, ct);
         string evaluatorHash = await ToolchainHashAsync("llama-perplexity", ct);
         string plan = BenchmarkService.CurrentExecutionPlanFingerprint();
-        string executionPolicyHash = SelectRecordedExecutionPolicy(
-            recordedPolicy?.ExecutionPolicyHash, plan, RecordedDiagnosticRead.Value) ?? HashJson(new
+        string Policy(SystemInfo? hardware) => HashJson(new
         {
             Platform = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
             Architecture = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString(),
-            Hardware = Cache.SysInfo,
+            Hardware = hardware,
             GpuMemoryLimits = Cache.GpuMemoryLimitsGb.OrderBy(x => x.Key).ToArray(),
             Plan = plan
         });
+        string executionPolicyHash = SelectRecordedExecutionPolicy(
+            recordedPolicy?.ExecutionPolicyHash, plan, RecordedDiagnosticRead.Value) ?? Policy(Cache.SysInfo);
+        if (recordedPolicy != null && recordedPolicy.ExecutionPolicyHash != executionPolicyHash &&
+            Config.Current.Discovery.ResumeMeasuredFrontierSha256 != null &&
+            BenchmarkService.PinnedPlanRam is double ram && Cache.SysInfo is { } live)
+            executionPolicyHash = ResolvePinnedPolicy(live, ram, executionPolicyHash, recordedPolicy.ExecutionPolicyHash, Policy);
         string? imatrixHash = null;
         if (Cache.IsImatrixAvailable)
             imatrixHash = recordedPolicy != null
                 ? await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync(ct)
-                : await HashFileAsync(Cache.ActiveImatrixPath ?? throw new InvalidOperationException(
+                : await HashGraphInputAsync(Cache.ActiveImatrixPath ?? throw new InvalidOperationException(
                     "New measurements need --imatrix-path (actual calibration bytes); a hash-only context is read-only."), ct);
         if (Cache.IsImatrixAvailable && string.IsNullOrWhiteSpace(imatrixHash))
             throw new InvalidOperationException("Active imatrix context has no proven artifact or explicit identity.");
@@ -805,7 +879,7 @@ public static class BenchmarkEvidenceService
         return manifest;
     }
 
-    private static async Task<object[]> LearnedRecipeInputsAsync(HybridQuant quant, CancellationToken ct)
+    internal static async Task<object[]> LearnedRecipeInputsAsync(HybridQuant quant, CancellationToken ct)
     {
         if (quant.Tensors.Count == 0 && !quant.BaseQuant.IsExternalRepositoryBaseline) return [];
         var keys = quant.Tensors.Where(x => x.CandidateBaseline != null).Select(x => x.CandidateBaseline!.CanonicalKey)

@@ -506,12 +506,12 @@ public sealed class PredictionGuidedHybridSelectionService
         var dispatch = new List<HybridQuant>();
         var reusedKeys = new HashSet<string>(StringComparer.Ordinal);
         var withheldKeys = new HashSet<string>(StringComparer.Ordinal);
+        var retained = await _repository.LoadReusableProbesAsync(plans.Select(x => (TensorConfig)x.Quant), ct);
         foreach (var plan in plans)
         {
             var config = (TensorConfig)plan.Quant;
             string key = TensorConfigIdentity.ToKey(config);
-            var existing = await _repository.LoadBenchmarkSnapshotAsync(config, ct);
-            if (existing != null && MeasuredFrontierArchive.HasValidMetrics(existing))
+            if (retained.ContainsKey(key))
                 reusedKeys.Add(key);
             else if (budget.TryReserve(restoration: false))
                 dispatch.Add(plan.Quant);
@@ -532,7 +532,8 @@ public sealed class PredictionGuidedHybridSelectionService
 
         foreach (var plan in plans)
         {
-            var snapshot = await _repository.LoadBenchmarkSnapshotAsync((TensorConfig)plan.Quant, ct);
+            var snapshot = retained.GetValueOrDefault(TensorConfigIdentity.ToKey((TensorConfig)plan.Quant))
+                ?? await _repository.LoadBenchmarkSnapshotAsync((TensorConfig)plan.Quant, ct);
             if (snapshot != null && MeasuredFrontierArchive.HasValidMetrics(snapshot))
                 snapshots.Add(snapshot);
             attempts.Add(new
@@ -760,8 +761,14 @@ public sealed class PredictionGuidedHybridSelectionService
             adaptiveRestorationAttempts = restorationAttempts,
             conditionalDiscoveryBudget = conditionalBudget
         };
-        await File.WriteAllTextAsync(Path.Combine(directory, "magicquant.measured-frontier.json"),
-            JsonSerializer.Serialize(payload, JsonOptions), ct);
+        string path = Path.Combine(directory, MeasuredSelectionCheckpoint.FileName);
+        string stage = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await File.WriteAllTextAsync(stage, JsonSerializer.Serialize(payload, JsonOptions), ct);
+            File.Move(stage, path, true);
+        }
+        finally { File.Delete(stage); }
     }
 
     private async Task WriteAnomalySelectionReconciliationAsync(
@@ -1565,8 +1572,12 @@ public sealed class PredictionGuidedHybridSelectionService
         AnsiConsole.MarkupLine($"[grey]Interior candidates selected for batch validation:[/] [cyan]{deduped.Count:N0}[/]");
         PrintCandidatePreviewTable(deduped, "Interior selected candidates preview");
 
-        var quantBatch = deduped.Select(x => x.Prediction.Quant).DistinctBy(x => TensorConfigIdentity.ToKey((TensorConfig)x)).ToList();
-        var summary = reusedNearMiss != null ? new SampleProcessingSummary { Requested = 1, Skipped = 1 } :
+        var prior = await _repository.LoadReusableProbesAsync(deduped.Select(x => x.Prediction.Config), ct);
+        if (reusedNearMiss != null)
+            prior[TensorConfigIdentity.ToKey(reusedNearMiss.Config)] = reusedNearMiss;
+        var quantBatch = deduped.Where(x => !prior.ContainsKey(TensorConfigIdentity.ToKey(x.Prediction.Config)))
+            .Select(x => x.Prediction.Quant).ToList();
+        var summary = quantBatch.Count == 0 ? new SampleProcessingSummary() :
             await _quantizationService.ProcessHybridBatchAsync(
             quantBatch,
             new StageProgressOptions
@@ -1578,11 +1589,13 @@ public sealed class PredictionGuidedHybridSelectionService
                 CountSkippedForEta = false
             },
             ct);
+        summary.Requested += prior.Count;
+        summary.Skipped += prior.Count;
         AnsiConsole.MarkupLine($"[grey]Interior validation batch:[/] requested={summary.Requested:N0} completed={summary.Completed:N0} skipped={summary.Skipped:N0} failed={summary.Failed:N0}");
 
         foreach (var candidate in deduped)
         {
-            var snapshot = reusedNearMiss ?? await _repository.LoadBenchmarkSnapshotAsync(candidate.Prediction.Config, ct);
+            var snapshot = prior.GetValueOrDefault(TensorConfigIdentity.ToKey(candidate.Prediction.Config)) ?? await _repository.LoadBenchmarkSnapshotAsync(candidate.Prediction.Config, ct);
             bool acceptedCandidate = snapshot != null &&
                                      snapshot.SizeBytes >= candidate.WindowMinSizeBytes &&
                                      snapshot.SizeBytes <= candidate.WindowMaxSizeBytes &&
@@ -1727,8 +1740,11 @@ public sealed class PredictionGuidedHybridSelectionService
             $"[grey]| window=[/] {Markup.Escape(candidate.WindowLabel)}");
         PrintCandidatePredictionLine(candidate);
 
-        var summary = await _quantizationService.ProcessHybridBatchAsync(new[] { candidate.Prediction.Quant }, ct);
-        var snapshot = await _repository.LoadBenchmarkSnapshotAsync(candidate.Prediction.Config, ct);
+        var existing = await _repository.LoadReusableProbesAsync([candidate.Prediction.Config], ct);
+        var snapshot = existing.GetValueOrDefault(TensorConfigIdentity.ToKey(candidate.Prediction.Config));
+        var summary = snapshot != null ? new SampleProcessingSummary { Requested = 1, Skipped = 1 } :
+            await _quantizationService.ProcessHybridBatchAsync(new[] { candidate.Prediction.Quant }, ct);
+        snapshot ??= await _repository.LoadBenchmarkSnapshotAsync(candidate.Prediction.Config, ct);
 
         bool accepted = snapshot != null && accept(snapshot);
         string message = accepted

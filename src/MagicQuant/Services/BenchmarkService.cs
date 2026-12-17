@@ -886,6 +886,23 @@ public class BenchmarkService
         }
     }
 
+    internal static double? PinnedPlanRam => _currentPlan?.RecordedRam;
+
+    internal static double? CompatiblePlanRam(string saved, string live)
+    {
+        // MemTotal includes boot-dependent kernel reservations. Only a pinned replay
+        // can reuse a route across this difference. Keep every other field exact.
+        var a = saved.Split('|');
+        var b = live.Split('|');
+        if (a.Length < 4 || a.Length != b.Length || !a[1].StartsWith("ram:", StringComparison.Ordinal) ||
+            !b[1].StartsWith("ram:", StringComparison.Ordinal) ||
+            !double.TryParse(a[1].AsSpan(4), NumberStyles.AllowDecimalPoint, CultureInfo.CurrentCulture, out double prior) ||
+            !double.TryParse(b[1].AsSpan(4), NumberStyles.AllowDecimalPoint, CultureInfo.CurrentCulture, out double current) ||
+            prior <= 0 || current <= 0 || Math.Abs(prior - current) > Math.Min(1, current * .01)) return null;
+        a[1] = b[1];
+        return a.SequenceEqual(b) ? prior : null;
+    }
+
     private async Task<BenchmarkExecutionPlan?> TryLoadCachedExecutionPlanAsync(
         ExecutionPlanCacheKey key,
         string? nativeModelPath,
@@ -904,13 +921,14 @@ public class BenchmarkService
         // exact model hash, imatrix identity, quantized artifact fingerprint, hardware, and token
         // target. Prefer a current-profile row when present, then fall back to the newest
         // compatible row from any prior TensorGroupProfile.
+        bool pinned = OperatingSystem.IsLinux() && Config.Current.Discovery.ResumeMeasuredFrontierSha256 != null;
         var compatibleRows = await db.ExecutionPlanProbeCaches
             .AsNoTracking()
             .Where(x =>
                 x.ArchitectureFamilyId == architectureFamilyId &&
                 x.AiModelHashId == aiModelHashId &&
                 x.ImatrixDefinitionId == imatrixDefinitionId &&
-                x.HardwareFingerprint == key.HardwareFingerprint &&
+                (pinned || x.HardwareFingerprint == key.HardwareFingerprint) &&
                 x.QuantizedModelFingerprint == key.QuantizedModelFingerprint &&
                 x.QuantizationKey == key.QuantizationKey &&
                 x.DiscoveryTokenTarget == key.DiscoveryTokenTarget)
@@ -919,7 +937,10 @@ public class BenchmarkService
             .ThenByDescending(x => x.CreatedUtc)
             .ToListAsync(ct);
 
-        var row = compatibleRows.FirstOrDefault();
+        var row = compatibleRows.FirstOrDefault(x => x.HardwareFingerprint == key.HardwareFingerprint);
+        if (row == null && pinned)
+            row = compatibleRows.FirstOrDefault(x => x.UsesGpu &&
+                CompatiblePlanRam(x.HardwareFingerprint, key.HardwareFingerprint) != null);
 
         if (row == null)
             return null;
@@ -1008,6 +1029,7 @@ public class BenchmarkService
 
         return new BenchmarkExecutionPlan(
             PlanModelPath: key.PlanModelPath,
+            RecordedRam: pinned ? CompatiblePlanRam(row.HardwareFingerprint, key.HardwareFingerprint) : null,
             StaticNgl: row.StaticNgl,
             UsesGpu: row.UsesGpu,
             GroupSize: row.GroupSize,
@@ -1516,12 +1538,12 @@ public class BenchmarkService
             modelPath: modelPath,
             executedRunTimings: new List<PendingBenchmarkRunTiming>());
 
-        await WriteMetricsJsonAsync(benchDir, reused);
+        // Both hit paths loaded this exact metrics file. Preserve its stamp and provenance.
 
         return true;
     }
 
-    internal async Task<bool> TryReuseEquivalentStandaloneAsync(HybridQuant sourceQuant, string sourceEvidenceIdentity,
+    internal async Task<bool> TryReuseEquivalentMeasurementAsync(HybridQuant sourceQuant, string sourceEvidenceIdentity,
         HybridQuant targetQuant, string targetDirectory, string logitsDirectory, bool allowIndependentGpuTopology,
         CancellationToken ct)
     {
@@ -1530,13 +1552,13 @@ public class BenchmarkService
             return false;
 
         var source = await BenchmarkEvidenceService.ReadCurrentAsync(sourceQuant, sourceEvidenceIdentity, ct, SampleDomains);
-        if (source is not { } measured || measured.Result.Evidence is not { SelectedGraph: null } evidence ||
+        if (source is not { } measured || measured.Result.Evidence is not { } evidence ||
             evidence.AllowIndependentGpuTopology != allowIndependentGpuTopology)
             return false;
 
         var target = await BenchmarkEvidenceService.CreateAsync(targetQuant, string.Empty, targetDirectory,
             logitsDirectory, SampleDomains, evidence.TokenTarget, saveLogits: false, allowIndependentGpuTopology, ct);
-        if (!BenchmarkEvidenceService.TryBindEquivalentStandalone(evidence, target))
+        if (!await BenchmarkEvidenceService.BindEquivalentMeasurementAsync(evidence, target, measured.BenchmarkDirectory, targetDirectory, ct))
             return false;
 
         var equivalent = new BenchmarkResult
@@ -2598,6 +2620,19 @@ public class BenchmarkService
             if (!BenchmarkEvidenceService.HasValidMetrics(res, res.Perplexity.Keys, requireKld: res.Evidence.CompareLogits))
                 throw new InvalidOperationException("Refusing to persist nonfinite, negative or incomplete benchmark metrics.");
 
+            if (executedRunTimings.Count == 0 && bench.EvidenceIdentityHash == res.Evidence.IdentityHash &&
+                bench.SizeBytes == sizeBytes && bench.TokensPerSecond == (res.LlamaBench?.Tps ?? 0) &&
+                bench.Ngl == (byte)(res.LlamaBench?.Ngl ?? 0) &&
+                bench.CategorBenchmarks.Count == res.Perplexity.Count &&
+                res.Perplexity.All(pair => bench.CategorBenchmarks.Any(row =>
+                    row.Category == DomainToCategory(pair.Key.ToLowerInvariant()) &&
+                    row.Ppl == pair.Value.Ppl && row.PplError == pair.Value.PplError &&
+                    row.Kld == (isBaseModel && !res.Evidence.CompareLogits ? 0d : pair.Value.Kld))))
+            {
+                await transaction.CommitAsync();
+                return;
+            }
+
             bench.TokensPerSecond = res.LlamaBench?.Tps ?? 0;
             bench.Ngl = (byte)(res.LlamaBench?.Ngl ?? 0);
             bench.EvidenceIdentityHash = res.Evidence.IdentityHash;
@@ -3347,7 +3382,8 @@ with open(out_path, 'w', encoding='utf-8') as f:
         double SharedMeasuredJobsPerSecond = 0,
         double SharedMeasuredSecondsPerPass = 0,
         double IndependentMeasuredJobsPerSecond = 0,
-        double IndependentMeasuredSecondsPerPass = 0)
+        double IndependentMeasuredSecondsPerPass = 0,
+        double? RecordedRam = null)
     {
         public BenchmarkTopologyProfile SharedProfile => new(
             "shared",

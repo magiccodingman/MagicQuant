@@ -43,6 +43,47 @@ public sealed class DuckDbPredictionMaterializationService
         _predictionService = predictionService;
     }
 
+    internal static string PredictionKey(RankSafeKldPredictionService.RankSafePredictionModel model, string universe)
+    {
+        static object Measurement(BenchmarkSnapshotRecord row) => new
+        {
+            row.CandidateIdentity, row.EvidenceIdentityHash, row.SizeBytes, row.Kld, row.Ppl
+        };
+        return BenchmarkEvidenceService.HashJson(new
+        {
+            FormulaVersion = 1, universe, Cache.CurrentTensorGroupProfileFingerprintHash,
+            Config.Current.Prediction, Config.Current.IsolationPruning, Config.Current.AnomalyDetection,
+            Config.PredictionMinimumFitRows, model.FitInputHash, model.Fit, model.VerifiedFixedComponentBytes,
+            Groups = model.ActiveGroups.Select(g => g.UniqueId),
+            Pure = Measurement(model.PureQ8), Anchor = Measurement(model.Q8BaseOnly),
+            Baselines = model.PureSnapshotsByBaselineId.OrderBy(x => x.Key).Select(x => new { x.Key, Row = Measurement(x.Value) }),
+            Carriers = model.BaseOnlySnapshotsByBaselineId.OrderBy(x => x.Key).Select(x => new { x.Key, Row = Measurement(x.Value) }),
+            Isolations = model.IsolationByGroupAndBaseline.OrderBy(x => x.Key)
+                .Select(x => new { x.Key.GroupId, x.Key.BaselineId, Row = Measurement(x.Value) }),
+            Truth = model.IsolationDominanceBitTruthByGroupAndBaseline.OrderBy(x => x.Key)
+                .Select(x => new { x.Key.GroupId, x.Key.BaselineId, x.Value }),
+        });
+    }
+
+    // Anomaly rules mutate the final scores and ranks. Save the base ranks only when
+    // an adjustment actually runs. Restore before a new rule plan can observe them.
+    internal static async Task RestoreBaseAsync(DuckDBConnection c, CancellationToken ct)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT count(*) FROM information_schema.tables WHERE table_name = 'mq_base_ranks'";
+        if (Convert.ToInt64(await cmd.ExecuteScalarAsync(ct)) == 0) return;
+        await ExecuteAsync(c, $"""
+            BEGIN TRANSACTION;
+            UPDATE tensor_configs t SET AnomalyAdjustmentKld = 0.0, PredictedKld = t.BaseRankSafeKld,
+                FinalPredictedKld = t.BaseRankSafeKld, PredictionRank = r.PredictionRank
+            FROM mq_base_ranks r WHERE {CombinationDuckDbSchema.BuildSlotEqualityPredicate("t", "r")}
+                AND (t.AnomalyAdjustmentKld IS DISTINCT FROM 0.0 OR t.PredictionRank IS DISTINCT FROM r.PredictionRank
+                OR t.FinalPredictedKld IS DISTINCT FROM t.BaseRankSafeKld OR t.PredictedKld IS DISTINCT FROM t.BaseRankSafeKld);
+            DROP TABLE mq_base_ranks;
+            COMMIT;
+            """, ct);
+    }
+
     public async Task<PredictionMaterializationStatus> MaterializeAsync(CancellationToken ct = default)
     {
         var model = await _predictionService.BuildModelAsync(ct);
@@ -52,6 +93,21 @@ public sealed class DuckDbPredictionMaterializationService
         await ConfigureSessionAsync(c, ct);
 
         PrintModelCoverageDiagnostics(model);
+        string key = PredictionKey(model, QuantDatabaseService.UniverseKey());
+        const string columns = DiscoveryCheckpoint.PredictionColumns +
+            ", PredictionRank, PredictedKld, FinalPredictedKld, AnomalyAdjustmentKld";
+        await RestoreBaseAsync(c, ct);
+        if (await DiscoveryCheckpoint.MatchesAsync(c, "prediction", key, columns, ct))
+        {
+            AnsiConsole.MarkupLine("[green]Reusing complete pre-anomaly prediction materialization.[/]");
+            if (Config.Current.Prediction.ExportCandidateScores)
+            {
+                string path = Path.Combine(Cache.ModelMagicQuantDirectory!, "PredictionDiagnostics", "prediction_candidates_pre_anomaly.jsonl");
+                if (!File.Exists(path) || !File.Exists(Path.ChangeExtension(path, ".metadata.json")))
+                    await ExportCandidateScoresAsync(c, model, ct);
+            }
+            return await _store.GetPredictionStatusAsync(ct);
+        }
 
         await ExecuteAsync(c, $@"
 UPDATE {CombinationDuckDbSchema.TableName}
@@ -90,6 +146,7 @@ SET PredictedKld = NULL,
                 "or group isolation/profile-scoped truth rows are missing.");
         }
 
+        await DiscoveryCheckpoint.PublishAsync(c, "prediction", key, columns, ct);
         return status;
     }
 

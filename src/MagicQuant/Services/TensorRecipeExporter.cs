@@ -40,8 +40,19 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
     public async Task<TensorRecipeLayout> MeasureLayoutAsync(string recipeSha256, string workingDirectory,
         CancellationToken ct, NativeTensorMetadata? nativeMetadata = null)
     {
-        using var trace = PipelineTrace.Begin("graph.measure-layout");
         var recipe = ResolveRecipe(recipeSha256);
+        if (nativeMetadata != null &&
+            await BenchmarkEvidenceService.HashGraphInputAsync(nativeMetadata.Path, ct) != nativeMetadata.Sha256)
+            throw new InvalidDataException("Native header changed before layout projection.");
+        return await DerivedEvidenceCache.GetAsync("recipe-layout-v1",
+            new { recipe.Sha256, recipe.DirectorySha256, Header = nativeMetadata?.Sha256 },
+            () => ProjectLayoutAsync(recipe, workingDirectory, ct, nativeMetadata), ct);
+    }
+
+    private async Task<TensorRecipeLayout> ProjectLayoutAsync(TensorRecipe recipe, string workingDirectory,
+        CancellationToken ct, NativeTensorMetadata? nativeMetadata)
+    {
+        using var trace = PipelineTrace.Begin("graph.measure-layout");
         Directory.CreateDirectory(workingDirectory);
         string prefix = Path.Combine(workingDirectory, $"recipe-layout-{Guid.NewGuid():N}");
         string header = prefix + ".gguf";
@@ -201,7 +212,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
             var location = locations.Length == 1 ? locations[0] :
                 await ResolveAlternateAsync(store, locations, verifiedDirectories, ct, donorStamps);
             sources.Add(entry.TensorName, (location ?? throw new InvalidDataException(
-                $"No verified tensor backing file exists for {entry.TensorName}.")).Path);
+                $"Recipe {recipe.Sha256} lacks a verified donor for tensor {entry.TensorName} (payload {entry.PayloadSha256}, backing pack {entry.BackingSourceSha256}).")).Path);
         }
 
         await RunWriterAsync(primary, recipe.DirectorySha256, sources, stage, workingDirectory, pack, measurement, ct,
