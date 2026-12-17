@@ -99,6 +99,8 @@ public sealed class IsolationSynergySecondChanceRecord
 public class IsolationOptimizationService
 {
     private readonly ulong _excludedComponentBytes;
+    internal TensorInventoryStore? Inventory { get; init; }
+    internal IReadOnlyCollection<string> ProtectedNames { get; init; } = [];
 
     public IsolationOptimizationService() { }
 
@@ -168,20 +170,13 @@ public class IsolationOptimizationService
 
             if (reduction < options.MinMeaningfulGroupReductionRatio)
             {
-                RuntimeSearchSpace.BanAllExplicitCombinationCandidatesForGroup(group, phase: "InitialProbe", reason: "smallest probe savings below threshold");
-                decision.ExplicitQuantBanned = true;
-
-                result.Notes.Add(
-                    $"Early stop for '{group.Name}': smallest baseline-candidate probe '{candidate.Names[0]}' only saved {reduction:P2}, below {options.MinMeaningfulGroupReductionRatio:P2}. Explicit baseline-candidate exploration removed for this group.");
-
-                result.GroupDetails.Add(decision);
-                continue;
+                result.Notes.Add($"Deferred '{group.Name}' at {reduction:P2} from '{candidate.Names[0]}'. Compare all available isolation maps before pruning.");
             }
+            else
+                result.Notes.Add($"Continuation enabled for '{group.Name}' at {reduction:P2}.");
 
+            // The same samples were otherwise requested later as archival coverage.
             result.GroupsToContinue.Add(group.UniqueId);
-
-            result.Notes.Add(
-                $"Continuation enabled for '{group.Name}': smallest baseline-candidate probe '{candidate.Names[0]}' saved {reduction:P2}. Candidate-level continuation will honor current runtime bans/prunes.");
 
             if (reduction >= IsolationPruningConfig.MinimumIsolationReductionToSuppressBf16Ratio)
             {
@@ -256,6 +251,7 @@ public class IsolationOptimizationService
                 {
                     Group = group,
                     CandidateBaseline = candidateBaseline,
+                    GraphRecipe = snap.GraphRecipe,
                     SizeBytes = snap.SizeBytes,
                     DecisionBytes = snap.DecisionBytes,
                     SavingsRatio = SizeReductionRatio(carrierBaseOnly.DecisionBytes, snap.DecisionBytes),
@@ -300,6 +296,31 @@ public class IsolationOptimizationService
             }
 
             candidates = FilterSurvivors(group, candidates);
+            var eligible = GetActiveExplicitCandidates(group, candidates, phase: "EffectiveSavings");
+            if (eligible.Count > 0)
+            {
+                var anchor = carrierBaseOnly.GraphRecipe is string key ? Inventory?.ReadRecipe(key) : null;
+                var maps = new Dictionary<string, TensorRecipe?>();
+                TensorRecipe? Lookup(string? hash)
+                {
+                    if (anchor == null || hash == null) return null;
+                    if (!maps.TryGetValue(hash, out var recipe))
+                        maps[hash] = recipe = Inventory!.ReadRecipe(hash);
+                    return recipe;
+                }
+
+                var savings = IsolationOpportunity.Assess(group, carrierBaseOnly.DecisionBytes, anchor,
+                    eligible.Select(x => (x.DecisionBytes, Lookup(x.GraphRecipe))).ToArray(),
+                    ProtectedNames, options.MinMeaningfulGroupReductionRatio);
+                result.Notes.Add($"{group.Name}: {savings.Reason}");
+                for (int i = 0; i < eligible.Count; i++)
+                {
+                    if (!savings.Keep[i])
+                        RuntimeSearchSpace.BanCombinationCandidateForGroup(group, eligible[i].CandidateBaseline,
+                            phase: "EffectiveSavings", reason: savings.Reason);
+                }
+            }
+
             ApplyDominanceElimination(group, candidates, result);
             candidates = FilterSurvivors(group, candidates);
             ApplyBadTradeElimination(group, candidates, result, retainedBadTradeEliminations);
@@ -1126,6 +1147,7 @@ public class IsolationOptimizationService
         return new BenchmarkSnapshot
         {
             SizeBytes = row.b.SizeBytes,
+            GraphRecipe = current.Result.Evidence?.SelectedGraph?.RecipeSha256,
             DecisionBytes = decisionBytes,
             Benchmarks = row.b.CategorBenchmarks
                 .Select(x => new CategorySnapshot
@@ -1451,6 +1473,7 @@ public class IsolationOptimizationService
 
     private sealed class GroupCandidateEvaluation
     {
+        public string? GraphRecipe { get; init; }
         public TensorGroup Group { get; set; } = default!;
         public BaselineQuants CandidateBaseline { get; set; } = default!;
         public ulong SizeBytes { get; set; }
@@ -1477,6 +1500,7 @@ public class IsolationOptimizationService
 
     private sealed class BenchmarkSnapshot
     {
+        public string? GraphRecipe { get; init; }
         public ulong SizeBytes { get; set; }
         public ulong DecisionBytes { get; set; }
         public List<CategorySnapshot> Benchmarks { get; set; } = new();

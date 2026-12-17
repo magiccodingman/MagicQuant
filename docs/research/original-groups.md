@@ -16,3 +16,26 @@ Use ordinary pipeline discovery. Record the source digest, tensor profile, imatr
 * Compare general KLD and perplexity delta against the same native evaluation. Report full serialized bytes and decision bytes separately. Neither is measured VRAM. Keep hypothesis, predicted rank and measured results separate. No forced winner, export or model publication forms part of this test.
 
 Run the OriginalGroupTests regression cases and the ordinary test suite. Operational timing and comparison belong in the campaign record after measurement.
+
+## Amendment · 17 December 2026 · initial isolation
+
+At the Qwen4 NVFP4 control, the carrier used 45,215,226,688 serialized bytes and 24,734,767,932 decision bytes after removing the fixed component. The configured BF16 suppression threshold was 30%. The separate continuation threshold defaulted to 4%. The initial IQ2_M probe banned seven groups and allowed only attention Q. This established an exclusion mechanism. It does not establish a missed winner.
+
+Reconstruction from the retained 672 graph-backed one-group observations (84 per group) compared payload identity and length against the Q8 carrier. The table gives the union of changed source bytes across donors before quality filtering. Conditional bytes include protected experts and their changed companions. Saving maps count distinct group payload assignments that saved bytes while retaining every NVFP4 expert.
+
+| Group | Old probe savings | Shared bytes | Conditional bytes | Saving maps |
+|---|---:|---:|---:|---:|
+| Embeddings | 3.23% | 1017118720 | 0 | 11 |
+| Output head | 2.70% | 1017118720 | 0 | 4 |
+| Attention Q | 4.06% | 1375731712 | 0 | 41 |
+| Attention KV | 0.28% | 88080384 | 0 | 30 |
+| Attention output | 0.59% | 184549376 | 0 | 23 |
+| FFN up/gate | 0.57% | 1245708288 | 12079595520 | 21 |
+| FFN down | 0.28% | 622854144 | 6039797760 | 21 |
+| Router | 0% | 0 | 0 | 0 |
+
+The TNG Q8_K_L preserved donor saved 562,298,880 FFN up/gate bytes and 252,641,280 FFN down bytes in separate isolations. Each retained all 120 NVFP4 expert payloads. Among 30 observed non-isolation learned hybrids, 13 preserved all experts and none of those 13 were curated. Unmeasured proposals cannot be inferred from measured rows.
+
+The new initial probe issues zero group-wide savings bans. The 735 previously archival logical requests join the 105 continuation requests before pruning. This moves existing work without an additional sweep. Compare savings over the measured mutable group and over decision bytes. Exclude unchanged or padded choices. Keep the threshold at 4% for the group opportunity and retain hard damage, dominance, equivalent-truth and marginal trade rules. Where graph detail is absent, a positive measured size saving alone does not prove a group is unhelpful. Strictly fixed payloads are outside the local denominator. Competitive changes include their conditional region.
+
+Reproduce with the same NVFP4 source, pinned imatrix and GPU route as the control. Compare the before/after slot logs, effective savings decisions, DuckDB prediction rows, candidate evaluation trace and measured manifest. Deduplicate by physical payload identity when counting native experts. No claim about the new measured frontier at startup.

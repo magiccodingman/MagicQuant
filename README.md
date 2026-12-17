@@ -204,3 +204,5 @@ Model weights, generated GGUFs, datasets, and external dependencies retain their
 MagicQuant can keep individual groups of weights exactly as supplied while compressing others. **ORG** preserves the actual tensor payloads, including mixed precision and scales. An explicit BF16 or F16 override requests one format instead. The normal compression ceiling still applies to learned choices.
 
 Original is on by default. Set `flags.original_group_candidates: false` in YAML or pass `pipeline --no-original-group-candidates` to omit it. See [how Original is measured and cloned](docs/research/original-groups.md).
+
+The smallest isolation probe is a first observation. Before dropping a group, MagicQuant compares measured alternatives against both the model footprint excluding configured fixed components and the bytes that can change in that group. This lets small shared weights compete even when most expert weights stay fixed.

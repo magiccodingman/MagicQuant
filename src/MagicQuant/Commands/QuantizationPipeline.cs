@@ -510,7 +510,8 @@ public class QuantizationPipeline : ICommand
         var isolationOptimizer = Config.Current.UsesComponentExcludedIsolationRatios
             ? new IsolationOptimizationService(checked((ulong)(nativeSourceFootprint?.ExcludedComponentBytes
                 ?? throw new InvalidOperationException("Component-excluded isolation requires a verified native footprint."))))
-            : new IsolationOptimizationService();
+                { Inventory = inventory, ProtectedNames = frozenNames }
+            : new IsolationOptimizationService { Inventory = inventory, ProtectedNames = frozenNames };
 
         AnsiConsole.Write(new Rule("[yellow]Initial Probe Analysis[/]") { Justification = Justify.Left });
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
