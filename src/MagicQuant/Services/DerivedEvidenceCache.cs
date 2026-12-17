@@ -16,11 +16,11 @@ internal static class DerivedEvidenceCache
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault
     };
 
-    internal static Task<T> GetAsync<T>(string stage, object inputs, Func<Task<T>> create, CancellationToken ct)
-        where T : class => GetAtAsync(Cache.ModelMagicQuantDirectory, stage, inputs, create, ct);
+    internal static Task<T> GetAsync<T>(string stage, object inputs, Func<Task<T>> create, CancellationToken ct, Func<T, Task<bool>>? valid = null)
+        where T : class => GetAtAsync(Cache.ModelMagicQuantDirectory, stage, inputs, create, ct, valid);
 
     internal static async Task<T> GetAtAsync<T>(string? root, string stage, object inputs, Func<Task<T>> create,
-        CancellationToken ct) where T : class
+        CancellationToken ct, Func<T, Task<bool>>? valid = null) where T : class
     {
         if (string.IsNullOrWhiteSpace(root)) return await create();
         string key = BenchmarkEvidenceService.HashJson(new { stage, inputs });
@@ -36,7 +36,7 @@ internal static class DerivedEvidenceCache
                     var entry = JsonSerializer.Deserialize<Entry>(await File.ReadAllTextAsync(path, ct));
                     if (entry?.Key == key && entry.Payload != null &&
                         entry.Checksum == BenchmarkEvidenceService.HashJson(new { key, entry.Payload }) &&
-                        JsonSerializer.Deserialize<T>(entry.Payload, Options) is { } hit)
+                        JsonSerializer.Deserialize<T>(entry.Payload, Options) is { } hit && (valid == null || await valid(hit)))
                         return hit;
                 }
                 catch (JsonException) { }

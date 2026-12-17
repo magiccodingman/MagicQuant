@@ -56,37 +56,43 @@ public sealed class CombinationSurvivalPipelineService
     public async Task<CombinationSurvivalExecutionResult> RunAsync(
         RequiredSampleGenerationResult? isolationSamplePlan = null,
         IsolationOptimizationResult? isolationOptimizationResult = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default, PredictionGuidedSelectionResult? restored = null)
     {
         var report = new SurvivalStageReport
         {
-            StartingCount = await _combinationStore.CountAsync(ct)
+            StartingCount = restored?.MeasuredSnapshots.Count ?? await _combinationStore.CountAsync(ct)
         };
 
         AnsiConsole.Write(new Rule("[yellow]Rank-Safe Prediction / Hybrid Selection Pipeline[/]") { Justification = Justify.Left });
         AnsiConsole.MarkupLine($"[green]Remaining DuckDB combinations available to score:[/] [cyan]{report.StartingCount:N0}[/]");
         AnsiConsole.MarkupLine("[grey]Old MDA bucket survival is disabled. DuckDB now defines the allowed search space; rank-safe isolation prediction selects what deserves real benchmarking.[/]");
         AnsiConsole.MarkupLine("[grey]DuckDB prediction materialization is enabled; final selection will query pre-ranked candidates instead of loading the full search space into memory.[/]");
-        var pureBaselines = await _benchmarkRepository.LoadPureBaselineSnapshotsAsync(ct);
+        var pureBaselines = restored == null ? await _benchmarkRepository.LoadPureBaselineSnapshotsAsync(ct)
+            : restored.MeasuredSnapshots.Where(x => x.Quant.Tensors.Count == 0).ToList();
 
         if (pureBaselines.Count == 0)
             throw new InvalidOperationException("No pure baseline benchmark snapshots were available. Run the baseline/isolation phases before final hybrid selection.");
 
         AnsiConsole.MarkupLine($"[green]Pure baseline snapshots loaded:[/] [cyan]{pureBaselines.Count:N0}[/]");
 
-        var materialization = await PipelineTrace.MeasureAsync("prediction.materialize", () => _materializationService.MaterializeAsync(ct));
-        AnsiConsole.MarkupLine($"[green]DuckDB predicted rows:[/] [cyan]{materialization.PredictedRows:N0}[/] / [cyan]{materialization.TotalRows:N0}[/] (ranked: {materialization.RankedRows:N0})");
-
-        var anomalyResult = await PipelineTrace.MeasureAsync("prediction.anomaly", () => _anomalyWorkflowService.RunAsync(pureBaselines, ct));
-        if (anomalyResult.AdjustmentSummary.MatchedRowCount > 0)
+        var selection = restored;
+        if (selection == null)
         {
-            AnsiConsole.MarkupLine($"[green]Anomaly-adjusted prediction rows:[/] [cyan]{anomalyResult.AdjustmentSummary.MatchedRowCount:N0}[/] matched by [cyan]{anomalyResult.AdjustmentSummary.AppliedRuleCount:N0}[/] scoped rules. Final selector will use adjusted prediction ranks.");
-        }
+            var materialization = await PipelineTrace.MeasureAsync("prediction.materialize", () => _materializationService.MaterializeAsync(ct));
+            AnsiConsole.MarkupLine($"[green]DuckDB predicted rows:[/] [cyan]{materialization.PredictedRows:N0}[/] / [cyan]{materialization.TotalRows:N0}[/] (ranked: {materialization.RankedRows:N0})");
 
-        var selection = await PipelineTrace.MeasureAsync("selection.measure", () => _selectionEngine.RunAsync(
-            pureBaselines,
-            ct,
-            isolationRescueCandidates: isolationOptimizationResult?.KldSizeRescueCandidates));
+            var anomalyResult = await PipelineTrace.MeasureAsync("prediction.anomaly", () => _anomalyWorkflowService.RunAsync(pureBaselines, ct));
+            if (anomalyResult.AdjustmentSummary.MatchedRowCount > 0)
+            {
+                AnsiConsole.MarkupLine($"[green]Anomaly-adjusted prediction rows:[/] [cyan]{anomalyResult.AdjustmentSummary.MatchedRowCount:N0}[/] matched by [cyan]{anomalyResult.AdjustmentSummary.AppliedRuleCount:N0}[/] scoped rules. Final selector will use adjusted prediction ranks.");
+            }
+
+            selection = await PipelineTrace.MeasureAsync("selection.measure", () => _selectionEngine.RunAsync(
+                pureBaselines,
+                ct,
+                isolationRescueCandidates: isolationOptimizationResult?.KldSizeRescueCandidates));
+
+        }
 
         report.EndingCount = selection.Survivors.Count;
         report.AddRemoval("prediction-guided-non-selected", Math.Max(0L, report.StartingCount - report.EndingCount));

@@ -19,7 +19,57 @@ internal static partial class NativeTensorPolicyPlanner
     internal sealed record Plan(IReadOnlyDictionary<string, string> Types, NativeTensorMetadata? Metadata,
         IReadOnlySet<string> MissingCalibration);
 
+    private sealed record StoredPlan(Dictionary<string, string> Types, string[] Missing, string? Header);
+
     internal static async Task<Plan> ResolvePlanAsync(
+        string executable, string inputGguf, string policy, IReadOnlyList<string> nativeOptions,
+        IReadOnlyDictionary<string, string> sourceTypes, string? metadataDirectory, CancellationToken ct)
+    {
+        if (MQ.DB.Cache.ModelMagicQuantDirectory is not string root ||
+            LinuxEvidenceFileStamp.Read(inputGguf) is not string stamp ||
+            Config.Current.QualifiedRehearsal != null || nativeOptions.Any(arg => arg == "--tensor-type-file"))
+            return await ExecuteAsync(executable, inputGguf, policy, nativeOptions, sourceTypes, metadataDirectory, ct);
+
+        var arguments = nativeOptions.ToArray();
+        for (int i = 0; i + 1 < arguments.Length; ++i)
+            if (arguments[i] == "--imatrix")
+                arguments[i + 1] = await BenchmarkEvidenceService.HashGraphInputAsync(arguments[i + 1], ct);
+        var key = new
+        {
+            stamp, policy, arguments, Source = Path.GetFullPath(inputGguf),
+            Toolchain = await BenchmarkEvidenceService.ToolchainHashAtPathAsync(executable, ct, exactFileIdentity: true),
+            SourceTypes = sourceTypes.OrderBy(t => t.Key, StringComparer.Ordinal)
+        };
+        string HeaderPath(string sha) => Path.Combine(root, "DerivedEvidence", "headers", sha + ".gguf");
+        var plan = await DerivedEvidenceCache.GetAsync("native-plan-v1", key, async () =>
+        {
+            var resolved = await ExecuteAsync(executable, inputGguf, policy, nativeOptions, sourceTypes, metadataDirectory, ct);
+            if (LinuxEvidenceFileStamp.Read(inputGguf) != stamp)
+                throw new IOException("Native source changed during planning.");
+            if (resolved.Metadata is { } header)
+            {
+                string path = HeaderPath(header.Sha256);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                if (!File.Exists(path) || await BenchmarkEvidenceService.HashGraphInputAsync(path, ct) != header.Sha256)
+                {
+                    string temporary = path + "." + Guid.NewGuid().ToString("N");
+                    try
+                    {
+                        File.Copy(header.Path, temporary);
+                        File.Move(temporary, path, true);
+                    }
+                    finally { File.Delete(temporary); }
+                }
+            }
+            return new StoredPlan(new(resolved.Types), resolved.MissingCalibration.ToArray(), resolved.Metadata?.Sha256);
+        }, ct, async hit => metadataDirectory == null || (hit.Header is { Length: 64 } hash &&
+            hash.All(Uri.IsHexDigit) && File.Exists(HeaderPath(hash)) &&
+            await BenchmarkEvidenceService.HashGraphInputAsync(HeaderPath(hash), ct) == hash));
+        var metadata = metadataDirectory != null && plan.Header is string sha ? new NativeTensorMetadata(HeaderPath(sha), sha) : null;
+        return new(plan.Types, metadata, plan.Missing.ToHashSet(StringComparer.Ordinal));
+    }
+
+    private static async Task<Plan> ExecuteAsync(
         string executable, string inputGguf, string policy, IReadOnlyList<string> nativeOptions,
         IReadOnlyDictionary<string, string> sourceTypes, string? metadataDirectory, CancellationToken ct)
     {

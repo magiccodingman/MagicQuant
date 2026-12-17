@@ -541,7 +541,7 @@ public static class BenchmarkEvidenceService
     internal static async Task<BenchmarkResult?> TryReadCompatibleSelectedResultAsync(HybridQuant quant,
         string benchmarkDirectory, IReadOnlyCollection<string> domains, bool allowIndependentGpuTopology, CancellationToken ct)
     {
-        if ((Config.Current.Source.SelectedGraphQualificationPath == null && Config.Current.Source.SelectedGraphClassQualificationPath == null) ||
+        if (!Config.Current.Source.PreferVerifiedTensorGraph ||
             BenchmarkService.CurrentExecutionPlanFingerprint().StartsWith("undiscovered", StringComparison.Ordinal) ||
             domains.Count != 1 || !domains.Contains("general", StringComparer.Ordinal))
             return null;

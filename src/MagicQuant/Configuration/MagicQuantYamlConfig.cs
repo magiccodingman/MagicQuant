@@ -39,6 +39,7 @@ public sealed class RuntimeDiscoveryConfig
     public bool ForceFreshCandidateScores { get; set; }
     // Legacy key retained for parsing only. Never reactivate reconciliation on restart.
     public bool VerifyStandaloneFinalists { get; set; }
+    public string? ResumeMeasuredFrontierSha256 { get; set; }
     public bool DiagnoseStandaloneFinalists { get; set; }
     public int? AnchorBitRange { get; set; }
     public string? AnchorBaseline { get; set; }

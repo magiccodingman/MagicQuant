@@ -388,6 +388,27 @@ public class QuantizationService
     }
 
 
+    internal void RestoreMeasuredAliases(PredictionGuidedSelectionResult selection)
+    {
+        // Recovery of a completed selection only. Do not infer or authorize new
+        // measurements from legacy normalization reports.
+        var measured = selection.MeasuredSnapshots.Where(x => x.Quant.Tensors.Count == 0)
+            .Select(x => x.Quant.BaseQuant.UniqueId).ToHashSet();
+        foreach (var baseline in BaselineQuants.GetAllRecognizedBaselines().Where(IsCompetitiveExternalRecipe))
+        {
+            if (measured.Contains(baseline.UniqueId)) continue;
+            string directory = _paths.GetBenchmarkDir(GetHybridName(HybridQuant.CreatePureBaseline(baseline)));
+            string path = Path.Combine(directory, "external-recipe.provider-recipe-normalization.json");
+            if (!File.Exists(path)) continue;
+            using var report = JsonDocument.Parse(File.ReadAllBytes(path));
+            if (report.RootElement.TryGetProperty("SourceRelativePlans", out var plans) &&
+                plans.TryGetProperty("PreservedConstructionIdentity", out var preserved) &&
+                preserved.GetString() is { Length: 64 } fingerprint &&
+                plans.GetProperty("CompetitiveConstructionIdentity").GetString() == fingerprint)
+                BaselineQuants.ExcludeDuplicateDynamicBaseline(baseline.UniqueId);
+        }
+    }
+
     internal async Task PrefetchPinnedProviderDirectoriesAsync(
         IReadOnlyList<MagicQuant.Configuration.ResolvedCustomBaselineSpec> enabled, CancellationToken ct)
     {

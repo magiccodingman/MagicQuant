@@ -760,8 +760,14 @@ public sealed class PredictionGuidedHybridSelectionService
             adaptiveRestorationAttempts = restorationAttempts,
             conditionalDiscoveryBudget = conditionalBudget
         };
-        await File.WriteAllTextAsync(Path.Combine(directory, "magicquant.measured-frontier.json"),
-            JsonSerializer.Serialize(payload, JsonOptions), ct);
+        string path = Path.Combine(directory, MeasuredSelectionCheckpoint.FileName);
+        string stage = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await File.WriteAllTextAsync(stage, JsonSerializer.Serialize(payload, JsonOptions), ct);
+            File.Move(stage, path, true);
+        }
+        finally { File.Delete(stage); }
     }
 
     private async Task WriteAnomalySelectionReconciliationAsync(
