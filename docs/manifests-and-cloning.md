@@ -176,3 +176,5 @@ A selected external-derived baseline in component-excluded discovery is exported
 ## Local winners
 
 Local winners can mix selected entries within one semantic group. Use their exact recipe, current native inactive tensors and protected companion payloads for reconstruction. A parent label or an aggregate provider list cannot reconstruct that map. Keep the lineage edges with the observation. Validate serialized output against the complete recipe. See [MQE-039](research/mqe039.md) for the scope of CPU verification.
+
+The local hybrid and clone records carry ExactRecipeSha256. Local hybrid summaries omit the parent's group assignments because those cannot specify a partial layer mask. Use clone tensor types and original tensor names for replay. The source recipe digest is provenance for compatible weights and cannot establish numerical equivalence on changed weights.

@@ -59,19 +59,20 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
     }
 
     // Each publisher gets one vote only where its compatible variants agree.
-    internal static (string[] Agreement,string[] Disagreement) Consensus(string[] names,
+    internal static (string[] Agreement,string[] Disagreement,string[] Opposition,string[] Abstention) Consensus(string[] names,
         IReadOnlyDictionary<string,string> donor, IEnumerable<(string Publisher,Dictionary<string,string> Map)> votes)
     {
         var publishers = votes.GroupBy(x => x.Publisher,StringComparer.OrdinalIgnoreCase).ToArray();
-        List<string> agree = [], dispute = [];
+        List<string> agree = [], dispute = [], oppose = [], abstain = [];
         foreach (var name in names)
         {
             var ballots = publishers.Select(g => g.Select(x => x.Map.GetValueOrDefault(name))
                 .Distinct().Take(2).ToArray()).Where(a => a.Length == 1 && a[0] != null).Select(a => a[0]).ToArray();
-            if (ballots.Length < 2 || !ballots.Contains(donor[name])) continue;
+            if (ballots.Length < 2) { abstain.Add(name); continue; }
+            if (!ballots.Contains(donor[name])) { oppose.Add(name); continue; }
             (ballots.All(x => x == donor[name]) ? agree : dispute).Add(name);
         }
-        return (agree.ToArray(),dispute.ToArray());
+        return (agree.ToArray(),dispute.ToArray(),oppose.ToArray(),abstain.ToArray());
     }
 
     internal static string[] JointExperts(IEnumerable<(string Role,string[] Names)> roles) =>
@@ -291,6 +292,7 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
             return point;
         }
 
+        var sampled = new HashSet<(string Parent,string Role)>();
         async Task Probe(Point parent, Point donor, string role, string[] names, bool parity, bool recurse, Point? tested = null)
         {
             var history = _history.GetValueOrDefault(role);
@@ -298,7 +300,8 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
             var whole = tested ?? await Test(parent,donor,role,names,forecast);
             if (!recurse) return;
             // A weak whole still gets a complementary comparison in an unexplored role or open gap.
-            if (options.RankByEvidence && whole != null && history.Count > 0 && !parity &&
+            bool explored = !sampled.Add((parent.Recipe.Sha256,role));
+            if (options.RankByEvidence && explored && whole != null && history.Count > 0 && !parity &&
                 !frontier.Any(x => x.CandidateIdentity == whole.Row.CandidateIdentity) &&
                 Math.Abs(parent.Row.Kld-whole.Row.Kld-(forecast ?? 0)) <= history.Error/history.Count &&
                 GapWeight((long)whole.Row.SizeBytes,whole.Row.Kld,frontier.Select(x => ((long)x.SizeBytes,x.Kld)))
@@ -326,8 +329,11 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
 
         foreach (var row in frontier) _ = Load(row);
         await Save();
-        var publishers = control.MeasuredSnapshots.Where(r => r.IsExternalPureBaseline && !string.IsNullOrWhiteSpace(r.ProviderName))
-            .Select(r => (r.ProviderName, point: Load(r))).Where(v => v.point != null)
+        var publishers = control.MeasuredSnapshots.Where(r => r.IsExternalPureBaseline)
+            .Select(r => (ProviderName: HybridBenchmarkRepository.ResolveSourceBaselineForProvider(r.Quant)
+                .SourceRepository?.Trim('/').Split('/')[0], point: Load(r)))
+            .Where(v => v.point != null && !string.IsNullOrWhiteSpace(v.ProviderName))
+            .Select(v => (ProviderName: v.ProviderName!, v.point))
             .DistinctBy(v => (v.ProviderName,v.point!.Recipe.Sha256))
             .Select(v => (v.ProviderName,v.point!.Row.SizeBytes,Map: v.point.Recipe.Entries.ToDictionary(e => e.TensorName,e => e.PayloadSha256)))
             .GroupBy(v => v.ProviderName,StringComparer.OrdinalIgnoreCase).ToArray();
@@ -406,8 +412,12 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
                             var item = options.RankByEvidence ? pending.MaxBy(Priority) : pending[0];
                             pending.Remove(item);
                             var (role,names) = item;
-                            var (agreement,disagreement) = Consensus(names,payloads,votes);
-                            bool split = disagreement.Length > 0 || agreement.Length > 0 && agreement.Length < names.Length;
+                            var (agreement,disagreement,opposition,abstention) = Consensus(names,payloads,votes);
+                            var masks = new[]{("agreement",agreement),("disagreement",disagreement),("opposition",opposition)}
+                                .Where(m => m.Item2.Length > 0 && m.Item2.Length < names.Length).ToArray();
+                            bool split = masks.Length > 0;
+                            _decisions.Add(new { stage,role,parent = parent.Recipe.Sha256,donor = donor.Recipe.Sha256,
+                                agreement,disagreement,opposition,abstention,status = "provider-comparison" });
                             var h = _history.GetValueOrDefault(role);
                             if (options.RankByEvidence && h.Count > 0 && !split && role != "routed-up-gate" &&
                                 Priority(item) <= Config.SelectionMinimumNeighborGapFractionOfGlobalSpan)
@@ -415,9 +425,8 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
                                 _decisions.Add(new { stage,role,status = "diminishing-return",parent = parent.Recipe.Sha256 });
                                 continue;
                             }
-                            foreach (var (kind,mask) in new[]{("agreement",agreement),("disagreement",disagreement)})
-                                if (mask.Length > 0 && mask.Length < names.Length)
-                                    await Probe(parent,donor,role+"-"+kind,mask,false,false);
+                            foreach (var (kind,mask) in masks)
+                                await Probe(parent,donor,role+"-"+kind,mask,false,false);
                             if (role != "routed-up-gate")
                                 await Probe(parent,donor,role,names,stage=="A4",true);
                             else

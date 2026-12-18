@@ -453,3 +453,9 @@ discovery:
 ```
 
 The incremental switches are opt-in. Leave them off for ordinary discovery. Evidence ranking changes local ordering. An optional max_new_requests bounds fresh requests across enabled increments. Omit it for uncapped work. Keep the historical A0 archive separate. Never supply its digest as a corrected A1 checkpoint. See [the stage guide](research/mqe039.md).
+
+### Adaptive search and restart
+
+With rank_by_evidence enabled, local search reprioritizes proposals against measured gaps. It uses the existing neighbor spacing setting to limit refinement of low-contrast splits. Turning ranking off preserves direct role order. Native, adaptive and expanded exploration remain independent. The optional fresh request limit applies per invocation. A restart checks retained compatible scores first. Keep the same profile, evaluation logs and inventory. Do not switch to resume_measured_frontier_sha256 for incremental replay. The archived frontier alone omits historical validation misses and can change near-miss seeds. Resume the ordinary profile so those decisions can be recomputed. The ordinary fallback, anomaly and synergy settings remain independent. Rescue and restoration run only when configured.
+
+Before approving output, compare the recorded stages. Reopening the same profile can recalculate cheap decisions. A local recipe carries its own identity even if it has the same parent as another selection. See [the CPU review](research/mqe039.md#mqe-040-review).

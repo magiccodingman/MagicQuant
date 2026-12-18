@@ -116,6 +116,8 @@ public sealed class PredictionGuidedHybridSelectionService
         var unspacedFrontier = MeasuredFrontierArchive.Frontier(measuredSnapshots);
         if (Config.Current.Discovery.TraceDecisions)
             MagicQuant.Runtime.PipelineTrace.Event("discovery.ordinary-contributions", new {
+                validationByReason = validationAttempts.GroupBy(x => x.Candidate.Reason.ToString())
+                    .ToDictionary(g => g.Key,g => new { attempts = g.Count(), accepted = g.Count(x => x.Accepted) }),
                 strictWithFallback = strict.AcceptedSnapshots.Count(), near = near.AcceptedSnapshots.Count(),
                 interior = interior.AcceptedSnapshots.Count(), contextual = contextualMeasurements.Snapshots.Count,
                 rescue = rescue.Snapshots.Count(), restoration = restoration.Snapshots.Count() });

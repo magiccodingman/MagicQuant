@@ -18,6 +18,9 @@ public sealed class IncrementalSearchTests
             [("p",donor),("P",donor),("q",other),("q",variant)]);
         Assert.Equal(new[]{"x"},result.Agreement);
         Assert.Equal(new[]{"y"},result.Disagreement);
+        Assert.Equal(new[]{"z"},result.Abstention);
+        var opposed = IncrementalSearch.Consensus(["y"],donor,[("p",other),("q",variant)]);
+        Assert.Equal(new[]{"y"},opposed.Opposition);
     }
 
     [Fact]
@@ -44,7 +47,13 @@ public sealed class IncrementalSearchTests
     {
         var a = new BenchmarkSnapshotRecord { NormalizedRecipeIdentity="a" };
         var b = new BenchmarkSnapshotRecord { NormalizedRecipeIdentity="b" };
-        Assert.Equal(2,new[]{a,b,a}.DistinctBy(x => x.CandidateIdentity).Count());
+        var c = new BenchmarkSnapshotRecord { NormalizedRecipeIdentity="c" };
+        var edges = FinalReleaseMetadataService.BuildReplacementMap([
+            new BaselineEliminationRecord { Eliminated = b, Eliminator = a },
+            new BaselineEliminationRecord { Eliminated = c, Eliminator = b }]);
+        Assert.Equal(2,edges.Count);
+        Assert.Equal(2,FinalReleaseMetadataService.ResolveTransitiveReplacements(a.CandidateIdentity,edges).Count);
+        Assert.Same(c,Assert.Single(FinalReleaseMetadataService.ResolveTransitiveReplacements(b.CandidateIdentity,edges)).Eliminated);
     }
 
     [Fact]
