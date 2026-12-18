@@ -1,11 +1,81 @@
 using MagicQuant.Configuration;
 using MagicQuant.Services;
+using MagicQuant.Models;
+using MQ.DB.Models;
 using Xunit;
 
 namespace MagicQuant.Tests;
 
 public sealed class IncrementalSearchTests
 {
+    [Fact]
+    public async Task Map_dedup_preserves_logical_ids_and_separates_changed_or_unknown_inputs()
+    {
+        var work = new[]{"a","b","c","d","e"}.Select(k => new RequiredSamplePlan { Key=k }).ToArray();
+        var result = await QuantizationService.GroupEquivalentRequestsAsync(work, plan =>
+            Task.FromResult(plan.Key switch { "a" or "b" => "same-protected-map", "c" => "changed-imatrix", _ => null }));
+        Assert.Equal(new[]{"a","a","c","d","e"},work.Select(p => result[p.Key]));
+    }
+
+    [Fact]
+    public void Resume_only_considers_group_rows_and_preserves_learning()
+    {
+        var plan = new RequiredSamplePlan { Quant = HybridQuant.CreatePureBaseline(BaselineQuants.Q8_0),
+            Kind = RequiredSampleKind.GroupIsolationProbe };
+        Assert.False(QuantizationService.CanRestoreProbe(plan));
+        plan.Quant = HybridQuant.CreateExactBlanket(BaselineQuants.Q8_0,[TReg.AttnQ],TensorWeightScheme.BF16);
+        Assert.True(QuantizationService.CanRestoreProbe(plan));
+        plan.Kind = RequiredSampleKind.GroupIsolationContinuation;
+        Assert.True(QuantizationService.CanRestoreProbe(plan));
+        plan.Kind = RequiredSampleKind.BaseOnlyIsolation;
+        Assert.False(QuantizationService.CanRestoreProbe(plan));
+    }
+
+    [Fact]
+    public void Repeated_local_loads_across_stages_keep_the_same_point()
+    {
+        var cache = new Dictionary<string,object?>();
+        var seen = new Dictionary<string,object> { ["recipe"] = new object() };
+        foreach (var stage in new[] { "A2", "A3", "A4" })
+            Assert.Same(seen["recipe"], IncrementalSearch.ResolvePoint(cache,"winner",seen,"recipe",
+                () => throw new InvalidOperationException(stage)));
+    }
+
+    [Fact]
+    public async Task Both_siblings_run_before_any_descendant()
+    {
+        var calls = new List<string>();
+        await IncrementalSearch.RefineAsync(["a","b","c","d"],false,
+            names => { calls.Add(string.Concat(names)); return Task.FromResult(true); },
+            names => { calls.Add("child-" + names[0]); return Task.CompletedTask; });
+        Assert.Equal(new[]{"ab","cd","child-a","child-c"}, calls);
+    }
+
+    [Fact]
+    public void Gap_can_improve_while_larger_than_parent()
+    {
+        BenchmarkSnapshotRecord[] prior = [new(){SizeBytes=80,Kld=.3},new(){SizeBytes=100,Kld=.1}];
+        Assert.True(IncrementalSearch.ImprovesGap(new(){SizeBytes=89,Kld=.2},prior,new()));
+        Assert.False(IncrementalSearch.ImprovesGap(new(){SizeBytes=90,Kld=.4},prior,new()));
+        Assert.False(IncrementalSearch.ImprovesGap(new(){SizeBytes=89,Kld=.2},prior,
+            new(){ MinimumBytes = 12, MinimumGain = .11 }));
+    }
+
+    [Fact]
+    public void Explicitly_frozen_experts_do_not_enter_either_direction()
+    {
+        string n = "blk.1.ffn_down_exps.weight";
+        TensorRecipeEntry expert = new(n,"source","NVFP4","1024,1024,256",150994944,"native");
+        var source = new TensorRecipe("a","source","dir",[expert]);
+        var released = source with { Entries = [expert with { Type = "IQ3_S", Length=115343360, PayloadSha256 = "iq" }] };
+        var mask = new HashSet<string>{n};
+        Assert.Empty(IncrementalSearch.Roles(source,released,mask));
+        Assert.Empty(IncrementalSearch.Roles(released,source,mask));
+        mask.Clear();
+        Assert.Single(IncrementalSearch.Roles(source,released,mask));
+        Assert.Single(IncrementalSearch.Roles(released,source,mask));
+    }
+
     [Fact]
     public void Nextn_requires_matching_evaluator_and_uses_declared_extent()
     {

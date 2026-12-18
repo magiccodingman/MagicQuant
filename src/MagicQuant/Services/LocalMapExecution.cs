@@ -7,17 +7,18 @@ namespace MagicQuant.Services;
 
 // A layer-specific score must never be stored under its parent's TensorCombo.
 internal sealed record LocalMapEvidence(string Recipe, string Source, string Directory, string[] Originals,
-    string[] Providers, TensorRecipeLayout Layout, ModelResourceFootprint Footprint);
+    string[] Providers, TensorRecipeLayout Layout, ModelResourceFootprint Footprint, double? SelectedProcessWallMs);
 
 public partial class QuantizationService
 {
     internal async Task<BenchmarkSnapshotRecord?> ScoreLocalMapAsync(BenchmarkSnapshotRecord context,
-        TensorRecipe map, string[] providers, string directory, Func<bool> admit, CancellationToken ct)
+        TensorRecipe map, string[] providers, Func<bool> admit, CancellationToken ct)
     {
         var store = _tensorInventory!;
         string native = EnsureLocalSource();
-        var indexed = store.ReadVerifiedSource(native, await BenchmarkEvidenceService.ReadLinuxFileStampAsync(native,ct) ?? "")
-            ?? throw new InvalidDataException("Current source stamp missing.");
+        var indexed = InactiveMtp.Current!.Indexed;
+        if (await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(native,ct) != indexed.Sha256)
+            throw new InvalidDataException("Current source changed.");
         var originals = indexed.Tensors.ToDictionary(x => x.Name);
         var overrides = new Dictionary<string,string>();
         var keep = new List<string>();
@@ -36,7 +37,7 @@ public partial class QuantizationService
                 overrides.Add(t.Name, e.BackingSourceSha256);
             }
         }
-        var exact = store.ComposeRecipe(indexed.Sha256, overrides, strict, allowQwen4NativeSingletons: true);
+        var exact = store.ReadRecipe(map.Sha256) ?? store.ComposeRecipe(indexed.Sha256, overrides, strict, allowQwen4NativeSingletons: true);
         if (exact.Sha256 != map.Sha256 || exact.PrimarySourceSha256 != indexed.Sha256)
             throw new InvalidDataException("Adaptive inventory did not reproduce requested payloads.");
         var location = Path.Combine(_paths.BenchDir, "_increment-" + exact.Sha256);
@@ -44,8 +45,7 @@ public partial class QuantizationService
         var prepared = await _tensorGraphBuilder!.PrepareSelectedAsync(exact, location, ct);
         if (!IncrementalSearch.Fits(prepared.Layout.SerializedBytes, indexed.Length, Config.ManualMaxPredictedSizeBytes))
             return null;
-        var protectedSource = await ReadExternalParitySourceAsync(native, location, ct);
-        GgufMetadataReader.BindIndexedProtectedPayloads(protectedSource, indexed);
+        var protectedSource = InactiveMtp.Current.Metadata;
         foreach (var entry in exact.Entries.Where(x => overrides.ContainsKey(x.TensorName) &&
                      protectedSource.ProtectedTensors.ContainsKey(x.TensorName)))
             if (!SourceRelativeRecipePolicy.CanReleaseFormatFreeze(protectedSource, entry.TensorName, entry.Type, strict) ||
@@ -53,16 +53,25 @@ public partial class QuantizationService
                 throw new InvalidDataException("Adaptive release violates source policy.");
         var component = ModelResourceFootprint.ResolveExactSourceComponent(protectedSource, Config.ExactSourceComponentTensorNames);
         var footprint = ModelResourceFootprint.MeasureRecipe(prepared.Layout, exact, component);
+        bool withheld = false;
+        bool Reserve()
+        {
+            withheld = !admit();
+            return !withheld;
+        }
         var result = await _benchmarker.TryRunSelectedGraphAsync(context.Quant, store, prepared.Load,
             prepared.Layout, location, GetBaseLogitsDirectory(), false, ct, footprint, localMapSource: indexed.Sha256,
-            admitLocal: admit);
+            admitLocal: Reserve);
+        if (result == null && !withheld)
+            throw new InvalidOperationException("No compatible selected evaluation route for the local map. Existing measurements are intact.");
         if (result == null) return null;
         var metrics = result.Perplexity["general"];
         var proof = new LocalMapEvidence(exact.Sha256, indexed.Sha256, location, keep.ToArray(),
-            providers, prepared.Layout, footprint);
+            providers, prepared.Layout, footprint,
+            result.StageMilliseconds?.TryGetValue("selected_process_wall",out var wall) == true ? wall : null);
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(location, "exact-map.json"), new
         {
-            version = 1, proof, exact.Entries, observation = result.Evidence!.SelectedGraph,
+            version = 1, sourceDirectory = exact.DirectorySha256, proof, exact.Entries, observation = result.Evidence!.SelectedGraph,
             result.StageMilliseconds, result.Evidence.IdentityHash
         }, ct);
         return new BenchmarkSnapshotRecord

@@ -190,7 +190,8 @@ public class QuantizationPipeline : ICommand
         {
             var source = await new GgufMetadataReader(pyManager).ReadAsync(
                 bf16ModelGgufPath, new ModelArtifactPathService().GgufDir,
-                MagicQuant.Runtime.RunCancellation.Token, freezeFormats: freezeFormats, fingerprintProtectedPayloads: false, freezeTensorNames: Config.FreezeTensorNames);
+                MagicQuant.Runtime.RunCancellation.Token, freezeFormats: freezeFormats, fingerprintProtectedPayloads: false,
+                freezeTensorNames: Config.FreezeTensorNames, readProtectedOptions: MtpSourceMigration.For(sourceReceipt?.Sha256) != null);
             originalTypes = source.TensorTypes;
             await InactiveMtp.ConfigureAsync(inventory, sourceReceipt, source, RunCancellation.Token);
             frozenNames = source.ProtectedTensors.Keys.Union(InactiveMtp.Names).ToArray();

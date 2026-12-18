@@ -14,6 +14,11 @@ internal sealed class InactiveMtp
     internal static object? Identity => Current is { } m ? new { Version = 1, m.Source, m.Evaluator } : null;
     internal readonly Dictionary<string, IndexedTensor> Native;
     internal readonly long Bytes;
+    internal readonly long ComponentBytes;
+    internal readonly IndexedTensorSource Indexed;
+    internal readonly GgufTensorReadResult Metadata;
+    internal readonly ConcurrentDictionary<string,string> Recipes = new();
+    internal readonly ConcurrentDictionary<string,long> PayloadBytes = new();
     internal readonly long SourceBytes;
     internal readonly string Source, Evaluator;
     private readonly TensorInventoryStore _store;
@@ -33,9 +38,14 @@ internal sealed class InactiveMtp
         }).Order(StringComparer.Ordinal).ToArray();
     }
 
-    private InactiveMtp(TensorInventoryStore store, IndexedTensorSource source, string[] names, string evaluator)
+    private InactiveMtp(TensorInventoryStore store, IndexedTensorSource source, string[] names, string evaluator, GgufTensorReadResult metadata)
     {
         _store = store;
+        Indexed = source;
+        Metadata = metadata;
+        GgufMetadataReader.BindIndexedProtectedPayloads(metadata, source);
+        ComponentBytes = ModelResourceFootprint.ResolveExactSourceComponent(metadata, Config.ExactSourceComponentTensorNames)
+            .Values.Sum(t => t.ByteCount);
         var byName = source.Tensors.ToDictionary(t => t.Name);
         Native = names.ToDictionary(n => n, n => byName[n]);
         Bytes = Native.Values.Sum(t => t.Length);
@@ -52,7 +62,7 @@ internal sealed class InactiveMtp
         var evaluator = await BenchmarkEvidenceService.ToolchainHashAsync("llama-perplexity", ct);
         var names = Resolve(metadata, evaluator, migration.Evaluator);
         if (names.Length == 0) return;
-        Current = new(store, source, names, evaluator);
+        Current = new(store, source, names, evaluator, metadata);
     }
 
     internal static bool SameTrunk(TensorRecipe prior, TensorRecipe revised,
@@ -77,6 +87,7 @@ internal sealed class InactiveMtp
             throw new InvalidDataException("Graph size does not match measured size.");
         long delta = _delta.GetOrAdd(graph.RecipeSha256, id =>
             _store.NativeMtpDelta(id, Native));
+        Recipes[evidence.IdentityHash] = graph.RecipeSha256;
         _historical[evidence.IdentityHash] = delta;
         return checked((ulong)((long)bytes + delta));
     }

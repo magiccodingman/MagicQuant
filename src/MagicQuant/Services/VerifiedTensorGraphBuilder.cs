@@ -45,15 +45,16 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
         using var trace = PipelineTrace.Begin("graph.layout-template");
         bool matchesPrimary = recipe.PrimarySourceSha256 == source.Sha256 &&
             recipe.DirectorySha256 == source.DirectorySha256 && recipe.Entries.Count == source.Tensors.Count;
-        (string Metadata, string Geometry)? templateKey = nativeMetadata != null && matchesPrimary
-            ? (nativeMetadata.Sha256, BenchmarkEvidenceService.HashJson(recipe.Entries
+        bool primaryHeader = nativeMetadata == null && InactiveMtp.Current?.Source == source.Sha256;
+        (string Metadata, string Geometry)? templateKey = (nativeMetadata != null || primaryHeader) && matchesPrimary
+            ? (nativeMetadata?.Sha256 ?? "source:" + source.DirectorySha256, BenchmarkEvidenceService.HashJson(recipe.Entries
                 .OrderBy(entry => entry.TensorName, StringComparer.Ordinal)
                 .Select(entry => new { entry.TensorName, entry.Shape })))
             : null;
         if (templateKey is { } key && _nativeLayouts.TryGetValue(key, out var template))
         {
             if (recipe.Entries.Any(entry => entry.Length <= 0) ||
-                await BenchmarkEvidenceService.HashGraphInputAsync(nativeMetadata!.Path, ct) != nativeMetadata.Sha256 ||
+                (nativeMetadata != null && await BenchmarkEvidenceService.HashGraphInputAsync(nativeMetadata.Path, ct) != nativeMetadata.Sha256) ||
                 await TensorInventorySourceReader.HashPrefixAsync(TensorRecipeExporter.LocatePrimary(store, recipe),
                     source.Tensors.Min(tensor => tensor.Offset), ct) != recipe.DirectorySha256)
                 throw new InvalidDataException("Graph layout inputs differ from the verified header template.");
@@ -69,7 +70,7 @@ internal sealed class VerifiedTensorGraphBuilder(PythonManager python, TensorInv
 
         var layout = await new TensorRecipeExporter(python, store)
             .MeasureLayoutAsync(recipe.Sha256, workingDirectory, ct, nativeMetadata);
-        if (templateKey is { } measuredKey && layout.ProjectedMetadataSha256 != null &&
+        if (templateKey is { } measuredKey && (primaryHeader || layout.ProjectedMetadataSha256 != null) &&
             layout.Alignment > 0 && layout.AlignedHeaderBytes > 0 && _nativeLayouts.Count < 64)
             _nativeLayouts.TryAdd(measuredKey, layout);
         trace?.SetOutcome(new { route = "measured-header", layout.Alignment });

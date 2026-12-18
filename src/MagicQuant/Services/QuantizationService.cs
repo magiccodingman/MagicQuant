@@ -354,15 +354,24 @@ public partial class QuantizationService
             new ParallelOptions { MaxDegreeOfParallelism = workerCount, CancellationToken = ct },
             async (group, token) =>
             {
-                records.Add(await ExecutePlanAsync(
-                    group.Source,
-                    stageProgress,
-                    allowIndependentGpuTopology: primaryGroups.Count > 1,
-                    ct: token));
+                var primary = await ExecutePlanAsync(group.Source, stageProgress,
+                    allowIndependentGpuTopology: primaryGroups.Count > 1, ct: token);
+                records.Add(primary);
 
                 foreach (var duplicatePlan in group.Duplicates)
                 {
                     token.ThrowIfCancellationRequested();
+                    if (primary.State == SampleProcessState.Failed && Config.Current.Discovery.DeduplicateValidationMaps &&
+                        duplicatePlan.TargetGroupId == null)
+                    {
+                        string name = GetHybridName(duplicatePlan.Quant);
+                        records.Add(new SampleProcessingRecord { Plan = duplicatePlan, State = SampleProcessState.Failed,
+                            ModelName = name, Error = $"Equivalent request {group.Source.Key} failed. {primary.Error}" });
+                        stageProgress?.ReportFinished(SampleProcessState.Failed, name, TimeSpan.Zero);
+                        PipelineTrace.Event("candidate.terminal", new { key = TensorConfigIdentity.ToKey((TensorConfig)duplicatePlan.Quant),
+                            state = "Failed", reason = "equivalent-request-failed", source = group.Source.Key });
+                        continue;
+                    }
                     records.Add(await ExecuteDuplicatePlanAsync(
                         group.Source,
                         duplicatePlan,
@@ -4729,8 +4738,7 @@ public partial class QuantizationService
         if (!Config.Current.Discovery.ResumeIsolation)
             return await ProcessHybridBatchAsync(plans, progress, ct);
         // Keep provider registration, baseline learning and anchor setup intact.
-        var candidates = plans.Where(p => p.Kind is RequiredSampleKind.GroupIsolationProbe or
-            RequiredSampleKind.GroupIsolationContinuation).Where(p => !IsLearnableBaselineRun(p.Quant)).ToList();
+        var candidates = plans.Where(CanRestoreProbe).ToList();
         var current = await new HybridBenchmarkRepository().LoadReusableProbesAsync(
             candidates.Select(p => (TensorConfig)p.Quant), ct);
         var retained = candidates.Where(p => current.ContainsKey(TensorConfigIdentity.ToKey((TensorConfig)p.Quant))).ToHashSet();
@@ -4755,18 +4763,26 @@ public partial class QuantizationService
         CloneEquivalentIsolationBenchmarkAsync(new() { Quant = source, Key = TensorConfigIdentity.ToKey((TensorConfig)source) },
             new() { Quant = target, Key = TensorConfigIdentity.ToKey((TensorConfig)target) }, ct);
 
-    private async Task<Dictionary<string, string>> BuildIsolationDeduplicationPlanAsync(
-        IReadOnlyCollection<RequiredSamplePlan> plans,
-        CancellationToken ct)
+    internal static bool CanRestoreProbe(RequiredSamplePlan plan) =>
+        plan.Kind is RequiredSampleKind.GroupIsolationProbe or RequiredSampleKind.GroupIsolationContinuation &&
+        !IsLearnableBaselineRun(plan.Quant);
+
+    private Task<Dictionary<string,string>> BuildIsolationDeduplicationPlanAsync(
+        IReadOnlyCollection<RequiredSamplePlan> plans, CancellationToken ct) =>
+        GroupEquivalentRequestsAsync(plans, async plan =>
+            Config.Current.Discovery.DeduplicateValidationMaps && plan.TargetGroupId == null
+                ? await ResolveConstructionRequestKeyAsync(plan.Quant, ct)
+                : await TryBuildIsolationEquivalenceKeyAsync(plan, ct));
+
+    internal static async Task<Dictionary<string, string>> GroupEquivalentRequestsAsync(
+        IReadOnlyCollection<RequiredSamplePlan> plans, Func<RequiredSamplePlan,Task<string?>> resolve)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         var firstBySignature = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var plan in plans)
         {
-            string? signature = Config.Current.Discovery.DeduplicateValidationMaps && plan.TargetGroupId == null
-                ? await ResolveConstructionRequestKeyAsync(plan.Quant, ct)
-                : await TryBuildIsolationEquivalenceKeyAsync(plan, ct);
+            string? signature = await resolve(plan);
             if (string.IsNullOrWhiteSpace(signature))
             {
                 result[plan.Key] = plan.Key;

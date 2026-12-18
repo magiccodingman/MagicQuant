@@ -508,15 +508,28 @@ public sealed class PredictionGuidedHybridSelectionService
         var dispatch = new List<HybridQuant>();
         var reusedKeys = new HashSet<string>(StringComparer.Ordinal);
         var withheldKeys = new HashSet<string>(StringComparer.Ordinal);
+        var pendingRescue = new Dictionary<string,HybridQuant>(StringComparer.Ordinal);
+        var aliases = new List<(HybridQuant Primary, HybridQuant Target)>();
         var retained = await _repository.LoadReusableProbesAsync(plans.Select(x => (TensorConfig)x.Quant), ct);
         foreach (var plan in plans)
         {
             var config = (TensorConfig)plan.Quant;
             string key = TensorConfigIdentity.ToKey(config);
-            if (retained.ContainsKey(key) || await RebindAsync(plan.Quant, ct) != null)
+            string? effective = await MapAsync(plan.Quant, ct);
+            if (retained.TryGetValue(key, out var existing))
+            {
+                await RememberAsync(existing, ct);
                 reusedKeys.Add(key);
+            }
+            else if (await RebindAsync(plan.Quant, ct) != null)
+                reusedKeys.Add(key);
+            else if (effective != null && pendingRescue.TryGetValue(effective, out var primary))
+                aliases.Add((primary, plan.Quant));
             else if (budget.TryReserve(restoration: false))
+            {
                 dispatch.Add(plan.Quant);
+                if (effective != null) pendingRescue[effective] = plan.Quant;
+            }
             else
                 withheldKeys.Add(key);
         }
@@ -532,6 +545,17 @@ public sealed class PredictionGuidedHybridSelectionService
                 CountSkippedForEta = false
             }, ct);
 
+        foreach (var (primary, target) in aliases)
+        {
+            if (await _quantizationService.ReuseValidationMapAsync(primary, target, ct))
+                reusedKeys.Add(TensorConfigIdentity.ToKey((TensorConfig)target));
+            else if (await _repository.LoadBenchmarkSnapshotAsync((TensorConfig)primary, ct) != null)
+            {
+                if (budget.TryReserve(restoration: false))
+                    await _quantizationService.ProcessHybridBatchAsync([target], ct);
+                else withheldKeys.Add(TensorConfigIdentity.ToKey((TensorConfig)target));
+            }
+        }
         foreach (var plan in plans)
         {
             var snapshot = retained.GetValueOrDefault(TensorConfigIdentity.ToKey((TensorConfig)plan.Quant))

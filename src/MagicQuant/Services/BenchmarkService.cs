@@ -1993,6 +1993,7 @@ public class BenchmarkService
         PplMetrics metrics;
         bool reused;
         bool resumedControl;
+        double? selectedWallMs = null;
         (string Class, bool WitnessRecipe)? controlKey = null;
         bool requireExactPositions = false;
         try
@@ -2179,8 +2180,10 @@ public class BenchmarkService
                             admission.ReservedHostBytes, admission.ReadAvailableHostBytes?.Invoke());
                         load.AdviseDonorPrefetch(admittedPrefetch, ct);
                     }
+                    long measureStart = Stopwatch.GetTimestamp();
                     observation = await new SelectedTensorGraphBenchmark(new ProcessRunner()).MeasureAsync(
                         load, cmd, contract, attemptDirectory, environment, intentionalRepeat: forceFresh, ct);
+                    selectedWallMs = Stopwatch.GetElapsedTime(measureStart).TotalMilliseconds;
                 }
             }
 
@@ -2242,6 +2245,7 @@ public class BenchmarkService
             System.ComponentModel.Win32Exception or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             trace?.SetOutcome(new { reason = ex.GetType().Name });
+            if (localMap) throw;
             AnsiConsole.WriteLine($"Selected scoring unavailable ({ex.GetType().Name}). Using ordinary construction.");
             return null;
         }
@@ -2262,6 +2266,7 @@ public class BenchmarkService
         store.RecordEvaluation(receipt.Contract, observation);
         if (localMap)
         {
+            if (selectedWallMs.HasValue) result.StageMilliseconds!["selected_process_wall"] = selectedWallMs.Value;
             // Individual layer maps have no ordinary TensorCombo key. Keep the
             // sealed graph observation and its exact map outside the parent DB row.
             await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(benchDir, "map-observation.json"),

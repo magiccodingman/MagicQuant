@@ -17,6 +17,16 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
         double.IsFinite(gain) && ((gain > options.MinimumGain && saved >= 0) ||
             (saved > options.MinimumBytes && gain >= 0));
 
+    internal static bool ImprovesGap(BenchmarkSnapshotRecord point,
+        IReadOnlyList<BenchmarkSnapshotRecord> frontier, IncrementalDiscoveryOptions thresholds)
+    {
+        // Improvement over the measured staircase at fixed size or fidelity.
+        double? kld = frontier.Where(x => x.SizeBytes <= point.SizeBytes).Min(x => (double?)x.Kld);
+        long? bytes = frontier.Where(x => x.Kld <= point.Kld).Min(x => (long?)x.SizeBytes);
+        return !frontier.Any(x => x.SizeBytes <= point.SizeBytes && x.Kld <= point.Kld) &&
+            (kld - point.Kld > thresholds.MinimumGain || bytes - (long)point.SizeBytes > thresholds.MinimumBytes);
+    }
+
     internal static IEnumerable<(string Role, string[] Names)> Roles(TensorRecipe parent, TensorRecipe donor,
         IReadOnlySet<string> frozen)
     {
@@ -44,6 +54,25 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
             : (names[..half], names[half..]);
     }
 
+    internal static async Task RefineAsync(string[] names, bool parity,
+        Func<string[],Task<bool>> test, Func<string[],Task> descend)
+    {
+        if (names.Length < 2) return;
+        var (a,b) = Split(names,parity);
+        bool left = await test(a);
+        bool right = await test(b);
+        if (left && a.Length > 1) await descend(a);
+        if (right && b.Length > 1) await descend(b);
+    }
+
+    internal static T? ResolvePoint<T>(Dictionary<string,T?> loaded, string id,
+        IReadOnlyDictionary<string,T> seen, string? localId, Func<T?> read) where T : class
+    {
+        if (!loaded.TryGetValue(id, out var result))
+            loaded[id] = result = localId != null ? seen[localId] : read();
+        return result;
+    }
+
     private sealed record Point(BenchmarkSnapshotRecord Row, TensorRecipe Recipe, string[] Providers);
     private readonly Dictionary<string,Point> _seen = new(StringComparer.Ordinal);
     private readonly Dictionary<string,Point?> _loaded = new(StringComparer.Ordinal);
@@ -53,27 +82,40 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
     private int _fresh;
     private int _duplicates;
 
+    private static Dictionary<string,long>? ReadIo()
+    {
+        if (!OperatingSystem.IsLinux()) return null;
+        try
+        {
+            return File.ReadLines("/proc/self/io").Select(line => line.Split(':'))
+                .Where(parts => parts[0] is "read_bytes" or "write_bytes" or "rchar" or "wchar")
+                .ToDictionary(parts => parts[0],parts => long.Parse(parts[1]));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { return null; }
+    }
+
     internal async Task<PredictionGuidedSelectionResult> RunAsync(PredictionGuidedSelectionResult control, CancellationToken ct)
     {
         var mtp = InactiveMtp.Current ?? throw new InvalidOperationException("Incremental search requires a reviewed inactive MTP evaluator.");
         string root = Config.Current.Source.TensorInventoryDirectory!;
         var store = new TensorInventoryStore(Path.Combine(root,"tensor-inventory.sqlite"));
-        var source = new ModelArtifactPathService().GetNativeBaseGgufPath();
-        var indexed = store.ReadVerifiedSource(source, await BenchmarkEvidenceService.ReadLinuxFileStampAsync(source,ct) ?? "")
-            ?? throw new InvalidDataException("Incremental source unavailable.");
+        var indexed = mtp.Indexed;
         if (indexed.Sha256 != mtp.Source) throw new InvalidDataException("Incremental source changed.");
         var original = indexed.Tensors.OrderBy(t => t.Name,StringComparer.Ordinal).Select(t =>
             new TensorRecipeEntry(t.Name,indexed.Sha256,t.Type,t.Shape,t.Length,t.Sha256)).ToArray();
         var native = original.ToDictionary(t => t.TensorName);
-        var frozen = original.Where(t => Config.FreezeFormats.Contains(t.Type)).Select(t => t.TensorName)
+        var frozen = original.Where(t => Config.Current.Source.StrictExternalFreezeFormats && Config.FreezeFormats.Contains(t.Type)).Select(t => t.TensorName)
             .Concat(Config.FreezeTensorNames).Concat(InactiveMtp.Names).Concat(Config.ExactSourceComponentTensorNames)
             .ToHashSet(StringComparer.Ordinal);
         string directory = Path.Combine(Cache.OutputDirectory!, "magicquant-manifest","increments");
         string run = DateTime.UtcNow.ToString("yyyyMMddTHHmmssfffffffZ");
         Directory.CreateDirectory(directory);
         var watch = Stopwatch.StartNew();
+        var initialIo = ReadIo();
         string stage = "A1";
-        long component = Config.ExactSourceComponentTensorNames.Sum(n => native[n].Length);
+        long component = mtp.ComponentBytes;
+        var byPayload = control.MeasuredSnapshots.Where(x => mtp.PayloadBytes.ContainsKey(x.EvidenceIdentityHash ?? ""))
+            .ToLookup(x => mtp.PayloadBytes[x.EvidenceIdentityHash!]);
         TensorRecipe Recipe(TensorRecipeEntry[] entries) => new(TensorInventoryStore.IdentifyRecipe(indexed.DirectorySha256,entries),
             indexed.Sha256,indexed.DirectorySha256,entries);
         var nativeMap = Recipe(original);
@@ -84,36 +126,60 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
             ?? throw new InvalidDataException("Missing measured native anchor.");
         var origin = new Point(anchor,nativeMap,[]);
         _seen[nativeMap.Sha256] = origin;
-        async Task<Point?> Load(BenchmarkSnapshotRecord row)
+        _loaded[anchor.CandidateIdentity] = origin;
+        Point? Load(BenchmarkSnapshotRecord row) => ResolvePoint(_loaded, row.CandidateIdentity,
+            _seen, row.LocalMap?.Recipe, () => Read(row));
+
+        Point? Read(BenchmarkSnapshotRecord row)
         {
-            if (row == anchor) return origin;
-            if (_loaded.TryGetValue(row.CandidateIdentity,out var retained)) return retained;
-            _loaded[row.CandidateIdentity] = null;
-            if (row.LocalMap != null) return _seen[row.LocalMap.Recipe];
-            var current = await BenchmarkEvidenceService.ReadCurrentAsync(row.Quant,row.EvidenceIdentityHash,ct);
-            if (current?.Result.Evidence is not { SelectedGraph: { } graph } ev || ev.EvaluatorHash != mtp.Evaluator) return null;
-            var recipe = store.ReadRecipe(graph.RecipeSha256);
+            if (row.CandidateIdentity == anchor.CandidateIdentity) return origin;
+            if (!mtp.Recipes.TryGetValue(row.EvidenceIdentityHash ?? "", out var graph)) return null;
+            var recipe = store.ReadRecipe(graph);
             if (recipe == null || recipe.DirectorySha256 != indexed.DirectorySha256 ||
                 recipe.Entries.Count != original.Length || recipe.Entries.Any(e => !native.ContainsKey(e.TensorName))) return null;
+            int? family = BaselineQuants.CandidateMaxBitRange ??
+                (BaselineQuants.HasConfiguredDiscoveryAnchor ? BaselineQuants.DiscoveryAnchor.BitRange : null);
+            if (family.HasValue && row.Quant.Tensors.Select(t => t.CandidateBaseline).Append(row.Quant.BaseQuant)
+                .Any(b => b != null && b != BaselineQuants.DiscoveryAnchor && !b.IsHighPrecisionExactAlias &&
+                    b.BitRange > family.Value)) return null;
+            var providerKeys = QuantizationService.CompetitiveKeys(row.Quant);
+            foreach (var e in recipe.Entries)
+            {
+                var auth = native[e.TensorName];
+                if (InactiveMtp.Contains(e.TensorName) || auth.PayloadSha256 == e.PayloadSha256) continue;
+                if (frozen.Contains(e.TensorName)) return null;
+                if (mtp.Metadata.ProtectedTensors.ContainsKey(e.TensorName) && (providerKeys.Length == 0 ||
+                    !SourceRelativeRecipePolicy.CanReleaseFormatFreeze(mtp.Metadata,e.TensorName,e.Type,frozen) ||
+                    SourceRelativeRecipePolicy.ProjectEncodedBytes(mtp.Metadata,e.TensorName,e.Type) != e.Length))
+                    return null;
+            }
             var aligned = Recipe(recipe.Entries.Select(e => InactiveMtp.Contains(e.TensorName) ? native[e.TensorName] : e).ToArray());
-            var point = new Point(row,aligned,QuantizationService.CompetitiveKeys(row.Quant));
+            var point = new Point(row,aligned,providerKeys);
             _seen.TryAdd(aligned.Sha256,point);
-            return _loaded[row.CandidateIdentity] = point;
+            return point;
         }
 
         async Task Save()
         {
             object Row(BenchmarkSnapshotRecord x) => new { x.CandidateIdentity,x.DisplayName,x.Kld,x.Ppl,x.SizeBytes,
                 scoredBytes = (long)x.SizeBytes - component - mtp.Bytes, x.EvidenceIdentityHash,
+                historicalMap = mtp.Recipes.GetValueOrDefault(x.EvidenceIdentityHash ?? ""),
                 map = _loaded.GetValueOrDefault(x.CandidateIdentity)?.Recipe.Sha256 ?? x.LocalMap?.Recipe,
+                projection = _loaded.GetValueOrDefault(x.CandidateIdentity) != null || x.LocalMap != null ? "exact" : "unavailable",
                 curated = survivors.Contains(x) };
             var caps = new[]{23,22,20,18,16,14,12}.Select(gb => new { gb,
                 best = frontier.Where(x => (long)x.SizeBytes - component <= gb * 1_000_000_000L).Min(x => (double?)x.Kld) });
             var matched = control.UnspacedFrontier.Select(x => new { x.Kld,
                 saved = (long)x.SizeBytes - frontier.Where(y => y.Kld <= x.Kld).Min(y => (long?)y.SizeBytes) });
+            var currentIo = ReadIo();
             await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory,run+"-"+stage+".json"),new
             {
                 stage, source = indexed.Sha256, mtp.Evaluator, mtp.Bytes, component, options, _fresh, _duplicates,
+                calibration = Cache.ActiveImatrixIdentityHash, revision = typeof(IncrementalSearch).Assembly
+                    .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute),false)
+                    .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion,
+                processIo = initialIo == null ? null : currentIo?.ToDictionary(k => k.Key,k => k.Value - initialIo.GetValueOrDefault(k.Key)),
+                selectedProcessWallMs = _scores.Sum(x => x.LocalMap?.SelectedProcessWallMs ?? 0),
                 wallSeconds = watch.Elapsed.TotalSeconds, frontier = frontier.Select(Row), caps, matched,
                 observations = _scores.Select(Row), decisions = _decisions
             },ct);
@@ -134,17 +200,29 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
             var changes = donor.Recipe.Entries.Where(e => selected.Contains(e.TensorName)).ToDictionary(e => e.TensorName);
             var entries = parent.Recipe.Entries.Select(e => changes.GetValueOrDefault(e.TensorName,e)).ToArray();
             var map = Recipe(entries);
+            if (!_seen.ContainsKey(map.Sha256))
+                foreach (var match in byPayload[entries.Sum(e => e.Length)])
+                    if (Load(match)?.Recipe.Sha256 == map.Sha256) break;
             if (_seen.TryGetValue(map.Sha256,out var previous))
             {
                 _duplicates++;
+                _decisions.Add(new { stage, role, parent = parent.Recipe.Sha256, donor = donor.Recipe.Sha256,
+                    map.Sha256, previous.Row.EvidenceIdentityHash, status = "compatible-trunk",
+                    forecast, gain = parent.Row.Kld - previous.Row.Kld,
+                    saved = (long)parent.Row.SizeBytes - (long)previous.Row.SizeBytes });
                 return previous;
             }
-            if (entries.Any(e => e.Length > native[e.TensorName].Length || e.Type == native[e.TensorName].Type &&
-                e.PayloadSha256 != native[e.TensorName].PayloadSha256)) return null;
+            if (entries.Any(e => e.Length > native[e.TensorName].Length ||
+                (e.Type != native[e.TensorName].Type && e.Length == native[e.TensorName].Length) ||
+                (e.Type == native[e.TensorName].Type && e.PayloadSha256 != native[e.TensorName].PayloadSha256)))
+            {
+                _decisions.Add(new { stage,role,map.Sha256,status = "inflation-or-unproved-same-format" });
+                return null;
+            }
             var timer = Stopwatch.StartNew();
             int before = _fresh;
             var row = await service.ScoreLocalMapAsync(parent == origin ? donor.Row : parent.Row,map,
-                parent.Providers.Union(donor.Providers).ToArray(),directory,Admit,ct);
+                parent.Providers.Union(donor.Providers).ToArray(),Admit,ct);
             if (row == null)
             {
                 _decisions.Add(new { map.Sha256, role, stage, status = _fresh >= options.MaxNewRequests ? "budget" : "ineligible-or-unavailable" });
@@ -160,7 +238,7 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
             _history[role] = (history.Gain + gain,history.Error + Math.Abs(gain - (forecast ?? 0)), history.Count + 1);
             var decision = new { stage,role,parent = parent.Recipe.Sha256,donor = donor.Recipe.Sha256,map.Sha256,
                 forecast,gain,saved,reused = before == _fresh, elapsedMs = timer.Elapsed.TotalMilliseconds,
-                status = Material(gain,saved,options) ? "improvement" : "trade-off-or-flat" };
+                status = Material(gain,saved,options) || ImprovesGap(row,frontier,options) ? "improvement" : "trade-off-or-flat" };
             _decisions.Add(decision);
             PipelineTrace.Event("discovery.local",decision);
             return point;
@@ -171,25 +249,36 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
             var history = _history.GetValueOrDefault(role);
             double? forecast = history.Count == 0 ? null : history.Gain/history.Count;
             var whole = await Test(parent,donor,role,names,forecast);
-            if (names.Length < 2 || !recurse || whole == null) return;
-            var (a,b) = Split(names,parity);
-            foreach (var half in new[]{a,b})
+            if (!recurse) return;
+            await RefineAsync(names, parity, async half =>
             {
                 var result = await Test(parent,donor,role,half,forecast);
-                if (result != null && half.Length > 1 && result != whole &&
-                    Material(parent.Row.Kld-result.Row.Kld,(long)parent.Row.SizeBytes-(long)result.Row.SizeBytes,options))
-                    await Probe(parent,donor,role,half,false,true);
-            }
+                return result != null && result != whole &&
+                    (Material(parent.Row.Kld-result.Row.Kld,(long)parent.Row.SizeBytes-(long)result.Row.SizeBytes,options) ||
+                     ImprovesGap(result.Row,frontier,options));
+            }, half => Probe(parent,donor,role,half,false,true));
         }
 
+        foreach (var row in frontier) _ = Load(row);
         await Save();
         foreach (var phase in new[]{("A2",options.NativeFidelity),("A3",options.AdaptiveGroups),("A4",options.ExpandedExploration)})
         {
             if (!phase.Item2) continue;
             stage = phase.Item1;
+            int previousCount = _scores.Count;
             var seeds = new List<Point>();
+            if (stage != "A2")
+            {
+                var near = control.ValidationFailures.Select(f => f.Snapshot).OfType<BenchmarkSnapshotRecord>()
+                    .Where(x => MeasuredFrontierArchive.HasValidMetrics(x) && x.SizeBytes < (ulong)mtp.SourceBytes)
+                    .ExceptBy(frontier.Select(x => x.CandidateIdentity), x => x.CandidateIdentity)
+                    .GroupBy(x => frontier.FindIndex(a => a.SizeBytes <= x.SizeBytes))
+                    .Select(g => g.MinBy(x => x.Kld)!);
+                foreach (var row in near)
+                    if (Load(row) is { } point && point != origin) seeds.Add(point);
+            }
             foreach (var row in frontier)
-                if (await Load(row) is { } point && point != origin) seeds.Add(point);
+                if (Load(row) is { } point && point != origin) seeds.Add(point);
             if (stage == "A2")
             {
                 foreach (var donor in seeds.GroupBy(x => x.Row.ProviderName).Select(g => g.MinBy(x => x.Row.Kld)!))
@@ -203,6 +292,7 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
             }
             else
             {
+                seeds = seeds.DistinctBy(x => x.Recipe.Sha256).OrderByDescending(x => x.Row.SizeBytes).ToList();
                 var pairs = seeds.Zip(seeds.Skip(1)).OrderByDescending(pair => pair.First.Row.SizeBytes-pair.Second.Row.SizeBytes).ToList();
                 foreach (var (left,right) in pairs)
                 {
@@ -229,11 +319,15 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
                     }
                 }
             }
+            if (_scores.Count == previousCount) { await Save(); continue; }
             frontier = MeasuredFrontierArchive.Frontier(control.UnspacedFrontier.Concat(_scores)).OrderByDescending(x => x.SizeBytes).ToList();
+            removals = [];
             survivors = MeasuredSurvivorSpacing.Apply(frontier,removals,new FinalRealBenchmarkEliminationService(),
                 Config.SelectionMinimumNeighborGapFractionOfGlobalSpan);
             await Save();
         }
+        stage = "combined";
+        await Save();
         return new() { Survivors = survivors, UnspacedFrontier = frontier, MeasuredSnapshots = control.MeasuredSnapshots.Concat(_scores).ToArray(),
             Eliminations = removals, ValidationFailures = control.ValidationFailures };
     }
