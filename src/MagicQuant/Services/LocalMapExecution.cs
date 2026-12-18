@@ -17,6 +17,7 @@ public partial class QuantizationService
     internal async Task<BenchmarkSnapshotRecord?> ScoreLocalMapAsync(BenchmarkSnapshotRecord context,
         TensorRecipe map, TensorRecipe parent, string[] providers, MapLineage lineage, Func<bool> admit, CancellationToken ct)
     {
+        if (OneBitSearch.Disabled && map.Entries.Any(e => OneBitSearch.IsFormat(e.Type))) return null;
         var store = _tensorInventory!;
         string native = EnsureLocalSource();
         var indexed = InactiveMtp.Current!.Indexed;

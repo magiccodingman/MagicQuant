@@ -72,6 +72,7 @@ public sealed class RuntimeDiscoveryConfig
     public bool DiagnoseStandaloneFinalists { get; set; }
     public int? AnchorBitRange { get; set; }
     public string? AnchorBaseline { get; set; }
+    public bool DisableOneBitSearch { get; set; } = true;
     public int? CandidateMaxBitRange { get; set; }
     public bool ExcludeExactSourceComponent { get; set; }
     public List<string>? ExactSourceComponentTensorNames { get; set; }

@@ -244,6 +244,7 @@ public record BaselineQuants(
 
     private static IEnumerable<BaselineQuants> ApplyDiscoveryFamily(IEnumerable<BaselineQuants> candidates)
     {
+        candidates = candidates.Where(x => !OneBitSearch.Blocks(x.UniqueId));
         int? ceiling = CandidateMaxBitRange ?? (HasConfiguredDiscoveryAnchor ? DiscoveryAnchor.BitRange : null);
         if (ceiling is null)
             return candidates;

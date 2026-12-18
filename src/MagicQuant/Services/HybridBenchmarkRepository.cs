@@ -41,6 +41,7 @@ public sealed class HybridBenchmarkRepository
         TensorConfig config,
         CancellationToken ct = default)
     {
+        if (OneBitSearch.Blocks(config)) return null;
         await using var db = new MagicQuantContext();
         var scopedAiModelHashId = await ArchitectureFamilyService.ResolveScopedAiModelHashIdOrNullAsync(db, ct);
         if (scopedAiModelHashId == null)
@@ -329,6 +330,7 @@ public sealed class HybridBenchmarkRepository
                 moeExperts: combo.MoeExperts,
                 moeRouter: combo.MoeRouter);
 
+            if (OneBitSearch.Blocks(config)) continue;
             var quant = (HybridQuant)config;
             string domain = (BenchmarkCategory)category switch
             {

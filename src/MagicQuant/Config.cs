@@ -16,6 +16,9 @@ public static class Config
         ArgumentNullException.ThrowIfNull(config);
         BaselineQuants.ConfigureDiscoveryAnchor(config.Discovery.AnchorBitRange, config.Discovery.AnchorBaseline, config.Flags.UseImatrix,
             config.Discovery.CandidateMaxBitRange);
+        OneBitSearch.Configure(config.Discovery.DisableOneBitSearch);
+        if (OneBitSearch.Blocks(BaselineQuants.DiscoveryAnchor.UniqueId))
+            throw new InvalidOperationException("A one-bit anchor conflicts with discovery.disable_one_bit_search.");
         Current = config;
     }
 

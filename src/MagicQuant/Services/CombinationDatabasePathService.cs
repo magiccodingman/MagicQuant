@@ -38,6 +38,7 @@ public static class CombinationDatabasePathService
         string eligibility = BaselineQuants.CandidateMaxBitRange is int ceiling
             ? $"_candidate-max-{ceiling}"
             : string.Empty;
+        if (OneBitSearch.Disabled) hp += "_no-1bit";
         return $"{DbFileNamePrefix}_{model}_{imatrix}_{hp}{anchor}{eligibility}.duckdb";
     }
 
