@@ -15,7 +15,7 @@ internal sealed record LocalMapEvidence(string Recipe, string Source, string Dir
 public partial class QuantizationService
 {
     internal async Task<BenchmarkSnapshotRecord?> ScoreLocalMapAsync(BenchmarkSnapshotRecord context,
-        TensorRecipe map, string[] providers, MapLineage lineage, Func<bool> admit, CancellationToken ct)
+        TensorRecipe map, TensorRecipe parent, string[] providers, MapLineage lineage, Func<bool> admit, CancellationToken ct)
     {
         var store = _tensorInventory!;
         string native = EnsureLocalSource();
@@ -23,6 +23,8 @@ public partial class QuantizationService
         if (await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(native,ct) != indexed.Sha256)
             throw new InvalidDataException("Current source changed.");
         var originals = indexed.Tensors.ToDictionary(x => x.Name);
+        if (parent.Sha256 != lineage.Parent) throw new InvalidDataException("Adaptive parent changed.");
+        var inherited = parent.Entries.ToDictionary(e => e.TensorName);
         var overrides = new Dictionary<string,string>();
         var keep = new List<string>();
         var strict = Config.FreezeTensorNames.Concat(InactiveMtp.Names).ToHashSet(StringComparer.Ordinal);
@@ -33,7 +35,9 @@ public partial class QuantizationService
                 keep.Add(t.Name);
             else
             {
-                if (strict.Contains(t.Name) || t.Type == e.Type || t.Length <= e.Length ||
+                bool sameAlpha = t.Length < e.Length && IncrementalSearch.InheritedAlpha(
+                    new TensorRecipeEntry(t.Name,indexed.Sha256,t.Type,t.Shape,t.Length,t.Sha256),inherited[t.Name],e);
+                if (strict.Contains(t.Name) || t.Type == e.Type || (t.Length <= e.Length && !sameAlpha) ||
                     Config.FreezeFormats.Contains(t.Type) &&
                     (Config.Current.Source.StrictExternalFreezeFormats || providers.Length == 0))
                     throw new InvalidDataException($"Unapproved adaptive substitution of {t.Name}.");

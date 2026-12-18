@@ -169,6 +169,7 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
 
     private static string ResolveProviderName(BenchmarkSnapshotRecord snapshot, FinalArtifactName name)
     {
+        if (name.ProviderToken == "Native") return "NVIDIA";
         if (snapshot.IsHybrid)
             return "MagicQuant";
 

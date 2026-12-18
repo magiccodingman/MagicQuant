@@ -231,6 +231,7 @@ public sealed class HybridArtifactExportService
 
     private static string ResolveReadmeProviderName(BenchmarkSnapshotRecord snapshot, FinalArtifactName name)
     {
+        if (name.ProviderToken == "Native") return "NVIDIA";
         if (snapshot.IsHybrid)
             return "MagicQuant";
 
