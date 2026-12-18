@@ -9,6 +9,26 @@ namespace MagicQuant.Tests;
 public sealed class IncrementalSearchTests
 {
     [Fact]
+    public void Joint_winner_without_disjoint_complement_skips_interaction()
+    {
+        Assert.Null(IncrementalSearch.SelectInteraction([
+            ("routed-up-gate", ["up","gate"], 10), ("up", ["up"], 9), ("gate", ["gate"], 8)
+        ], _ => throw new InvalidOperationException("Overlapping roles must not be ranked.")));
+    }
+
+    [Fact]
+    public void Joint_winner_ranks_only_disjoint_roles_by_gain_plus_uncertainty()
+    {
+        var result = IncrementalSearch.SelectInteraction([
+            ("routed-up-gate", ["up","gate"], 10), ("up", ["up"], 9),
+            ("down", ["down"], 5), ("shared", ["shared"], 4)
+        ], role => role == "shared" ? 2 : 0);
+        Assert.True(result.HasValue);
+        Assert.Equal(new[]{"up","gate","shared"}, result.Value.Names);
+        Assert.Equal(14d, result.Value.Gain);
+    }
+
+    [Fact]
     public void Publishers_vote_once_and_conflicting_variants_abstain()
     {
         var donor = new Dictionary<string,string>{{"x","A"},{"y","A"},{"z","A"}};

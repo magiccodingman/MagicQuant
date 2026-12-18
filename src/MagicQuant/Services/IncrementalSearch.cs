@@ -10,6 +10,17 @@ namespace MagicQuant.Services;
 
 internal sealed class IncrementalSearch(QuantizationService service, IncrementalDiscoveryOptions options)
 {
+    internal static (string[] Names, double Gain)? SelectInteraction(
+        IReadOnlyList<(string Role, string[] Names, double Gain)> promising, Func<string,double> uncertainty)
+    {
+        if (promising.Count < 2) return null;
+        var best = promising.MaxBy(r => r.Gain);
+        var eligible = promising.Where(r => !r.Names.Intersect(best.Names).Any()).ToArray();
+        if (eligible.Length == 0) return null;
+        var complement = eligible.MaxBy(r => r.Gain + uncertainty(r.Role));
+        return (best.Names.Concat(complement.Names).ToArray(), best.Gain + complement.Gain);
+    }
+
     internal static bool Fits(long bytes, long source, ulong manual) =>
         bytes > 0 && bytes < source && (manual == 0 || (ulong)bytes <= manual);
 
@@ -441,15 +452,9 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
                             var observed = _history.GetValueOrDefault(role);
                             if (observed.Count > 0) promising.Add((role,names,observed.Gain/observed.Count));
                         }
-                        if (stage=="A4" && promising.Count >= 2)
-                        {
-                            var best = promising.OrderByDescending(r => r.Gain).First();
-                            var complement = promising.Where(r => !r.Names.Intersect(best.Names).Any())
-                                .MaxBy(r => r.Gain+_history[r.Role].Error/_history[r.Role].Count);
-                            if (complement.Names != null)
-                                await Test(parent,donor,"interaction",best.Names.Concat(complement.Names).ToArray(),
-                                    best.Gain+complement.Gain);
-                        }
+                        if (stage == "A4" && SelectInteraction(promising,
+                            role => _history[role].Error / _history[role].Count) is { } interaction)
+                            await Test(parent, donor, "interaction", interaction.Names, interaction.Gain);
                     }
                 }
             }
