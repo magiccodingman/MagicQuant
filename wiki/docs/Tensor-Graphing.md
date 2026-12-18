@@ -1,5 +1,7 @@
 # Tensor Graphing: Stop Rebuilding the Same Model
 
+See [adaptive grouping](Adaptive-Grouping.md) for a worked example of using the graph to compare layer subsets.
+
 ## Reusable tensor payloads, real benchmarks, and ordinary GGUFs
 
 > **Implementation transition:** This page explains the general-purpose architecture being integrated. Current releases still have selected-loader admission restrictions; the [configuration reference](../../docs/configuration.md#tensor-graphing) describes those releases until the integration lands.

@@ -438,6 +438,8 @@ still perform preparation. See [scope and costs](research/mqe038.md).
 
 ## Incremental Qwen4 discovery
 
+[Walk through adaptive grouping](../wiki/docs/Adaptive-Grouping.md) before enabling these stages. The optional `max_new_requests` applies per invocation across enabled increments.
+
 Merge these keys into the existing discovery section of a reviewed NVFP4 profile. Keep the same source, provider pins, calibration, exact Engram names, inventory and reference.
 
 ```yaml

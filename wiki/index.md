@@ -22,6 +22,7 @@ If you are new to quantization or just want to run MagicQuant, start with the [p
 ## Level 3 — Operations, evidence and reproducibility
 
 - [Tensor graphing: stop rebuilding the same model](docs/Tensor-Graphing.md) — learn the idea, see worked examples and understand construction, deduplicated reuse and measured throughput.
+- [Adaptive grouping](docs/Adaptive-Grouping.md) — follow a measured swap from whole groups down to individual layers.
 - [GPU benchmark scheduling and measured topology planning](docs/GPU-Benchmark-Scheduling.md).
 - [Pareto archives, release curation and reproducibility](docs/Pareto-Archives-And-Reproducibility.md).
 - [Independently qualified components and resource-aware discovery](qualified-components.md) explains component fidelity, external recipe normalization, calibration, and deployment footprints.
