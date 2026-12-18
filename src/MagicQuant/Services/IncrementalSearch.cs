@@ -420,6 +420,7 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
                                 agreement,disagreement,opposition,abstention,status = "provider-comparison" });
                             var h = _history.GetValueOrDefault(role);
                             if (options.RankByEvidence && h.Count > 0 && !split && role != "routed-up-gate" &&
+                                sampled.Contains((parent.Recipe.Sha256,role)) &&
                                 Priority(item) <= Config.SelectionMinimumNeighborGapFractionOfGlobalSpan)
                             {
                                 _decisions.Add(new { stage,role,status = "diminishing-return",parent = parent.Recipe.Sha256 });
