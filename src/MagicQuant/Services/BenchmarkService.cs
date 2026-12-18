@@ -1945,7 +1945,7 @@ public class BenchmarkService
         bool allowIndependentGpuTopology, CancellationToken ct, ModelResourceFootprint? footprint = null,
         SelectedGraphClassCandidate? composition = null,
         Func<BenchmarkEvidenceManifest, (TensorGraphEvaluationContract Route, GraphPositionTrace Trace)?, CancellationToken,
-            Task<BenchmarkResult>>? measureOrdinaryControl = null, ProductionGraphConstruction? production = null)
+            Task<BenchmarkResult>>? measureOrdinaryControl = null, ProductionGraphConstruction? production = null, string? localMapSource = null, Func<bool>? admitLocal = null)
     {
         if (Config.Current.Hardware.BenchmarkPacedReadLibrary != null &&
             Config.Current.Hardware.BenchmarkSelectedPacedReadLibrary == null)
@@ -1953,7 +1953,10 @@ public class BenchmarkService
 
         string? qualificationPath = Config.Current.Source.SelectedGraphQualificationPath;
         string? classPath = Config.Current.Source.SelectedGraphClassQualificationPath;
-        if ((production == null && (composition == null ? qualificationPath == null : classPath == null)) ||
+        bool localMap = localMapSource != null;
+        if (localMap && (production != null || composition != null || InactiveMtp.Current?.Source != localMapSource))
+            throw new InvalidOperationException("Invalid adaptive graph context.");
+        if ((!localMap && production == null && (composition == null ? qualificationPath == null : classPath == null)) ||
             Config.Current.Source.TensorInventoryDirectory is not string inventoryDirectory ||
             (Config.Current.RequiresVerifiedComponentFootprints && footprint == null) || Cache.SuppressBenchmarkPersistence)
             return null;
@@ -1990,15 +1993,16 @@ public class BenchmarkService
         PplMetrics metrics;
         bool reused;
         bool resumedControl;
+        double? selectedWallMs = null;
         (string Class, bool WitnessRecipe)? controlKey = null;
         bool requireExactPositions = false;
         try
         {
             IReadOnlyList<SelectedGraphQualification> qualifications = [];
             using (PipelineTrace.Begin("benchmark.selected-qualification-read"))
-                if (production == null && composition == null)
+                if (!localMap && production == null && composition == null)
                     qualifications = await SelectedGraphQualification.ReadSetAsync(qualificationPath!, ct);
-            if (production == null && composition == null && !qualifications.Any(item => item.Selected.RecipeSha256 == load.RecipeSha256))
+            if (!localMap && production == null && composition == null && !qualifications.Any(item => item.Selected.RecipeSha256 == load.RecipeSha256))
             {
                 trace?.SetOutcome(new { reason = "no-paired-recipe" });
                 return null;
@@ -2053,7 +2057,16 @@ public class BenchmarkService
                 SelectedGraphQualification.WithoutPlacement(item.Selected) == contract)
                 ?? qualifications.SingleOrDefault(item =>
                     SelectedGraphQualification.WithoutPlacement(item.Selected) == portableContract);
-            if (production != null)
+            if (localMap)
+            {
+                string? placement = SelectedTensorGraphBenchmark.ResolveRocmPlacement(deviceUuid);
+                if (placement == null || evidence.NativeSourceSha256 != localMapSource ||
+                    store.ReadRecipe(load.RecipeSha256)?.PrimarySourceSha256 != localMapSource)
+                    return null;
+                contract = portableContract with { ExecutionPlacement = placement };
+                qualification = null;
+            }
+            else if (production != null)
             {
                 string? placement = SelectedTensorGraphBenchmark.ResolveRocmPlacement(deviceUuid);
                 if (placement == null || production.NativeSourceSha256 != evidence.NativeSourceSha256 ||
@@ -2132,8 +2145,9 @@ public class BenchmarkService
             }
             else
             {
+                if (localMap && admitLocal?.Invoke() != true) return null;
                 bool concurrent = Config.Current.Hardware.BenchmarkConcurrentEvaluators;
-                SameDeviceGpuAdmission? admission = production == null || !concurrent ? null :
+                SameDeviceGpuAdmission? admission = (!localMap && production == null) || !concurrent ? null :
                     LiveEvaluatorAdmission.TryCreate(contract.ExecutionPlacement, deviceUuid, modelBytes,
                         Config.Current.Hardware.SelectedHostPressureTargetPercent ?? 90);
                 if (admission != null)
@@ -2166,8 +2180,10 @@ public class BenchmarkService
                             admission.ReservedHostBytes, admission.ReadAvailableHostBytes?.Invoke());
                         load.AdviseDonorPrefetch(admittedPrefetch, ct);
                     }
+                    long measureStart = Stopwatch.GetTimestamp();
                     observation = await new SelectedTensorGraphBenchmark(new ProcessRunner()).MeasureAsync(
                         load, cmd, contract, attemptDirectory, environment, intentionalRepeat: forceFresh, ct);
+                    selectedWallMs = Stopwatch.GetElapsedTime(measureStart).TotalMilliseconds;
                 }
             }
 
@@ -2229,6 +2245,7 @@ public class BenchmarkService
             System.ComponentModel.Win32Exception or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             trace?.SetOutcome(new { reason = ex.GetType().Name });
+            if (localMap) throw;
             AnsiConsole.WriteLine($"Selected scoring unavailable ({ex.GetType().Name}). Using ordinary construction.");
             return null;
         }
@@ -2247,6 +2264,15 @@ public class BenchmarkService
         };
         using var publish = PipelineTrace.Begin("benchmark.selected-publish");
         store.RecordEvaluation(receipt.Contract, observation);
+        if (localMap)
+        {
+            if (selectedWallMs.HasValue) result.StageMilliseconds!["selected_process_wall"] = selectedWallMs.Value;
+            // Individual layer maps have no ordinary TensorCombo key. Keep the
+            // sealed graph observation and its exact map outside the parent DB row.
+            await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(benchDir, "map-observation.json"),
+                new { source = localMapSource, receipt, result }, ct);
+            return result;
+        }
         await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(benchDir, ct);
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(benchDir, GraphBenchmarkReceipt.FileName), receipt, ct);
         if (footprint != null)

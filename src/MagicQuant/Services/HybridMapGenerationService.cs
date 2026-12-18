@@ -26,7 +26,8 @@ public sealed class HybridMapGenerationService
                 ProviderSource = x.ProviderName,
                 BaselineFamily = x.BaselineFamily,
                 OriginalReferenceBaseline = x.Snapshot.Quant.BaseQuant.Names[0],
-                TensorGroups = x.Snapshot.Quant.Tensors.ToDictionary(
+                ExactRecipeSha256 = x.Snapshot.LocalMap?.Recipe,
+                TensorGroups = x.Snapshot.LocalMap != null ? new() : x.Snapshot.Quant.Tensors.ToDictionary(
                     t => t.TGroup.Name,
                     t => t.OverrideMode == HybridTensorOverrideMode.ExactTensorScheme
                         ? t.ExactTensorScheme!.Names[0]

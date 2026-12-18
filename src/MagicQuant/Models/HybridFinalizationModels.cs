@@ -153,6 +153,7 @@ public sealed class SurvivalStageReport
 
 public sealed class BenchmarkSnapshotRecord
 {
+    internal Services.LocalMapEvidence? LocalMap { get; init; }
     internal string? NormalizedRecipeIdentity { get; init; }
     internal string CandidateIdentity => NormalizedRecipeIdentity is string recipe
         ? $"{TensorConfigIdentity.ToKey(Config)}:{recipe}"
@@ -225,6 +226,7 @@ public sealed class ExportedArtifactRecord
 
 public sealed class HybridMapEntry
 {
+    public string? ExactRecipeSha256 { get; set; }
     public string ExportedFileName { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
     public string ProviderSource { get; set; } = string.Empty;

@@ -72,7 +72,7 @@ public sealed class HybridArtifactExportService
             var name = ResolvePlannedOrBuildName(row, snap, namingContext, reservedFileNames);
             string measuredDirectory = new ModelArtifactPathService().GetBenchmarkDir(_quantizationService.GenerateHybridName(snap.Quant));
             string normalizationPath = Path.Combine(measuredDirectory, CalibrationNormalizedRecipe.FileName);
-            if (File.Exists(normalizationPath))
+            if (snap.LocalMap == null && File.Exists(normalizationPath))
             {
                 var normalization = JsonSerializer.Deserialize<CalibrationNormalizedRecipe>(
                     await File.ReadAllTextAsync(normalizationPath, ct));

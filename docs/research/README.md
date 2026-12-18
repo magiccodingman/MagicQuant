@@ -3,6 +3,7 @@
 MagicQuant looks for useful size and fidelity trade-offs. Model and architecture can determine whether an opportunity exists. Conditional mechanisms earn their place through bounded probes, confirmation, and measured costs.
 
 Start with the [application guides](../index.md) for usage and the [research wiki](../../wiki/index.md) for methodology and published examples.
+- [Discovery checkpoints and local graph proposals](mqe038.md) records the migrated control and CPU-only scope.
 
 - [Production evidence recovery](evidence-recovery.md) traces reuse, migration and invalidation.
 - [Original group candidates](original-groups.md) explains exact source choices, carrier damage and rediscovery.
@@ -57,3 +58,5 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Qwen4 tensor graph cutover plan](qwen4-tensor-graph-cutover.md) maps source revisions, calibration and evidence to separate review and rollback stages.
 
 - [Qwen4 expert pack qualification](qwen4-expert-encoder.md) records MQ-021 rank-three encoding evidence and the production admission boundary.
+
+- [MQE-039 • Qwen4 incremental discovery and historical projection](mqe039.md)

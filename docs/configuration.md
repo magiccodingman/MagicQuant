@@ -412,3 +412,50 @@ for the interactive timeline. On Linux,
 process-tree and device resource stream. Device-wide VRAM and busy
 samples include activity outside the run. Process I/O counters and RSS
 are snapshots, and short-lived workers can fall between samples.
+
+### Optional discovery development controls
+
+Leave these settings absent for the ordinary control. In the runtime YAML under
+`discovery`, use `stop_after` with one of `isolation`, `pruning`, `archive`,
+`prediction`, `anomaly` or `selection`. A stop returns before manual export.
+Remove the stop or advance it to continue. Set `resume_isolation: true` to look
+up compatible group probes before scheduling remaining work. Provider learning
+and baseline preparation still run. Existing derived caches follow their own
+dependency keys. A pinned `resume_measured_frontier_sha256` skips earlier
+stages and permits only the selection stop or normal interactive review.
+
+Enable `trace_decisions: true` for validation events or
+`deduplicate_validation_maps: true` to try equivalent validated maps before
+dispatch. Forced fresh scores conflict with explicit reuse.
+
+For a CPU proposal report on the migrated Qwen4 selection, pin the measured
+frontier, use `stop_after: selection` and supply `local_subdivision` with
+`parent_evidence` (unspaced winner SHA-256), `donor_evidence` (different
+measured SHA-256), `group` (exact registry name), and positive
+`layers_per_band`. Optional positive `max_proposals` and
+`stop_after_flat_bands` bound this report only. The enclosing pipeline can
+still perform preparation. See [scope and costs](research/mqe038.md).
+
+## Incremental Qwen4 discovery
+
+Merge these keys into the existing discovery section of a reviewed NVFP4 profile. Keep the same source, provider pins, calibration, exact Engram names, inventory and reference.
+
+```yaml
+discovery:
+  resume_isolation: true
+  deduplicate_validation_maps: true
+  trace_decisions: true
+  incremental:
+    native_fidelity: true
+    adaptive_groups: true
+    expanded_exploration: true
+    rank_by_evidence: true
+```
+
+The incremental switches are opt-in. Leave them off for ordinary discovery. Evidence ranking changes local ordering. An optional max_new_requests bounds fresh requests across enabled increments. Omit it for uncapped work. Keep the historical A0 archive separate. Never supply its digest as a corrected A1 checkpoint. See [the stage guide](research/mqe039.md).
+
+### Adaptive search and restart
+
+With rank_by_evidence enabled, local search reprioritizes proposals against measured gaps. It uses the existing neighbor spacing setting to limit refinement of low-contrast splits. Turning ranking off preserves direct role order. Native, adaptive and expanded exploration remain independent. The optional fresh request limit applies per invocation. A restart checks retained compatible scores first. Keep the same profile, evaluation logs and inventory. Do not switch to resume_measured_frontier_sha256 for incremental replay. The archived frontier alone omits historical validation misses and can change near-miss seeds. Resume the ordinary profile so those decisions can be recomputed. The ordinary fallback, anomaly and synergy settings remain independent. Rescue and restoration run only when configured.
+
+Before approving output, compare the recorded stages. Reopening the same profile can recalculate cheap decisions. A local recipe carries its own identity even if it has the same parent as another selection. See [the CPU review](research/mqe039.md#mqe-040-review).

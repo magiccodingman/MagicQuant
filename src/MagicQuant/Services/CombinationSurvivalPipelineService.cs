@@ -82,12 +82,14 @@ public sealed class CombinationSurvivalPipelineService
             var materialization = await PipelineTrace.MeasureAsync("prediction.materialize", () => _materializationService.MaterializeAsync(ct));
             AnsiConsole.MarkupLine($"[green]DuckDB predicted rows:[/] [cyan]{materialization.PredictedRows:N0}[/] / [cyan]{materialization.TotalRows:N0}[/] (ranked: {materialization.RankedRows:N0})");
 
+            if (DiscoveryDevelopment.Stop("prediction")) return new();
             var anomalyResult = await PipelineTrace.MeasureAsync("prediction.anomaly", () => _anomalyWorkflowService.RunAsync(pureBaselines, ct));
             if (anomalyResult.AdjustmentSummary.MatchedRowCount > 0)
             {
                 AnsiConsole.MarkupLine($"[green]Anomaly-adjusted prediction rows:[/] [cyan]{anomalyResult.AdjustmentSummary.MatchedRowCount:N0}[/] matched by [cyan]{anomalyResult.AdjustmentSummary.AppliedRuleCount:N0}[/] scoped rules. Final selector will use adjusted prediction ranks.");
             }
 
+            if (DiscoveryDevelopment.Stop("anomaly")) return new();
             selection = await PipelineTrace.MeasureAsync("selection.measure", () => _selectionEngine.RunAsync(
                 pureBaselines,
                 ct,
@@ -95,6 +97,11 @@ public sealed class CombinationSurvivalPipelineService
 
         }
 
+        if (Config.Current.Discovery.Incremental is { } stages)
+            selection = await new IncrementalSearch(_quantizationService, stages).RunAsync(selection, ct);
+        if (Config.Current.Discovery.LocalSubdivision is { } local)
+            await LocalGraphSubdivision.ReportAsync(local, selection, ct);
+        if (DiscoveryDevelopment.Stop("selection")) return new();
         report.EndingCount = selection.Survivors.Count;
         report.AddRemoval("prediction-guided-non-selected", Math.Max(0L, report.StartingCount - report.EndingCount));
 
@@ -125,7 +132,7 @@ public sealed class CombinationSurvivalPipelineService
             .Concat(selection.Survivors)
             .Concat(pureBaselines)
             .Concat(selection.ValidationFailures.Select(x => x.Snapshot).OfType<BenchmarkSnapshotRecord>())
-            .DistinctBy(x => TensorConfigIdentity.ToKey(x.Config))
+            .DistinctBy(x => x.CandidateIdentity)
             .OrderBy(x => x.Kld)
             .ThenBy(x => x.SizeBytes)
             .ToList();
@@ -248,7 +255,7 @@ public sealed class CombinationSurvivalPipelineService
         table.AddColumn("Code");
 
         foreach (var row in eliminations
-                     .DistinctBy(x => $"{TensorConfigIdentity.ToKey(x.Eliminated.Config)}::{TensorConfigIdentity.ToKey(x.Eliminator.Config)}::{x.Reason}")
+                     .DistinctBy(x => $"{x.Eliminated.CandidateIdentity}::{x.Eliminator.CandidateIdentity}::{x.Reason}")
                      .OrderBy(x => x.Eliminated.Kld)
                      .ThenBy(x => x.Eliminated.SizeBytes)
                      .Take(25))

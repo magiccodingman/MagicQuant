@@ -194,7 +194,9 @@ internal sealed record SourcePreservationResourceReceipt(
         if (result?.Evidence is not { } evidence || evidence.IdentityHash != snapshot.EvidenceIdentityHash)
             throw new InvalidDataException($"The retained benchmark changed for '{snapshot.DisplayName}'.");
         var receipt = await TryReadAsync(directory, result, ct);
-        _ = IsolationOptimizationService.ResolveVerifiedDecisionBytes(snapshot.SizeBytes, excludedBytes, receipt);
+        if (InactiveMtp.Projected(result.ModelSizeBytes ?? 0, snapshot.EvidenceIdentityHash) != snapshot.SizeBytes)
+            throw new InvalidDataException("Snapshot footprint changed.");
+        _ = IsolationOptimizationService.ResolveVerifiedDecisionBytes(result.ModelSizeBytes ?? 0, excludedBytes, receipt);
         return receipt ?? throw new InvalidDataException($"No verified footprint for '{snapshot.DisplayName}'.");
     }
 

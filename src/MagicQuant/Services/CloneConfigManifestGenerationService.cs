@@ -123,11 +123,12 @@ public sealed class CloneConfigManifestGenerationService
 
             var competitiveReplay = !artifact.IsExternalReference && artifact.FullPath != null
                 ? await _quantizationService.ReadCompetitiveReplayForExportAsync(artifact.Snapshot.Quant,
-                    artifact.FullPath, resolution.TensorTypes, ct, artifact.VerifiedExport)
+                    artifact.FullPath, resolution.TensorTypes, ct, artifact.VerifiedExport, artifact.Snapshot.LocalMap?.Providers)
                 : null;
 
             manifest.Artifacts.Add(new MagicQuantCloneArtifact
             {
+                ExactRecipeSha256 = artifact.Snapshot.LocalMap?.Recipe,
                 FileName = ResolveManifestFileName(artifact),
                 DisplayName = artifact.DisplayName,
                 ShortName = _namingService.ToShortDisplayName(ResolveManifestFileName(artifact)),
@@ -138,7 +139,7 @@ public sealed class CloneConfigManifestGenerationService
                 UsedImatrix = Cache.UseImatrix && Cache.IsImatrixAvailable,
                 SourcePreservation = sourcePreservation,
                 CompetitiveSourceReplay = competitiveReplay,
-                OriginalTensorNames = MagicQuant.Helpers.OriginalGroups.Names(artifact.Snapshot.Quant) is { Length: > 0 } names ? names : null,
+                OriginalTensorNames = (artifact.Snapshot.LocalMap?.Originals ?? MagicQuant.Helpers.OriginalGroups.Names(artifact.Snapshot.Quant).Concat(InactiveMtp.Names).Distinct().ToArray()) is { Length: > 0 } names ? names : null,
                 SourcePreservationFootprint = artifact.SourcePreservationFootprint is { } footprint
                     ? JsonSerializer.SerializeToElement(footprint)
                     : null,

@@ -54,6 +54,8 @@ public class QuantizationPipeline : ICommand
             throw new DirectoryNotFoundException($"The directory '{fullModelPath}' does not exist.");
         }
 
+        InactiveMtp.Reset();
+        DiscoveryDevelopment.Validate(Config.Current.Discovery);
         string? resumeDigest = Config.Current.Discovery.ResumeMeasuredFrontierSha256;
         bool resume = resumeDigest != null;
         if (resume && (resumeDigest!.Length != 64 || !resumeDigest.All(Uri.IsHexDigit) ||
@@ -188,9 +190,11 @@ public class QuantizationPipeline : ICommand
         {
             var source = await new GgufMetadataReader(pyManager).ReadAsync(
                 bf16ModelGgufPath, new ModelArtifactPathService().GgufDir,
-                MagicQuant.Runtime.RunCancellation.Token, freezeFormats: freezeFormats, fingerprintProtectedPayloads: false, freezeTensorNames: Config.FreezeTensorNames);
+                MagicQuant.Runtime.RunCancellation.Token, freezeFormats: freezeFormats, fingerprintProtectedPayloads: false,
+                freezeTensorNames: Config.FreezeTensorNames, readProtectedOptions: MtpSourceMigration.For(sourceReceipt?.Sha256) != null);
             originalTypes = source.TensorTypes;
-            frozenNames = source.ProtectedTensors.Keys;
+            await InactiveMtp.ConfigureAsync(inventory, sourceReceipt, source, RunCancellation.Token);
+            frozenNames = source.ProtectedTensors.Keys.Union(InactiveMtp.Names).ToArray();
             if (Config.FreezeTensorNames.Length > 0 && source.HasUnprotectedMultidimensionalTensors)
                 nativeSourceFootprint = ModelResourceFootprint.MeasureAuthoritativeComponent(
                     new FileInfo(bf16ModelGgufPath).Length, source, Config.ExactSourceComponentTensorNames);
@@ -482,7 +486,7 @@ public class QuantizationPipeline : ICommand
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         if (!resume)
         {
-            var initialSummary = await quantizationService.ProcessHybridBatchAsync(
+            var initialSummary = await quantizationService.ProcessIsolationStageAsync(
                 initialPlan.Plans,
                 new StageProgressOptions
                 {
@@ -492,7 +496,7 @@ public class QuantizationPipeline : ICommand
                     ShowEta = true,
                     CountSkippedForEta = false
                 },
-                default);
+                RunCancellation.Token);
 
             AnsiConsole.MarkupLine("[bold green]Initial startup sampling complete.[/]");
             AnsiConsole.MarkupLine($"  [green]Completed:[/] {initialSummary.Completed:N0}");
@@ -537,7 +541,7 @@ public class QuantizationPipeline : ICommand
         {
             AnsiConsole.MarkupLine($"[grey]Queued continuation samples:[/] [cyan]{continuationPlan.TotalCount:N0}[/]");
 
-            var continuationSummary = await quantizationService.ProcessHybridBatchAsync(
+            var continuationSummary = await quantizationService.ProcessIsolationStageAsync(
                 continuationPlan.Plans,
                 new StageProgressOptions
                 {
@@ -547,7 +551,7 @@ public class QuantizationPipeline : ICommand
                     ShowEta = true,
                     CountSkippedForEta = false
                 },
-                default);
+                RunCancellation.Token);
 
             AnsiConsole.MarkupLine("[bold green]Continuation sampling complete.[/]");
             AnsiConsole.MarkupLine($"  [green]Completed:[/] {continuationSummary.Completed:N0}");
@@ -558,6 +562,8 @@ public class QuantizationPipeline : ICommand
         {
             AnsiConsole.MarkupLine("[grey]No continuation samples were required after smallest-first gating.[/]");
         }
+
+        if (DiscoveryDevelopment.Stop("isolation")) return;
 
         var mergedPlan = initialPlan.MergeWith(continuationPlan);
 
@@ -633,6 +639,8 @@ public class QuantizationPipeline : ICommand
 
         }
 
+        if (DiscoveryDevelopment.Stop("pruning")) return;
+
         AnsiConsole.Write(new Rule("[yellow]Archival Isolation Coverage[/]") { Justification = Justify.Left });
 
         var archivalCoveragePlan = isolationPlanner.BuildArchivalCoveragePlan(
@@ -673,7 +681,7 @@ public class QuantizationPipeline : ICommand
         {
             AnsiConsole.MarkupLine($"[grey]Queued archival isolation samples:[/] [cyan]{archivalCoveragePlan.TotalCount:N0}[/]");
 
-            var archivalCoverageSummary = await quantizationService.ProcessHybridBatchAsync(
+            var archivalCoverageSummary = await quantizationService.ProcessIsolationStageAsync(
                 archivalCoveragePlan.Plans,
                 new StageProgressOptions
                 {
@@ -683,7 +691,7 @@ public class QuantizationPipeline : ICommand
                     ShowEta = true,
                     CountSkippedForEta = false
                 },
-                default);
+                RunCancellation.Token);
 
             AnsiConsole.MarkupLine("[bold green]Archival isolation coverage complete.[/]");
             AnsiConsole.MarkupLine($"  [green]Completed:[/] {archivalCoverageSummary.Completed:N0}");
@@ -694,6 +702,8 @@ public class QuantizationPipeline : ICommand
         {
             AnsiConsole.MarkupLine("[grey]No archival isolation coverage samples were required.[/]");
         }
+
+        if (DiscoveryDevelopment.Stop("archive")) return;
 
         object? requestedQualification = null;
         string? qualificationKey = args.FirstOrDefault(a =>
@@ -738,6 +748,7 @@ public class QuantizationPipeline : ICommand
             isolationOptimizationResult: isolationResult, restored: restored,
             ct: MagicQuant.Runtime.RunCancellation.Token));
 
+        if (Config.Current.Discovery.StopAfter != null) return;
         if (requestedQualification != null)
             await BenchmarkEvidenceService.AtomicWriteAsync(
                 Path.Combine(Cache.OutputDirectory!, "magicquant-manifest", "magicquant.requested-qualification.json"),

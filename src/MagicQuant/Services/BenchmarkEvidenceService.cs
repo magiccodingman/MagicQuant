@@ -594,8 +594,17 @@ public static class BenchmarkEvidenceService
         CancellationToken ct = default, IReadOnlyCollection<string>? domains = null)
     {
         var current = await ReadCurrentAsync(quant, evidenceIdentityHash, ct, domains);
-        return current is { } measured && (RecordedDiagnosticRead.Value || !SourcePreservationResourceReceipt.RequiredForDiscovery ||
-            await SourcePreservationResourceReceipt.TryReadAsync(measured.BenchmarkDirectory, measured.Result, ct) != null);
+        if (current is not { } live) return false;
+        bool required = !RecordedDiagnosticRead.Value && SourcePreservationResourceReceipt.RequiredForDiscovery;
+        var receipt = required ? await SourcePreservationResourceReceipt.TryReadAsync(live.BenchmarkDirectory, live.Result, ct) : null;
+        if (required && receipt == null) return false;
+        if (InactiveMtp.Current is { } mtp)
+        {
+            ulong size = mtp.Project(live.Result.ModelSizeBytes ?? 0, live.Result.Evidence);
+            if (receipt?.GgufOverheadBytes is long overhead)
+                mtp.PayloadBytes[receipt.EvidenceIdentity] = checked((long)size - overhead);
+        }
+        return true;
     }
 
     internal static async Task<(BenchmarkResult Result, string BenchmarkDirectory)?> ReadCurrentAsync(

@@ -18,7 +18,7 @@ internal sealed record IsolationOpportunity(bool[] Keep, string Reason)
         double bestWhole = 0, bestLocal = 0;
         bool unknown = false;
         int preserved = 0;
-        var members = entries?.Keys.Where(n => TReg.FindMatchingGroups(n).Contains(group))
+        var members = entries?.Keys.Where(n => !InactiveMtp.Contains(n) && TReg.FindMatchingGroups(n).Contains(group))
             .ToHashSet(StringComparer.Ordinal) ?? [];
         foreach (var name in members.Where(n => n.EndsWith(".weight", StringComparison.Ordinal)).ToArray())
             foreach (var suffix in new[] { ".scale", ".input_scale" })
