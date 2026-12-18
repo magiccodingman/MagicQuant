@@ -44,8 +44,20 @@ public sealed class LocalSubdivisionOptions
     public int? StopAfterFlatBands { get; set; }
 }
 
+public sealed class IncrementalDiscoveryOptions
+{
+    public bool NativeFidelity { get; set; }
+    public bool AdaptiveGroups { get; set; }
+    public bool ExpandedExploration { get; set; }
+    public bool RankByEvidence { get; set; }
+    public int? MaxNewRequests { get; set; }
+    public double MinimumGain { get; set; }
+    public long MinimumBytes { get; set; }
+}
+
 public sealed class RuntimeDiscoveryConfig
 {
+    public IncrementalDiscoveryOptions? Incremental { get; set; }
     public string? StopAfter { get; set; }
     public bool ResumeIsolation { get; set; }
     public bool TraceDecisions { get; set; }

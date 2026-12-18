@@ -639,12 +639,15 @@ public sealed class ReadmeGenerationService
     {
         bool hasComponents = rows.Any(row => row.QualifiedComponentBytes.HasValue);
         bool hasEngram = hasComponents && rows.Where(row => row.QualifiedComponentBytes.HasValue).All(row => row.IsEngramComponent);
-        sb.AppendLine(hasComponents
+        ulong mtp = hasEngram ? (ulong)(InactiveMtp.Current?.Bytes ?? 0) : 0;
+        sb.AppendLine(mtp > 0
+            ? "| Name | Provider | KLD | Scored trunk* | MTP | With MTP* | Engram | Savings with MTP | Total (GB) | Download |"
+            : hasComponents
             ? hasEngram
                 ? "| Name | Provider | KLD | GPU size (GB)* | Engram (GB) | GPU size savings* | Total (GB) | Download |"
                 : "| Name | Provider | KLD | Size excl. component (GB) | Preserved component (GB) | Component-excluded savings | Total (GB) | Download |"
             : "| Name | Provider | KLD | Size (GB) | Download |");
-        sb.AppendLine(hasComponents ? "|---|---|---:|---:|---:|---:|---:|---|" : "|---|---|---:|---:|---|");
+        sb.AppendLine(mtp > 0 ? "|---|---|---:|---:|---:|---:|---:|---:|---:|---|" : hasComponents ? "|---|---|---:|---:|---:|---:|---:|---|" : "|---|---|---:|---:|---|");
 
         foreach (var row in rows.OrderBy(x => x.Kld ?? double.MaxValue).ThenBy(x => x.SizeBytes))
         {
@@ -666,10 +669,14 @@ public sealed class ReadmeGenerationService
                 string savings = row.ComponentExcludedSavingsPercent is double percent
                     ? FormattableString.Invariant($"{percent:0.00}%") : "n/a";
                 componentColumns = $"{payload} | {component} | {savings} | ";
+                if (mtp > 0)
+                    componentColumns = $"{ArtifactSizeDisplay.ExcludingComponent(row.SizeBytes, row.QualifiedComponentBytes + mtp)} | {ArtifactSizeDisplay.ToGB(mtp)} | " + componentColumns;
             }
             sb.AppendLine($"| {row.NameCell} | {EscapePipe(row.Provider)} | {kld} | {componentColumns}{sizeGb} | {download} |");
         }
-        if (hasEngram)
+        if (mtp > 0)
+            sb.AppendLine("\n* Decimal GB from exported artifacts. Scored trunk includes GGUF overhead and excludes native MTP and Engram. With MTP adds MTP if loaded. Savings compare that footprint with native. Actual VRAM depends on placement, context and buffers.");
+        else if (hasEngram)
         {
             sb.AppendLine();
             sb.AppendLine(@"\* GPU size is the full GGUF minus the Engram (N-gram lookup table) and its excluded companions. Engram can stay in system RAM or on disk with a compatible runtime. Savings compare that smaller footprint with the native model. Actual VRAM depends on layer offload, KV cache and runtime buffers. Total is the full download size (decimal GB).");

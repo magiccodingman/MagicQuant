@@ -58,6 +58,7 @@ public sealed class PredictionGuidedHybridSelectionService
         IReadOnlyList<IsolationRescueCandidate>? isolationRescueCandidates = null)
     {
         _validatedMaps.Clear();
+        _mapKeys.Clear();
         var eliminationRecords = new List<BaselineEliminationRecord>();
         var validationFailures = new List<CandidateValidationResult>();
         var validationAttempts = new List<CandidateValidationResult>();
@@ -512,7 +513,7 @@ public sealed class PredictionGuidedHybridSelectionService
         {
             var config = (TensorConfig)plan.Quant;
             string key = TensorConfigIdentity.ToKey(config);
-            if (retained.ContainsKey(key))
+            if (retained.ContainsKey(key) || await RebindAsync(plan.Quant, ct) != null)
                 reusedKeys.Add(key);
             else if (budget.TryReserve(restoration: false))
                 dispatch.Add(plan.Quant);
@@ -535,6 +536,7 @@ public sealed class PredictionGuidedHybridSelectionService
         {
             var snapshot = retained.GetValueOrDefault(TensorConfigIdentity.ToKey((TensorConfig)plan.Quant))
                 ?? await _repository.LoadBenchmarkSnapshotAsync((TensorConfig)plan.Quant, ct);
+            await RememberAsync(snapshot, ct);
             if (snapshot != null && MeasuredFrontierArchive.HasValidMetrics(snapshot))
                 snapshots.Add(snapshot);
             attempts.Add(new
@@ -618,6 +620,11 @@ public sealed class PredictionGuidedHybridSelectionService
 
             var snapshot = await _repository.LoadBenchmarkSnapshotAsync(config, ct);
             bool reused = snapshot != null && MeasuredFrontierArchive.HasValidMetrics(snapshot);
+            if (!reused && await RebindAsync(quant, ct) is { } rebound)
+            {
+                snapshot = rebound;
+                reused = true;
+            }
             if (!constructionKeys.TryAdd(constructionKey, configKey) && !reused)
             {
                 attempts.Add(new
@@ -645,6 +652,7 @@ public sealed class PredictionGuidedHybridSelectionService
                 snapshot = await _repository.LoadBenchmarkSnapshotAsync(config, ct);
             }
 
+            await RememberAsync(snapshot, ct);
             bool valid = snapshot != null && MeasuredFrontierArchive.HasValidMetrics(snapshot);
             attempts.Add(new
             {
@@ -1543,6 +1551,11 @@ public sealed class PredictionGuidedHybridSelectionService
             var snapshot = await _repository.LoadBenchmarkSnapshotAsync(nearMiss.Prediction.Config, ct);
             bool reused = snapshot != null && MeasuredFrontierArchive.HasValidMetrics(snapshot);
             ct.ThrowIfCancellationRequested();
+            if (!reused && await RebindAsync(nearMiss.Prediction.Quant, ct) is { } rebound)
+            {
+                snapshot = rebound;
+                reused = true;
+            }
             if (budget.TryReserveNearMiss(reused))
             {
                 reusedNearMiss = reused ? snapshot : null;
@@ -1576,6 +1589,17 @@ public sealed class PredictionGuidedHybridSelectionService
         var prior = await _repository.LoadReusableProbesAsync(deduped.Select(x => x.Prediction.Config), ct);
         if (reusedNearMiss != null)
             prior[TensorConfigIdentity.ToKey(reusedNearMiss.Config)] = reusedNearMiss;
+        if (Config.Current.Discovery.DeduplicateValidationMaps)
+        {
+            foreach (var row in prior.Values) await RememberAsync(row, ct);
+            foreach (var item in deduped)
+            {
+                string key = TensorConfigIdentity.ToKey(item.Prediction.Config);
+                if (!prior.ContainsKey(key) && await RebindAsync(item.Prediction.Quant, ct) is { } rebound)
+                    prior[key] = rebound;
+            }
+        }
+        long batchStart = System.Diagnostics.Stopwatch.GetTimestamp();
         var quantBatch = deduped.Where(x => !prior.ContainsKey(TensorConfigIdentity.ToKey(x.Prediction.Config)))
             .Select(x => x.Prediction.Quant).ToList();
         var summary = quantBatch.Count == 0 ? new SampleProcessingSummary() :
@@ -1614,6 +1638,26 @@ public sealed class PredictionGuidedHybridSelectionService
                         ? $"benchmark snapshot was not found after batch build (requested={summary.Requested}, completed={summary.Completed}, skipped={summary.Skipped}, failed={summary.Failed})"
                         : BuildDetailedFailureMessage(candidate, snapshot, "real benchmark did not beat the local linear KLD line inside the requested size window")
             };
+            await RememberAsync(snapshot, ct);
+            if (Config.Current.Discovery.TraceDecisions)
+            {
+                var parent = candidate.HigherDamageAnchor;
+                var prediction = candidate.Prediction;
+                string logical = TensorConfigIdentity.ToKey(prediction.Config);
+                MagicQuant.Runtime.PipelineTrace.Event("discovery.validation-decision", new
+                {
+                    stage = "interior", key = logical, map = _mapKeys.GetValueOrDefault(logical),
+                    route = prior.ContainsKey(logical) ? "reuse" : "batch",
+                    acceptedCandidate, validation.Message, parent = parent.EvidenceIdentityHash,
+                    otherAnchor = candidate.LowerDamageAnchor.EvidenceIdentityHash,
+                    evidence = snapshot?.EvidenceIdentityHash,
+                    predictedGain = double.IsFinite(prediction.PredictedKld) ? parent.Kld - prediction.PredictedKld : (double?)null,
+                    actualGain = parent.Kld - snapshot?.Kld, parentBytes = parent.SizeBytes,
+                    predictedBytes = prediction.IsSizePredictable ? prediction.PredictedSizeBytes : (ulong?)null,
+                    actualBytes = snapshot?.SizeBytes,
+                    batchElapsedMs = System.Diagnostics.Stopwatch.GetElapsedTime(batchStart).TotalMilliseconds
+                });
+            }
             validationAttempts.Add(validation);
 
             if (acceptedCandidate && snapshot != null)
@@ -1731,6 +1775,31 @@ public sealed class PredictionGuidedHybridSelectionService
 
     private readonly Dictionary<string, HybridQuant> _validatedMaps = new(StringComparer.Ordinal);
 
+    private readonly Dictionary<string, string> _mapKeys = new(StringComparer.Ordinal);
+    private async Task<string?> MapAsync(HybridQuant quant, CancellationToken ct)
+    {
+        if (!Config.Current.Discovery.DeduplicateValidationMaps) return null;
+        string logical = TensorConfigIdentity.ToKey((TensorConfig)quant);
+        if (!_mapKeys.TryGetValue(logical, out var map))
+            _mapKeys[logical] = map = await _quantizationService.ResolveConstructionRequestKeyAsync(quant, ct);
+        return map;
+    }
+
+    private async Task<BenchmarkSnapshotRecord?> RebindAsync(HybridQuant target, CancellationToken ct)
+    {
+        if (await MapAsync(target, ct) is not { } map || !_validatedMaps.TryGetValue(map, out var source))
+            return null;
+        if (!await _quantizationService.ReuseValidationMapAsync(source, target, ct)) return null;
+        return await _repository.LoadBenchmarkSnapshotAsync((TensorConfig)target, ct);
+    }
+
+    private async Task RememberAsync(BenchmarkSnapshotRecord? row, CancellationToken ct)
+    {
+        if (row != null && MeasuredFrontierArchive.HasValidMetrics(row) &&
+            await MapAsync(row.Quant, ct) is { } key)
+            _validatedMaps.TryAdd(key, row.Quant);
+    }
+
     private async Task<CandidateValidationResult> BuildAndValidateSingleAsync(
         HybridSelectionCandidate candidate,
         Func<BenchmarkSnapshotRecord, bool> accept,
@@ -1747,14 +1816,11 @@ public sealed class PredictionGuidedHybridSelectionService
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         var existing = await _repository.LoadReusableProbesAsync([candidate.Prediction.Config], ct);
         var snapshot = existing.GetValueOrDefault(TensorConfigIdentity.ToKey(candidate.Prediction.Config));
-        string? map = options.TraceDecisions || options.DeduplicateValidationMaps
-            ? await _quantizationService.ResolveConstructionRequestKeyAsync(candidate.Prediction.Quant, ct) : null;
+        string? map = await MapAsync(candidate.Prediction.Quant, ct);
         string route = snapshot == null ? "dispatch" : "retained";
-        if (snapshot == null && options.DeduplicateValidationMaps && map != null &&
-            _validatedMaps.TryGetValue(map, out var source) &&
-            await _quantizationService.ReuseValidationMapAsync(source, candidate.Prediction.Quant, ct))
+        if (snapshot == null && map != null)
         {
-            snapshot = await _repository.LoadBenchmarkSnapshotAsync(candidate.Prediction.Config, ct);
+            snapshot = await RebindAsync(candidate.Prediction.Quant, ct);
             if (snapshot != null) route = "equivalent-map";
         }
         var summary = snapshot != null ? new SampleProcessingSummary { Requested = 1, Skipped = 1 } :
@@ -1768,8 +1834,7 @@ public sealed class PredictionGuidedHybridSelectionService
                 ? $"no benchmark snapshot was available after build attempt (completed={summary.Completed}, skipped={summary.Skipped}, failed={summary.Failed})"
                 : BuildDetailedFailureMessage(candidate, snapshot, $"failed expectation: {expectation}");
 
-        if (snapshot != null && options.DeduplicateValidationMaps && map != null)
-            _validatedMaps.TryAdd(map, snapshot.Quant);
+        await RememberAsync(snapshot, ct);
         if (options.TraceDecisions)
         {
             var parent = candidate.HigherDamageAnchor;

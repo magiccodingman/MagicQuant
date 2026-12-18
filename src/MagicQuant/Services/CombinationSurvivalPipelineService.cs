@@ -97,6 +97,8 @@ public sealed class CombinationSurvivalPipelineService
 
         }
 
+        if (Config.Current.Discovery.Incremental is { } stages)
+            selection = await new IncrementalSearch(_quantizationService, stages).RunAsync(selection, ct);
         if (Config.Current.Discovery.LocalSubdivision is { } local)
             await LocalGraphSubdivision.ReportAsync(local, selection, ct);
         if (DiscoveryDevelopment.Stop("selection")) return new();

@@ -8,6 +8,10 @@ internal static class DiscoveryDevelopment
 {
     internal static void Validate(RuntimeDiscoveryConfig options)
     {
+        if (options.Incremental is { } stages && (stages.MaxNewRequests is < 0 || stages.MinimumBytes < 0 ||
+            !double.IsFinite(stages.MinimumGain) || stages.MinimumGain < 0 || options.ForceFreshCandidateScores ||
+            options.LocalSubdivision != null))
+            throw new ArgumentException("Incremental discovery requires nonnegative thresholds and compatible evidence reuse.");
         if (options.StopAfter is not (null or "isolation" or "pruning" or "archive" or
             "prediction" or "anomaly" or "selection"))
             throw new ArgumentException("Unknown discovery.stop_after stage.");

@@ -1144,9 +1144,15 @@ public class IsolationOptimizationService
             decisionBytes = ResolveVerifiedDecisionBytes(row.b.SizeBytes, _excludedComponentBytes, footprint);
         }
 
+        ulong projected = row.b.SizeBytes;
+        if (InactiveMtp.Current is { } mtp)
+        {
+            projected = mtp.Project(row.b.SizeBytes, current.Result.Evidence);
+            decisionBytes = checked(projected - (row.b.SizeBytes - decisionBytes) - (ulong)mtp.Bytes);
+        }
         return new BenchmarkSnapshot
         {
-            SizeBytes = row.b.SizeBytes,
+            SizeBytes = projected,
             GraphRecipe = current.Result.Evidence?.SelectedGraph?.RecipeSha256,
             DecisionBytes = decisionBytes,
             Benchmarks = row.b.CategorBenchmarks

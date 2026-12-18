@@ -594,6 +594,8 @@ public static class BenchmarkEvidenceService
         CancellationToken ct = default, IReadOnlyCollection<string>? domains = null)
     {
         var current = await ReadCurrentAsync(quant, evidenceIdentityHash, ct, domains);
+        if (InactiveMtp.Current is { } mtp && current is { } live)
+            mtp.Project(live.Result.ModelSizeBytes ?? 0, live.Result.Evidence);
         return current is { } measured && (RecordedDiagnosticRead.Value || !SourcePreservationResourceReceipt.RequiredForDiscovery ||
             await SourcePreservationResourceReceipt.TryReadAsync(measured.BenchmarkDirectory, measured.Result, ct) != null);
     }

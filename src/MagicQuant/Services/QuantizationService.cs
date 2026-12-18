@@ -45,7 +45,7 @@ public sealed class SampleProcessingSummary
     public List<SampleProcessingRecord> Records { get; set; } = new();
 }
 
-public class QuantizationService
+public partial class QuantizationService
 {
     private readonly BenchmarkService _benchmarker;
     private readonly ModelArtifactPathService _paths;
@@ -1983,9 +1983,9 @@ public class QuantizationService
         => new NativeModelConversionService(_paths, _python).EnsureAsync(deleteProcess);
 
     internal async Task<CompetitiveSourceReplay?> ReadCompetitiveReplayForExportAsync(HybridQuant quant, string artifact,
-        IReadOnlyDictionary<string, string> tensorTypes, CancellationToken ct, MeasuredExportProof? verified = null)
+        IReadOnlyDictionary<string, string> tensorTypes, CancellationToken ct, MeasuredExportProof? verified = null, string[]? providers = null)
     {
-        var keys = quant.Tensors.Select(tensor => tensor.CandidateBaseline).Append(quant.BaseQuant)
+        var keys = providers ?? quant.Tensors.Select(tensor => tensor.CandidateBaseline).Append(quant.BaseQuant)
             .Where(IsCompetitiveExternalRecipe).Select(baseline => baseline!.CanonicalKey)
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         if (keys.Length == 0)
@@ -2453,6 +2453,9 @@ public class QuantizationService
             throw new InvalidDataException("Production finalist source changed during metadata read.");
         GgufMetadataReader.BindIndexedProtectedPayloads(source, indexed);
         var types = recipe.Entries.ToDictionary(entry => entry.TensorName, entry => entry.Type, StringComparer.Ordinal);
+        var inactive = InactiveMtp.Current;
+        if (inactive != null)
+            foreach (var entry in inactive.Native.Values) types[entry.Name] = entry.Type;
         var strict = OriginalGroups.ProtectedNames(snapshot.Quant).ToHashSet(StringComparer.Ordinal);
         foreach (var name in source.ProtectedTensors.Keys.Where(name => types.GetValueOrDefault(name) != source.TensorTypes[name]).ToArray())
         {
@@ -2479,13 +2482,14 @@ public class QuantizationService
         {
             var plan = await NativeTensorPolicyPlanner.ResolvePlanAsync(bin, sourcePath, invocation.Policy,
                 options, source.TensorTypes, workingDirectory, ct);
-            if (plan.Metadata == null || NativeTensorPolicyPlanner.FindDifferences(types, plan.Types).Length != 0)
+            if (plan.Metadata == null || NativeTensorPolicyPlanner.FindDifferences(recipe.Entries.ToDictionary(t => t.TensorName, t => t.Type), plan.Types).Length != 0)
                 throw new InvalidDataException("Production finalist header cannot be reconstructed from its measured recipe.");
             header = plan.Metadata;
         }
         if (header.Sha256 != production.NativeMetadataSha256)
             throw new InvalidDataException("Measured native header differs from the replay header.");
-        if (migrated)
+        bool rebase = inactive != null && !InactiveMtp.SameTrunk(recipe, recipe, inactive.Native);
+        if (migrated || rebase)
         {
             // Never export the historical MTP weights. Resolve their current
             // encodings on demand and compare every evaluated payload.
@@ -2495,7 +2499,10 @@ public class QuantizationService
                 invocation.Threads, workingDirectory, ct, _cpuQuantLock, invocation.Policy,
                 indexed.Tensors.Where(t => t.Type is "NVFP4" or "MXFP4" && types[t.Name] != t.Type)
                     .Select(t => t.Name).ToHashSet(StringComparer.Ordinal));
-            if (updated == null || !migration!.SameEvaluatedPayloads(recipe, updated.Value.Recipe))
+            if (updated == null || (inactive == null
+                ? !migration!.SameEvaluatedPayloads(recipe, updated.Value.Recipe)
+                : updated.Value.Recipe.PrimarySourceSha256 != inactive.Source ||
+                  !InactiveMtp.SameTrunk(recipe, updated.Value.Recipe, inactive.Native)))
                 throw new InvalidDataException("Migrated export changed evaluated payloads or tensor assignments.");
             recipe = updated.Value.Recipe;
         }
@@ -2504,7 +2511,7 @@ public class QuantizationService
             PreparedCalibratedRecipe = recipe,
             PreparedSourceMetadata = source,
             PreparedNativeMetadata = header,
-            MigratedFromRecipe = migrated ? graph.RecipeSha256 : null,
+            MigratedFromRecipe = migrated || rebase ? graph.RecipeSha256 : null,
             NativeInvocation = invocation,
             RequiresExactGraphReconstruction = true,
         };
@@ -2567,6 +2574,7 @@ public class QuantizationService
     {
         var snapshot = artifact.Snapshot;
         EnsureSeparateExportPath(outputPath);
+        if (snapshot.LocalMap != null) return await ExportLocalMapAsync(artifact, outputPath, ct);
         var current = await BenchmarkEvidenceService.ReadCurrentAsync(snapshot.Quant, snapshot.EvidenceIdentityHash, ct)
             ?? throw new InvalidDataException($"Missing or incompatible export measurement for {snapshot.DisplayName}.");
         var evidence = current.Result.Evidence!;
@@ -2579,6 +2587,8 @@ public class QuantizationService
         });
         if (MtpSourceMigration.For(_tensorGraphSourceSha256) is { } migration)
             contract = BenchmarkEvidenceService.HashJson(new { contract, migration.Current });
+        if (InactiveMtp.Identity is { } inactivePolicy)
+            contract = BenchmarkEvidenceService.HashJson(new { contract, inactivePolicy });
         string receipt = Path.Combine(current.BenchmarkDirectory, $"export-{contract}.json");
         string preservationPath = outputPath + ".quantize.log.preservation.json";
         if (await MeasuredExportProof.ReadAsync(receipt, outputPath, contract, ct) is { TensorTypes.Count: > 0 } proof &&
@@ -3639,7 +3649,7 @@ public class QuantizationService
             (IsCompetitiveExternalRecipe(quant.BaseQuant) ||
              quant.Tensors.Any(group => IsCompetitiveExternalRecipe(group.CandidateBaseline))))
         {
-            var exactFrozen = Config.FreezeTensorNames.ToHashSet(StringComparer.Ordinal);
+            var exactFrozen = Config.FreezeTensorNames.Concat(InactiveMtp.Names).ToHashSet(StringComparer.Ordinal);
             foreach (var item in overrides)
             {
                 if (!source.ProtectedTensors.ContainsKey(item.TensorName))
@@ -3683,6 +3693,10 @@ public class QuantizationService
     }
 
     internal const string CompetitiveExternalRecipeSuffix = "|competitive-native-v1";
+
+    internal static string[] CompetitiveKeys(HybridQuant quant) =>
+        quant.Tensors.Select(t => t.CandidateBaseline).Append(quant.BaseQuant)
+            .Where(IsCompetitiveExternalRecipe).Select(b => b!.CanonicalKey).Distinct(StringComparer.Ordinal).ToArray();
 
     private static bool IsCompetitiveExternalRecipe(BaselineQuants? baseline) =>
         baseline?.IsExternalRepositoryBaseline == true &&
@@ -4750,7 +4764,9 @@ public class QuantizationService
 
         foreach (var plan in plans)
         {
-            string? signature = await TryBuildIsolationEquivalenceKeyAsync(plan, ct);
+            string? signature = Config.Current.Discovery.DeduplicateValidationMaps && plan.TargetGroupId == null
+                ? await ResolveConstructionRequestKeyAsync(plan.Quant, ct)
+                : await TryBuildIsolationEquivalenceKeyAsync(plan, ct);
             if (string.IsNullOrWhiteSpace(signature))
             {
                 result[plan.Key] = plan.Key;
@@ -4837,7 +4853,7 @@ public class QuantizationService
         string physicalSource = await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(nativePath, ct);
         var inputs = new
         {
-            Source = MtpSourceMigration.For(physicalSource)?.Previous ?? physicalSource,
+            Source = InactiveMtp.Current?.Source ?? MtpSourceMigration.For(physicalSource)?.Previous ?? physicalSource,
             Cache.CurrentTensorGroupProfileFingerprintHash, Cache.ActiveImatrixIdentityHash,
             Config.FreezeFormats, Config.FreezeTensorNames, Config.Current.Source.StrictExternalFreezeFormats,
             Authoritative = Config.Current.Source.GgufPath != null, Imatrix = ShouldApplyImatrix(quant),

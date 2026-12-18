@@ -54,6 +54,7 @@ public class QuantizationPipeline : ICommand
             throw new DirectoryNotFoundException($"The directory '{fullModelPath}' does not exist.");
         }
 
+        InactiveMtp.Reset();
         DiscoveryDevelopment.Validate(Config.Current.Discovery);
         string? resumeDigest = Config.Current.Discovery.ResumeMeasuredFrontierSha256;
         bool resume = resumeDigest != null;
@@ -191,7 +192,8 @@ public class QuantizationPipeline : ICommand
                 bf16ModelGgufPath, new ModelArtifactPathService().GgufDir,
                 MagicQuant.Runtime.RunCancellation.Token, freezeFormats: freezeFormats, fingerprintProtectedPayloads: false, freezeTensorNames: Config.FreezeTensorNames);
             originalTypes = source.TensorTypes;
-            frozenNames = source.ProtectedTensors.Keys;
+            await InactiveMtp.ConfigureAsync(inventory, sourceReceipt, source, RunCancellation.Token);
+            frozenNames = source.ProtectedTensors.Keys.Union(InactiveMtp.Names).ToArray();
             if (Config.FreezeTensorNames.Length > 0 && source.HasUnprotectedMultidimensionalTensors)
                 nativeSourceFootprint = ModelResourceFootprint.MeasureAuthoritativeComponent(
                     new FileInfo(bf16ModelGgufPath).Length, source, Config.ExactSourceComponentTensorNames);

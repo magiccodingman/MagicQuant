@@ -120,8 +120,15 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
         table.AddColumn("KLD");
         table.AddColumn("PPL Δ %");
         bool showEngram = ShowEngram(displayComponentBytes, Config.ExactSourceComponentTensorNames);
+        ulong mtp = showEngram ? (ulong)(InactiveMtp.Current?.Bytes ?? 0) : 0;
+        if (mtp > 0)
+        {
+            table.AddColumn("Scored trunk*");
+            table.AddColumn("Native MTP");
+            table.AddColumn("Engram");
+        }
         if (showEngram)
-            table.AddColumn("GPU size (GB)*");
+            table.AddColumn(mtp > 0 ? "With MTP*" : "GPU size (GB)*");
         table.AddColumn(showEngram ? "Total (GB)" : "Size (GB)");
 
         foreach (var row in rows)
@@ -140,6 +147,12 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
             string ppl = row.Enabled ? $"[cyan]{pplDelta}[/]" : $"[grey]{pplDelta}[/]";
             string SizeCell(string value) => row.Enabled ? $"[cyan]{value}[/]" : $"[grey]{value}[/]";
             var cells = new List<string> { row.Id.ToString(), state, display, provider, family, kld, ppl };
+            if (mtp > 0)
+            {
+                cells.Add(SizeCell(ArtifactSizeDisplay.ExcludingComponent(snap.SizeBytes, displayComponentBytes + mtp)));
+                cells.Add(SizeCell(ArtifactSizeDisplay.ToGB(mtp)));
+                cells.Add(SizeCell(ArtifactSizeDisplay.ToGB(displayComponentBytes)));
+            }
             if (showEngram)
                 cells.Add(SizeCell(ArtifactSizeDisplay.ExcludingComponent(snap.SizeBytes, displayComponentBytes)));
             cells.Add(SizeCell(ArtifactSizeDisplay.ToGB(snap.SizeBytes)));
@@ -147,7 +160,9 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
         }
 
         AnsiConsole.Write(table);
-        if (showEngram)
+        if (mtp > 0)
+            AnsiConsole.WriteLine("* Projected GB including GGUF overhead. With MTP excludes Engram. Runtime VRAM depends on placement and buffers.");
+        else if (showEngram)
             AnsiConsole.MarkupLine($"[grey]* GPU size excludes {ArtifactSizeDisplay.ToGB(displayComponentBytes)} GB of Engram (N-gram table and companions). Actual VRAM depends on offload, KV cache and buffers.[/]");
         AnsiConsole.MarkupLine("[grey]PPL Δ % is measured against the native/reference PPL when available. Negative is better; larger positive values are worse.[/]");
     }

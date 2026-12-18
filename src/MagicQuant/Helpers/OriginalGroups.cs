@@ -31,7 +31,7 @@ internal static class OriginalGroups
         Frozen = frozen.ToHashSet(StringComparer.Ordinal);
         foreach (var group in active)
         {
-            var names = types.Keys.Where(n => TReg.FindMatchingGroups(n).Contains(group)).ToArray();
+            var names = types.Keys.Where(n => !InactiveMtp.Contains(n) && TReg.FindMatchingGroups(n).Contains(group)).ToArray();
             if (names.Length == 0) continue;
             Members[group.UniqueId] = names;
             if (names.All(n => Frozen.Contains(n) || types[n] == TensorWeightScheme.GetCurrentNativePrecisionScheme().Names[0]))
@@ -58,7 +58,7 @@ internal static class OriginalGroups
         .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
 
     internal static string[] ProtectedNames(HybridQuant quant) =>
-        Config.FreezeTensorNames.Concat(Names(quant)).Distinct(StringComparer.Ordinal).ToArray();
+        Config.FreezeTensorNames.Concat(InactiveMtp.Names).Concat(Names(quant)).Distinct(StringComparer.Ordinal).ToArray();
 
     internal static void BindAnchor(HybridQuant blanket, TensorInventoryStore? inventory, IndexedTensorSource? source)
     {

@@ -31,12 +31,12 @@ internal static class LocalGraphSubdivision
                 throw new InvalidDataException("Incompatible local tensor coordinates.");
             var fields = name.Split('.');
             if (fields.Length != 4 || fields[0] != "blk" || fields[3] != "weight" ||
-                !int.TryParse(fields[1], out int layer) || layer is < 0 or >= 40 ||
+                !int.TryParse(fields[1], out int layer) || layer < 0 || nativeMtp.ContainsKey(name) ||
                 original == next || original.PayloadSha256 == next.PayloadSha256 || !eligible(name)) continue;
-            // Qwen4 block 40 is next-token prediction. Never credit its bytes as trunk savings.
+            // Exclude all reviewed NextN layers from trunk savings.
             changes.Add((layer, fields[2], next));
         }
-        var mtp = parent.Entries.Where(t => t.TensorName.StartsWith("blk.40.", StringComparison.Ordinal)).ToArray();
+        var mtp = parent.Entries.Where(t => nativeMtp.ContainsKey(t.TensorName)).ToArray();
         if (mtp.Length == 0 || mtp.Length != nativeMtp.Count ||
             mtp.Any(t => !nativeMtp.TryGetValue(t.TensorName, out var entry) ||
                          entry.TensorName != t.TensorName || entry.Shape != t.Shape))
@@ -88,9 +88,9 @@ internal static class LocalGraphSubdivision
         if (source.DirectorySha256 != parent.Map.DirectorySha256 ||
             (source.Sha256 != parent.Map.PrimarySourceSha256 && MtpSourceMigration.For(source.Sha256)?.Previous != parent.Map.PrimarySourceSha256))
             throw new InvalidDataException("Local source lineage changed.");
-        if (MtpSourceMigration.For(source.Sha256) == null)
+        if (InactiveMtp.Current == null)
             throw new InvalidDataException("Local subdivision currently targets the migrated Qwen4 control.");
-        var nativeMtp = source.Tensors.Where(t => t.Name.StartsWith("blk.40.", StringComparison.Ordinal))
+        var nativeMtp = source.Tensors.Where(t => InactiveMtp.Contains(t.Name))
             .ToDictionary(t => t.Name, t => new TensorRecipeEntry(t.Name, source.Sha256, t.Type, t.Shape, t.Length, t.Sha256));
         long componentBytes = parent.Map.Entries.Where(t => Config.ExactSourceComponentTensorNames.Contains(t.TensorName)).Sum(t => t.Length);
         var frozen = source.Tensors.Where(t => Config.FreezeFormats.Contains(t.Type) ||

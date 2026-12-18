@@ -153,6 +153,7 @@ public sealed class SurvivalStageReport
 
 public sealed class BenchmarkSnapshotRecord
 {
+    internal Services.LocalMapEvidence? LocalMap { get; init; }
     internal string? NormalizedRecipeIdentity { get; init; }
     internal string CandidateIdentity => NormalizedRecipeIdentity is string recipe
         ? $"{TensorConfigIdentity.ToKey(Config)}:{recipe}"
