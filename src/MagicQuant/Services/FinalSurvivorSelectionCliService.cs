@@ -24,6 +24,7 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
         double? referencePpl = ResolveReferencePpl(pplReference, pureBaselineSnapshots, survivors);
 
         var rows = survivors
+            .Where(x => !x.IsNativeReference)
             .OrderBy(x => x.Kld)
             .ThenBy(x => x.SizeBytes)
             .Select((snapshot, index) =>

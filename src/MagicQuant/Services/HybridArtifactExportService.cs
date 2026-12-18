@@ -40,6 +40,13 @@ public sealed class HybridArtifactExportService
         _sidecarService = sidecarService;
     }
 
+    internal static List<FinalSelectionRow> ExportQueue(IEnumerable<FinalSelectionRow> selectedRows) =>
+        selectedRows
+            .Where(x => x.Enabled && !x.Snapshot.IsNativeReference)
+            .OrderBy(x => x.Snapshot.Kld)
+            .ThenBy(x => x.Snapshot.SizeBytes)
+            .ToList();
+
     public async Task<IReadOnlyList<ExportedArtifactRecord>> ExportAsync(
         IReadOnlyCollection<FinalSelectionRow> selectedRows,
         IReadOnlyCollection<BenchmarkSnapshotRecord> pureBaselineSnapshots,
@@ -55,11 +62,7 @@ public sealed class HybridArtifactExportService
         var reservedFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var namingContext = _namingService.CreateContext(pureBaselineSnapshots);
 
-        var enabledRows = selectedRows
-            .Where(x => x.Enabled)
-            .OrderBy(x => x.Snapshot.Kld)
-            .ThenBy(x => x.Snapshot.SizeBytes)
-            .ToList();
+        var enabledRows = ExportQueue(selectedRows);
 
         var localBuilds = new List<(ExportedArtifactRecord Record, HybridQuant Quant, string FullPath, ulong ExpectedBytes)>();
 

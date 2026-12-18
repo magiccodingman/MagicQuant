@@ -14,7 +14,9 @@ internal static class StandaloneFinalistReconciliation
         string reportPath, CancellationToken ct)
     {
         var survivors = selection.Survivors;
-        if (!config.Discovery.DiagnoseStandaloneFinalists)
+        if (survivors.Any(x => x.IsNativeReference))
+            survivors = survivors.Where(x => !x.IsNativeReference).ToArray();
+        if (survivors.Count == 0 || !config.Discovery.DiagnoseStandaloneFinalists)
             return survivors;
 
         // A diagnostic can report a difference. It has no authority to re-rank the frontier.
