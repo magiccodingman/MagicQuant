@@ -18,6 +18,7 @@ public sealed class MagicQuantCloneManifest
 
 public sealed class MagicQuantCloneArtifact
 {
+    public string? ExactRecipeSha256 { get; set; }
     public string FileName { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
     public string ShortName { get; set; } = string.Empty;

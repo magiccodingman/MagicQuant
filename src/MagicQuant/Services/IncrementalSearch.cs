@@ -49,9 +49,44 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
 
     internal static (string[],string[]) Split(string[] names, bool parity)
     {
+        if (parity && names.All(n => n.StartsWith("blk.",StringComparison.Ordinal) &&
+            int.TryParse(n.Split('.')[1],out _)))
+            return (names.Where(n => int.Parse(n.Split('.')[1])%2 == 0).ToArray(),
+                    names.Where(n => int.Parse(n.Split('.')[1])%2 != 0).ToArray());
         int half = (names.Length + 1) / 2;
         return parity ? (names.Where((_,i) => i%2==0).ToArray(), names.Where((_,i) => i%2!=0).ToArray())
             : (names[..half], names[half..]);
+    }
+
+    // Each publisher gets one vote only where its compatible variants agree.
+    internal static (string[] Agreement,string[] Disagreement) Consensus(string[] names,
+        IReadOnlyDictionary<string,string> donor, IEnumerable<(string Publisher,Dictionary<string,string> Map)> votes)
+    {
+        var publishers = votes.GroupBy(x => x.Publisher,StringComparer.OrdinalIgnoreCase).ToArray();
+        List<string> agree = [], dispute = [];
+        foreach (var name in names)
+        {
+            var ballots = publishers.Select(g => g.Select(x => x.Map.GetValueOrDefault(name))
+                .Distinct().Take(2).ToArray()).Where(a => a.Length == 1 && a[0] != null).Select(a => a[0]).ToArray();
+            if (ballots.Length < 2 || !ballots.Contains(donor[name])) continue;
+            (ballots.All(x => x == donor[name]) ? agree : dispute).Add(name);
+        }
+        return (agree.ToArray(),dispute.ToArray());
+    }
+
+    internal static string[] JointExperts(IEnumerable<(string Role,string[] Names)> roles) =>
+        roles.Where(r => r.Role is "ffn_up_exps" or "ffn_gate_exps").SelectMany(r => r.Names)
+            .GroupBy(n => n.Split('.')[1]).Where(g => g.Count() == 2).SelectMany(g => g).ToArray();
+
+    internal static double GapWeight(long bytes, double kld, IEnumerable<(long Size,double Kld)> front)
+    {
+        var rows = front.OrderBy(x => x.Size).ToArray();
+        if (rows.Length < 2) return 0;
+        var lo = rows.LastOrDefault(x => x.Size <= bytes, rows[0]);
+        var hi = rows.FirstOrDefault(x => x.Size > bytes, rows[^1]);
+        double width = (double)(hi.Size-lo.Size)/Math.Max(1,rows[^1].Size-rows[0].Size);
+        double height = Math.Abs(hi.Kld-lo.Kld)/Math.Max(1e-15,Math.Abs(rows[0].Kld-rows[^1].Kld));
+        return (width+height)/(1+Math.Max(0,kld-lo.Kld)/Math.Max(1e-15,Math.Abs(hi.Kld-lo.Kld)));
     }
 
     internal static async Task RefineAsync(string[] names, bool parity,
@@ -59,6 +94,7 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
     {
         if (names.Length < 2) return;
         var (a,b) = Split(names,parity);
+        if (a.Length == 0 || b.Length == 0) return;
         bool left = await test(a);
         bool right = await test(b);
         if (left && a.Length > 1) await descend(a);
@@ -159,6 +195,7 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
             return point;
         }
 
+        double freshWallMs = 0;
         async Task Save()
         {
             object Row(BenchmarkSnapshotRecord x) => new { x.CandidateIdentity,x.DisplayName,x.Kld,x.Ppl,x.SizeBytes,
@@ -179,7 +216,7 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
                     .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute),false)
                     .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion,
                 processIo = initialIo == null ? null : currentIo?.ToDictionary(k => k.Key,k => k.Value - initialIo.GetValueOrDefault(k.Key)),
-                selectedProcessWallMs = _scores.Sum(x => x.LocalMap?.SelectedProcessWallMs ?? 0),
+                selectedProcessWallMs = freshWallMs,
                 wallSeconds = watch.Elapsed.TotalSeconds, frontier = frontier.Select(Row), curated = survivors.Select(Row), caps, matched,
                 observations = _scores.Select(Row), decisions = _decisions
             },ct);
@@ -191,6 +228,7 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
             _fresh++;
             return true;
         }
+
 
         async Task<Point?> Test(Point parent, Point donor, string role, string[] names, double? forecast)
         {
@@ -208,7 +246,7 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
                 _duplicates++;
                 _decisions.Add(new { stage, role, parent = parent.Recipe.Sha256, donor = donor.Recipe.Sha256,
                     map.Sha256, previous.Row.EvidenceIdentityHash, status = "compatible-trunk",
-                    forecast, gain = parent.Row.Kld - previous.Row.Kld,
+                    names, forecast, gain = parent.Row.Kld - previous.Row.Kld,
                     saved = (long)parent.Row.SizeBytes - (long)previous.Row.SizeBytes });
                 return previous;
             }
@@ -239,13 +277,15 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
             var point = new Point(row,map,row.LocalMap!.Providers);
             _seen.Add(map.Sha256,point);
             _scores.Add(row);
+            if (before != _fresh) freshWallMs += row.LocalMap?.SelectedProcessWallMs ?? 0;
             double gain = parent.Row.Kld - row.Kld;
             long saved = (long)parent.Row.SizeBytes - (long)row.SizeBytes;
             var history = _history.GetValueOrDefault(role);
             _history[role] = (history.Gain + gain,history.Error + Math.Abs(gain - (forecast ?? 0)), history.Count + 1);
             var decision = new { stage,role,parent = parent.Recipe.Sha256,donor = donor.Recipe.Sha256,map.Sha256,
-                forecast,gain,saved,reused = before == _fresh, elapsedMs = timer.Elapsed.TotalMilliseconds,
+                names, forecast,gain,saved,reused = before == _fresh, elapsedMs = timer.Elapsed.TotalMilliseconds,
                 status = Material(gain,saved,options) || ImprovesGap(row,frontier,options) ? "improvement" : "trade-off-or-flat" };
+            frontier = MeasuredFrontierArchive.Frontier(frontier.Append(row)).OrderByDescending(x => x.SizeBytes).ToList();
             _decisions.Add(decision);
             PipelineTrace.Event("discovery.local",decision);
             return point;
@@ -257,19 +297,40 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
             double? forecast = history.Count == 0 ? null : history.Gain/history.Count;
             var whole = tested ?? await Test(parent,donor,role,names,forecast);
             if (!recurse) return;
+            // A weak whole still gets a complementary comparison in an unexplored role or open gap.
+            if (options.RankByEvidence && whole != null && history.Count > 0 && !parity &&
+                !frontier.Any(x => x.CandidateIdentity == whole.Row.CandidateIdentity) &&
+                Math.Abs(parent.Row.Kld-whole.Row.Kld-(forecast ?? 0)) <= history.Error/history.Count &&
+                GapWeight((long)whole.Row.SizeBytes,whole.Row.Kld,frontier.Select(x => ((long)x.SizeBytes,x.Kld)))
+                    <= Config.SelectionMinimumNeighborGapFractionOfGlobalSpan) return;
             var siblings = new Dictionary<string[],Point>();
+            var prior = frontier.ToArray();
             await RefineAsync(names, parity, async half =>
             {
                 var result = await Test(parent,donor,role,half,forecast);
                 if (result != null) siblings[half] = result;
-                return result != null && result != whole &&
-                    (Material(parent.Row.Kld-result.Row.Kld,(long)parent.Row.SizeBytes-(long)result.Row.SizeBytes,options) ||
-                     ImprovesGap(result.Row,frontier,options));
-            }, half => Probe(parent,donor,role,half,false,true,siblings[half]));
+                return result != null && result != whole && ImprovesGap(result.Row,prior,options);
+            }, async half =>
+            {
+                var child = siblings[half];
+                if (!frontier.Any(x => x.CandidateIdentity == child.Row.CandidateIdentity)) return;
+                var other = siblings.Values.FirstOrDefault(x => x != child) ?? whole ?? parent;
+                double contrast = Math.Abs(child.Row.Kld-other.Row.Kld) /
+                    Math.Max(1e-15,frontier.Max(x => x.Kld)-frontier.Min(x => x.Kld));
+                double fit = Math.Abs((double)child.Row.SizeBytes-other.Row.SizeBytes) /
+                    Math.Max(1,(double)frontier.Max(x => x.SizeBytes)-frontier.Min(x => x.SizeBytes));
+                if (Math.Max(contrast,fit) > Config.SelectionMinimumNeighborGapFractionOfGlobalSpan)
+                    await Probe(parent,donor,role,half,false,true,child);
+            });
         }
 
         foreach (var row in frontier) _ = Load(row);
         await Save();
+        var publishers = control.MeasuredSnapshots.Where(r => r.IsExternalPureBaseline && !string.IsNullOrWhiteSpace(r.ProviderName))
+            .Select(r => (r.ProviderName, point: Load(r))).Where(v => v.point != null)
+            .DistinctBy(v => (v.ProviderName,v.point!.Recipe.Sha256))
+            .Select(v => (v.ProviderName,v.point!.Row.SizeBytes,Map: v.point.Recipe.Entries.ToDictionary(e => e.TensorName,e => e.PayloadSha256)))
+            .GroupBy(v => v.ProviderName,StringComparer.OrdinalIgnoreCase).ToArray();
         foreach (var phase in new[]{("A2",options.NativeFidelity),("A3",options.AdaptiveGroups),("A4",options.ExpandedExploration)})
         {
             if (!phase.Item2) continue;
@@ -302,28 +363,82 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
             else
             {
                 seeds = seeds.DistinctBy(x => x.Recipe.Sha256).OrderByDescending(x => x.Row.SizeBytes).ToList();
-                var pairs = seeds.Zip(seeds.Skip(1)).OrderByDescending(pair => pair.First.Row.SizeBytes-pair.Second.Row.SizeBytes).ToList();
-                foreach (var (left,right) in pairs)
+                int Retained(Point p) => p.Recipe.Entries.Count(e => e.Type == "NVFP4" && !frozen.Contains(e.TensorName));
+                var bands = seeds.GroupBy(Retained).OrderByDescending(g => g.Key).Select(g => g.MinBy(p => p.Row.Kld)!).ToList();
+                var pairs = seeds.Zip(seeds.Skip(1)).Concat(bands.Zip(bands.Skip(1))).Distinct().ToList();
+                while (pairs.Count != 0)
                 {
+                    var staircase = frontier.Select(x => ((long)x.SizeBytes,x.Kld)).ToArray();
+                    double PriorityGap(Point a,Point b) => GapWeight((long)(a.Row.SizeBytes+b.Row.SizeBytes)/2,
+                        (a.Row.Kld+b.Row.Kld)/2,staircase);
+                    var (left,right) = options.RankByEvidence ? pairs.MaxBy(p => PriorityGap(p.First,p.Second)) : pairs[0];
+                    pairs.Remove((left,right));
                     foreach (var (parent,donor) in new[]{(left,right),(right,left)})
                     {
-                        double Priority(string role) => options.RankByEvidence && _history.TryGetValue(role,out var h)
-                            ? (h.Gain + h.Error) / h.Count : 0;
-                        var roles = Roles(parent.Recipe,donor.Recipe,frozen).OrderByDescending(r => Priority(r.Role)).ToList();
-                        if (stage == "A3")
+                        var from = parent.Recipe.Entries.ToDictionary(e => e.TensorName);
+                        var to = donor.Recipe.Entries.ToDictionary(e => e.TensorName);
+                        var payloads = to.ToDictionary(x => x.Key,x => x.Value.PayloadSha256);
+                        // Compare the nearest compatible size per publisher. Equal-distance conflicts abstain.
+                        var votes = publishers.SelectMany(group =>
                         {
-                            foreach (var (role,names) in roles)
-                                await Probe(parent,donor,role,names,false,true);
+                            long Distance(ulong size) => Math.Abs((long)size-(long)donor.Row.SizeBytes);
+                            long nearest = group.Min(v => Distance(v.SizeBytes));
+                            return group.Where(v => Distance(v.SizeBytes) == nearest).Select(v => (v.ProviderName,v.Map));
+                        }).ToArray();
+                        var roles = Roles(parent.Recipe,donor.Recipe,frozen).ToList();
+                        var pending = new List<(string Role,string[] Names)>(roles);
+                        var joint = JointExperts(roles);
+                        if (joint.Length > 0) pending.Add(("routed-up-gate",joint));
+                        var promising = new List<(string Role,string[] Names,double Gain)>();
+                        while (pending.Count > 0)
+                        {
+                            double Priority((string Role,string[] Names) r)
+                            {
+                                long delta = r.Names.Sum(n => to[n].Length-from[n].Length);
+                                var h = _history.GetValueOrDefault(r.Role);
+                                double predicted = h.Count == 0 ? 0 : h.Gain/h.Count;
+                                double uncertainty = h.Count == 0 ? Math.Abs(parent.Row.Kld-donor.Row.Kld) : h.Error/h.Count;
+                                double gap = GapWeight((long)parent.Row.SizeBytes + delta,parent.Row.Kld-predicted,
+                                    frontier.Select(x => ((long)x.SizeBytes,x.Kld)));
+                                return gap + (predicted+uncertainty)/Math.Max(1e-15,parent.Row.Kld) +
+                                    Math.Abs((double)delta)/Math.Max(1,mtp.SourceBytes-mtp.Bytes-component);
+                            }
+                            var item = options.RankByEvidence ? pending.MaxBy(Priority) : pending[0];
+                            pending.Remove(item);
+                            var (role,names) = item;
+                            var (agreement,disagreement) = Consensus(names,payloads,votes);
+                            bool split = disagreement.Length > 0 || agreement.Length > 0 && agreement.Length < names.Length;
+                            var h = _history.GetValueOrDefault(role);
+                            if (options.RankByEvidence && h.Count > 0 && !split && role != "routed-up-gate" &&
+                                Priority(item) <= Config.SelectionMinimumNeighborGapFractionOfGlobalSpan)
+                            {
+                                _decisions.Add(new { stage,role,status = "diminishing-return",parent = parent.Recipe.Sha256 });
+                                continue;
+                            }
+                            foreach (var (kind,mask) in new[]{("agreement",agreement),("disagreement",disagreement)})
+                                if (mask.Length > 0 && mask.Length < names.Length)
+                                    await Probe(parent,donor,role+"-"+kind,mask,false,false);
+                            if (role != "routed-up-gate")
+                                await Probe(parent,donor,role,names,stage=="A4",true);
+                            else
+                            {
+                                await Probe(parent,donor,role,names,false,false);
+                                var layers = names.GroupBy(n => int.Parse(n.Split('.')[1])).OrderBy(g => g.Key).ToArray();
+                                if (layers.Length > 1)
+                                    foreach (var group in layers.GroupBy(g => stage=="A4" ? g.Key%2 : g.Key <= layers[(layers.Length-1)/2].Key ? 0 : 1))
+                                        await Probe(parent,donor,role+"-band",group.SelectMany(g => g).ToArray(),false,false);
+                            }
+                            var observed = _history.GetValueOrDefault(role);
+                            if (observed.Count > 0) promising.Add((role,names,observed.Gain/observed.Count));
                         }
-                        else
+                        if (stage=="A4" && promising.Count >= 2)
                         {
-                            foreach (var (role,names) in roles.Where(r => r.Names.Length > 1 &&
-                                (!_history.TryGetValue(r.Role,out var h) || h.Gain+h.Error>0)))
-                                await Probe(parent,donor,role,names,true,true);
-                            var promising = roles.Where(r => _history.TryGetValue(r.Role,out var h) && h.Gain>0).Take(2).ToArray();
-                            if (promising.Length == 2)
-                                await Test(parent,donor,"interaction",promising.SelectMany(r => r.Names).ToArray(),
-                                    promising.Sum(r => _history[r.Role].Gain/_history[r.Role].Count));
+                            var best = promising.OrderByDescending(r => r.Gain).First();
+                            var complement = promising.Where(r => !r.Names.Intersect(best.Names).Any())
+                                .MaxBy(r => r.Gain+_history[r.Role].Error/_history[r.Role].Count);
+                            if (complement.Names != null)
+                                await Test(parent,donor,"interaction",best.Names.Concat(complement.Names).ToArray(),
+                                    best.Gain+complement.Gain);
                         }
                     }
                 }

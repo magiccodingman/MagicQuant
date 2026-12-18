@@ -128,6 +128,7 @@ public sealed class CloneConfigManifestGenerationService
 
             manifest.Artifacts.Add(new MagicQuantCloneArtifact
             {
+                ExactRecipeSha256 = artifact.Snapshot.LocalMap?.Recipe,
                 FileName = ResolveManifestFileName(artifact),
                 DisplayName = artifact.DisplayName,
                 ShortName = _namingService.ToShortDisplayName(ResolveManifestFileName(artifact)),

@@ -76,6 +76,7 @@ public sealed class FinalArtifactNamingService
     {
         string prefix = ResolveModelPrefix();
 
+        if (snapshot.LocalMap is { } local) return $"{prefix}-MQ-local-{local.Recipe[..12]}";
         if (snapshot.IsHybrid)
             return $"{prefix}-MQ-{SanitizeToken(ResolveHybridRangeFamily(snapshot, context))}";
 

@@ -114,6 +114,11 @@ public sealed class PredictionGuidedHybridSelectionService
             .Concat(rescue.Snapshots)
             .Concat(restoration.Snapshots));
         var unspacedFrontier = MeasuredFrontierArchive.Frontier(measuredSnapshots);
+        if (Config.Current.Discovery.TraceDecisions)
+            MagicQuant.Runtime.PipelineTrace.Event("discovery.ordinary-contributions", new {
+                strictWithFallback = strict.AcceptedSnapshots.Count(), near = near.AcceptedSnapshots.Count(),
+                interior = interior.AcceptedSnapshots.Count(), contextual = contextualMeasurements.Snapshots.Count,
+                rescue = rescue.Snapshots.Count(), restoration = restoration.Snapshots.Count() });
 
         var preSpacing = current.ToArray();
         current = MeasuredSurvivorSpacing.Apply(current, eliminationRecords, _finalEliminator,

@@ -9,6 +9,45 @@ namespace MagicQuant.Tests;
 public sealed class IncrementalSearchTests
 {
     [Fact]
+    public void Publishers_vote_once_and_conflicting_variants_abstain()
+    {
+        var donor = new Dictionary<string,string>{{"x","A"},{"y","A"},{"z","A"}};
+        var other = new Dictionary<string,string>{{"x","A"},{"y","B"},{"z","A"}};
+        var variant = new Dictionary<string,string>(other) { ["z"]="B" };
+        var result = IncrementalSearch.Consensus(["x","y","z"],donor,
+            [("p",donor),("P",donor),("q",other),("q",variant)]);
+        Assert.Equal(new[]{"x"},result.Agreement);
+        Assert.Equal(new[]{"y"},result.Disagreement);
+    }
+
+    [Fact]
+    public void Sparse_parity_and_joint_experts_use_actual_layer_numbers()
+    {
+        var joint = IncrementalSearch.JointExperts([("ffn_up_exps",["blk.2.up","blk.4.up","blk.5.up"]),
+            ("ffn_gate_exps",["blk.2.gate","blk.4.gate"])]);
+        Assert.Equal(4,joint.Length);
+        var (even,odd) = IncrementalSearch.Split(joint.Append("blk.7.up").ToArray(),true);
+        Assert.Equal(joint,even);
+        Assert.Equal(new[]{"blk.7.up"},odd);
+    }
+
+    [Fact]
+    public void Refresh_reduces_gap_and_penalizes_dominated_forecast()
+    {
+        var wide = IncrementalSearch.GapWeight(15,0.2,[(10,0.2),(20,0.1)]);
+        Assert.True(wide > IncrementalSearch.GapWeight(15,0.2,[(10,0.2),(16,0.15),(20,0.1)]));
+        Assert.True(wide > IncrementalSearch.GapWeight(15,0.5,[(10,0.2),(20,0.1)]));
+    }
+
+    [Fact]
+    public void Same_parent_different_recipes_survive_diagnostic_dedup()
+    {
+        var a = new BenchmarkSnapshotRecord { NormalizedRecipeIdentity="a" };
+        var b = new BenchmarkSnapshotRecord { NormalizedRecipeIdentity="b" };
+        Assert.Equal(2,new[]{a,b,a}.DistinctBy(x => x.CandidateIdentity).Count());
+    }
+
+    [Fact]
     public async Task Map_dedup_preserves_logical_ids_and_separates_changed_or_unknown_inputs()
     {
         var work = new[]{"a","b","c","d","e"}.Select(k => new RequiredSamplePlan { Key=k }).ToArray();

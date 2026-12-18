@@ -132,7 +132,7 @@ public sealed class CombinationSurvivalPipelineService
             .Concat(selection.Survivors)
             .Concat(pureBaselines)
             .Concat(selection.ValidationFailures.Select(x => x.Snapshot).OfType<BenchmarkSnapshotRecord>())
-            .DistinctBy(x => TensorConfigIdentity.ToKey(x.Config))
+            .DistinctBy(x => x.CandidateIdentity)
             .OrderBy(x => x.Kld)
             .ThenBy(x => x.SizeBytes)
             .ToList();
@@ -255,7 +255,7 @@ public sealed class CombinationSurvivalPipelineService
         table.AddColumn("Code");
 
         foreach (var row in eliminations
-                     .DistinctBy(x => $"{TensorConfigIdentity.ToKey(x.Eliminated.Config)}::{TensorConfigIdentity.ToKey(x.Eliminator.Config)}::{x.Reason}")
+                     .DistinctBy(x => $"{x.Eliminated.CandidateIdentity}::{x.Eliminator.CandidateIdentity}::{x.Reason}")
                      .OrderBy(x => x.Eliminated.Kld)
                      .ThenBy(x => x.Eliminated.SizeBytes)
                      .Take(25))
