@@ -185,6 +185,7 @@ In a matched LFM3 rehearsal, graph-first discovery reduced full native build req
 | Download a model or see measured comparisons | [Hugging Face collection](https://huggingface.co/collections/magiccodingman/magic-quant) · [Model showcase](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/showcase.md) |
 | Run, configure or publish my own quantizations | [Application guides](https://github.com/magiccodingman/MagicQuant/blob/main/docs/index.md) |
 | Learn how MagicQuant avoids redundant model builds | [Tensor graphing](wiki/docs/Tensor-Graphing.md) |
+| See why two 293.6 MB savings can have very different costs | [Adaptive tensor grouping](wiki/docs/Adaptive-Grouping.md) |
 | Understand prediction, selection and evidence | [Technical and research wiki](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/index.md) |
 | Inspect exact experiments, failures and limitations | [Research campaigns and ledger](https://github.com/magiccodingman/MagicQuant/blob/main/docs/research/README.md) |
 | Extend the engine | [Architecture](https://github.com/magiccodingman/MagicQuant/blob/main/docs/architecture.md) · [Contributor guide](https://github.com/magiccodingman/MagicQuant/blob/main/CONTRIBUTING.md) |
