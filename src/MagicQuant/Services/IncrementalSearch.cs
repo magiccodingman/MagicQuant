@@ -180,7 +180,7 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
                     .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion,
                 processIo = initialIo == null ? null : currentIo?.ToDictionary(k => k.Key,k => k.Value - initialIo.GetValueOrDefault(k.Key)),
                 selectedProcessWallMs = _scores.Sum(x => x.LocalMap?.SelectedProcessWallMs ?? 0),
-                wallSeconds = watch.Elapsed.TotalSeconds, frontier = frontier.Select(Row), caps, matched,
+                wallSeconds = watch.Elapsed.TotalSeconds, frontier = frontier.Select(Row), curated = survivors.Select(Row), caps, matched,
                 observations = _scores.Select(Row), decisions = _decisions
             },ct);
         }
@@ -219,10 +219,17 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
                 _decisions.Add(new { stage,role,map.Sha256,status = "inflation-or-unproved-same-format" });
                 return null;
             }
+            if (_fresh >= options.MaxNewRequests && !store.HasRetainedRecipe(map.Sha256))
+            {
+                _decisions.Add(new { map.Sha256, role, stage, status = "budget" });
+                return null;
+            }
             var timer = Stopwatch.StartNew();
             int before = _fresh;
             var row = await service.ScoreLocalMapAsync(parent == origin ? donor.Row : parent.Row,map,
-                parent.Providers.Union(donor.Providers).ToArray(),Admit,ct);
+                parent.Providers.Union(donor.Providers).ToArray(),
+                new MapLineage(parent.Recipe.Sha256,parent.Row.EvidenceIdentityHash,donor.Recipe.Sha256,
+                    donor.Row.EvidenceIdentityHash, names, donor.Providers),Admit,ct);
             if (row == null)
             {
                 _decisions.Add(new { map.Sha256, role, stage, status = _fresh >= options.MaxNewRequests ? "budget" : "ineligible-or-unavailable" });
@@ -244,19 +251,21 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
             return point;
         }
 
-        async Task Probe(Point parent, Point donor, string role, string[] names, bool parity, bool recurse)
+        async Task Probe(Point parent, Point donor, string role, string[] names, bool parity, bool recurse, Point? tested = null)
         {
             var history = _history.GetValueOrDefault(role);
             double? forecast = history.Count == 0 ? null : history.Gain/history.Count;
-            var whole = await Test(parent,donor,role,names,forecast);
+            var whole = tested ?? await Test(parent,donor,role,names,forecast);
             if (!recurse) return;
+            var siblings = new Dictionary<string[],Point>();
             await RefineAsync(names, parity, async half =>
             {
                 var result = await Test(parent,donor,role,half,forecast);
+                if (result != null) siblings[half] = result;
                 return result != null && result != whole &&
                     (Material(parent.Row.Kld-result.Row.Kld,(long)parent.Row.SizeBytes-(long)result.Row.SizeBytes,options) ||
                      ImprovesGap(result.Row,frontier,options));
-            }, half => Probe(parent,donor,role,half,false,true));
+            }, half => Probe(parent,donor,role,half,false,true,siblings[half]));
         }
 
         foreach (var row in frontier) _ = Load(row);

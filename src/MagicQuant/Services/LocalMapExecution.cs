@@ -5,6 +5,9 @@ using MQ.DB.Models;
 
 namespace MagicQuant.Services;
 
+internal sealed record MapLineage(string Parent, string? ParentEvidence, string Donor, string? DonorEvidence,
+    string[] TensorsFromDonor, string[] DonorProviders);
+
 // A layer-specific score must never be stored under its parent's TensorCombo.
 internal sealed record LocalMapEvidence(string Recipe, string Source, string Directory, string[] Originals,
     string[] Providers, TensorRecipeLayout Layout, ModelResourceFootprint Footprint, double? SelectedProcessWallMs);
@@ -12,7 +15,7 @@ internal sealed record LocalMapEvidence(string Recipe, string Source, string Dir
 public partial class QuantizationService
 {
     internal async Task<BenchmarkSnapshotRecord?> ScoreLocalMapAsync(BenchmarkSnapshotRecord context,
-        TensorRecipe map, string[] providers, Func<bool> admit, CancellationToken ct)
+        TensorRecipe map, string[] providers, MapLineage lineage, Func<bool> admit, CancellationToken ct)
     {
         var store = _tensorInventory!;
         string native = EnsureLocalSource();
@@ -69,6 +72,8 @@ public partial class QuantizationService
         var proof = new LocalMapEvidence(exact.Sha256, indexed.Sha256, location, keep.ToArray(),
             providers, prepared.Layout, footprint,
             result.StageMilliseconds?.TryGetValue("selected_process_wall",out var wall) == true ? wall : null);
+        string edge = Path.Combine(location, "lineage-" + BenchmarkEvidenceService.HashJson(lineage) + ".json");
+        if (!File.Exists(edge)) await BenchmarkEvidenceService.AtomicWriteAsync(edge, lineage, ct);
         await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(location, "exact-map.json"), new
         {
             version = 1, sourceDirectory = exact.DirectorySha256, proof, exact.Entries, observation = result.Evidence!.SelectedGraph,

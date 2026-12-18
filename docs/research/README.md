@@ -58,3 +58,5 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Qwen4 tensor graph cutover plan](qwen4-tensor-graph-cutover.md) maps source revisions, calibration and evidence to separate review and rollback stages.
 
 - [Qwen4 expert pack qualification](qwen4-expert-encoder.md) records MQ-021 rank-three encoding evidence and the production admission boundary.
+
+- [MQE-039 • Qwen4 incremental discovery and historical projection](mqe039.md)

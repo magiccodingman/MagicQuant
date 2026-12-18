@@ -99,6 +99,16 @@ internal sealed class InactiveMtp
 
 internal sealed partial class TensorInventoryStore
 {
+    // Cheap negative filter only. A retained recipe still requires exact observation compatibility.
+    internal bool HasRetainedRecipe(string sha)
+    {
+        using var connection = Open();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM recipe WHERE sha = $sha";
+        cmd.Parameters.AddWithValue("$sha", sha);
+        return cmd.ExecuteScalar() != null;
+    }
+
     // Indexed recipe/name lookups only. No payload reads. The reviewed source
     // uses GGUF 32-byte alignment. Refuse unaligned substitutions.
     internal long NativeMtpDelta(string recipe, Dictionary<string,IndexedTensor> native)

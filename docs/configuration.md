@@ -435,3 +435,21 @@ measured SHA-256), `group` (exact registry name), and positive
 `layers_per_band`. Optional positive `max_proposals` and
 `stop_after_flat_bands` bound this report only. The enclosing pipeline can
 still perform preparation. See [scope and costs](research/mqe038.md).
+
+## Incremental Qwen4 discovery
+
+Merge these keys into the existing discovery section of a reviewed NVFP4 profile. Keep the same source, provider pins, calibration, exact Engram names, inventory and reference.
+
+```yaml
+discovery:
+  resume_isolation: true
+  deduplicate_validation_maps: true
+  trace_decisions: true
+  incremental:
+    native_fidelity: true
+    adaptive_groups: true
+    expanded_exploration: true
+    rank_by_evidence: true
+```
+
+The incremental switches are opt-in. Leave them off for ordinary discovery. Evidence ranking changes local ordering. An optional max_new_requests bounds fresh requests across enabled increments. Omit it for uncapped work. Keep the historical A0 archive separate. Never supply its digest as a corrected A1 checkpoint. See [the stage guide](research/mqe039.md).
