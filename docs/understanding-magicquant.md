@@ -142,3 +142,7 @@ See [the current configuration guide](configuration.md) for exact syntax. See [t
 - [Browse measured models](../wiki/showcase.md) — see what discovery can produce.
 - [Learn the science](../wiki/index.md) — prediction, nonlinear winners, search and reproducibility.
 - [Read the original campaign records](research/README.md) — exact protocols, evidence, and unresolved questions.
+
+## Why the original model stays out of the export list
+
+MagicQuant uses your original model to compare quality and size, whatever its weight format. It stays available for discovery and README comparisons. Only candidate models compete for space in the final selection. The original takes no slot and is never queued for automatic export. An older saved run can therefore show different finalists when MagicQuant reapplies spacing to its recorded results.

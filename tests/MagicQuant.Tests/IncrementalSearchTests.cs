@@ -9,6 +9,29 @@ namespace MagicQuant.Tests;
 public sealed class IncrementalSearchTests
 {
     [Fact]
+    public void Unchanged_parent_widening_is_not_a_new_precision_increase()
+    {
+        var source = new TensorRecipeEntry("blk.4.ssm_alpha.weight","src","BF16","2048,32",131072,"a");
+        var parent = source with { Type="F32",Length=262144,PayloadSha256="b",BackingSourceSha256="p" };
+        Assert.True(IncrementalSearch.InheritedAlpha(source,parent,parent));
+        Assert.False(IncrementalSearch.InheritedAlpha(source,source,parent));
+        Assert.False(IncrementalSearch.InheritedAlpha(source,parent,parent with { PayloadSha256="c" }));
+        Assert.False(IncrementalSearch.InheritedAlpha(source with { Shape="8" },parent,parent));
+        var other = parent with { TensorName="blk.4.attn_q.weight" };
+        Assert.False(IncrementalSearch.InheritedAlpha(source with { TensorName=other.TensorName },other,other));
+    }
+
+    [Fact]
+    public void Mixed_label_requires_reviewed_native_reference()
+    {
+        var native = new BenchmarkSnapshotRecord { Quant = HybridQuant.CreatePureBaseline(BaselineQuants.GetNativeQuant()) };
+        Assert.True(FinalArtifactNamingService.MixedNative(native,true));
+        Assert.False(FinalArtifactNamingService.MixedNative(native,false));
+        Assert.False(FinalArtifactNamingService.MixedNative(new BenchmarkSnapshotRecord {
+            Quant = HybridQuant.CreatePureBaseline(BaselineQuants.Q8_0) },true));
+    }
+
+    [Fact]
     public void Joint_winner_without_disjoint_complement_skips_interaction()
     {
         Assert.Null(IncrementalSearch.SelectInteraction([

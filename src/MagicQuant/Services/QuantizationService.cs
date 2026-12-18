@@ -3757,7 +3757,7 @@ public partial class QuantizationService
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
         ct.ThrowIfCancellationRequested();
-        var meta = await ReadTensorMetadataFromGgufAsync(ggufPath, Path.GetDirectoryName(ggufPath)!);
+        var meta = await ReadTensorMetadataFromGgufAsync(ggufPath, Path.GetTempPath());
         return meta.TensorTypes
             .OrderBy(x => x.Key, StringComparer.Ordinal)
             .ToDictionary(x => x.Key, x => NormalizeQuantName(x.Value), StringComparer.Ordinal);

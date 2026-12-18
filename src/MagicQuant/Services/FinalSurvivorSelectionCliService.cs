@@ -24,6 +24,7 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
         double? referencePpl = ResolveReferencePpl(pplReference, pureBaselineSnapshots, survivors);
 
         var rows = survivors
+            .Where(x => !x.IsNativeReference)
             .OrderBy(x => x.Kld)
             .ThenBy(x => x.SizeBytes)
             .Select((snapshot, index) =>
@@ -169,6 +170,7 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
 
     private static string ResolveProviderName(BenchmarkSnapshotRecord snapshot, FinalArtifactName name)
     {
+        if (name.ProviderToken == "Native") return "NVIDIA";
         if (snapshot.IsHybrid)
             return "MagicQuant";
 

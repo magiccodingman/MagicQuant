@@ -21,6 +21,17 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
         return (best.Names.Concat(complement.Names).ToArray(), best.Gain + complement.Gain);
     }
 
+    // A scored Qwen4 carrier can already contain llama.cpp's wider SSM alpha.
+    // This exception can carry an exact parent entry forward, never introduce one.
+    internal static bool InheritedAlpha(TensorRecipeEntry source, TensorRecipeEntry parent, TensorRecipeEntry proposed)
+    {
+        var parts = source.TensorName.Split('.');
+        return parts is ["blk", _, "ssm_alpha", "weight"] && int.TryParse(parts[1], out int layer) && layer >= 0 &&
+            source.Type == "BF16" && proposed.Type == "F32" && source.TensorName == proposed.TensorName &&
+            source.Shape == proposed.Shape && source.Length > 0 && proposed.Length == 2 * source.Length &&
+            parent == proposed;
+    }
+
     internal static bool Fits(long bytes, long source, ulong manual) =>
         bytes > 0 && bytes < source && (manual == 0 || (ulong)bytes <= manual);
 
@@ -262,7 +273,8 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
                     saved = (long)parent.Row.SizeBytes - (long)previous.Row.SizeBytes });
                 return previous;
             }
-            if (entries.Any(e => e.Length > native[e.TensorName].Length ||
+            if (entries.Where((e,i) => !InheritedAlpha(native[e.TensorName],parent.Recipe.Entries[i],e))
+                .Any(e => e.Length > native[e.TensorName].Length ||
                 (e.Type != native[e.TensorName].Type && e.Length == native[e.TensorName].Length) ||
                 (e.Type == native[e.TensorName].Type && e.PayloadSha256 != native[e.TensorName].PayloadSha256)))
             {
@@ -276,7 +288,7 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
             }
             var timer = Stopwatch.StartNew();
             int before = _fresh;
-            var row = await service.ScoreLocalMapAsync(parent == origin ? donor.Row : parent.Row,map,
+            var row = await service.ScoreLocalMapAsync(parent == origin ? donor.Row : parent.Row,map,parent.Recipe,
                 parent.Providers.Union(donor.Providers).ToArray(),
                 new MapLineage(parent.Recipe.Sha256,parent.Row.EvidenceIdentityHash,donor.Recipe.Sha256,
                     donor.Row.EvidenceIdentityHash, names, donor.Providers),Admit,ct);

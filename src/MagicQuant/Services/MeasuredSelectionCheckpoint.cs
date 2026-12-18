@@ -33,6 +33,7 @@ internal static class MeasuredSelectionCheckpoint
         var index = current.ToDictionary(x => TensorConfigIdentity.ToKey(x.Config), StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var measurements = new List<BenchmarkSnapshotRecord>();
+        var preSpacing = new List<BenchmarkSnapshotRecord>();
         var curated = new List<BenchmarkSnapshotRecord>();
         var frontier = new List<BenchmarkSnapshotRecord>();
         var eliminations = new List<BaselineEliminationRecord>();
@@ -54,6 +55,8 @@ internal static class MeasuredSelectionCheckpoint
                 row.Kld != record.GetProperty("kld").GetDouble() || row.Ppl != record.GetProperty("ppl").GetDouble())
                 issues.Add($"{key} size, KLD or perplexity changed");
             measurements.Add(row);
+            if (item.TryGetProperty("inPreSpacingSelection", out var before) && before.GetBoolean())
+                preSpacing.Add(row);
             if (item.GetProperty("inCuratedSelection").GetBoolean()) curated.Add(row);
             if (item.GetProperty("onUnspacedFrontier").GetBoolean()) frontier.Add(row);
             foreach (var removal in item.GetProperty("recordedEliminations").EnumerateArray())
@@ -67,10 +70,27 @@ internal static class MeasuredSelectionCheckpoint
         }
         foreach (string extra in index.Keys.Except(seen)) issues.Add($"{extra} new measurement absent from archive");
         if (issues.Count != 0) throw new InvalidDataException(string.Join(Environment.NewLine, issues));
-        if (curated.Count == 0 || curated.Count != root.GetProperty("curatedCount").GetInt32() ||
+        if (measurements.Count == 0 || (curated.Count == 0 &&
+            (preSpacing.Count == 0 || preSpacing.Any(x => !x.IsNativeReference))) ||
+            curated.Count != root.GetProperty("curatedCount").GetInt32() ||
             measurements.Count != root.GetProperty("measuredCount").GetInt32() ||
             frontier.Count != root.GetProperty("unspacedFrontierCount").GetInt32())
             throw new InvalidDataException("Incomplete measured frontier.");
+        // Validate historical counts first. A legacy reference could have displaced
+        // another row or widened the spacing gap even if it later lost a tie.
+        static bool Spacing(BaselineEliminationRecord row) =>
+            row.Reason.StartsWith("meaningful spacing collapse", StringComparison.Ordinal);
+        if (curated.Any(x => x.IsNativeReference) || eliminations.Any(x =>
+            Spacing(x) && (x.Eliminated.IsNativeReference || x.Eliminator.IsNativeReference)))
+        {
+            if (preSpacing.Count == 0)
+                preSpacing.AddRange(curated.Concat(eliminations.Where(Spacing).Select(x => x.Eliminated)).Distinct());
+            eliminations.RemoveAll(Spacing);
+            var engine = new FinalRealBenchmarkEliminationService();
+            var spaced = MeasuredSurvivorSpacing.Apply(preSpacing, eliminations, engine,
+                Config.SelectionMinimumNeighborGapFractionOfGlobalSpan);
+            curated = engine.Eliminate(spaced).Survivors.ToList();
+        }
         return new() { MeasuredSnapshots = measurements, Survivors = curated, UnspacedFrontier = frontier, Eliminations = eliminations };
     }
 }

@@ -19,6 +19,9 @@ public sealed class FinalArtifactNamingService
         return new FinalArtifactNamingContext(ranges);
     }
 
+    internal static bool MixedNative(BenchmarkSnapshotRecord snapshot, bool reviewedNvfp4) =>
+        reviewedNvfp4 && !snapshot.IsHybrid && snapshot.Quant.BaseQuant.UniqueId == BaselineQuants.NativeSourceUniqueId;
+
     public FinalArtifactName BuildName(
         BenchmarkSnapshotRecord snapshot,
         FinalArtifactNamingContext context,
@@ -30,7 +33,13 @@ public sealed class FinalArtifactNamingService
         string providerToken;
         string quantFamily;
 
-        if (snapshot.IsHybrid)
+        if (MixedNative(snapshot, InactiveMtp.Current != null))
+        {
+            providerToken = "Native";
+            quantFamily = "NVFP4";
+            tag = "Native-NVFP4";
+        }
+        else if (snapshot.IsHybrid)
         {
             providerToken = "MQ";
             quantFamily = ResolveHybridRangeFamily(snapshot, context);
@@ -76,6 +85,7 @@ public sealed class FinalArtifactNamingService
     {
         string prefix = ResolveModelPrefix();
 
+        if (MixedNative(snapshot, InactiveMtp.Current != null)) return $"{prefix}-Native-NVFP4";
         if (snapshot.LocalMap is { } local) return $"{prefix}-MQ-local-{local.Recipe[..12]}";
         if (snapshot.IsHybrid)
             return $"{prefix}-MQ-{SanitizeToken(ResolveHybridRangeFamily(snapshot, context))}";

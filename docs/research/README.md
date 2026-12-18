@@ -60,3 +60,5 @@ Start with the [application guides](../index.md) for usage and the [research wik
 - [Qwen4 expert pack qualification](qwen4-expert-encoder.md) records MQ-021 rank-three encoding evidence and the production admission boundary.
 
 - [MQE-039 • Qwen4 incremental discovery and historical projection](mqe039.md)
+
+- [MQE-042 · Inherited carriers and selection audit](mqe042.md)

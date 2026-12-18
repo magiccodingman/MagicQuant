@@ -155,6 +155,11 @@ public sealed class BenchmarkSnapshotRecord
 {
     internal Services.LocalMapEvidence? LocalMap { get; init; }
     internal string? NormalizedRecipeIdentity { get; init; }
+    // Local maps can share the reference's config while changing individual payloads.
+    internal bool IsNativeReference => NormalizedRecipeIdentity is null && LocalMap is null &&
+        BaselineQuants.IsNativeExactAlias(Config.BaseQuant) &&
+        Config.Equals(new TensorConfig(Config.BaseQuant, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+
     internal string CandidateIdentity => NormalizedRecipeIdentity is string recipe
         ? $"{TensorConfigIdentity.ToKey(Config)}:{recipe}"
         : TensorConfigIdentity.ToKey(Config);

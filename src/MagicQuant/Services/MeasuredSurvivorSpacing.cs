@@ -10,6 +10,8 @@ internal static class MeasuredSurvivorSpacing
         FinalRealBenchmarkEliminationService finalEliminator, double minimumGapFraction,
         MeasuredDiscoveryFootprints? footprints = null)
     {
+        // Filter before both the small-list shortcut and the global span calculation.
+        snapshots = snapshots.Where(x => !x.IsNativeReference).ToArray();
         if (snapshots.Count <= 2)
             return snapshots.ToList();
 
