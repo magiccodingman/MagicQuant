@@ -49,6 +49,9 @@ paths:
   external_baseline_cache_dir_name: ExternalBaselines
 
 discovery:
+  # Temporary precaution: four AMD workstation resets during Bartowski IQ1_M scoring.
+  # Related CUDA numerical issue, not a confirmed ROCm reset cause: https://github.com/ggml-org/llama.cpp/issues/30951
+  disable_one_bit_search: true
   # Unset keeps Q8_0 and the existing baseline roles.
   # Set a nominal family or choose a specific built-in baseline.
   anchor_bit_range:

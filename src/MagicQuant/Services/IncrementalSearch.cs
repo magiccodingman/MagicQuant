@@ -196,6 +196,7 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
             var recipe = store.ReadRecipe(graph);
             if (recipe == null || recipe.DirectorySha256 != indexed.DirectorySha256 ||
                 recipe.Entries.Count != original.Length || recipe.Entries.Any(e => !native.ContainsKey(e.TensorName))) return null;
+            if (OneBitSearch.Disabled && recipe.Entries.Any(e => OneBitSearch.IsFormat(e.Type))) return null;
             int? family = BaselineQuants.CandidateMaxBitRange ??
                 (BaselineQuants.HasConfiguredDiscoveryAnchor ? BaselineQuants.DiscoveryAnchor.BitRange : null);
             if (family.HasValue && row.Quant.Tensors.Select(t => t.CandidateBaseline).Append(row.Quant.BaseQuant)
