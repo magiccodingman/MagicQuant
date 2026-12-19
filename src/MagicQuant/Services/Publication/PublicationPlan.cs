@@ -174,7 +174,7 @@ internal static class ReleaseNames
         var policy = new RunPolicy();
         var inputs = run.Rows.Where(r => !SelectionArchive.Native(r.Key))
             .Select(r => new ReleaseInput(policy, run, r, r.Id(run.Id), r.Curated ? "build" : "recipe", null)).ToList();
-        return Assign(prefix, inputs, []).Where(e => e.Input.Row.Curated && e.Item.ScoredEncodings?.Length > 0)
+        return Assign(prefix, inputs, []).Where(e => e.Item.ScoredEncodings?.Length > 0)
             .ToDictionary(e => e.Input.Row.Key, e => new FinalArtifactName
             {
                 FileName = e.Item.Name,

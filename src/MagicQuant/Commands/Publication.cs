@@ -14,7 +14,7 @@ public sealed class Publication : ICommand
         magicquant publication --list DIR
         magicquant publication --recover FRONTIER --config YAML --campaign ID [--stage A4] --save SNAPSHOT
         magicquant publication --runs SNAPSHOT[,SNAPSHOT] --plan FILE --output DIR
-        magicquant publication --plan FILE [--edit] [--preview-card FILE] [--write [--approve-writes]]
+        magicquant publication --plan FILE [--cap-gb GB --basis main|total|trunk] [--edit] [--preview-card FILE] [--write [--approve-writes]]
         magicquant publication --index FILE_OR_OWNER/REPO [--id ID --config YAML --output DIR --write [--approve-writes]]
         """;
 
@@ -26,7 +26,7 @@ public sealed class Publication : ICommand
             throw new ArgumentException($"Missing --{key}");
         bool Has(string key) => opts.ContainsKey(key);
         string[] flags = ["edit", "write", "approve-writes"];
-        string[] values = ["list", "recover", "config", "campaign", "stage", "save", "runs", "plan", "output", "preview-card", "index", "id"];
+        string[] values = ["cap-gb", "basis", "list", "recover", "config", "campaign", "stage", "save", "runs", "plan", "output", "preview-card", "index", "id"];
         foreach (var (key, value) in opts)
             if (!values.Contains(key) && !(flags.Contains(key) && string.IsNullOrEmpty(value)))
                 throw new ArgumentException($"Unknown or invalid --{key}");
@@ -36,7 +36,7 @@ public sealed class Publication : ICommand
         string[] allowed = Has("index") ? ["index", "id", "config", "output", "write", "approve-writes"] :
             Has("list") ? ["list", "edit", "save", "output"] :
             Has("recover") ? ["recover", "config", "campaign", "stage", "save"] :
-            ["plan", "runs", "output", "preview-card", "edit", "write", "approve-writes"];
+            ["plan", "runs", "output", "cap-gb", "basis", "preview-card", "edit", "write", "approve-writes"];
         if (opts.Keys.Except(allowed).Any() || Has("approve-writes") && !Has("write") ||
             Has("index") && Has("write") && !Has("id"))
             throw new ArgumentException(Usage);
@@ -102,9 +102,16 @@ public sealed class Publication : ICommand
             var rows = ReleaseNames.Assign(plan);
             foreach (var source in rows.Where(e => e.Item.Action != "exclude").DistinctBy(e => e.Item.Run))
                 Console.WriteLine($"{source.Input.Policy.Label} base_model {(source.Item.BaseModels?.Length > 0 ? string.Join(", ", source.Item.BaseModels) : "unspecified")}");
+            if (Has("cap-gb"))
+                foreach(var group in rows.GroupBy(r=>r.Item.Run))
+                {
+                    string axis=opts.GetValueOrDefault("basis") ?? "main";
+                    var best=SizeChoice.Best(group.Where(e=>e.Item.Action!="exclude").Select(e=>e.Input.Row),axis,Need("cap-gb"));
+                    Console.WriteLine($"Best {group.Key} {axis} {Need("cap-gb")} GB: {best?.Id(group.Key)??"none"} KLD {best?.Kld}");
+                }
             foreach (var e in rows)
             {
-                Console.WriteLine($"{e.Item.Id} {e.Input.Row.Label} {(e.Input.Row.Curated ? "curated" : "frontier")} {e.Item.Band} {e.Item.Explanation} [{string.Join(", ", e.Item.ScoredEncodings ?? [])}]");
+                Console.WriteLine($"{e.Item.Id} {e.Input.Row.Label} {(e.Input.Row.Curated ? "curated" : "frontier")} {e.Input.Row.Omission} {e.Item.Band} {e.Item.Explanation} [{string.Join(", ", e.Item.ScoredEncodings ?? [])}]");
                 if (e.Input.Row.Missing.Length > 0) Console.WriteLine("  Missing " + string.Join(", ", e.Input.Row.Missing));
                 if (ReleaseWriter.Problem(e, plan.Output) is string issue) Console.WriteLine("  " + issue);
             }

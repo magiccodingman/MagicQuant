@@ -8,7 +8,10 @@ namespace MagicQuant.Services;
 internal sealed class InactiveMtp
 {
     internal static InactiveMtp? Current { get; private set; }
-    internal static void Reset() => Current = null;
+    // Carrier-only accounting never enters ordinary measurement or construction identities.
+    internal static InactiveMtp? Carrier { get; private set; }
+    internal static InactiveMtp? Local => Current ?? Carrier;
+    internal static void Reset() { Current = Carrier = null; }
     internal static bool Contains(string name) => Current?.Native.ContainsKey(name) == true;
     internal static IEnumerable<string> Names => Current?.Native.Keys.AsEnumerable() ?? [];
     internal static object? Identity => Current is { } m ? new { Version = 1, m.Source, m.Evaluator } : null;
@@ -58,7 +61,19 @@ internal sealed class InactiveMtp
         GgufTensorReadResult metadata, CancellationToken ct)
     {
         Reset();
-        if (store == null || source == null || MtpSourceMigration.For(source.Sha256) is not { } migration) return;
+        if (store == null || source == null) return;
+        if (MtpSourceMigration.For(source.Sha256) is not { } migration)
+        {
+            if (Config.Current.Discovery.Incremental is { ParentRelative:true } options)
+            {
+                string tool = await BenchmarkEvidenceService.ToolchainHashAsync("llama-perplexity", ct);
+                var omitted = Resolve(metadata,tool,options.ReviewedInactiveEvaluatorSha256 ?? "");
+                if (metadata.NextnPredictLayers > 0 && omitted.Length == 0)
+                    throw new InvalidDataException("No compatible inactive MTP route for carrier search.");
+                Carrier = new(store,source,omitted,tool,metadata);
+            }
+            return;
+        }
         var evaluator = await BenchmarkEvidenceService.ToolchainHashAsync("llama-perplexity", ct);
         var names = Resolve(metadata, evaluator, migration.Evaluator);
         if (names.Length == 0) return;

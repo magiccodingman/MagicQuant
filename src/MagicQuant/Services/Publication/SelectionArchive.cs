@@ -23,7 +23,7 @@ internal sealed record Choice(string Key, string Label, string Provider, string 
     string? Map = null, string? Header = null, string? Reference = null, Donor? Donor = null,
     long? Trunk = null, long? Component = null, long? Mtp = null, string? Encoder = null,
     int? Threads = null, string? Corpus = null, string? Evaluator = null, string? Base = null,
-    string[]? Contributors = null, string[]? Originals = null, string? MetadataIssue = null, CompetitiveSourceReplay? Replay = null)
+    string[]? Contributors = null, string[]? Originals = null, string? MetadataIssue = null, CompetitiveSourceReplay? Replay = null, string? Omission = null)
 {
     public string Id(string run) => SelectionArchive.Hash(run + "/" + Key)[..24];
     public bool CanLink => Pure && Replay == null && !Label.EndsWith("-competitive", StringComparison.OrdinalIgnoreCase) &&
@@ -78,7 +78,8 @@ internal static class SelectionArchive
             .Where(x => !x.IsNativeReference).ToArray();
         var rows = inputs.Select(x => new Choice(x.CandidateIdentity, x.DisplayName, x.ProviderName, x.BaselineFamily,
             curated.Contains(x.CandidateIdentity), x.IsExternalPureBaseline && !x.IsHybrid, checked((long)x.SizeBytes),
-            x.Kld, x.Ppl, x.EvidenceIdentityHash, x.LocalMap?.Recipe, Base: x.Quant.BaseQuant.QuantizeBaseArgumentName,
+            x.Kld, x.Ppl, x.EvidenceIdentityHash, x.LocalMap?.Recipe, Omission: curated.Contains(x.CandidateIdentity) ? null :
+                InactiveMtp.Carrier != null ? "spacing" : "local selection or spacing", Base: x.Quant.BaseQuant.QuantizeBaseArgumentName,
             Contributors: x.LocalMap?.Providers ?? x.Quant.Tensors.Select(t => t.CandidateBaseline?.CanonicalKey)
                 .OfType<string>().Append(x.Quant.BaseQuant.CanonicalKey).Distinct().ToArray(),
             Originals: x.LocalMap?.Originals ?? MagicQuant.Helpers.OriginalGroups.Names(x.Quant).Concat(InactiveMtp.Names).Distinct().ToArray())).ToArray();
@@ -88,7 +89,7 @@ internal static class SelectionArchive
             .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion,
             cfg, root, rows, reference?.EvidenceIdentityHash, reference?.Ppl, directories,
-            InactiveMtp.Current?.Source, InactiveMtp.Names.ToHashSet(), Cache.CurrentModelId);
+            InactiveMtp.Local?.Source, InactiveMtp.Names.ToHashSet(), Cache.CurrentModelId);
         string path = Path.Combine(root, "Selections", Hash(Path.GetFullPath(Cache.OutputDirectory!))[..16], "latest.selection.json");
         await Save(path, run, ct);
         Console.WriteLine($"Saved publication selection {path}");
@@ -119,7 +120,8 @@ internal static class SelectionArchive
             if (!selected && !m.GetProperty("onUnspacedFrontier").GetBoolean()) continue;
             rows.Add(new(key, Text(x, "displayName") ?? key, Text(x, "provider") ?? "unknown",
                 Text(x, "baselineFamily") ?? "", selected, false, Long(x, "sizeBytes"), Number(x, "kld"),
-                Number(x, "ppl"), Text(x, "evidenceIdentityHash"), Base: Text(x, "quantizeBase")));
+                Number(x, "ppl"), Text(x, "evidenceIdentityHash"), Base: Text(x, "quantizeBase"), Omission: selected ? null :
+                m.TryGetProperty("inPreSpacingSelection",out var pre) && pre.GetBoolean() ? "spacing" : "local selection"));
         }
         long? mtp = null;
         var previousMaps = new Dictionary<string, string>();
@@ -209,10 +211,13 @@ internal static class SelectionArchive
         foreach (string directory in dirs)
         {
             string file = Path.Combine(directory, "bench_metrics.json");
+            bool local = !File.Exists(file);
+            if (local) file = Path.Combine(directory,"map-observation.json");
             if (!File.Exists(file)) continue;
             try
             {
-                var resultFile = JsonSerializer.Deserialize<BenchmarkResult>(File.ReadAllBytes(file));
+                using var json = JsonDocument.Parse(File.ReadAllBytes(file));
+                var resultFile = (local ? json.RootElement.GetProperty("result") : json.RootElement).Deserialize<BenchmarkResult>();
                 var evidence = resultFile?.Evidence;
                 if (source != null && evidence?.SaveLogits == true && evidence.NativeSourceSha256 == source && pplId == null &&
                    resultFile!.Perplexity.TryGetValue("general", out var metrics) && metrics.Ppl > 0)
@@ -365,6 +370,8 @@ internal static class SelectionArchive
                 continue;
             }
             if (entries.All(t => native[t.TensorName].PayloadSha256 == t.PayloadSha256)) continue;
+            if(InactiveMtp.Carrier is {} carrier && carrier.Source==source)
+                mtp=carrier.Native.Keys.ToHashSet();
             mtpNames.UnionWith(mtp);
             recipes[id] = new(id, source, directoryId, entries);
             long component = entries.Where(t => components.Contains(t.TensorName)).Sum(t => t.Length);

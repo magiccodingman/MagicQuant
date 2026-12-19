@@ -467,3 +467,21 @@ Before approving output, compare the recorded stages. Reopening the same profile
 ### Interpreting the mixed Qwen4 reference
 
 The reviewed mixed NVIDIA checkpoint displays as Native-NVFP4 in the final table. Older benchmark paths can still say BF16. Keep those paths intact for evidence reuse. Adaptive grouping can now carry the measured parent’s unchanged F32 SSM alpha entries. This can open additional expert comparisons and increase scoring time when incremental discovery is enabled. See [the audit](research/mqe042.md) for the exact boundary and spacing example.
+
+### Parent-relative discovery on retained graphs
+
+Set this only for a campaign with a registered native source, exact component policy and compatible selected-graph measurements. The default remains off. On a reviewed inactive MTP route, supply the actual evaluator toolchain SHA-256. A pinned measured frontier can feed this branch because it uses measured maps directly, without near-miss state from earlier selectors.
+
+```yaml
+discovery:
+  incremental:
+    parent_relative: true
+    native_fidelity: true
+    adaptive_groups: true
+    expanded_exploration: true
+    reviewed_inactive_evaluator_sha256: "<reviewed evaluator digest>"
+    # Optional detached index with extended.json and exact plan, log and position receipts
+    # reuse_observations: /absolute/path/to/reuse.json
+```
+
+A2 restores native component choices on measured carriers. A3 edits individual roles and the late fifth of routed up and gate layers. A4 combines complementary donors, including a larger edit paid for by a smaller one. Only the active slots change. The planner preserves residuals, removes repeated payload choices and keeps a leading proposal per phase, role and 4 GB scored interval. An available matched contrast predicts the change from the parent. Otherwise a local measured size slope provides an uncertain estimate. Compact spacing uses scored payload bytes. Inactive MTP remains inherited and separately priced. See [carrier evidence](research/mqe044.md).
