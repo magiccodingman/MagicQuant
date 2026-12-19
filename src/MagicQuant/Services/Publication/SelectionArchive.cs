@@ -25,7 +25,7 @@ internal sealed record Choice(string Key, string Label, string Provider, string 
     string? Map = null, string? Header = null, string? Reference = null, Donor? Donor = null,
     long? Trunk = null, long? Component = null, long? Mtp = null, string? Encoder = null,
     int? Threads = null, string? Corpus = null, string? Evaluator = null, string? Base = null,
-    string[]? Contributors = null, string[]? Originals = null, string? MetadataIssue = null, CompetitiveSourceReplay? Replay = null, string? Omission = null, string HeaderState = "unknown", string? ScoreIssue = null)
+    string[]? Contributors = null, string[]? Originals = null, string? MetadataIssue = null, CompetitiveSourceReplay? Replay = null, string? Omission = null, string HeaderState = "unknown", string? ScoreIssue = null, string? Origin = null)
 {
     public string Id(string run) => SelectionArchive.Hash(run + "/" + Key)[..24];
     public bool CanLink => Pure && Replay == null && !Label.EndsWith("-competitive", StringComparison.OrdinalIgnoreCase) &&
@@ -103,9 +103,14 @@ internal static class SelectionArchive
 
     // Detached historical input: measured frontier v1, optionally overlaid with an incremental stage.
     internal static SavedRun Recover(string path, string campaign, MagicQuantYamlConfig cfg,
-        string root, string? stagePath = null)
+        string root, string? stagePath = null, bool replay = false)
     {
-        var data = JsonDocument.Parse(File.ReadAllBytes(path)).RootElement;
+        var bytes = File.ReadAllBytes(path);
+        if (replay && cfg.Discovery.ResumeMeasuredFrontierSha256 is { Length: > 0 } pin &&
+            !Convert.ToHexString(SHA256.HashData(bytes)).Equals(pin, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The selected control differs from the configured resume pin.");
+        using var control = JsonDocument.Parse(bytes);
+        var data = control.RootElement;
         if (data.GetProperty("schemaVersion").GetInt32() != 1) throw new InvalidDataException("Expected measured frontier v1.");
         string model = data.GetProperty("modelId").GetString()!;
         string? matrix = data.GetProperty("imatrixIdentity").GetString();
@@ -128,17 +133,18 @@ internal static class SelectionArchive
                 continue;
             }
             bool selected = m.GetProperty("inCuratedSelection").GetBoolean();
-            if (!selected && !m.GetProperty("onUnspacedFrontier").GetBoolean()) continue;
+            if (!replay && !selected && !m.GetProperty("onUnspacedFrontier").GetBoolean()) continue;
             rows.Add(new(key, Text(x, "displayName") ?? key, Text(x, "provider") ?? "unknown",
                 Text(x, "baselineFamily") ?? "", selected, false, Long(x, "sizeBytes"), Number(x, "kld"),
-                Number(x, "ppl"), Text(x, "evidenceIdentityHash"), Base: Text(x, "quantizeBase"), Omission: selected ? null :
+                Number(x, "ppl"), Text(x, "evidenceIdentityHash"), Base: Text(x, "quantizeBase"), Origin: "A1", Omission: selected ? null :
                 m.TryGetProperty("inPreSpacingSelection",out var pre) && pre.GetBoolean() ? "spacing" : "local selection"));
         }
         long? mtp = null;
         var previousMaps = new Dictionary<string, string>();
         if (stagePath != null)
         {
-            var stage = JsonDocument.Parse(File.ReadAllBytes(stagePath)).RootElement;
+            using var stageDocument = JsonDocument.Parse(File.ReadAllBytes(stagePath));
+            var stage = stageDocument.RootElement;
             bool carrier = stage.TryGetProperty("ComponentBytes", out _);
             var selectedIds = carrier ? stage.GetProperty("curated").EnumerateArray().Select(v => v.GetString()).ToHashSet() : [];
             evaluator = Text(stage, "Evaluator");
@@ -147,9 +153,17 @@ internal static class SelectionArchive
             revision = Text(stage, "revision");
             mtp = Long(stage, "Bytes");
             var known = rows.ToDictionary(x => x.Key);
-            rows.Clear();
+            var origins = new Dictionary<string,string>();
+            if (replay)
+            {
+                if (!carrier) throw new InvalidDataException("Completed replay needs a carrier stage.");
+                foreach (var r in stage.GetProperty("reports").EnumerateArray())
+                    if (Text(r,"Sha256") is string sha && Text(r,"stage") is string origin)
+                        origins[sha] = origin;
+            }
+            else rows.Clear();
             seen.Clear();
-            foreach (var x in stage.GetProperty("frontier").EnumerateArray())
+            foreach (var x in stage.GetProperty(replay ? "additions" : "frontier").EnumerateArray())
             {
                 string key = Text(x, "CandidateIdentity")!;
                 if (!seen.Add(key)) throw new InvalidDataException("Duplicate historical coordinate.");
@@ -161,7 +175,7 @@ internal static class SelectionArchive
                 rows.Add(new(key, Text(x, "DisplayName") ?? key, old?.Provider ?? Text(x, "ProviderName") ?? "MagicQuant", old?.Family ?? "",
                     carrier ? selectedIds.Contains(key) : x.GetProperty("curated").GetBoolean(), false, Long(x, "SizeBytes"), Number(x, "Kld"), Number(x, "Ppl"),
                     Text(x, "EvidenceIdentityHash"), Text(x, "map"), Trunk: Long(x, "scoredBytes"),
-                    Component: Long(stage, "component") ?? Long(stage,"ComponentBytes"), Mtp: mtp, Base: old?.Base));
+                    Component: Long(stage, "component") ?? Long(stage,"ComponentBytes"), Mtp: mtp, Base: old?.Base, Origin: origins.GetValueOrDefault(Text(x,"map") ?? "")));
             }
         }
         string bench = Path.Combine(root, "Benchmarks");
@@ -169,7 +183,8 @@ internal static class SelectionArchive
             new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })
             .Where(x => Path.GetFileName(x) is "bench_metrics.json" or "map-observation.json")
             .Select(x => Path.GetDirectoryName(x)!).Distinct() : [];
-        return Resolve(campaign, matrix, revision, cfg, root, rows.ToArray(), pplId, nativePpl, dirs, source, model, previousMaps, evaluator);
+        var recovered = Resolve(campaign, matrix, revision, cfg, root, rows.ToArray(), pplId, nativePpl, dirs, source, model, previousMaps, evaluator);
+        return replay ? FrontierCuration.Replay(recovered, Config.SelectionMinimumNeighborGapFractionOfGlobalSpan) : recovered;
     }
 
     private static string? Text(JsonElement x, string field) => x.TryGetProperty(field, out var v) ? v.GetString() : null;
@@ -383,6 +398,19 @@ internal static class SelectionArchive
                     row = PublicationEvidence.Unresolved(row, "incremental receipt does not bind the observation");
                 if (historical && raw.Map != null && e?.SelectedGraph == null)
                     row = PublicationEvidence.Unresolved(row, "no observation for the specified map");
+            }
+            if (historical && local && bound && proof != null && row.ScoreIssue == null)
+            {
+                var path = Path.Combine(proof.Directory, "exact-map.json");
+                if (File.Exists(path))
+                {
+                    using var metadata = JsonDocument.Parse(File.ReadAllBytes(path));
+                    var doc = metadata.RootElement;
+                    if (Text(doc,"IdentityHash") == row.Observation && doc.TryGetProperty("proof", out var localProof) &&
+                        Text(localProof,"Source") == source && Text(localProof,"Recipe") == row.Map &&
+                        localProof.TryGetProperty("Providers", out var tokens) && tokens.ValueKind == JsonValueKind.Array)
+                        row = row with { Contributors = contributors.Concat(tokens.Deserialize<string[]>() ?? []).Distinct().ToArray() };
+                }
             }
             if (historical && !bound) row = row with { Donor = null, Contributors = [] };
             if (proof == null && historical) row = row with { MetadataIssue = "unknown construction header" };

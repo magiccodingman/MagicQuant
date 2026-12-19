@@ -100,3 +100,19 @@ Only a matching acquisition record can supply a historical upstream revision. Am
 For overlapping runs, inspect equivalent groups in preview. Put `share_equivalent_builds = true` above the first TOML table to request one physical name for eligible local builds. Default false preserves separate names. The source, exact ordered tensor payload map, header contract, encoder, tag, band and provider presentation must agree. Each row keeps its own reference, authorship and recipe. Distinct tags always stay distinct.
 
 The release writer serializes updates per destination. It writes generation-specific recipes and a model card, then atomically replaces the index. It reuses verified GGUFs and refuses incompatible files at the requested names. Choose a new prefix or directory on conflict. Older generations and uncommitted files can remain locally. Only the current index defines distribution. The root README is a convenience copy. Restore it from the indexed card if interrupted after commit. Keep unrelated files and build proofs private. Cancel before approval to leave the destination untouched.
+
+### Review a completed carrier campaign
+
+Use the original configuration, measured control, matching combined receipt and original campaign ID. Pick a new snapshot path. This path goes straight to final selection using retained evidence.
+
+```sh
+dotnet MagicQuant.dll publication --config campaign.yaml --campaign "$campaign_id" \
+  --recover magicquant.measured-frontier.json --stage "$combined_receipt" \
+  --replay --review --save corrected.selection.json
+```
+
+The replay combines all control observations with all additions. It uses the same observation and source checks as historical recovery. Unresolved rows cannot win. Omit both new flags for partial historical recovery. The new snapshot preserves the union of the two eligible frontiers. Keep the original observations and receipts for research, including dominated rows and the native reference.
+
+In the dual view, type `trunk` for scored tensor bytes or `main` for deployment bytes including MTP and serialization overhead, minus the separate component (the entire file if none). Quality is the same measured score on both axes. MTP size differences do not measure MTP quality. Type `all` to see every minimum on the active axis, `compact` for defaults plus manual choices, or `cap 20 main` for the best measured fit in decimal GB. A bare cap uses the active basis here. Row numbers stay fixed. Switching axes changes defaults and keeps explicit toggles, including off-axis choices marked +. Back preserves edits. Both compressed endpoints are reserved. Interior anchors stay fixed and use the configured neighbor fraction of the smaller of the global span and the lower candidate's size.
+
+In replay, `ready` previews the selection count. Enter goes back and `save` writes just the choices. Use the resulting snapshot with the normal publication plan to choose filenames, campaign tags and build, link, recipe or exclude actions separately. No output approval is implied.
