@@ -34,6 +34,7 @@
       <EmbeddedResource Include="NativeRuntime/manifest.json;NativeRuntime/imatrix-durable.patch" />
       <EmbeddedResource Include="../../scripts/research/llama-selected-fresh.patch" LogicalName="MagicQuant.NativeRuntime.llama-selected-fresh.patch" />
       <EmbeddedResource Include="../../scripts/research/llama-graph-native-header.patch" LogicalName="MagicQuant.NativeRuntime.llama-graph-native-header.patch" />
+      <EmbeddedResource Include="Services/Publication/hub.py" LogicalName="MagicQuant.hub.py" />
       <EmbeddedResource Include="TensorGraph/export_recipe.py;TensorGraph/encode_dense.py" />
       <None Update="Helpers\pip_runner.py">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

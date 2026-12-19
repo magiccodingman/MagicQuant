@@ -15,6 +15,8 @@ internal sealed class PublicationPlan
     public string Credits { get; set; } = "";
     public string Metadata { get; set; } = "";
     public string Repository { get; set; } = "";
+    public string UploadMode { get; set; } = "local";
+    public string HubTarget { get; set; } = "existing";
     public List<RunPolicy> Runs { get; set; } = [];
     public Dictionary<string, string> Actions { get; set; } = new();
 
@@ -31,6 +33,8 @@ internal sealed class PublicationPlan
         try
         {
             File.WriteAllText(temp, """
+                # upload_mode = local (default), keep or stream. Set repository and hub_target before publishing.
+                # hub_target = existing, new-private or new-public. Review first with --prepare.
                 # share_equivalent_builds optionally coalesces matching physical requests across runs.
                 # Paths are local. Use a fresh explicit output directory.
                 # Set base_model to the source owner/repo, never a provider used only for learning.

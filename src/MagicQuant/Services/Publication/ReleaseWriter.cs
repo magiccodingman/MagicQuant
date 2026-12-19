@@ -68,7 +68,7 @@ internal static class ReleaseWriter
         return recipe;
     }
 
-    private static async Task<PublishedRow> Build(ReleaseEntry entry, string output, CancellationToken ct)
+    internal static async Task<PublishedRow> Build(ReleaseEntry entry, string output, CancellationToken ct)
     {
         var (input, item) = entry;
         var run = input.Run;
@@ -114,6 +114,23 @@ internal static class ReleaseWriter
         finally { File.Delete(temp); }
     }
 
+    internal static async Task RemoveVerifiedBuild(ReleaseEntry entry, string folder, PublishedRow remote, CancellationToken ct)
+    {
+        string file = Path.Combine(folder, entry.Item.Name);
+        if (!File.Exists(file)) return;
+        var prior = Previous(entry, folder);
+        if (prior == null || prior.Row.ArtifactSha256 != remote.ArtifactSha256 || prior.Row.BuiltBytes != remote.BuiltBytes)
+            throw new IOException("Unrecognized staged file. Preserving local data.");
+        bool stamped = prior.LinuxStamp != null &&
+            await BenchmarkEvidenceService.ReadLinuxFileStampAsync(file, ct) == prior.LinuxStamp;
+        if (!stamped && await BenchmarkEvidenceService.HashGraphInputAsync(file, ct) != remote.ArtifactSha256)
+            throw new IOException("Staged file changed during publication.");
+        ct.ThrowIfCancellationRequested();
+        File.Delete(file);
+        File.Delete(file + ".mq.json");
+        Console.WriteLine($"Released {remote.BuiltBytes / 1e9:F3} GB of staged model storage.");
+    }
+
     internal static FileStream WriterLock(string output)
     {
         Directory.CreateDirectory(output);
@@ -122,14 +139,15 @@ internal static class ReleaseWriter
     }
 
     internal static async Task Write(PublicationPlan plan, ReleaseEntry[] entries, CancellationToken ct,
-        Action? beforeCommit = null)
+        Action? beforeCommit = null, bool preview = false,
+        IReadOnlyDictionary<string, PublishedRow>? uploaded = null, bool lockHeld = false)
     {
         if (entries.Any(x => x.Input.Problem != null) || entries.All(e => e.Item.Action == "exclude"))
             throw new InvalidDataException("Resolve preview issues or select a recipe before writing.");
         ct.ThrowIfCancellationRequested();
         _ = ReleaseCard.Render(plan, entries);
-        using var writerLock = WriterLock(plan.Output);
-        if (entries.Any(x => Problem(x, plan.Output) != null))
+        using var writerLock = lockHeld ? null : WriterLock(plan.Output);
+        if (!preview && uploaded == null && entries.Any(x => Problem(x, plan.Output) != null))
             throw new IOException("Release changed since preview.");
         string generation = "recipes/" + Guid.NewGuid().ToString("N");
         string index = Path.Combine(plan.Output, Index);
@@ -163,10 +181,10 @@ internal static class ReleaseWriter
             var saved = input.Run.Public() with { Rows = [input.Row], Recipes = recipes, BaseModels = item.BaseModels, PublicationName = item.Name, FilenameTag = item.FilenameTag };
             await SelectionArchive.Save(file, saved, ct);
             var final = item;
-            if (item.Action == "build")
+            if (!preview && item.Action == "build")
             {
                 if (!builds.TryGetValue(item.Name, out var built))
-                    builds[item.Name] = built = await Build(entry, plan.Output, ct);
+                    builds[item.Name] = built = uploaded == null ? await Build(entry, plan.Output, ct) : uploaded[item.Name];
                 final = item with { BuiltBytes = built.BuiltBytes, ArtifactSha256 = built.ArtifactSha256 };
             }
             published.Add(new(input, final with { Sha256 = SelectionArchive.Digest(file) }));

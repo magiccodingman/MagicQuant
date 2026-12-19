@@ -15,6 +15,9 @@ prefix = "Example-3B"
 output = "/example/publication"
 credits = ""
 metadata = ""
+# Optional remote output. Replace the repository below with owner/model before enabling.
+upload_mode = "local" # local, keep or stream
+hub_target = "existing" # existing, new-private or new-public
 repository = ""
 [[runs]]
 snapshot = "NVFP4.selection.json"

@@ -14,7 +14,7 @@ public sealed class Publication : ICommand
         magicquant publication --list DIR
         magicquant publication --recover FRONTIER --config YAML --campaign ID [--stage A4] --save SNAPSHOT [--replay] [--review]
         magicquant publication --runs SNAPSHOT[,SNAPSHOT] --plan FILE --output DIR
-        magicquant publication --plan FILE [--cap-gb GB --basis main|total|trunk] [--edit] [--preview-card FILE] [--write [--approve-writes]]
+        magicquant publication --plan FILE [--cap-gb GB --basis main|total|trunk] [--edit] [--prepare] [--preview-card FILE] [--write [--approve-writes]]
         magicquant publication --index FILE_OR_OWNER/REPO [--id ID --config YAML --output DIR --write [--approve-writes]]
         """;
 
@@ -25,18 +25,19 @@ public sealed class Publication : ICommand
         string Need(string key) => !string.IsNullOrWhiteSpace(opts.GetValueOrDefault(key)) ? opts[key]! :
             throw new ArgumentException($"Missing --{key}");
         bool Has(string key) => opts.ContainsKey(key);
-        string[] flags = ["replay", "review", "edit", "write", "approve-writes"];
+        string[] flags = ["prepare", "replay", "review", "edit", "write", "approve-writes"];
         string[] values = ["cap-gb", "basis", "list", "recover", "config", "campaign", "stage", "save", "runs", "plan", "output", "preview-card", "index", "id"];
         foreach (var (key, value) in opts)
             if (!values.Contains(key) && !(flags.Contains(key) && string.IsNullOrEmpty(value)))
                 throw new ArgumentException($"Unknown or invalid --{key}");
         if (new[] { "list", "recover", "plan", "index" }.Count(Has) != 1)
             throw new ArgumentException(Usage);
+        if (Has("prepare") && Has("write")) throw new ArgumentException("Use --prepare separately from --write.");
         var ct = RunCancellation.Token;
         string[] allowed = Has("index") ? ["index", "id", "config", "output", "write", "approve-writes"] :
             Has("list") ? ["list", "edit", "save", "output"] :
             Has("recover") ? ["recover", "config", "campaign", "stage", "save", "replay", "review"] :
-            ["plan", "runs", "output", "cap-gb", "basis", "preview-card", "edit", "write", "approve-writes"];
+            ["plan", "prepare", "runs", "output", "cap-gb", "basis", "preview-card", "edit", "write", "approve-writes"];
         if (opts.Keys.Except(allowed).Any() || Has("approve-writes") && !Has("write") ||
             Has("index") && Has("write") && !Has("id"))
             throw new ArgumentException(Usage);
@@ -128,11 +129,22 @@ public sealed class Publication : ICommand
             Console.WriteLine("Write immutable recipe metadata and update magicquant-release.json and README.md. Distribute only the indexed files, mapping Card to README.md.");
             WritePreview.Print(plan.Output, rows.Select(e => ReleaseWriter.Preview(e, plan.Output))
                 .DistinctBy(x => x.Action == "build" ? x.File : x.Id), Console.Out);
+            Console.WriteLine($"Publication mode {plan.UploadMode}  {plan.Repository}  {plan.HubTarget}");
+            if (plan.UploadMode != "local")
+            {
+                var builds = StreamingPublication.Builds(rows);
+                long? largest = builds.Any(x => x.Input.Row.Bytes == null) ? null : builds.Select(x => x.Input.Row.Bytes).DefaultIfEmpty(0L).Max();
+                var peak = plan.UploadMode == "keep" ? builds.Sum(x => x.Input.Row.Bytes) : largest;
+                string estimate = largest == null ? "unknown" : $"{peak / 1e9:F3} GB";
+                Console.WriteLine($"Projected peak model storage {estimate}. Allow extra space for scratch, metadata and Xet cache.");
+                Console.WriteLine("Requires hf auth login and huggingface_hub 2.8+ with hf_xet. Use --prepare for offline review.");
+            }
             if (edit)
             {
                 for (int n = 0; n < plan.Runs.Count; n++)
                     Console.WriteLine($"Run {n + 1} {plan.Runs[n].Label}  filename_tag={plan.Runs[n].FilenameTag}  base_model={plan.Runs[n].BaseModel}");
                 Console.WriteLine("recipe publishes a named rebuildable finalist without a GGUF. exclude leaves it out of the release entirely.");
+                Console.WriteLine("Type local, or keep|stream owner/repo existing|new-private|new-public. Stream removes verified job builds. Keep retains them.");
                 Console.Write("base RUN owner/repo, tag RUN VALUE (e.g. tag 1 NVFP4, tag 1 - to clear), ID build|link|recipe|exclude, save, back or cancel > ");
                 string? line = Console.ReadLine()?.Trim();
                 if (line is null or "cancel" or "") return;
@@ -140,7 +152,16 @@ public sealed class Publication : ICommand
                 if (line != "save")
                 {
                     var pair = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                    if (pair.Length == 3 && pair[0] == "base" && int.TryParse(pair[1], out int runIndex)
+                    if (line == "local") plan.UploadMode = "local";
+                    else if (pair.Length == 3 && pair[0] is "stream" or "keep")
+                    {
+                        var settings = new PublicationPlan { UploadMode = pair[0], Repository = pair[1], HubTarget = pair[2] };
+                        StreamingPublication.Validate(settings);
+                        plan.UploadMode = pair[0];
+                        plan.Repository = pair[1];
+                        plan.HubTarget = pair[2];
+                    }
+                    else if (pair.Length == 3 && pair[0] == "base" && int.TryParse(pair[1], out int runIndex)
                         && runIndex > 0 && runIndex <= plan.Runs.Count)
                     {
                         var change = new RunPolicy { BaseModel = pair[2] == "-" ? "" : pair[2] };
@@ -163,7 +184,32 @@ public sealed class Publication : ICommand
                 await using var preview = new FileStream(Need("preview-card"), FileMode.CreateNew);
                 await preview.WriteAsync(System.Text.Encoding.UTF8.GetBytes(ReleaseCard.Render(plan, rows)), ct);
             }
+            StreamingPublication.Validate(plan);
+            if (Has("prepare"))
+            {
+                await StreamingPublication.Prepare(plan, rows, ct);
+                return;
+            }
             if (!Has("write")) return;
+            if (plan.UploadMode != "local")
+            {
+                if (Console.IsInputRedirected || Has("approve-writes"))
+                    throw new ArgumentException("Hub publication requires interactive repository confirmation.");
+                if (rows.All(e => e.Item.Action == "exclude") || rows.Any(e => ReleaseWriter.Problem(e, plan.Output) != null))
+                    throw new InvalidDataException("Resolve preview issues before publishing.");
+                await StreamingPublication.Prepare(plan, rows, ct);
+                var client = new HubClient(plan.Output);
+                var account = await client.Call(new { op = "identity" }, ct);
+                Console.WriteLine($"Authenticated as {account}. Target {plan.Repository} ({plan.HubTarget}).");
+                Console.WriteLine("A staging branch is visible to repository readers. Matching names, README and release index will be updated on main. Other remote files remain.");
+                Console.WriteLine(plan.UploadMode == "stream" ? "Remove each newly staged model after remote verification." : "Keep local models.");
+                Console.Write($"Type publish {plan.Repository} to proceed, back to edit, or Enter to cancel > ");
+                var answer = Console.ReadLine();
+                if (answer == "back") { edit = true; continue; }
+                if (answer != "publish " + plan.Repository) return;
+                await new StreamingPublication(client).Publish(plan, rows, ct);
+                return;
+            }
             if (rows.Any(e => ReleaseWriter.Problem(e, plan.Output) != null)) throw new InvalidDataException("Resolve preview issues before writing.");
             if (!WritePreview.Confirm(Has("approve-writes"), Console.In, Console.Out, Console.IsInputRedirected))
             {
