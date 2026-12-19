@@ -11,7 +11,8 @@ internal sealed class InactiveMtp
     // Carrier-only accounting never enters ordinary measurement or construction identities.
     internal static InactiveMtp? Carrier { get; private set; }
     internal static InactiveMtp? Local => Current ?? Carrier;
-    internal static void Reset() { Current = Carrier = null; }
+    internal static string? WithoutNextNSource { get; private set; }
+    internal static void Reset() { Current = Carrier = null; WithoutNextNSource = null; }
     internal static bool Contains(string name) => Current?.Native.ContainsKey(name) == true;
     internal static IEnumerable<string> Names => Current?.Native.Keys.AsEnumerable() ?? [];
     internal static object? Identity => Current is { } m ? new { Version = 1, m.Source, m.Evaluator } : null;
@@ -62,6 +63,7 @@ internal sealed class InactiveMtp
     {
         Reset();
         if (store == null || source == null) return;
+        if (metadata.NextnPredictLayers == 0) WithoutNextNSource = source.Sha256;
         if (MtpSourceMigration.For(source.Sha256) is not { } migration)
         {
             if (Config.Current.Discovery.Incremental is { ParentRelative:true } options)

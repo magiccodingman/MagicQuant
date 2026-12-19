@@ -48,7 +48,7 @@ public class PinnedRecoveryTests
     }
 
     [Fact]
-    public async Task Failed_build_preserves_release_and_success_archives_metadata_only()
+    public async Task Failed_and_successful_builds_leave_unowned_metadata_in_place()
     {
         var root = Directory.CreateTempSubdirectory();
         try
@@ -66,7 +66,7 @@ public class PinnedRecoveryTests
             await HybridArtifactExportService.FinishBuildsAsync([Task.CompletedTask], output, default);
             Assert.Equal("original", File.ReadAllText(pin));
             Assert.Single(root.GetFiles("*.gguf", SearchOption.AllDirectories));
-            Assert.False(File.Exists(previous));
+            Assert.True(File.Exists(previous));
             Assert.Equal("original", File.ReadAllText(Assert.Single(root.GetFiles("old.json", SearchOption.AllDirectories)).FullName));
         }
         finally { root.Delete(true); }

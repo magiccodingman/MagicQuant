@@ -10,6 +10,12 @@ namespace MagicQuant.Services;
 
 internal sealed class IncrementalSearch(QuantizationService service, IncrementalDiscoveryOptions options)
 {
+    internal static int RetainedOriginals(IEnumerable<TensorRecipeEntry> entries,
+        IReadOnlyDictionary<string, TensorRecipeEntry> source, IReadOnlySet<string> frozen) =>
+        entries.Count(e => !frozen.Contains(e.TensorName) && source.TryGetValue(e.TensorName, out var original)
+            && e.Type == original.Type && e.Shape == original.Shape && e.Length == original.Length
+            && e.PayloadSha256 == original.PayloadSha256);
+
     internal static (string[] Names, double Gain)? SelectInteraction(
         IReadOnlyList<(string Role, string[] Names, double Gain)> promising, Func<string,double> uncertainty)
     {
@@ -393,7 +399,7 @@ internal sealed class IncrementalSearch(QuantizationService service, Incremental
             else
             {
                 seeds = seeds.DistinctBy(x => x.Recipe.Sha256).OrderByDescending(x => x.Row.SizeBytes).ToList();
-                int Retained(Point p) => p.Recipe.Entries.Count(e => e.Type == "NVFP4" && !frozen.Contains(e.TensorName));
+                int Retained(Point p) => RetainedOriginals(p.Recipe.Entries, native, frozen);
                 var bands = seeds.GroupBy(Retained).OrderByDescending(g => g.Key).Select(g => g.MinBy(p => p.Row.Kld)!).ToList();
                 var pairs = seeds.Zip(seeds.Skip(1)).Concat(bands.Zip(bands.Skip(1))).Distinct().ToList();
                 while (pairs.Count != 0)

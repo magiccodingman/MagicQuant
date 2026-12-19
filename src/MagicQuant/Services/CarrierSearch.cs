@@ -254,6 +254,7 @@ internal sealed class CarrierSearch(QuantizationService service, IncrementalDisc
             {
                 stage,
                 ctx.Source,
+                calibration = Cache.ActiveImatrixIdentityHash,
                 ctx.ComponentBytes,
                 ctx.Evaluator,
                 stageSeconds = phaseWatch.Elapsed.TotalSeconds,

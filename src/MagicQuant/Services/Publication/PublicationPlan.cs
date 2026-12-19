@@ -7,6 +7,7 @@ namespace MagicQuant.Services;
 
 internal sealed class PublicationPlan
 {
+    public bool ShareEquivalentBuilds { get; set; }
     public string Title { get; set; } = "MagicQuant selection";
     public string Heading { get; set; } = "MagicQuant selection";
     public string Prefix { get; set; } = "Model";
@@ -30,6 +31,7 @@ internal sealed class PublicationPlan
         try
         {
             File.WriteAllText(temp, """
+                # share_equivalent_builds optionally coalesces matching physical requests across runs.
                 # Paths are local. Use a fresh explicit output directory.
                 # Set base_model to the source owner/repo, never a provider used only for learning.
                 # Optional filename_tag per run, e.g. "NVFP4". Empty leaves the prefix unchanged.
@@ -127,7 +129,7 @@ internal sealed class RunPolicy
 internal sealed record ReleaseInput(RunPolicy Policy, SavedRun Run, Choice Row, string Id, string Action, string? Problem);
 internal sealed record PublishedRow(string Id, string Run, string Name, string Band, string Explanation, string Action,
     string Manifest, string Sha256, long? BuiltBytes = null, string? ArtifactSha256 = null, string FilenameTag = "", string[]? UpstreamUrls = null, string[]? ScoredEncodings = null, string[]? BaseModels = null);
-internal sealed record ReleaseIndex(int Version, string Title, PublishedRow[] Items);
+internal sealed record ReleaseIndex(int Version, string Title, PublishedRow[] Items, string? Card = null, string? CardSha256 = null, string[]? Distribution = null);
 internal sealed record ReleaseEntry(ReleaseInput Input, PublishedRow Item);
 
 internal static class ReleaseNames
@@ -139,13 +141,31 @@ internal static class ReleaseNames
         if (anchors.Any(a => a.Value <= 0 || a.Value > long.MaxValue / 1e9 || !double.IsFinite(a.Value) || !Regex.IsMatch(a.Key, @"\A[A-Za-z0-9_]+\z")) ||
            anchors.DistinctBy(a => a.Key).Count() != anchors.Length)
             throw new InvalidDataException("Use one shared set of positive, nonconflicting band anchors.");
-        return Assign(plan.Prefix, inputs, anchors);
+        var rows = Assign(plan.Prefix, inputs, anchors);
+        if (plan.ShareEquivalentBuilds)
+        {
+            foreach (var group in Equivalent(rows))
+            {
+                var canonical = group.OrderBy(x => x.Item.Name, StringComparer.Ordinal).First();
+                foreach (var entry in group)
+                    rows[Array.IndexOf(rows, entry)] = entry with { Item = entry.Item with { Name = canonical.Item.Name } };
+            }
+        }
+        return rows;
     }
+
+    // Keep scientific observations distinct even when two requests can share a physical file.
+    internal static IEnumerable<IEnumerable<ReleaseEntry>> Equivalent(IEnumerable<ReleaseEntry> entries) =>
+        entries.Where(e => e.Item.Action == "build" && e.Input.Row is { Map: not null, MetadataIssue: null }
+                && (e.Input.Row.Header != null || e.Input.Row.HeaderState == "none"))
+            .GroupBy(e => (e.Input.Run.Source, e.Input.Row.Map, e.Input.Row.Header, e.Input.Row.HeaderState,
+                e.Item.FilenameTag, e.Item.Band, e.Input.Row.Provider, e.Input.Row.Pure, e.Input.Row.Encoder))
+            .Where(g => g.Select(e => e.Item.Run).Distinct().Count() == g.Count() && g.Count() > 1);
 
     internal static ReleaseEntry[] Assign(string modelPrefix, List<ReleaseInput> inputs, KeyValuePair<string, double>[] anchors)
     {
         var bands = PublicationBands.Classify(inputs, anchors);
-        var classified = inputs.Select(x => (x, band: bands[x.Id].Band, explanation: bands[x.Id].Reason, provider: bands[x.Id].Provider));
+        var classified = inputs.Select((x, position) => (x, position, band: bands[x.Id].Band, explanation: bands[x.Id].Reason, provider: bands[x.Id].Provider));
         // Rank before decorating. Build and recipe share one namespace, even across runs.
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var result = new Dictionary<string, ReleaseEntry>();
@@ -153,7 +173,9 @@ internal static class ReleaseNames
         {
             var local = group.Where(c => c.x.Action is "build" or "recipe").ToArray();
             int rank = 0;
-            foreach (var (x, band, explanation, provider) in group.OrderBy(c => c.x.Id, StringComparer.Ordinal))
+            foreach (var (x, _, band, explanation, provider) in group.OrderBy(c => c.x.Run.Source, StringComparer.Ordinal)
+                .ThenBy(c => c.x.Row.Map, StringComparer.Ordinal).ThenBy(c => c.x.Row.Header, StringComparer.Ordinal)
+                .ThenBy(c => c.x.Row.Key, StringComparer.Ordinal).ThenBy(c => c.position))
             {
                 bool retained = x.Action is "build" or "recipe";
                 string variant = retained ? (provider == "MQ" || local.Length > 1 ? "-" + Letters(++rank) : "") : "-" + x.Id;

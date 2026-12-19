@@ -111,7 +111,7 @@ magicquant pipeline \
   --config config.local.yaml --reuse-existing-final-artifacts
 ```
 
-The normal pipeline can reuse scoped measurements, but final export normally cleans/rebuilds output. Artifact reuse is an additional opt-in: pipeline exports require exact filename and benchmark byte-size matches; clone mode also validates its benchmark JSON rows. A file merely existing is not sufficient.
+The normal pipeline can reuse scoped measurements, but final export updates approved output names and retains unselected files. Artifact reuse is an additional opt-in: pipeline exports require exact filename and benchmark byte-size matches; clone mode also validates its benchmark JSON rows. A file merely existing is not sufficient.
 
 ## Help and exit status
 

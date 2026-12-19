@@ -124,9 +124,11 @@ public sealed class CombinationSurvivalPipelineService
             Path.Combine(Cache.OutputDirectory!, "magicquant-manifest", StandaloneFinalistReconciliation.ReportFileName), ct);
         var publication = await SelectionArchive.Capture(finalSurvivors, selection.UnspacedFrontier, nativeReference, ct);
         IReadOnlyList<FinalSelectionRow> selectedRows;
+        HashSet<string>? edits = null;
         do
         {
-            selectedRows = _selectionCli.PromptSaved(publication, finalSurvivors, pureBaselines, nativeReference, recovery: restored != null, alternatives: selection.UnspacedFrontier);
+            selectedRows = _selectionCli.PromptSaved(publication, finalSurvivors, pureBaselines, nativeReference, recovery: restored != null, alternatives: selection.UnspacedFrontier, edits: edits);
+            edits = WritePreview.Enabled(selectedRows);
             var context = new FinalArtifactNamingService().CreateContext(pureBaselines);
             var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var items = new List<WriteItem>();
@@ -141,6 +143,15 @@ public sealed class CombinationSurvivalPipelineService
             }
             items.AddRange(selectedRows.Where(r => !r.Enabled).Select(r =>
                 new WriteItem(r.Id.ToString(), r.PlannedFileName, Cache.CurrentModelId!, "excluded", (long)r.Snapshot.SizeBytes)));
+            foreach (var file in HybridArtifactExportService.ModelAdjacentFiles
+                         .Where(n => File.Exists(Path.Combine(Cache.ModelDirectory!, n)))
+                         .Concat(Cache.IsImatrixAvailable ? ["imatrix.dat"] : [])
+                         .Concat(["README.md", "magicquant-manifest"]))
+            {
+                var path = Path.Combine(Cache.OutputDirectory!, file);
+                if (File.Exists(path) || Directory.Exists(path)) Console.WriteLine($"Update existing {path}");
+            }
+            Console.WriteLine("Unselected GGUFs stay in place. Distribute selected files only.");
             WritePreview.Print(Cache.OutputDirectory!, items, Console.Out);
             if (WritePreview.Confirm(WritePreview.Approved,Console.In,Console.Out,Console.IsInputRedirected)) break;
             if (Console.IsInputRedirected) throw new OperationCanceledException("Snapshot saved. No writes approved.");

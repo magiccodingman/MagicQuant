@@ -115,7 +115,11 @@ public sealed class Publication : ICommand
                 if (e.Input.Row.Missing.Length > 0) Console.WriteLine("  Missing " + string.Join(", ", e.Input.Row.Missing));
                 if (ReleaseWriter.Problem(e, plan.Output) is string issue) Console.WriteLine("  " + issue);
             }
-            WritePreview.Print(plan.Output, rows.Select(e => ReleaseWriter.Preview(e, plan.Output)), Console.Out);
+            foreach (var group in ReleaseNames.Equivalent(rows))
+                Console.WriteLine($"Equivalent payloads {string.Join(", ", group.Select(e => e.Item.Id))}. share_equivalent_builds = {plan.ShareEquivalentBuilds}");
+            Console.WriteLine("Write immutable recipe metadata and update magicquant-release.json and README.md. Distribute only the indexed files, mapping Card to README.md.");
+            WritePreview.Print(plan.Output, rows.Select(e => ReleaseWriter.Preview(e, plan.Output))
+                .DistinctBy(x => x.Action == "build" ? x.File : x.Id), Console.Out);
             if (edit)
             {
                 for (int n = 0; n < plan.Runs.Count; n++)
@@ -181,7 +185,8 @@ public sealed class Publication : ICommand
         }
         var item = index.Items.Single(x => x.Id == id);
         if (!Regex.IsMatch(item.Id, "^[0-9a-f]{24}$") || !Regex.IsMatch(item.Run, "^[0-9a-f]{16}$") ||
-            item.Manifest != $"recipes/{item.Run}/{id}.json" || !Regex.IsMatch(item.Name, @"\A[A-Za-z0-9][A-Za-z0-9._-]*\.gguf\z"))
+            (item.Manifest != $"recipes/{item.Run}/{id}.json" &&
+             !Regex.IsMatch(item.Manifest, $@"\Arecipes/[a-f0-9]{{32}}/{item.Run}/{id}\.json\z")) || !Regex.IsMatch(item.Name, @"\A[A-Za-z0-9][A-Za-z0-9._-]*\.gguf\z"))
             throw new InvalidDataException("Unsafe release path.");
         var data = await Read(item.Manifest);
         if (Convert.ToHexStringLower(SHA256.HashData(data)) != item.Sha256) throw new InvalidDataException("Recipe digest mismatch.");
@@ -191,6 +196,7 @@ public sealed class Publication : ICommand
         if (run.PublicationName != null && (run.PublicationName != item.Name || run.FilenameTag != item.FilenameTag))
             throw new InvalidDataException("Release name does not match the recipe manifest.");
         Console.WriteLine($"Local output {item.Name}");
+        if (row.HeaderState == "unknown") Console.WriteLine("Historical header unknown. Recipe replay only, with fresh metadata.");
         Console.WriteLine($"Recipe recreation only. Needs native GGUF {run.Source}, configured runtime and scratch. Fresh encoding requires imatrix {run.Matrix ?? "none"} and encoder {row.Encoder ?? "unknown"}.");
         ReleaseWriter.Check(run, row);
         if (!write) { Console.WriteLine($"Projected {row.Bytes / 1e9:F3} GB"); return; }

@@ -97,7 +97,7 @@ public sealed class CloneRepositoryQuants : ICommand
 
         Cache.OutputDirectory = ResolveAndValidateOutputDirectory(args);
         if (benchmarkCorpus != null && PathSafety.Contains(Cache.OutputDirectory!, benchmarkCorpus))
-            throw new ArgumentException("--benchmark-corpus must be outside the export directory, which clone mode cleans.");
+            throw new ArgumentException("--benchmark-corpus must be outside the export directory, to keep inputs separate.");
 
         AnsiConsole.Write(new Rule("[yellow]Repository Quant Clone Mode[/]") { Justification = Justify.Left });
         AnsiConsole.MarkupLine($"Model Path:   [blue]{Markup.Escape(Cache.ModelDirectory)}[/]");
@@ -130,10 +130,12 @@ public sealed class CloneRepositoryQuants : ICommand
             Cache.ModelMagicQuantDirectory!,
             CancellationToken.None);
 
-        Console.WriteLine("Clone input metadata resolved. A missing native conversion or calibration may require additional workspace. Existing clone output is cleaned after approval.");
+        Console.WriteLine("Clone input metadata resolved. A missing native conversion or calibration may require additional workspace. Use an empty directory or only requested, reusable GGUFs. Existing files are never cleaned or replaced.");
+        var requested = manifest.Artifacts.Select(a => a.FileName).ToArray();
+        CheckDestination(Cache.OutputDirectory!, requested, Config.ReuseExistingFinalArtifacts);
         WritePreview.Require(Cache.OutputDirectory!, manifest.Artifacts.Select(a => new WriteItem(
             a.FileName, a.FileName, manifest.SourceModelId ?? sourceDescription,
-            File.Exists(Path.Combine(Cache.OutputDirectory!,a.FileName)) ? "replace" : "build", (long?)a.SourceSizeBytes)));
+            File.Exists(Path.Combine(Cache.OutputDirectory!,a.FileName)) ? "verify existing" : "build", (long?)a.SourceSizeBytes)));
         var sourceClonePolicies = LoadCloneArtifactPolicies(manifestLocalPath);
         string? componentInput = Get(args, "qualified-component-gguf");
         var qualifiedArtifacts = manifest.Artifacts
@@ -258,7 +260,8 @@ public sealed class CloneRepositoryQuants : ICommand
         }
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        await CleanOutputDirectoryAsync(Cache.OutputDirectory!, Config.ReuseExistingFinalArtifacts);
+        CheckDestination(Cache.OutputDirectory!, requested, Config.ReuseExistingFinalArtifacts);
+        Directory.CreateDirectory(Cache.OutputDirectory!);
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
         var archivedManifestFiles = await CopySourceManifestFilesAsync(
@@ -374,10 +377,11 @@ public sealed class CloneRepositoryQuants : ICommand
                 }
                 else
                 {
+                    if (File.Exists(outputFile)) throw new IOException("Existing clone failed reuse validation. Choose a fresh destination.");
                     var buildTimer = Stopwatch.StartNew();
                     if (qualification != null)
                     {
-                        await HardDeleteHelper.DeleteFileIfExistsAsync(outputFile);
+
                         await quantizationService.BuildQualifiedComponentArtifactAsync(artifact.TensorTypes, outputFile,
                             baseQuantName, componentInput!, qualification, MagicQuant.Runtime.RunCancellation.Token);
                     }
@@ -509,7 +513,7 @@ public sealed class CloneRepositoryQuants : ICommand
             archivedManifestFiles);
 
         MagicQuant.Runtime.RunCancellation.Token.ThrowIfCancellationRequested();
-        await CleanCloneExportSidecarsAsync(Cache.OutputDirectory!);
+
 
         AnsiConsole.MarkupLine("[bold green]Repository quant clone complete.[/]");
     }
@@ -586,11 +590,11 @@ public sealed class CloneRepositoryQuants : ICommand
         if (Directory.Exists(nativeBenchDir))
         {
             AnsiConsole.MarkupLine(
-                $"[grey]Clearing incomplete/stale clone native benchmark directory:[/] {Markup.Escape(nativeBenchDir)}");
+                $"[grey]Archiving incomplete clone benchmark evidence:[/] {Markup.Escape(nativeBenchDir)}");
 
             await BenchmarkEvidenceService.ArchiveForNativeRepairAsync(
                 nativeBenchDir, MagicQuant.Runtime.RunCancellation.Token);
-            Directory.Delete(nativeBenchDir, recursive: true);
+            // Leave unrelated files intact. The collector replaces its own named records.
         }
 
         Directory.CreateDirectory(nativeBenchDir);
@@ -1099,49 +1103,16 @@ public sealed class CloneRepositoryQuants : ICommand
         return Task.CompletedTask;
     }
 
-    private static async Task CleanOutputDirectoryAsync(string outputDirectory, bool preserveReusableGgufs)
+    internal static void CheckDestination(string output, IReadOnlyCollection<string> names, bool reuse)
     {
-        Directory.CreateDirectory(outputDirectory);
-
-        foreach (var file in Directory.EnumerateFiles(outputDirectory, "*", SearchOption.TopDirectoryOnly))
-        {
-            if (preserveReusableGgufs &&
-                string.Equals(Path.GetExtension(file), ".gguf", StringComparison.OrdinalIgnoreCase) &&
-                new FileInfo(file).Length > 0)
-            {
-                continue;
-            }
-
-            await HardDeleteHelper.DeleteFileIfExistsAsync(file);
-        }
-
-        foreach (var directory in Directory.EnumerateDirectories(outputDirectory, "*", SearchOption.TopDirectoryOnly))
-            await HardDeleteHelper.DeleteDirectoryIfExistsAsync(directory, CancellationToken.None);
-
-        AnsiConsole.MarkupLine(preserveReusableGgufs
-            ? $"[grey]Cleaned clone export metadata/non-GGUF files; preserved existing non-empty GGUFs for reuse validation:[/] {Markup.Escape(outputDirectory)}"
-            : $"[grey]Cleaned clone export directory:[/] {Markup.Escape(outputDirectory)}");
-    }
-
-    private static async Task CleanCloneExportSidecarsAsync(string outputDirectory)
-    {
-        string[] patterns =
-        [
-            "*.success.json",
-            "*.quantize.log",
-            "*.convert.log",
-            "imatrix.success.json",
-            "imatrix.metadata.json",
-            "imatrix.build.log"
-        ];
-
-        foreach (var pattern in patterns)
-        {
-            foreach (var file in Directory.EnumerateFiles(outputDirectory, pattern, SearchOption.TopDirectoryOnly))
-                await HardDeleteHelper.DeleteFileIfExistsAsync(file);
-        }
-
-        AnsiConsole.MarkupLine($"[grey]Cleaned clone export sidecar success/log files:[/] {Markup.Escape(outputDirectory)}");
+        if (names.Any(n => n != Path.GetFileName(n) || !n.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase))
+            || names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Count)
+            throw new InvalidDataException("Unsafe or duplicate clone output.");
+        if (!Directory.Exists(output)) return;
+        foreach (string path in Directory.EnumerateFileSystemEntries(output))
+            if (!reuse || !names.Contains(Path.GetFileName(path)) || !File.Exists(path) ||
+                File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("Choose an empty clone directory or one containing only requested reusable models.");
     }
 
     private static async Task EnsureSqliteReadyAsync()

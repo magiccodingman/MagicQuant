@@ -25,7 +25,7 @@ internal static class PublicationBands
     private static Profile Describe(ReleaseInput x)
     {
         string? conventional = Conventional(x);
-        if (x.Row.Map == null || !x.Run.Recipes.TryGetValue(x.Row.Map, out var recipe))
+        if (x.Row.Trunk == null || x.Row.Map == null || !x.Run.Recipes.TryGetValue(x.Row.Map, out var recipe))
             return new(x, null, [], conventional);
         var omit = (x.Run.ComponentNames ?? []).Concat(x.Run.MtpNames ?? []).ToHashSet(StringComparer.Ordinal);
         var entries = recipe.Entries.Where(t => !omit.Contains(t.TensorName)).ToArray();

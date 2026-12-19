@@ -20,7 +20,7 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
     internal IReadOnlyList<FinalSelectionRow> PromptSaved(SavedRun? run,
         IReadOnlyCollection<BenchmarkSnapshotRecord> survivors,
         IReadOnlyCollection<BenchmarkSnapshotRecord> pureBaselineSnapshots,
-        BenchmarkSnapshotRecord? pplReference = null, bool recovery = false, IReadOnlyList<BenchmarkSnapshotRecord>? alternatives = null)
+        BenchmarkSnapshotRecord? pplReference = null, bool recovery = false, IReadOnlyList<BenchmarkSnapshotRecord>? alternatives = null, IReadOnlySet<string>? edits = null)
     {
         RequireTerminal(recovery, Console.IsInputRedirected);
         var namingContext = _namingService.CreateContext(pureBaselineSnapshots);
@@ -43,7 +43,7 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
                 return new FinalSelectionRow
                 {
                     Id = index + 1,
-                    Enabled = enabled.Contains(snapshot.CandidateIdentity),
+                    Enabled = (edits ?? enabled).Contains(snapshot.CandidateIdentity),
                     Snapshot = snapshot,
                     PlannedFileName = name.FileName,
                     // Show the same normalized public short label used by README/manifest tables.
