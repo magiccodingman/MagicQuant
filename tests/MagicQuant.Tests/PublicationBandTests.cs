@@ -39,6 +39,64 @@ public sealed class PublicationBandTests
         return new(new RunPolicy(), source, row, row.Id(source.Id), action, null);
     }
 
+    [Theory]
+    [InlineData("Any-35B-A3B","build")]
+    [InlineData("A.2-MQ-Q8_0-32B","recipe")]
+    [InlineData("Model-NVFP4","link")]
+    public void Short_labels_are_independent_of_the_model_prefix(string prefix, string action)
+    {
+        var x = Sample("bf", "BF16", "Q4_K", 144, "Q4_K_M", "UD", action: action);
+        x.Policy.FilenameTag = "QAT";
+        var entry = Assert.Single(ReleaseNames.Assign(prefix, [x], []));
+        Assert.Equal("QAT-UD-Q4_K_M",entry.ShortName);
+        var card = ReleaseCard.Render(new PublicationPlan { Prefix = prefix }, [entry]);
+        Assert.Contains(action == "recipe" ? "| QAT-UD-Q4_K_M " : "| [QAT-UD-Q4_K_M](",card);
+        Assert.DoesNotContain("| " + prefix + "-",card);
+    }
+
+    [Fact]
+    public void Preview_and_built_card_use_the_same_hosted_download_and_pinned_provider_shards()
+    {
+        var local = Sample("nv","NVFP4","NVFP4",145,"Q8_K_L");
+        local.Policy.FilenameTag = "NVFP4";
+        var external = Sample("bf","BF16","Q4_K",144,"Q4_K_M","UD",action:"link");
+        var donor = external.Row.Donor! with { File="model-00001-of-00002.gguf",
+            Shards=["model-00001-of-00002.gguf","model-00002-of-00002.gguf"] };
+        external = external with { Row=external.Row with { Donor=donor } };
+        var plan = new PublicationPlan { Prefix="Example",Repository="owner/models" };
+        var rows = ReleaseNames.Assign(plan.Prefix,[local,external],[]);
+        Assert.Equal(2,donor.Links.Length);
+        foreach (long? size in new long?[] { null, 512 })
+        {
+            var card = ReleaseCard.Render(plan,[rows[0] with { Item=rows[0].Item with { BuiltBytes=size } },rows[1]]);
+            Assert.Contains($"[{rows[0].ShortName}](https://huggingface.co/owner/models/resolve/main/{rows[0].Item.Name}?download=true)",card);
+            Assert.Contains($"[UD-Q4_K_M 1/2]({donor.Links[0]}?download=true)",card);
+            Assert.Contains($"[2/2]({donor.Links[1]}?download=true)",card);
+            Assert.DoesNotContain(rows[1].Item.Name,card);
+        }
+    }
+
+    [Fact]
+    public void Compact_card_retains_source_metadata_and_full_download_targets()
+    {
+        var x = Sample("nv", "NVFP4", "NVFP4", 145, "Q8_K_L");
+        x = x with { Run = x.Run with { CardTitle="Model OS", CardTags=["gguf","example"], CardLicense="apache-2.0" } };
+        x.Policy.FilenameTag = "NVFP4";
+        var plan = new PublicationPlan { Prefix="Model-35B-A3B", DisplayPrefix="A3B" };
+        var e = ReleaseNames.Assign(plan.Prefix,[x],[]).Single();
+        string card = ReleaseCard.Render(plan,[e with { Item=e.Item with { BuiltBytes=512 } }]);
+        Assert.Contains("# MagicQuant Hybrids - Model OS",card);
+        foreach (var section in new[] { "Support MagicQuant", "## Final survivors", "## Rebuild these quantization recipes",
+            "Provider credits", "Warning - Is MagicQuant Better?", "Re-Uploading External Provider Baselines", "## Release metadata" })
+            Assert.Contains(section,card);
+        Assert.Contains("license: apache-2.0",card);
+        Assert.Contains("  - example",card);
+        Assert.Contains($"[A3B-NVFP4-TNG-P-{e.Item.Band}](./../../resolve/main/{e.Item.Name}?download=true)",card);
+        Assert.DoesNotContain("Scored formats |",card);
+        Assert.DoesNotContain("Source / KLD",card);
+        Assert.DoesNotContain("Recipe and provider |",card);
+    }
+
     [Fact]
     public void Matching_local_anchor_beats_configured_and_donor_without_relabelling_the_link()
     {

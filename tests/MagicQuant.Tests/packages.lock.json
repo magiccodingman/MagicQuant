@@ -259,6 +259,16 @@
           "SQLitePCLRaw.core": "2.1.12"
         }
       },
+      "StbImageWriteSharp": {
+        "type": "Transitive",
+        "resolved": "1.16.7",
+        "contentHash": "NF9kOxi0iS9VunklnRKgOpAWC2knCGKRjdy7RT6XAqYNyb7LQfyPHPdl4l1fJw7TFYKrGQzQOmK1XpBONC2MoA=="
+      },
+      "StbTrueTypeSharp": {
+        "type": "Transitive",
+        "resolved": "1.26.13",
+        "contentHash": "vfl9hIROP2CeDSqPTVxfXrH/ZaFN6o6h0EsoG9aSzErrXUTwp8bZ4NpycVMSKtdmPGBI4eyvTIg1yzGs1jthMw=="
+      },
       "System.CodeDom": {
         "type": "Transitive",
         "resolved": "10.0.11",
@@ -329,6 +339,8 @@
           "DuckDB.NET.Data.Full": "[1.4.3, )",
           "MQ.DB": "[1.0.0, )",
           "Spectre.Console": "[0.54.0, )",
+          "StbImageWriteSharp": "[1.16.7, )",
+          "StbTrueTypeSharp": "[1.26.13, )",
           "System.Management": "[10.0.11, )",
           "Tomlyn": "[0.19.0, )",
           "YamlDotNet": "[17.0.1, )"

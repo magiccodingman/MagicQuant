@@ -10,6 +10,8 @@
 **Fit more model into your hardware. Keep more of what makes it useful.**
 
 [Save finalists and publish later](docs/publication.md) from one or several campaigns. Review the files and disk cost before writing. The source model remains available as a reference.
+For large releases, [stream models to Hugging Face](docs/publication.md#stream-a-publication-to-hugging-face) one at a time after reviewing the README and manifests offline.
+[Frontier charts](docs/publication.md#read-the-quantization-frontier) show how every eligible measured discovery compares with provider recipes, including models left out of the release.
 
 MagicQuant is an open-source, benchmark-driven **mixed-precision GGUF discovery engine for llama.cpp**. Instead of accepting the precision assignments of a stock quantization as the final answer, it learns from existing recipes, tests which parts of a model tolerate compression, and discovers new combinations worth keeping.
 

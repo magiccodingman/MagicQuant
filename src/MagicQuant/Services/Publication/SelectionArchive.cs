@@ -25,7 +25,7 @@ internal sealed record Choice(string Key, string Label, string Provider, string 
     string? Map = null, string? Header = null, string? Reference = null, Donor? Donor = null,
     long? Trunk = null, long? Component = null, long? Mtp = null, string? Encoder = null,
     int? Threads = null, string? Corpus = null, string? Evaluator = null, string? Base = null,
-    string[]? Contributors = null, string[]? Originals = null, string? MetadataIssue = null, CompetitiveSourceReplay? Replay = null, string? Omission = null, string HeaderState = "unknown", string? ScoreIssue = null, string? Origin = null)
+    string[]? Contributors = null, string[]? Originals = null, string? MetadataIssue = null, CompetitiveSourceReplay? Replay = null, string? Omission = null, string HeaderState = "unknown", string? ScoreIssue = null, string? Origin = null, string? EvaluationContract = null)
 {
     public string Id(string run) => SelectionArchive.Hash(run + "/" + Key)[..24];
     public bool CanLink => Pure && Replay == null && !Label.EndsWith("-competitive", StringComparison.OrdinalIgnoreCase) &&
@@ -47,10 +47,11 @@ internal sealed record Choice(string Key, string Label, string Provider, string 
 internal sealed record SavedRun(string Campaign, string Source, string? Matrix, string? Revision,
     string? PplReference, double? NativePpl, string[] Frozen, string[] Formats, Donor[] Providers,
     Choice[] Rows, Dictionary<string, TensorRecipe> Recipes, string? Inventory, string? Runtime,
-    string? Root, string? ConfigFile, int Version = 1, string? ModelId = null, string[]? ComponentNames = null, string[]? MtpNames = null, string? PublicationName = null, string? FilenameTag = null, string? SourceProfile = null, string[]? BaseModels = null)
+    string? Root, string? ConfigFile, int Version = 1, string? ModelId = null, string[]? ComponentNames = null, string[]? MtpNames = null, string? PublicationName = null, string? FilenameTag = null, string? SourceProfile = null, string[]? BaseModels = null, ChartSample[]? Measurements = null,
+    string? CardLicense = null, string[]? CardTags = null, string? CardTitle = null)
 {
     public string Id => SelectionArchive.Hash(Campaign + "/" + Source)[..16];
-    public SavedRun Public() => this with { Inventory = null, Runtime = null, Root = null, ConfigFile = null };
+    public SavedRun Public() => this with { Measurements = null, Inventory = null, Runtime = null, Root = null, ConfigFile = null };
 }
 
 internal static class SelectionArchive
@@ -73,12 +74,13 @@ internal static class SelectionArchive
         parts.Skip(1).All(x => x == "0");
 
     internal static async Task<SavedRun> Capture(IReadOnlyCollection<BenchmarkSnapshotRecord> finalists,
-        IReadOnlyList<BenchmarkSnapshotRecord> frontier, BenchmarkSnapshotRecord? reference, CancellationToken ct)
+        IReadOnlyList<BenchmarkSnapshotRecord> frontier, BenchmarkSnapshotRecord? reference, CancellationToken ct, IEnumerable<BenchmarkSnapshotRecord>? measured = null)
     {
         var cfg = Config.Current;
         string root = Cache.ModelMagicQuantDirectory!;
         var curated = finalists.Select(x => x.CandidateIdentity).ToHashSet();
-        var inputs = finalists.Concat(frontier).DistinctBy(x => x.CandidateIdentity)
+        var selected = finalists.Concat(frontier).Select(x => x.CandidateIdentity).ToHashSet();
+        var inputs = finalists.Concat(frontier).Concat(measured ?? []).DistinctBy(x => x.CandidateIdentity)
             .Where(x => !x.IsNativeReference).ToArray();
         var rows = inputs.Select(x => new Choice(x.CandidateIdentity, x.DisplayName, x.ProviderName, x.BaselineFamily,
             curated.Contains(x.CandidateIdentity), x.IsExternalPureBaseline && !x.IsHybrid, checked((long)x.SizeBytes),
@@ -95,10 +97,19 @@ internal static class SelectionArchive
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion,
             cfg, root, rows, reference?.EvidenceIdentityHash, reference?.Ppl, directories,
             InactiveMtp.Local?.Source, Cache.CurrentModelId);
+        run = WithArchive(run, selected, cfg.Discovery.DisableOneBitSearch);
         string path = Path.Combine(root, "Selections", Hash(Path.GetFullPath(Cache.OutputDirectory!))[..16], "latest.selection.json");
         await Save(path, run, ct);
         Console.WriteLine($"Saved publication selection {path}");
         return run;
+    }
+
+    private static SavedRun WithArchive(SavedRun run, HashSet<string> selected, bool disableOneBit)
+    {
+        var rows = run.Rows.Where(r => selected.Contains(r.Key)).ToArray();
+        var maps = rows.Select(r => r.Map).ToHashSet();
+        return run with { Measurements = ChartSample.Capture(run, disableOneBit), Rows = rows,
+            Recipes = run.Recipes.Where(p => maps.Contains(p.Key)).ToDictionary() };
     }
 
     // Detached historical input: measured frontier v1, optionally overlaid with an incremental stage.
@@ -120,6 +131,7 @@ internal static class SelectionArchive
         var rows = new List<Choice>();
         string? evaluator = null;
         var seen = new HashSet<string>();
+        var selection = new HashSet<string>();
         double? nativePpl = null;
         string? pplId = null, revision = null, source = null;
         foreach (var m in data.GetProperty("measurements").EnumerateArray())
@@ -133,7 +145,7 @@ internal static class SelectionArchive
                 continue;
             }
             bool selected = m.GetProperty("inCuratedSelection").GetBoolean();
-            if (!replay && !selected && !m.GetProperty("onUnspacedFrontier").GetBoolean()) continue;
+            if (selected || m.GetProperty("onUnspacedFrontier").GetBoolean()) selection.Add(key);
             rows.Add(new(key, Text(x, "displayName") ?? key, Text(x, "provider") ?? "unknown",
                 Text(x, "baselineFamily") ?? "", selected, false, Long(x, "sizeBytes"), Number(x, "kld"),
                 Number(x, "ppl"), Text(x, "evidenceIdentityHash"), Base: Text(x, "quantizeBase"), Origin: "A1", Omission: selected ? null :
@@ -141,42 +153,60 @@ internal static class SelectionArchive
         }
         long? mtp = null;
         var previousMaps = new Dictionary<string, string>();
-        if (stagePath != null)
+        bool firstStage = true;
+        foreach (string receipt in stagePath?.Split(',', StringSplitOptions.TrimEntries) ?? [])
         {
-            using var stageDocument = JsonDocument.Parse(File.ReadAllBytes(stagePath));
+            using var stageDocument = JsonDocument.Parse(File.ReadAllBytes(receipt));
             var stage = stageDocument.RootElement;
             bool carrier = stage.TryGetProperty("ComponentBytes", out _);
             var selectedIds = carrier ? stage.GetProperty("curated").EnumerateArray().Select(v => v.GetString()).ToHashSet() : [];
+            if (!firstStage && (evaluator != Text(stage,"Evaluator") || source != (Text(stage,"source") ?? Text(stage,"Source")) ||
+                mtp != Long(stage,"Bytes"))) throw new InvalidDataException("Stage cohort mismatch.");
             evaluator = Text(stage, "Evaluator");
             if ((!carrier || stage.TryGetProperty("calibration", out _)) && Text(stage, "calibration") != matrix) throw new InvalidDataException("Stage calibration differs.");
             source = Text(stage, "source") ?? Text(stage, "Source") ?? throw new InvalidDataException("Missing stage source.");
             revision = Text(stage, "revision");
             mtp = Long(stage, "Bytes");
-            var known = rows.ToDictionary(x => x.Key);
+            if (replay && !carrier) throw new InvalidDataException("Completed replay needs a carrier stage.");
+            if (firstStage && !replay) selection.Clear();
             var origins = new Dictionary<string,string>();
-            if (replay)
-            {
-                if (!carrier) throw new InvalidDataException("Completed replay needs a carrier stage.");
-                foreach (var r in stage.GetProperty("reports").EnumerateArray())
+            if (stage.TryGetProperty("reports", out var reports))
+                foreach (var r in reports.EnumerateArray())
                     if (Text(r,"Sha256") is string sha && Text(r,"stage") is string origin)
                         origins[sha] = origin;
-            }
-            else rows.Clear();
-            seen.Clear();
-            foreach (var x in stage.GetProperty(replay ? "additions" : "frontier").EnumerateArray())
+            if (mtp > 0)
+                for (int j = 0; j < rows.Count; j++) rows[j] = rows[j] with { Mtp = mtp };
+            var known = rows.ToDictionary(x => x.Key);
+            var points = stage.GetProperty("frontier").EnumerateArray().ToArray();
+            if (!replay && firstStage)
+                foreach (var point in points) selection.Add(Text(point,"CandidateIdentity")!);
+            var extra = stage.TryGetProperty(carrier ? "additions" : "observations", out var list)
+                ? list.EnumerateArray().ToArray() : [];
+            foreach (var x in points.Concat(extra))
             {
                 string key = Text(x, "CandidateIdentity")!;
-                if (!seen.Add(key)) throw new InvalidDataException("Duplicate historical coordinate.");
                 if (Native(key)) continue;
                 known.TryGetValue(key, out var old);
-                if (old != null && old.Observation != Text(x, "EvidenceIdentityHash"))
-                    throw new InvalidDataException("Stage and control measurement IDs differ.");
+                if (old != null && (old.Observation != Text(x, "EvidenceIdentityHash") ||
+                    old.Kld != Number(x,"Kld") || old.Ppl != Number(x,"Ppl")))
+                    throw new InvalidDataException("Stage and control measurement IDs or scores differ.");
                 if (Text(x, "historicalMap") is string previous) previousMaps[key] = previous;
-                rows.Add(new(key, Text(x, "DisplayName") ?? key, old?.Provider ?? Text(x, "ProviderName") ?? "MagicQuant", old?.Family ?? "",
-                    carrier ? selectedIds.Contains(key) : x.GetProperty("curated").GetBoolean(), false, Long(x, "SizeBytes"), Number(x, "Kld"), Number(x, "Ppl"),
-                    Text(x, "EvidenceIdentityHash"), Text(x, "map"), Trunk: Long(x, "scoredBytes"),
-                    Component: Long(stage, "component") ?? Long(stage,"ComponentBytes"), Mtp: mtp, Base: old?.Base, Origin: origins.GetValueOrDefault(Text(x,"map") ?? "")));
+                if (old?.Map != null)
+                {
+                    if (old.Map != Text(x, "map") || old.Bytes != Long(x, "SizeBytes"))
+                        throw new InvalidDataException("Conflicting stage recipe or size.");
+                    continue;
+                }
+                var point = new Choice(key, Text(x,"DisplayName") ?? key, old?.Provider ?? Text(x,"ProviderName") ?? "MagicQuant",
+                    old?.Family ?? "", carrier ? selectedIds.Contains(key) : x.GetProperty("curated").GetBoolean(),
+                    old?.Pure ?? false, Long(x,"SizeBytes"), Number(x,"Kld"), Number(x,"Ppl"), Text(x,"EvidenceIdentityHash"),
+                    Text(x,"map"), Trunk: Long(x,"scoredBytes"), Component: Long(stage,"component") ?? Long(stage,"ComponentBytes"),
+                    Mtp: mtp, Base: old?.Base, Origin: old?.Origin ?? origins.GetValueOrDefault(Text(x,"map") ?? ""));
+                if (old == null) rows.Add(point);
+                else rows[rows.IndexOf(old)] = point;
+                known[key] = point;
             }
+            firstStage = false;
         }
         string bench = Path.Combine(root, "Benchmarks");
         var dirs = Directory.Exists(bench) ? Directory.EnumerateFiles(bench, "*.json",
@@ -184,7 +214,9 @@ internal static class SelectionArchive
             .Where(x => Path.GetFileName(x) is "bench_metrics.json" or "map-observation.json")
             .Select(x => Path.GetDirectoryName(x)!).Distinct() : [];
         var recovered = Resolve(campaign, matrix, revision, cfg, root, rows.ToArray(), pplId, nativePpl, dirs, source, model, previousMaps, evaluator);
-        return replay ? FrontierCuration.Replay(recovered, Config.SelectionMinimumNeighborGapFractionOfGlobalSpan) : recovered;
+        if (!replay) return WithArchive(recovered, selection, cfg.Discovery.DisableOneBitSearch);
+        return FrontierCuration.Replay(recovered, Config.SelectionMinimumNeighborGapFractionOfGlobalSpan) with
+            { Measurements = ChartSample.Capture(recovered, cfg.Discovery.DisableOneBitSearch) };
     }
 
     private static string? Text(JsonElement x, string field) => x.TryGetProperty(field, out var v) ? v.GetString() : null;
@@ -346,10 +378,14 @@ internal static class SelectionArchive
                 directoryId = reader.GetString(5);
             }
         }
-        var components = (cfg.Discovery.ExactSourceComponentTensorNames ?? []).ToHashSet();
+        var requested = (cfg.Discovery.ExactSourceComponentTensorNames ?? []).ToHashSet();
+        var components = ModelResourceFootprint.ExpandComponentNames(requested, native.ContainsKey);
         var frozen = cfg.Source.FreezeTensorNames.Concat(components).Distinct().ToArray();
         var result = new List<Choice>();
         var mtpNames = new HashSet<string>();
+        var lookup = new Dictionary<string, TensorRecipe?>();
+        TensorRecipe? Lookup(string id) => lookup.TryGetValue(id, out var hit) ? hit :
+            lookup[id] = TensorInventoryStore.ReadRecipe(db!, tx!, id);
         var masks = new Dictionary<string, HashSet<string>?>();
         bool campaignAnchor = rows.Any(r => r.Observation != null &&
             coordinates?.GetValueOrDefault(r.Observation)?.Contains(r.Key) == true &&
@@ -424,14 +460,14 @@ internal static class SelectionArchive
             bool project = mtp.Count > 0 && (InactiveMtp.Current?.Source == source || raw.Mtp > 0)
                 && MtpSourceMigration.For(source)?.Evaluator == e?.EvaluatorHash;
             TensorRecipe? recipe = null;
-            if (db != null && row.Map != null) recipe = TensorInventoryStore.ReadRecipe(db, tx!, row.Map);
+            if (db != null && row.Map != null) recipe = Lookup(row.Map);
             if (recipe == null && db != null && e?.SelectedGraph is { } graph)
-                recipe = TensorInventoryStore.ReadRecipe(db, tx!, graph.RecipeSha256);
+                recipe = Lookup(graph.RecipeSha256);
             if (recipe == null && db != null && priorMaps?.GetValueOrDefault(raw.Key) is string previousRecipe)
-                recipe = TensorInventoryStore.ReadRecipe(db, tx!, previousRecipe);
+                recipe = Lookup(previousRecipe);
             if (recipe != null && e?.SelectedGraph is { } measured && recipe.Sha256 != measured.RecipeSha256)
             {
-                var prior = TensorInventoryStore.ReadRecipe(db!, tx!, measured.RecipeSha256);
+                var prior = Lookup(measured.RecipeSha256);
                 if (prior == null || prior.Entries.Count != recipe.Entries.Count ||
                     prior.Entries.Zip(recipe.Entries).Any(pair => pair.First.TensorName != pair.Second.TensorName ||
                         pair.First.PayloadSha256 != pair.Second.PayloadSha256 &&
@@ -462,7 +498,7 @@ internal static class SelectionArchive
             if (entries.All(t => native[t.TensorName].PayloadSha256 == t.PayloadSha256)) continue;
             if (project && e?.SelectedGraph is {} graphSize && row.Bytes != graphSize.ProjectedSerializedBytes +
                 entries.Where(x => mtp.Contains(x.TensorName)).Sum(x => x.Length) -
-                (recipe.Sha256 == graphSize.RecipeSha256 ? recipe : TensorInventoryStore.ReadRecipe(db!, tx!, graphSize.RecipeSha256)!)
+                (recipe.Sha256 == graphSize.RecipeSha256 ? recipe : Lookup(graphSize.RecipeSha256)!)
                     .Entries.Where(x => mtp.Contains(x.TensorName)).Sum(x => x.Length))
                 row = PublicationEvidence.Unresolved(row, "invalid deployment projection");
             mtpNames.UnionWith(mtp);
@@ -475,7 +511,7 @@ internal static class SelectionArchive
                 {
                     var footprint = JsonSerializer.Deserialize<SourcePreservationResourceReceipt>(File.ReadAllBytes(path));
                     if (footprint?.Matches(proof.Result) == true && (footprint.PreservedComponentBytes != component ||
-                        footprint.ExactComponentNames != null && !components.SetEquals(footprint.ExactComponentNames)))
+                        footprint.ExactComponentNames != null && !requested.SetEquals(footprint.ExactComponentNames)))
                         throw new InvalidDataException("Historical component and publication configuration differ.");
                 }
             }
@@ -506,7 +542,10 @@ internal static class SelectionArchive
             .GroupBy(t => t.Type).OrderByDescending(g => g.Sum(t => t.Length)).ThenBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => g.Key).FirstOrDefault();
         return new(campaign, source ?? model ?? campaign, matrix, revision, pplId, ppl, frozen, cfg.Source.FreezeFormats.ToArray(),
-            donors, result.ToArray(), recipes, inventory, cfg.Paths.MagicQuantRoot, root, null, ModelId: model ?? campaign, ComponentNames: components.ToArray(), MtpNames: mtpNames.ToArray(), SourceProfile: profile, BaseModels: BaseModelIds(cfg.Readme.Frontmatter.GetValueOrDefault("base_model")));
+            donors, result.ToArray(), recipes, inventory, cfg.Paths.MagicQuantRoot, root, null, ModelId: model ?? campaign, ComponentNames: components.ToArray(), MtpNames: mtpNames.ToArray(), SourceProfile: profile, BaseModels: BaseModelIds(cfg.Readme.Frontmatter.GetValueOrDefault("base_model")),
+            CardLicense: cfg.Readme.Frontmatter.GetValueOrDefault("license") as string,
+            CardTags: BaseModelIds(cfg.Readme.Frontmatter.GetValueOrDefault("tags")),
+            CardTitle: cfg.Readme.TitleModelNameOverride);
     }
 
     // Archived reviewed routes without a persisted mask. Never infer inactivity from names alone.

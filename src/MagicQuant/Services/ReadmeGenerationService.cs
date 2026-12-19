@@ -181,96 +181,96 @@ public sealed class ReadmeGenerationService
         MagicQuantManifestPathService.EnsureManifestDirectory(outputDirectory);
 
         string readmePath = Path.Combine(outputDirectory, "README.md");
+        var qualifiedRows = rows.Where(row => row.QualifiedComponentBytes.HasValue).ToArray();
+        var card = RenderCard($"MagicQuant Hybrids - {ResolveReadmeTitleModelName(modelName)}",
+            OrderedFrontmatterEntries(), rows.Any(r => r.HasOriginal), rows.Any(r => r.HasNativePolicyTag),
+            notice: sb => { if (cloneContext != null) AppendCloneNotice(sb, cloneContext); },
+            survivors: sb => AppendDownloadTable(sb, rows),
+            supplemental: sb =>
+            {
+                if (qualifiedRows.Length > 0)
+                {
+                    sb.AppendLine("### Preserved component footprints");
+                    sb.AppendLine();
+                    sb.AppendLine("| Artifact | Preserved component bytes | Other tensor payload bytes | GGUF overhead bytes | GGUF bytes excluding component | Total GGUF bytes |");
+                    sb.AppendLine("| --- | ---: | ---: | ---: | ---: | ---: |");
+                    foreach (var row in qualifiedRows)
+                    {
+                        ulong component = row.QualifiedComponentBytes!.Value;
+                        if (component >= row.SizeBytes)
+                            throw new InvalidDataException("Qualified component byte count exceeds the clone artifact footprint.");
+                        string other = row.ResourceFootprint?.NonComponentTensorPayloadBytes is long otherBytes
+                            ? FormattableString.Invariant($"{otherBytes:N0}") : "—";
+                        string overhead = row.ResourceFootprint?.SerializedOverheadBytes is long overheadBytes
+                            ? FormattableString.Invariant($"{overheadBytes:N0}") : "—";
+                        sb.AppendLine(FormattableString.Invariant(
+                            $"| {row.NameCell} | {component:N0} | {other} | {overhead} | {row.SizeBytes - component:N0} | {row.SizeBytes:N0} |"));
+                    }
+                    sb.AppendLine();
+                    sb.AppendLine("Component-excluded savings compare the serialized footprints after subtracting the preserved component from both the native reference and the candidate. The footprint includes GGUF metadata and padding. Runtime memory depends on placement and context.");
+                    sb.AppendLine();
+                }
+            },
+            rebuild: sb =>
+            {
+                sb.AppendLine("Point your MagicQuant configuration at the local source model weights and set an output directory. Use this release's Hugging Face model repository ID in the command below.");
+                sb.AppendLine();
+                sb.AppendLine("```sh");
+                sb.AppendLine("magicquant clone-repository-quants --config ./clone.yaml --source-repo OWNER/REPOSITORY --check-config --strict-config");
+                sb.AppendLine("magicquant clone-repository-quants --config ./clone.yaml --source-repo OWNER/REPOSITORY");
+                sb.AppendLine("```");
+                sb.AppendLine();
+                sb.AppendLine("The clone rebuilds the tensor assignments from your local weights and measures the rebuilt artifacts. Fidelity measurements from this release apply to the weights and evaluation route recorded here.");
+                if (qualifiedRows.Length > 0)
+                {
+                    sb.AppendLine();
+                    sb.AppendLine($"Check the [clone configuration manifest]({MagicQuantManifestPathService.ManifestDirectoryName}/{MagicQuantManifestPathService.CloneConfigsFileName}) for each artifact's component and source requirements. Exact-source preservation requires the authoritative weights and the manifest's exact tensor names in `source.freeze_tensor_names`.");
+                    string componentManifest = MagicQuantManifestPathService.RelativeManifestPath(MagicQuantManifestPathService.ComponentsFileName);
+                    if (File.Exists(Path.Combine(outputDirectory, componentManifest)))
+                        sb.AppendLine($"See the [component evidence manifest]({componentManifest}) for the default policy and verified payload identities.");
+                }
+                sb.AppendLine();
+            },
+            credits: sb => AppendProviderCredits(sb, exportedArtifacts),
+            metadata: sb => AppendReleaseMetadata(sb, cloneContext));
+
+        await File.WriteAllTextAsync(readmePath, card, ct);
+        AnsiConsole.MarkupLine($"[green]README generated:[/] {Markup.Escape(readmePath)}");
+        return readmePath;
+    }
+
+    // One model card for discovery, cloning and detached publication. Each route
+    // supplies only the sections for which it has an actual manifest contract.
+    internal static string RenderCard(string heading, IEnumerable<KeyValuePair<string, object?>> frontmatter,
+        bool original, bool policy, Action<StringBuilder> notice, Action<StringBuilder> survivors,
+        Action<StringBuilder> supplemental, Action<StringBuilder> rebuild, Action<StringBuilder> credits,
+        Action<StringBuilder> metadata)
+    {
         var sb = new StringBuilder();
-
-        AppendHuggingFaceFrontmatter(sb);
-
-        string resolvedModelName = ResolveReadmeTitleModelName(modelName);
-        sb.AppendLine($"# MagicQuant Hybrids - {resolvedModelName}");
-        if (rows.Any(r => r.HasOriginal))
+        AppendHuggingFaceFrontmatter(sb, frontmatter);
+        sb.AppendLine($"# {heading}");
+        if (original)
         {
             sb.AppendLine();
-            sb.AppendLine("**ORG (Original)** keeps each selected tensor and its scales exactly as stored in the source. See the clone manifest for the tensor names.");
+            sb.AppendLine("**ORG (Original)** keeps each selected tensor and its scales exactly as stored in the source. See the manifest for the tensor names.");
         }
+        AppendIntroduction(sb);
+        notice(sb);
+        sb.AppendLine().AppendLine("---").AppendLine().AppendLine("## Final survivors").AppendLine();
+        survivors(sb);
         sb.AppendLine();
-        sb.AppendLine(
-            "[MagicQuant](https://github.com/magiccodingman/MagicQuant) is a benchmark driven GGUF hybrid discovery and validation system focused on finding real, practical GGUF quants specific to each architecture.");
-        sb.AppendLine();
-        sb.AppendLine(
-            "Whether it's a pure baseline model built by llama.cpp, learned tensor configurations from Unsloth, or a custom built MagicQuant hybrid, the model table below shows quants that have won dominance checks, survived collapse spaces, and/or were found to be nonlinearly better. Instead of dumping every quant type possible, MagicQuant tests, validates, and brutally murders anything deemed unworthy.");
-        sb.AppendLine();
-        sb.AppendLine("<details>");
-        sb.AppendLine("<summary>Support MagicQuant</summary>");
-        sb.AppendLine();
-        sb.AppendLine(
-            "I’m a solo developer working full time for myself to achieve my dream. I build open source code on the side. If you like any of my work, buying me a coffee is always appreciated. Otherwise, I hope you enjoy, maybe give me a star or something. Or just send me good vibes. Either way, thank you!");
-        sb.AppendLine();
-        sb.AppendLine("[Click here to see ways to support](https://sayou.biz/support) - BTC, Paypal, GitHub sponsors.");
-        sb.AppendLine();
-        sb.AppendLine("</details>");
-        sb.AppendLine();
-
-        if (cloneContext != null)
-            AppendCloneNotice(sb, cloneContext);
-
-        sb.AppendLine("---");
-        sb.AppendLine();
-        sb.AppendLine("## Final survivors");
-        sb.AppendLine();
-        AppendDownloadTable(sb, rows);
-        sb.AppendLine();
-        if (rows.Any(row => row.HasNativePolicyTag))
+        if (policy)
         {
             sb.AppendLine("**P** = preserved native formats. **C** = competitive native formats, which may be replaced by smaller supported encodings. Strictly frozen tensors stay unchanged in both. The letters describe the recipe policy; see the manifest for actual tensor assignments.");
             sb.AppendLine();
         }
 
-        var qualifiedRows = rows.Where(row => row.QualifiedComponentBytes.HasValue).ToArray();
-        if (qualifiedRows.Length > 0)
-        {
-            sb.AppendLine("### Preserved component footprints");
-            sb.AppendLine();
-            sb.AppendLine("| Artifact | Preserved component bytes | Other tensor payload bytes | GGUF overhead bytes | GGUF bytes excluding component | Total GGUF bytes |");
-            sb.AppendLine("| --- | ---: | ---: | ---: | ---: | ---: |");
-            foreach (var row in qualifiedRows)
-            {
-                ulong component = row.QualifiedComponentBytes!.Value;
-                if (component >= row.SizeBytes)
-                    throw new InvalidDataException("Qualified component byte count exceeds the clone artifact footprint.");
-                string other = row.ResourceFootprint?.NonComponentTensorPayloadBytes is long otherBytes
-                    ? FormattableString.Invariant($"{otherBytes:N0}") : "—";
-                string overhead = row.ResourceFootprint?.SerializedOverheadBytes is long overheadBytes
-                    ? FormattableString.Invariant($"{overheadBytes:N0}") : "—";
-                sb.AppendLine(FormattableString.Invariant(
-                    $"| {row.NameCell} | {component:N0} | {other} | {overhead} | {row.SizeBytes - component:N0} | {row.SizeBytes:N0} |"));
-            }
-            sb.AppendLine();
-            sb.AppendLine("Component-excluded savings compare the serialized footprints after subtracting the preserved component from both the native reference and the candidate. The footprint includes GGUF metadata and padding. Runtime memory depends on placement and context.");
-            sb.AppendLine();
-        }
-
-        sb.AppendLine("## Rebuild these quantization recipes");
+        supplemental(sb);
+        sb.AppendLine().AppendLine("## Rebuild these quantization recipes").AppendLine();
+        rebuild(sb);
         sb.AppendLine();
-        sb.AppendLine("Point your MagicQuant configuration at the local source model weights and set an output directory. Use this release's Hugging Face model repository ID in the command below.");
+        credits(sb);
         sb.AppendLine();
-        sb.AppendLine("```sh");
-        sb.AppendLine("magicquant clone-repository-quants --config ./clone.yaml --source-repo OWNER/REPOSITORY --check-config --strict-config");
-        sb.AppendLine("magicquant clone-repository-quants --config ./clone.yaml --source-repo OWNER/REPOSITORY");
-        sb.AppendLine("```");
-        sb.AppendLine();
-        sb.AppendLine("The clone rebuilds the tensor assignments from your local weights and measures the rebuilt artifacts. Fidelity measurements from this release apply to the weights and evaluation route recorded here.");
-        if (qualifiedRows.Length > 0)
-        {
-            sb.AppendLine();
-            sb.AppendLine($"Check the [clone configuration manifest]({MagicQuantManifestPathService.ManifestDirectoryName}/{MagicQuantManifestPathService.CloneConfigsFileName}) for each artifact's component and source requirements. Exact-source preservation requires the authoritative weights and the manifest's exact tensor names in `source.freeze_tensor_names`.");
-            string componentManifest = MagicQuantManifestPathService.RelativeManifestPath(MagicQuantManifestPathService.ComponentsFileName);
-            if (File.Exists(Path.Combine(outputDirectory, componentManifest)))
-                sb.AppendLine($"See the [component evidence manifest]({componentManifest}) for the default policy and verified payload identities.");
-        }
-        sb.AppendLine();
-        AppendProviderCredits(sb, exportedArtifacts);
-        sb.AppendLine();
-
         sb.AppendLine("<details>");
         sb.AppendLine("<summary>Warning - Is MagicQuant Better? (hint: how you frame the question matters)</summary>");
         sb.AppendLine();
@@ -286,7 +286,6 @@ public sealed class ReadmeGenerationService
         sb.AppendLine();
         sb.AppendLine("</details>");
         sb.AppendLine();
-        //}
 
         sb.AppendLine("<details>");
         sb.AppendLine("<summary>Re-Uploading External Provider Baselines</summary>");
@@ -300,14 +299,10 @@ public sealed class ReadmeGenerationService
         sb.AppendLine("---");
         sb.AppendLine();
 
-        AppendReleaseMetadata(sb, cloneContext);
-        sb.AppendLine();
-        sb.AppendLine("---");
-        sb.AppendLine();
-
-        await File.WriteAllTextAsync(readmePath, sb.ToString(), ct);
-        AnsiConsole.MarkupLine($"[green]README generated:[/] {Markup.Escape(readmePath)}");
-        return readmePath;
+        sb.AppendLine("## Release metadata").AppendLine();
+        metadata(sb);
+        sb.AppendLine().AppendLine("---");
+        return sb.ToString();
     }
 
     private static void AppendCloneNotice(StringBuilder sb, ReadmeCloneContext clone)
@@ -441,8 +436,7 @@ public sealed class ReadmeGenerationService
 
     private static void AppendReleaseMetadata(StringBuilder sb, ReadmeCloneContext? cloneContext)
     {
-        sb.AppendLine("## Release metadata");
-        sb.AppendLine();
+
         if (ShouldLinkManifestFile(cloneContext, MagicQuantManifestPathService.FinalSurvivorsFileName))
             sb.AppendLine(
                 $"- [Final survivor metrics]({MagicQuantManifestPathService.HuggingFaceResolvePath(MagicQuantManifestPathService.FinalSurvivorsFileName)}) — full file names, KLD, PPL, PPL delta %, byte sizes, download targets, and replacement lineage. PPL delta % is measured against the native/reference PPL when available; negative is better and larger positive values are worse.");
@@ -489,9 +483,30 @@ public sealed class ReadmeGenerationService
     }
 
 
-    private static void AppendHuggingFaceFrontmatter(StringBuilder sb)
+    private static void AppendIntroduction(StringBuilder sb)
     {
-        var entries = OrderedFrontmatterEntries().ToList();
+        sb.AppendLine();
+        sb.AppendLine(
+            "[MagicQuant](https://github.com/magiccodingman/MagicQuant) is a benchmark driven GGUF hybrid discovery and validation system focused on finding real, practical GGUF quants specific to each architecture.");
+        sb.AppendLine();
+        sb.AppendLine(
+            "Whether it's a pure baseline model built by llama.cpp, learned tensor configurations from Unsloth, or a custom built MagicQuant hybrid, the model table below shows quants that have won dominance checks, survived collapse spaces, and/or were found to be nonlinearly better. Instead of dumping every quant type possible, MagicQuant tests, validates, and brutally murders anything deemed unworthy.");
+        sb.AppendLine();
+        sb.AppendLine("<details>");
+        sb.AppendLine("<summary>Support MagicQuant</summary>");
+        sb.AppendLine();
+        sb.AppendLine(
+            "I’m a solo developer working full time for myself to achieve my dream. I build open source code on the side. If you like any of my work, buying me a coffee is always appreciated. Otherwise, I hope you enjoy, maybe give me a star or something. Or just send me good vibes. Either way, thank you!");
+        sb.AppendLine();
+        sb.AppendLine("[Click here to see ways to support](https://sayou.biz/support) - BTC, Paypal, GitHub sponsors.");
+        sb.AppendLine();
+        sb.AppendLine("</details>");
+        sb.AppendLine();
+    }
+
+    private static void AppendHuggingFaceFrontmatter(StringBuilder sb, IEnumerable<KeyValuePair<string, object?>> fields)
+    {
+        var entries = fields.ToList();
         if (entries.Count == 0)
             return;
 
@@ -511,7 +526,7 @@ public sealed class ReadmeGenerationService
 
                 sb.AppendLine($"{key}:");
                 foreach (var item in rendered)
-                    sb.AppendLine($"- {item}");
+                    sb.AppendLine($"  - {item}");
             }
             else
             {

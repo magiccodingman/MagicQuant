@@ -118,3 +118,82 @@ In the dual view, type `trunk` for scored tensor bytes or `main` for deployment 
 In replay, `ready` previews the selection count. Enter goes back and `save` writes just the choices. Use the resulting snapshot with the normal publication plan to choose filenames, campaign tags and build, link, recipe or exclude actions separately. No output approval is implied.
 
 Combined README tables mark KLD and PPL delta with an asterisk. The note maps campaign labels and optional local filename tags to the original references. A shared corpus and evaluator are stated only when retained measurement identities agree. Upstream links keep their original names.
+
+## Stream a publication to Hugging Face
+
+Use this when all the models together exceed free disk space. The default stays local and needs no Hub client. Streaming uses the same plan for a single selection or multiple campaigns. Choose a fresh output directory. Keep your snapshots and their pinned inputs accessible.
+
+At the top of your plan, before the run tables, set the following keys. Replace the existing repository line.
+
+```toml
+repository = "owner/model"
+upload_mode = "stream"
+hub_target = "new-private"
+```
+
+| Setting | Effect |
+| --- | --- |
+| local | Build locally with the usual approval |
+| keep | Build and upload, keeping local GGUFs |
+| stream | Build one at a time and release verified job files |
+| new-private / new-public | Create a new repository after approval. Never adopt an existing name automatically |
+| existing | Use an existing model repository with write access. Its visibility stays unchanged |
+
+Alternatively run `magicquant publication --plan release.toml --edit`, type `stream owner/model new-private`, then `save`. Use `keep owner/model existing` to retain files or `local` to turn off upload. The CLI lists file estimates, the largest planned model and available space. Allow room for that model, scratch, caches, metadata, and retained files. Keep mode needs the aggregate space. Unknown sizes are not a guarantee of fit.
+
+### Review without uploading
+
+```sh
+magicquant publication --plan release.toml --prepare
+```
+
+Open the printed preview folder under `.magicquant-preview`. It contains README.md, the planned release index and per-recipe manifests. No authentication, model build or remote operation occurs. Planned rows use projected sizes. Adjust the plan and repeat if needed. The final generation uses actual build hashes, lengths and download links. Preview files are review copies. Editing those files does not change the plan. Calibration inputs, private journals, local paths and arbitrary files in the output folder are outside the upload list.
+
+### Set up the optional client
+
+Use a current Python environment with huggingface_hub 2.8 or newer and hf_xet enabled. On Linux you can use the following commands.
+
+```sh
+python3 -m venv .hf-publish
+.hf-publish/bin/python -m pip install -U 'huggingface_hub>=2.8' hf-xet
+export MQ_HF_PYTHON="$PWD/.hf-publish/bin/python"
+.hf-publish/bin/hf auth login
+.hf-publish/bin/hf auth whoami
+```
+
+Use the ordinary Hugging Face login or existing credentials with write access. Keep tokens out of the plan. The client uses python3 by default (python on Windows). Set MQ_HF_PYTHON to use a particular interpreter. An existing HF_XET_CACHE is respected, otherwise the Xet cache goes under the output directory. See [Hub uploads](https://huggingface.co/docs/huggingface_hub/en/guides/upload) and [chunk deduplication](https://huggingface.co/docs/hub/xet/deduplication). Uploading uses the Xet folder pipeline restricted to one exact name. It still reads local data. Shared chunks can reduce network traffic. Actual savings vary.
+
+### Approve, publish and resume
+
+Run `magicquant publication --plan release.toml --write` only when ready. Review the printed metadata location, login and target. Type `publish owner/model` with your actual repository name. Back returns to editing. Enter cancels. Local --approve-writes cannot authorize an upload.
+
+A temporary branch holds the models. **Repository readers can see that branch**, including in public repositories. Prefer new-private for a first run. For each unique build, MagicQuant verifies the committed path, length and full SHA-256 at the returned revision and atomically journals success before releasing its own temporary file. Existing compatible local outputs stay untouched. Links and recipe-only rows need no model uploads. Exclusions never enter the distribution. Finalization copies large objects by pinned revision and commits the indexed metadata and models together on main. Same-name files are updated. Unrelated and obsolete remote files and the staging branch remain. Choose a fresh repository if previous contents must not be visible.
+
+On interruption, retain the output directory including hidden files and rerun the same command with the unchanged plan. The journal identifies the target, baseline revision, branch and completed files. Missing confirmations leave local builds for retry. Already committed files are checked via remote metadata. If uploads or the final commit fail, do not delete the staging branch. If main changed independently, inspect the conflict before proceeding. If creation succeeded but the process died before the first journal write, verify the new repository and explicitly choose existing. Interrupted construction without a complete receipt may need manual cleanup. Changes to a journaled plan require a separate output directory.
+
+## Read the Quantization Frontier
+
+Run `magicquant publication --plan release.toml --prepare` for an offline preview. Open the root README beside its `assets/` folder. The charts follow the available models table. The local and streamed release indexes include the PNG digests. Distribute the indexed card as the root README and preserve relative asset paths.
+
+- Look left for smaller deployment sizes and down for closer agreement with the original model. Sizes include serialization and MTP when present. Engram is subtracted for Engram models. These are decimal GB, not measured VRAM.
+- Outlined symbols show the original provider frontier, including llama.cpp. Green circles highlight MagicQuant discoveries on the combined frontier. Small markers show other measurements. A provider point can remain outlined after a discovery beats it. Points can coincide. Each panel has its own scale. A log label means equal steps represent ratios.
+- Read each source and reference separately. An external point measures a local reproduction of provider assignments subject to the source's protections. It does not certify the provider download. Family headings group nominal recipes and size-equivalent discoveries. Mixed covers recipes without a suitable size band.
+- Compact selection and build, link, recipe or exclude choices only control distribution. Even a fully excluded campaign can contribute benchmark points. Excluding a file does not hide its results. The campaign's existing one-bit setting applies at capture.
+
+For older snapshots without a measured archive, follow [historical recovery](#recover-a-completed-older-selection) and generate a fresh plan. Supply a comma-separated list such as `--stage A4.json,follow-up.json` for compatible incremental receipts. The first stage defines the ordinary selection, while all contribute evidence. Completed replay recomputes the frontiers from the union. Retain the original snapshots. No discovery or scoring is needed. Without compatible measurements the card omits the chart rather than presenting a finalist subset as a complete comparison.
+
+## Keep the model card consistent
+
+Discovery, cloning and publication use the same README template for the title, introduction, support, provider guidance and release metadata. Publication uses the release index for rebuilding. A combined table marks fidelity with an asterisk and identifies the source for each tag below the table. Choose distinct campaign tags when comparing references. Details and exact recipe links are in the expandable release metadata.
+
+The following optional top-level plan settings also work with older snapshots that only saved base model IDs. Use the license and tags appropriate to your sources.
+
+```toml
+heading = "MagicQuant Hybrids - Example-35B-A3B"
+license = "apache-2.0"
+tags = ["gguf", "magicquant", "mixture-of-experts"]
+```
+
+Without overrides, new snapshots supply the original tags, a shared license when all included sources agree, and the title override for a single source. An empty display prefix shows just the tag and recipe suffix. Display settings leave filenames, upstream URLs and evidence unchanged. Preview sizes are estimates. Built models link to their actual files.
+
+In preview and publication, model labels link directly to GGUF downloads. Set `repository` to the intended Hub ID for absolute links. Otherwise hosted downloads use the repository-relative resolve path. Preview links to future builds work once the files are published. Linked provider models keep their pinned revision and show a download for every shard. Download all numbered parts. Recipe-only labels open manifests instead.

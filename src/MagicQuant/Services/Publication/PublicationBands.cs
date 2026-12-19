@@ -8,9 +8,9 @@ internal static class PublicationBands
 {
     private sealed record Profile(ReleaseInput Input, long? Parameters, string[] Types, string? Conventional);
     internal sealed record Result(string Band, string Reason, string Provider, string[] Types);
-    private static readonly Regex Encoding = new(@"(?:^|[-.])(?<q>I?Q[1-8](?:_[A-Z0-9]+)*|BF16|F16|F32)(?:$|[-.])",
+    private static readonly Regex Encoding = new(@"(?:^|[-.])(?<q>[IT]?Q[1-8](?:_[A-Z0-9]+)*|BF16|F16|F32)(?:$|[-.])",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-    private static string? Conventional(ReleaseInput x)
+    internal static string? Conventional(ReleaseInput x)
     {
         if (!x.Row.Pure && !Builtin(x)) return null;
         foreach (string? value in new[] { x.Row.Family, x.Row.Donor?.File, x.Row.Label })
@@ -19,7 +19,7 @@ internal static class PublicationBands
         return null;
     }
 
-    private static bool Builtin(ReleaseInput x) => !x.Row.Pure && x.Row.Key.Split(':') is { Length: 10 } parts &&
+    internal static bool Builtin(ReleaseInput x) => !x.Row.Pure && x.Row.Key.Split(':') is { Length: 10 } parts &&
         parts.Skip(1).All(p => p == "0") && x.Row.Provider is "LM" or "llama.cpp";
 
     private static Profile Describe(ReleaseInput x)

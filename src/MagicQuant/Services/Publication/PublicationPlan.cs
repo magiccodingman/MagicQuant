@@ -12,9 +12,14 @@ internal sealed class PublicationPlan
     public string Heading { get; set; } = "MagicQuant selection";
     public string Prefix { get; set; } = "Model";
     public string Output { get; set; } = "";
+    public string License { get; set; } = "";
+    public string[] Tags { get; set; } = [];
+    public string DisplayPrefix { get; set; } = "";
     public string Credits { get; set; } = "";
     public string Metadata { get; set; } = "";
     public string Repository { get; set; } = "";
+    public string UploadMode { get; set; } = "local";
+    public string HubTarget { get; set; } = "existing";
     public List<RunPolicy> Runs { get; set; } = [];
     public Dictionary<string, string> Actions { get; set; } = new();
 
@@ -31,6 +36,8 @@ internal sealed class PublicationPlan
         try
         {
             File.WriteAllText(temp, """
+                # upload_mode = local (default), keep or stream. Set repository and hub_target before publishing.
+                # hub_target = existing, new-private or new-public. Review first with --prepare.
                 # share_equivalent_builds optionally coalesces matching physical requests across runs.
                 # Paths are local. Use a fresh explicit output directory.
                 # Set base_model to the source owner/repo, never a provider used only for learning.
@@ -79,6 +86,7 @@ internal sealed class PublicationPlan
                 throw new InvalidDataException("Pinned snapshot changed. Generate a new plan explicitly.");
             var run = JsonSerializer.Deserialize<SavedRun>(bytes) ?? throw new InvalidDataException("Missing pinned selection.");
             if (run.Version != 1) throw new InvalidDataException("Unknown snapshot version.");
+            if (run.Measurements == null) Console.Error.WriteLine($"Selection {run.Id} predates chart capture. Use publication --recover for a complete scientific chart.");
             foreach (var row in run.Rows.Where(r => !SelectionArchive.Native(r.Key)))
             {
                 string id = row.Id(run.Id);
@@ -129,8 +137,12 @@ internal sealed class RunPolicy
 internal sealed record ReleaseInput(RunPolicy Policy, SavedRun Run, Choice Row, string Id, string Action, string? Problem);
 internal sealed record PublishedRow(string Id, string Run, string Name, string Band, string Explanation, string Action,
     string Manifest, string Sha256, long? BuiltBytes = null, string? ArtifactSha256 = null, string FilenameTag = "", string[]? UpstreamUrls = null, string[]? ScoredEncodings = null, string[]? BaseModels = null);
-internal sealed record ReleaseIndex(int Version, string Title, PublishedRow[] Items, string? Card = null, string? CardSha256 = null, string[]? Distribution = null);
-internal sealed record ReleaseEntry(ReleaseInput Input, PublishedRow Item);
+internal sealed record ReleaseIndex(int Version, string Title, PublishedRow[] Items, string? Card = null, string? CardSha256 = null, string[]? Distribution = null, Dictionary<string,string>? Assets = null);
+internal sealed record ReleaseEntry(ReleaseInput Input, PublishedRow Item)
+{
+    internal required string ShortName { get; init; }
+    internal required string ProviderToken { get; init; }
+}
 
 internal static class ReleaseNames
 {
@@ -180,12 +192,16 @@ internal static class ReleaseNames
                 bool retained = x.Action is "build" or "recipe";
                 string variant = retained ? (provider == "MQ" || local.Length > 1 ? "-" + Letters(++rank) : "") : "-" + x.Id;
                 string tag = x.Action == "link" ? "" : x.Policy.FilenameTag;
-                string prefix = tag.Length == 0 ? modelPrefix : $"{modelPrefix}-{tag}";
-                string name = $"{prefix}-{provider}{variant}-{band}.gguf";
+                string encoding = x.Action == "link" ? PublicationBands.Conventional(x) ?? band : band;
+                string suffix = $"{provider}{(retained ? variant : "")}-{encoding}";
+                string shortName = x.Policy.FilenameTag.Length == 0 ? suffix : $"{x.Policy.FilenameTag}-{suffix}";
+                string name = retained ? $"{modelPrefix}-{shortName}.gguf" :
+                    $"{modelPrefix}-{(tag.Length == 0 ? "" : tag + "-")}{provider}{variant}-{band}.gguf";
                 if (name.Length > 240 || !names.Add(name))
                     throw new InvalidDataException($"Ambiguous or overlong filename {name}. Edit the campaign tags or prefix.");
                 result.Add(x.Id, new(x, new(x.Id, x.Run.Id, name, band, explanation, x.Action,
-                    $"recipes/{x.Run.Id}/{x.Id}.json", "", FilenameTag: tag, ScoredEncodings: bands[x.Id].Types, BaseModels: x.Policy.SourceRepos(), UpstreamUrls: x.Action == "link" ? x.Row.Donor?.Links : null)));
+                    $"recipes/{x.Run.Id}/{x.Id}.json", "", FilenameTag: tag, ScoredEncodings: bands[x.Id].Types, BaseModels: x.Policy.SourceRepos(), UpstreamUrls: x.Action == "link" ? x.Row.Donor?.Links : null))
+                { ShortName = shortName, ProviderToken = provider.Split('-')[0] });
             }
         }
         return inputs.Select(x => result[x.Id]).ToArray();
@@ -201,8 +217,8 @@ internal static class ReleaseNames
             {
                 FileName = e.Item.Name,
                 DisplayName = Path.GetFileNameWithoutExtension(e.Item.Name),
-                ShortDisplayName = Path.GetFileNameWithoutExtension(e.Item.Name)[(prefix.Length + 1)..],
-                ProviderToken = e.Item.Name[(prefix.Length + 1)..].Split('-')[0],
+                ShortDisplayName = e.ShortName,
+                ProviderToken = e.ProviderToken,
                 QuantFamilyOrBaseline = e.Item.Band
             });
     }
