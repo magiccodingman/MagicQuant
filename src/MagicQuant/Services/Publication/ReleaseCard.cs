@@ -50,13 +50,8 @@ internal static class ReleaseCard
         bool engram = rows.Any(e => ArtifactSizeDisplay.IsEngramComponent(e.Input.Run.ComponentNames ?? []));
         long? Main(ReleaseEntry e) => (e.Item.BuiltBytes ?? e.Input.Row.Bytes) -
             (ArtifactSizeDisplay.IsEngramComponent(e.Input.Run.ComponentNames ?? []) ? e.Input.Row.Component : 0);
-        string ShortName(string file)
-        {
-            string name = file.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) ? file[..^5] : file;
-            if (name.StartsWith(plan.Prefix + "-",StringComparison.Ordinal))
-                name = name[(plan.Prefix.Length+1)..];
-            return Clean(plan.DisplayPrefix.Length == 0 ? name : plan.DisplayPrefix + "-" + name);
-        }
+        string Label(ReleaseEntry entry) => Clean(plan.DisplayPrefix.Length == 0
+            ? entry.ShortName : $"{plan.DisplayPrefix}-{entry.ShortName}");
         void Table(StringBuilder b, string? title, IEnumerable<ReleaseEntry> entries)
         {
             if (!entries.Any())
@@ -71,11 +66,9 @@ internal static class ReleaseCard
             {
                 var (x,item) = entry;
                 var r = x.Row;
-                string name = ShortName(item.Name);
+                string name = Label(entry);
                 if (item.Action == "link")
                 {
-                    name = Clean(string.Join("-", new[] { plan.DisplayPrefix, x.Policy.FilenameTag, r.Provider,
-                        PublicationBands.Conventional(x) ?? item.Band }.Where(v => v.Length > 0)));
                     if (r.CanLink)
                     {
                         var urls = r.Donor!.Links;
@@ -144,10 +137,11 @@ internal static class ReleaseCard
                 foreach (var x in rows.DistinctBy(x => x.Item.Run).Select(e => e.Input))
                     b.AppendLine($"- {Clean(x.Policy.Label)} {x.Policy.Link} {x.Policy.Credit} · source `{x.Run.Source}` · PPL reference `{x.Run.PplReference ?? "unknown"}` ({Metric(x.Run.NativePpl)})");
                 b.AppendLine().AppendLine("Size bands describe the local recipe. P preserves native formats. C permits competitive compression. Exact assignments and contributors are in each recipe manifest.").AppendLine();
-                foreach (var (x,item) in rows)
+                foreach (var entry in rows)
                 {
+                    var (x,item) = entry;
                     var r = x.Row;
-                    string name = item.Action == "link" ? Clean(r.Provider+"-"+r.Family) : ShortName(item.Name);
+                    string name = Label(entry);
                     string link = item.Sha256.Length > 0 ? $"[{name}](./{item.Manifest})" : name;
                     b.AppendLine($"- {link} · {Clean(x.Policy.Label)} · {Clean(r.Family)} · {string.Join(", ",item.ScoredEncodings ?? [])} · scored trunk {Gb(r.Trunk)} GB · MTP {Gb(r.Mtp)} GB · component {Gb(r.Component)} GB · header {r.HeaderState}");
                 }

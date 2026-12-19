@@ -187,7 +187,7 @@ internal static class ReleaseWriter
                     builds[item.Name] = built = uploaded == null ? await Build(entry, plan.Output, ct) : uploaded[item.Name];
                 final = item with { BuiltBytes = built.BuiltBytes, ArtifactSha256 = built.ArtifactSha256 };
             }
-            published.Add(new(input, final with { Sha256 = SelectionArchive.Digest(file) }));
+            published.Add(entry with { Item = final with { Sha256 = SelectionArchive.Digest(file) } });
         }
         // Index is the only commit point. Referenced files are immutable across generations.
         string card = $"{generation}/README.md";

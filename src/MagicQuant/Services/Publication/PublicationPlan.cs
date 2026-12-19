@@ -138,7 +138,11 @@ internal sealed record ReleaseInput(RunPolicy Policy, SavedRun Run, Choice Row, 
 internal sealed record PublishedRow(string Id, string Run, string Name, string Band, string Explanation, string Action,
     string Manifest, string Sha256, long? BuiltBytes = null, string? ArtifactSha256 = null, string FilenameTag = "", string[]? UpstreamUrls = null, string[]? ScoredEncodings = null, string[]? BaseModels = null);
 internal sealed record ReleaseIndex(int Version, string Title, PublishedRow[] Items, string? Card = null, string? CardSha256 = null, string[]? Distribution = null, Dictionary<string,string>? Assets = null);
-internal sealed record ReleaseEntry(ReleaseInput Input, PublishedRow Item);
+internal sealed record ReleaseEntry(ReleaseInput Input, PublishedRow Item)
+{
+    internal required string ShortName { get; init; }
+    internal required string ProviderToken { get; init; }
+}
 
 internal static class ReleaseNames
 {
@@ -188,12 +192,16 @@ internal static class ReleaseNames
                 bool retained = x.Action is "build" or "recipe";
                 string variant = retained ? (provider == "MQ" || local.Length > 1 ? "-" + Letters(++rank) : "") : "-" + x.Id;
                 string tag = x.Action == "link" ? "" : x.Policy.FilenameTag;
-                string prefix = tag.Length == 0 ? modelPrefix : $"{modelPrefix}-{tag}";
-                string name = $"{prefix}-{provider}{variant}-{band}.gguf";
+                string encoding = x.Action == "link" ? PublicationBands.Conventional(x) ?? band : band;
+                string suffix = $"{provider}{(retained ? variant : "")}-{encoding}";
+                string shortName = x.Policy.FilenameTag.Length == 0 ? suffix : $"{x.Policy.FilenameTag}-{suffix}";
+                string name = retained ? $"{modelPrefix}-{shortName}.gguf" :
+                    $"{modelPrefix}-{(tag.Length == 0 ? "" : tag + "-")}{provider}{variant}-{band}.gguf";
                 if (name.Length > 240 || !names.Add(name))
                     throw new InvalidDataException($"Ambiguous or overlong filename {name}. Edit the campaign tags or prefix.");
                 result.Add(x.Id, new(x, new(x.Id, x.Run.Id, name, band, explanation, x.Action,
-                    $"recipes/{x.Run.Id}/{x.Id}.json", "", FilenameTag: tag, ScoredEncodings: bands[x.Id].Types, BaseModels: x.Policy.SourceRepos(), UpstreamUrls: x.Action == "link" ? x.Row.Donor?.Links : null)));
+                    $"recipes/{x.Run.Id}/{x.Id}.json", "", FilenameTag: tag, ScoredEncodings: bands[x.Id].Types, BaseModels: x.Policy.SourceRepos(), UpstreamUrls: x.Action == "link" ? x.Row.Donor?.Links : null))
+                { ShortName = shortName, ProviderToken = provider.Split('-')[0] });
             }
         }
         return inputs.Select(x => result[x.Id]).ToArray();
@@ -209,8 +217,8 @@ internal static class ReleaseNames
             {
                 FileName = e.Item.Name,
                 DisplayName = Path.GetFileNameWithoutExtension(e.Item.Name),
-                ShortDisplayName = Path.GetFileNameWithoutExtension(e.Item.Name)[(prefix.Length + 1)..],
-                ProviderToken = e.Item.Name[(prefix.Length + 1)..].Split('-')[0],
+                ShortDisplayName = e.ShortName,
+                ProviderToken = e.ProviderToken,
                 QuantFamilyOrBaseline = e.Item.Band
             });
     }

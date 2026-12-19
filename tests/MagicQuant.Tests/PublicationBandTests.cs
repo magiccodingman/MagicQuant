@@ -39,6 +39,21 @@ public sealed class PublicationBandTests
         return new(new RunPolicy(), source, row, row.Id(source.Id), action, null);
     }
 
+    [Theory]
+    [InlineData("Any-35B-A3B","build")]
+    [InlineData("A.2-MQ-Q8_0-32B","recipe")]
+    [InlineData("Model-NVFP4","link")]
+    public void Short_labels_are_independent_of_the_model_prefix(string prefix, string action)
+    {
+        var x = Sample("bf", "BF16", "Q4_K", 144, "Q4_K_M", "UD", action: action);
+        x.Policy.FilenameTag = "QAT";
+        var entry = Assert.Single(ReleaseNames.Assign(prefix, [x], []));
+        Assert.Equal("QAT-UD-Q4_K_M",entry.ShortName);
+        var card = ReleaseCard.Render(new PublicationPlan { Prefix = prefix }, [entry]);
+        Assert.Contains("| QAT-UD-Q4_K_M ",card);
+        Assert.DoesNotContain("| " + prefix + "-",card);
+    }
+
     [Fact]
     public void Compact_card_retains_source_metadata_and_full_download_targets()
     {

@@ -190,7 +190,6 @@ The following optional top-level plan settings also work with older snapshots th
 
 ```toml
 heading = "MagicQuant Hybrids - Example-35B-A3B"
-display_prefix = "A3B"
 license = "apache-2.0"
 tags = ["gguf", "magicquant", "mixture-of-experts"]
 ```
