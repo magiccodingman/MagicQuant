@@ -215,4 +215,36 @@ public sealed class PublicationTests : IDisposable
         Assert.Throws<InvalidDataException>(() => ReleaseNames.Assign(plan));
         Assert.Equal("AA", ReleaseNames.Letters(27));
     }
+
+    [Fact]
+    public async Task Clone_checks_actual_calibration_before_fresh_encoding()
+    {
+        var file = Path.Combine(root, "fixture.dat");
+        await File.WriteAllTextAsync(file, "fixture");
+        string expected = SelectionArchive.Hash("fixture");
+        Assert.Equal(expected, await ReleaseWriter.ResolveCalibrationAsync(expected, file, expected, default));
+        await File.WriteAllTextAsync(file, "different");
+        await Assert.ThrowsAsync<InvalidDataException>(() => ReleaseWriter.ResolveCalibrationAsync(expected, file, expected, default));
+        Assert.Null(await ReleaseWriter.ResolveCalibrationAsync(null, null, null, default));
+    }
+
+    [Fact]
+    public async Task Variant_letters_do_not_rank_across_references()
+    {
+        var files = new List<string>();
+        foreach (var label in new[] { "one", "two" })
+        {
+            var path = Path.Combine(root, label + ".selection.json");
+            await SelectionArchive.Save(path, Example(label), default);
+            files.Add(path);
+        }
+        var before = ReleaseNames.Assign(PublicationPlan.Create(files, root, root));
+        foreach (var file in files)
+        {
+            var run = SelectionArchive.Load(file);
+            await SelectionArchive.Save(file, run with { Rows = run.Rows.Select(r => r with { Kld = before.Single(e => e.Item.Id == r.Id(run.Id)).Item.Name.Contains("-A-") ? 0.9 : 0.01 }).ToArray() }, default);
+        }
+        var after = ReleaseNames.Assign(PublicationPlan.Create(files, root, root));
+        Assert.Equal(before.Select(e => e.Item.Name), after.Select(e => e.Item.Name));
+    }
 }

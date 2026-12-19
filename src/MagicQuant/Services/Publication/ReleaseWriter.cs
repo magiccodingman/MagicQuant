@@ -139,6 +139,17 @@ internal static class ReleaseWriter
             new ReleaseIndex(1, plan.Title, published.Select(x => x.Item).ToArray()), ct);
     }
 
+    internal static async Task<string?> ResolveCalibrationAsync(string? expected, string? path, string? configured, CancellationToken ct)
+    {
+        if (expected == null) return null;
+        if (!File.Exists(path) || !string.Equals(expected, configured, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Supply the matching imatrix and SHA-256 for fresh encoding.");
+        var actual = await BenchmarkEvidenceService.HashGraphInputAsync(path, ct);
+        if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Calibration payload differs from the selected campaign.");
+        return actual;
+    }
+
     internal static async Task Clone(SavedRun run, string output, string name, string config, CancellationToken ct)
     {
         var row = run.Rows.Single();
@@ -148,9 +159,6 @@ internal static class ReleaseWriter
         if (cfg.Source.GgufPath is not string source || !File.Exists(source) ||
             await BenchmarkEvidenceService.HashGraphInputAsync(source, ct) != run.Source)
             throw new InvalidDataException("Supply the matching original source GGUF.");
-        if (run.Matrix != null && (cfg.Imatrix.RequiredExistingPath is not string matrix ||
-            !File.Exists(matrix) || cfg.Imatrix.RequiredExistingSha256 != run.Matrix))
-            throw new InvalidDataException("Supply the matching imatrix.");
         cfg.Source.FreezeTensorNames = cfg.Source.FreezeTensorNames.Union(run.Frozen).ToList();
         cfg.Source.FreezeFormats = cfg.Source.FreezeFormats.Union(run.Formats).ToList();
         MagicQuantYamlLoader.Apply(loaded);
@@ -159,10 +167,6 @@ internal static class ReleaseWriter
         ModelRuntimePathService.InitializeForCurrentModel();
         Cache.CurrentModelId = run.Source;
         Cache.OutputDirectory = output;
-        Cache.IsImatrixAvailable = Cache.UseImatrix = run.Matrix != null;
-        Cache.ActiveImatrixIdentityHash = run.Matrix;
-        Cache.ActiveImatrixPath = cfg.Imatrix.RequiredExistingPath;
-        RuntimeSearchSpace.SetImatrixAvailability(run.Matrix != null);
         Directory.CreateDirectory(output);
         if (cfg.Source.TensorInventoryDirectory is string inventoryRoot)
         {
@@ -184,6 +188,13 @@ internal static class ReleaseWriter
                 }
             }
         }
+        // A complete retained graph never needs calibration. Verify only inputs
+        // used by the fresh encoder, after approval, with the normal stamped hash.
+        Cache.ActiveImatrixIdentityHash = await ResolveCalibrationAsync(run.Matrix, cfg.Imatrix.RequiredExistingPath,
+            cfg.Imatrix.RequiredExistingSha256, ct);
+        Cache.IsImatrixAvailable = Cache.UseImatrix = run.Matrix != null;
+        Cache.ActiveImatrixPath = run.Matrix == null ? null : cfg.Imatrix.RequiredExistingPath;
+        RuntimeSearchSpace.SetImatrixAvailability(run.Matrix != null);
         var python = new PythonManager(Cache.MagicQuantDirectory!);
         var service = new QuantizationService(new BenchmarkService(python));
         string file = Path.Combine(output, name);

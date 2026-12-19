@@ -103,6 +103,7 @@ public sealed class Publication : ICommand
             foreach (var e in rows)
             {
                 Console.WriteLine($"{e.Item.Id} {e.Input.Row.Label} {(e.Input.Row.Curated ? "curated" : "frontier")} {e.Item.Band} {e.Item.Explanation}");
+                if (e.Input.Row.Missing.Length > 0) Console.WriteLine("  Missing " + string.Join(", ", e.Input.Row.Missing));
                 if (ReleaseWriter.Problem(e, plan.Output) is string issue) Console.WriteLine("  " + issue);
             }
             WritePreview.Print(plan.Output, rows.Select(e => ReleaseWriter.Preview(e, plan.Output)), Console.Out);
@@ -174,7 +175,7 @@ public sealed class Publication : ICommand
         if (run.PublicationName != null && (run.PublicationName != item.Name || run.FilenameTag != item.FilenameTag))
             throw new InvalidDataException("Release name does not match the recipe manifest.");
         Console.WriteLine($"Local output {item.Name}");
-        Console.WriteLine($"Recipe recreation only. Needs native GGUF {run.Source}, imatrix {run.Matrix ?? "none"}, encoder {row.Encoder ?? "unknown"}, configured runtime and scratch.");
+        Console.WriteLine($"Recipe recreation only. Needs native GGUF {run.Source}, configured runtime and scratch. Fresh encoding requires imatrix {run.Matrix ?? "none"} and encoder {row.Encoder ?? "unknown"}.");
         ReleaseWriter.Check(run, row);
         if (!write) { Console.WriteLine($"Projected {row.Bytes / 1e9:F3} GB"); return; }
         if (config == null || output == null) throw new ArgumentException("Supply --config and --output.");

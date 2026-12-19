@@ -18,7 +18,7 @@ A single source and larger combinations use the same blocks. An omitted or empty
 
 The draft formatter selects a band using the closest configured scored size anchor. Without a comparable anchor it displays Mixed. This is a provisional size comparison pending MQH006. A tag never specifies the encoding. The last part of the filename is the band. For example, a preserved TNG recipe in the Q4_K_L band could be `Qwen4-35B-A3B-NVFP4-TNG-P-Q4_K_L.gguf`. The provider's recipe appears separately in the table.
 
-Within each provider and band, built and recipe-only rows share an alphabetical sequence across campaigns. The draft orders by increasing KLD with stable ID as tie breaker. Letters distinguish files, not quality across different references. A single provider recipe can omit the letter. MQ uses A, B, C through Z, then AA. Tags are inserted after ranking. Use the exact filename when several entries share an encoding.
+Within each provider and band, built and recipe-only rows share an alphabetical sequence across campaigns. The draft orders by stable ID so changing scores or comparing different references never determines a letter. Letters distinguish files, not quality across different references. A single provider recipe can omit the letter. MQ uses A, B, C through Z, then AA. Tags are inserted after ranking. Use the exact filename when several entries share an encoding.
 
 - **Build** writes the GGUF and publishes its recipe.
 - **Recipe only** publishes the same name and recipe in the other finalists table. Clone by stable ID to get that filename. Switching between these two choices preserves the letters.

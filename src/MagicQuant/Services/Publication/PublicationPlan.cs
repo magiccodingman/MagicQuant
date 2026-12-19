@@ -153,8 +153,7 @@ internal static class ReleaseNames
         {
             var local = group.Where(c => c.x.Action is "build" or "recipe").ToArray();
             int rank = 0;
-            foreach (var (x, band, explanation, provider) in group.OrderBy(c => c.x.Row.Kld ?? double.PositiveInfinity)
-                .ThenBy(c => c.x.Id, StringComparer.Ordinal))
+            foreach (var (x, band, explanation, provider) in group.OrderBy(c => c.x.Id, StringComparer.Ordinal))
             {
                 bool retained = x.Action is "build" or "recipe";
                 string variant = retained ? (!x.Row.Pure || local.Length > 1 ? "-" + Letters(++rank) : "") : "-" + x.Id;
