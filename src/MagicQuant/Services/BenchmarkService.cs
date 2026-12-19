@@ -1954,7 +1954,7 @@ public class BenchmarkService
         string? qualificationPath = Config.Current.Source.SelectedGraphQualificationPath;
         string? classPath = Config.Current.Source.SelectedGraphClassQualificationPath;
         bool localMap = localMapSource != null;
-        if (localMap && (production != null || composition != null || InactiveMtp.Current?.Source != localMapSource))
+        if (localMap && (production != null || composition != null || InactiveMtp.Local?.Source != localMapSource))
             throw new InvalidOperationException("Invalid adaptive graph context.");
         if ((!localMap && production == null && (composition == null ? qualificationPath == null : classPath == null)) ||
             Config.Current.Source.TensorInventoryDirectory is not string inventoryDirectory ||
@@ -2121,6 +2121,14 @@ public class BenchmarkService
             using (PipelineTrace.Begin("benchmark.selected-cache-lookup"))
                 cached = forceFresh ? null :
                     await SelectedTensorGraphBenchmark.FindReusableObservationAsync(store, contract, attemptDirectory, ct);
+            if (localMap && !forceFresh && CarrierReceipts.TryGet(contract, out var imported))
+            {
+                if (cached == null)
+                {
+                    cached = imported.Observation;
+                    attemptDirectory = imported.Directory;
+                }
+            }
             reused = cached != null;
             string? pendingIdentity = !forceFresh && !reused && controlKey is { } pendingKey &&
                 !_verifiedClassSamples.ContainsKey(pendingKey)

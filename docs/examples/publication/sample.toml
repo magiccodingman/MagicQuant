@@ -7,6 +7,8 @@
 # Actions: build, link (direct provider only), recipe, exclude. Others default to recipe.
 # Override individual stable IDs in [actions]. Use preview before write.
 # Anchors map conventional labels to scored decimal GB, excluding Engram and MTP.
+# Opt in to one shared name for compatible builds across distinct campaigns.
+share_equivalent_builds = false
 title = "Three synthetic sources"
 heading = "MagicQuant publication preview"
 prefix = "Example-3B"

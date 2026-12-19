@@ -129,7 +129,7 @@ public sealed class PublicationBandTests
             var parsed = new YamlDotNet.Serialization.DeserializerBuilder().Build()
                 .Deserialize<Dictionary<string, string[]>>(card.Split("---\n")[1]);
             Assert.Equal(ids, parsed["base_model"]);
-            Assert.Equal([ids[0]], SelectionArchive.Load(Path.Combine(plan.Output, rows[0].Item.Manifest)).BaseModels!);
+            Assert.Equal([ids[0]], SelectionArchive.Load(Path.Combine(plan.Output, System.Text.Json.JsonSerializer.Deserialize<ReleaseIndex>(File.ReadAllBytes(Path.Combine(plan.Output, ReleaseWriter.Index)))!.Items[0].Manifest)).BaseModels!);
             foreach (var row in rows.Where(r => r.Input.Policy == plan.Runs[1])) plan.Actions[row.Item.Id] = "exclude";
             Assert.DoesNotContain(ids[1], ReleaseCard.Render(plan, ReleaseNames.Assign(plan)));
             Assert.Equal(ids, SelectionArchive.BaseModelIds(new List<object> { ids[0], ids[1], ids[0] }));

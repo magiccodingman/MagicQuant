@@ -46,6 +46,9 @@ public sealed class LocalSubdivisionOptions
 
 public sealed class IncrementalDiscoveryOptions
 {
+    public bool ParentRelative { get; set; }
+    public string? ReviewedInactiveEvaluatorSha256 { get; set; }
+    public string? ReuseObservations { get; set; }
     public bool NativeFidelity { get; set; }
     public bool AdaptiveGroups { get; set; }
     public bool ExpandedExploration { get; set; }

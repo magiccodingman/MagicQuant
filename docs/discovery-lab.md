@@ -46,7 +46,7 @@ magicquant clone-repository-quants --config /campaign/discovery.yaml \
   --benchmark-corpus /campaign/corpora/discovery.txt
 ```
 
-`--benchmark-corpus` reads an existing nonempty frozen text file directly for General measurements and native reference generation. Keep it outside the export directory, which clone mode cleans. This option does not tokenize, enforce a token count, create nested samples, or reserve a holdout. The default C# corpus budget still uses a character approximation. Exact fidelity experiments need a prepared tokenizer/chunk protocol and a runner that records the actual evaluated tokens. Do not label an approximate character budget as an exact token budget.
+`--benchmark-corpus` reads an existing nonempty frozen text file directly for General measurements and native reference generation. Keep it outside the export directory, which is reserved for clone outputs. This option does not tokenize, enforce a token count, create nested samples, or reserve a holdout. The default C# corpus budget still uses a character approximation. Exact fidelity experiments need a prepared tokenizer/chunk protocol and a runner that records the actual evaluated tokens. Do not label an approximate character budget as an exact token budget.
 
 Run discovery, validation, and final holdout with separate preserved evaluation directories and matching references. Archive each result before changing context. The current clone command is an artifact builder and benchmark runner, not a three-partition campaign scheduler. Configure reuse deliberately: compatible artifacts may be reused, while changed corpora require fresh reference and candidate measurements.
 

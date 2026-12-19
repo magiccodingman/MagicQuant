@@ -32,7 +32,7 @@ internal static class ReleaseCard
         void Table(string title, IEnumerable<ReleaseEntry> entries)
         {
             b.AppendLine().AppendLine("## " + title).AppendLine();
-            b.AppendLine("| Model | Size band | Scored formats | Recipe and provider | Source / KLD reference | KLD | PPL Δ % | Scored trunk | Native MTP | Engram | With MTP | Total GB |");
+            b.AppendLine("| Model | Size band | Scored formats | Recipe and provider | Source / KLD reference | KLD | PPL Δ % | Scored trunk | MTP | Engram | With MTP | Total GB |");
             b.AppendLine("|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|");
             foreach (var (x, item) in entries)
             {
@@ -48,6 +48,10 @@ internal static class ReleaseCard
                 double? delta = x.Run.NativePpl > 0 ? (r.Ppl / x.Run.NativePpl - 1) * 100 : null;
                 string total = item.BuiltBytes == null ? "~" + Gb(r.Bytes) : Gb(item.BuiltBytes);
                 string provenance = Clean(r.Provider + " " + r.Label);
+                if (r.HeaderState == "projected") provenance += " · projected deployment";
+                if (r.ScoreIssue != null) provenance += " · unresolved measurement";
+                if (r.Header == null && r.HeaderState == "unknown") provenance += " · unknown header";
+                if (r.Trunk == null) provenance += " · unclassified trunk";
                 if (item.Sha256.Length > 0) provenance = $"[{provenance}](./{item.Manifest})";
                 b.AppendLine($"| {model} | {item.Band} | {string.Join(", ", item.ScoredEncodings ?? [])} | {provenance} | {Clean(x.Policy.Label)} / {r.Reference?[..Math.Min(r.Reference.Length, 12)] ?? "unknown"} | {Metric(r.Kld)} | {Metric(delta)} | {Gb(r.Trunk)} | {Gb(r.Mtp)} | {Gb(r.Component)} | {Gb(r.Trunk + r.Mtp)} | {total} |");
             }

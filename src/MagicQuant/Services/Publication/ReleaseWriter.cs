@@ -18,9 +18,12 @@ internal static class ReleaseWriter
         if (e.Item.Action != "build") return null;
         var r = e.Input.Run;
         if (Previous(e, output) != null) return null;
+        if (File.Exists(Path.Combine(output, e.Item.Name)) || File.Exists(Path.Combine(output, e.Item.Name + ".mq.json")))
+            return "Destination already contains an incompatible file. Use a new prefix or directory.";
         if (!File.Exists(r.Inventory)) return "Missing tensor-inventory.sqlite";
         if (!Directory.Exists(r.Runtime)) return "Missing prepared Python runtime";
-        if (e.Input.Row.Header is string h && (r.Root == null || !File.Exists(Header(r, h))))
+        if (e.Input.Row.Header is string h && (h.Length != 64 || !h.All(Uri.IsHexDigit) ||
+            r.Root == null || !File.Exists(Header(r, h))))
             return $"Missing retained metadata header {h}";
         return null;
     }
@@ -30,8 +33,10 @@ internal static class ReleaseWriter
         string path = Path.Combine(output, e.Item.Name);
         string proof = path + ".mq.json";
         if (!File.Exists(path) || !File.Exists(proof)) return null;
+        if (new FileInfo(path).LinkTarget != null || new FileInfo(proof).LinkTarget != null) return null;
         var receipt = JsonSerializer.Deserialize<BuildProof>(File.ReadAllBytes(proof));
-        if (receipt == null || receipt.Row.Id != e.Item.Id || receipt.Row.Name != e.Item.Name ||
+        if (receipt == null || receipt.Row.Name != e.Item.Name ||
+            (receipt.Source == null ? receipt.Row.Id != e.Item.Id : receipt.Source != e.Input.Run.Source) ||
             receipt.Map != e.Input.Row.Map || receipt.Header != e.Input.Row.Header ||
             receipt.Row.BuiltBytes != new FileInfo(path).Length ||
             receipt.Stamp != File.GetLastWriteTimeUtc(path).Ticks) return null;
@@ -47,7 +52,7 @@ internal static class ReleaseWriter
         return new(i.Id, action == "link" && i.Row.CanLink ? string.Join(" ", i.Row.Donor!.Links) : e.Item.Name, i.Policy.Label, action, i.Row.Bytes);
     }
 
-    private sealed record BuildProof(PublishedRow Row, string? Map, string? Header, long Stamp, string? LinuxStamp);
+    private sealed record BuildProof(PublishedRow Row, string? Map, string? Header, long Stamp, string? LinuxStamp, string? Source = null);
 
     internal static TensorRecipe Check(SavedRun run, Choice row)
     {
@@ -99,44 +104,95 @@ internal static class ReleaseWriter
         try
         {
             var built = (await writer.WriteAsync(recipe, temp, output, false, ct, nativeMetadata: header)).Artifact;
-            File.Move(temp, file, true);
+            File.Move(temp, file, false);
             var row = item with { BuiltBytes = built.Length, ArtifactSha256 = built.Sha256 };
             await BenchmarkEvidenceService.AtomicWriteAsync(file + ".mq.json",
                 new BuildProof(row, input.Row.Map, input.Row.Header, File.GetLastWriteTimeUtc(file).Ticks,
-                    await BenchmarkEvidenceService.ReadLinuxFileStampAsync(file, ct)), ct);
+                    await BenchmarkEvidenceService.ReadLinuxFileStampAsync(file, ct), run.Source), ct);
             return row;
         }
         finally { File.Delete(temp); }
     }
 
-    internal static async Task Write(PublicationPlan plan, ReleaseEntry[] entries, CancellationToken ct)
+    internal static FileStream WriterLock(string output)
     {
-        if (entries.Any(x => Problem(x, plan.Output) != null) || entries.All(e => e.Item.Action == "exclude"))
+        Directory.CreateDirectory(output);
+        return new FileStream(Path.Combine(output, ".magicquant-writer.lock"), FileMode.OpenOrCreate,
+            FileAccess.ReadWrite, FileShare.None);
+    }
+
+    internal static async Task Write(PublicationPlan plan, ReleaseEntry[] entries, CancellationToken ct,
+        Action? beforeCommit = null)
+    {
+        if (entries.Any(x => x.Input.Problem != null) || entries.All(e => e.Item.Action == "exclude"))
             throw new InvalidDataException("Resolve preview issues or select a recipe before writing.");
+        ct.ThrowIfCancellationRequested();
         _ = ReleaseCard.Render(plan, entries);
+        using var writerLock = WriterLock(plan.Output);
+        if (entries.Any(x => Problem(x, plan.Output) != null))
+            throw new IOException("Release changed since preview.");
+        string generation = "recipes/" + Guid.NewGuid().ToString("N");
+        string index = Path.Combine(plan.Output, Index);
+        string mirror = Path.Combine(plan.Output, "README.md");
+        if (Directory.Exists(mirror) || new FileInfo(mirror).LinkTarget != null || new FileInfo(index).LinkTarget != null)
+            throw new IOException("Refusing to replace a directory or a linked release pointer.");
+        if (File.Exists(mirror) && !File.Exists(index))
+            throw new IOException("Unowned README. Choose a fresh release folder.");
+        if (File.Exists(index))
+        {
+            var previous = JsonSerializer.Deserialize<ReleaseIndex>(File.ReadAllBytes(index));
+            if (previous is not { Version: 1, Items.Length: > 0 })
+                throw new IOException("Unrecognized release index.");
+            if (previous.CardSha256 != null && File.Exists(mirror) && SelectionArchive.Digest(mirror) != previous.CardSha256)
+                throw new IOException("README differs from the indexed card. Preserve your edits or use a fresh folder.");
+        }
+        var builds = new Dictionary<string, PublishedRow>(StringComparer.Ordinal);
         var published = new List<ReleaseEntry>();
         foreach (var e in entries.Where(x => x.Item.Action != "exclude" && x.Input.Row.Map != null))
             Check(e.Input.Run, e.Input.Row);
-        if (Directory.Exists(plan.Output))
-        {
-            var local = entries.Where(x => x.Item.Action == "build").Select(x => x.Item.Name).ToHashSet(StringComparer.Ordinal);
-            if (Directory.EnumerateFiles(plan.Output, "*.gguf").Any(path => !local.Contains(Path.GetFileName(path))))
-                throw new IOException("Destination contains other GGUFs. Choose a fresh output folder.");
-        }
+        string recipesRoot = Path.Combine(plan.Output, "recipes");
+        if (new DirectoryInfo(recipesRoot).LinkTarget != null)
+            throw new IOException("Use a local release metadata directory without links.");
         foreach (var entry in entries.Where(e => e.Item.Action != "exclude"))
         {
-            var (input, item) = entry;
+            var input = entry.Input;
+            var item = entry.Item with { Manifest = $"{generation}/{entry.Item.Run}/{entry.Item.Id}.json" };
             string file = Path.Combine(plan.Output, item.Manifest);
             var recipes = new Dictionary<string, TensorRecipe>();
             if (input.Row.Map is string id) recipes[id] = Check(input.Run, input.Row);
             var saved = input.Run.Public() with { Rows = [input.Row], Recipes = recipes, BaseModels = item.BaseModels, PublicationName = item.Name, FilenameTag = item.FilenameTag };
             await SelectionArchive.Save(file, saved, ct);
-            var final = item.Action == "build" ? await Build(entry, plan.Output, ct) : item;
+            var final = item;
+            if (item.Action == "build")
+            {
+                if (!builds.TryGetValue(item.Name, out var built))
+                    builds[item.Name] = built = await Build(entry, plan.Output, ct);
+                final = item with { BuiltBytes = built.BuiltBytes, ArtifactSha256 = built.ArtifactSha256 };
+            }
             published.Add(new(input, final with { Sha256 = SelectionArchive.Digest(file) }));
         }
-        await File.WriteAllTextAsync(Path.Combine(plan.Output, "README.md"), ReleaseCard.Render(plan, published), ct);
-        await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(plan.Output, Index),
-            new ReleaseIndex(1, plan.Title, published.Select(x => x.Item).ToArray()), ct);
+        // Index is the only commit point. Referenced files are immutable across generations.
+        string card = $"{generation}/README.md";
+        string cardPath = Path.Combine(plan.Output, card);
+        string body = ReleaseCard.Render(plan, published);
+        await File.WriteAllTextAsync(cardPath, body, ct);
+        var files = published.Select(e => e.Item.Manifest)
+            .Concat(published.Where(e => e.Item.Action == "build").Select(e => e.Item.Name))
+            .Append(Index).Append(card).Distinct(StringComparer.Ordinal).ToArray();
+        var release = new ReleaseIndex(1, plan.Title, published.Select(x => x.Item).ToArray(),
+            card, SelectionArchive.Digest(cardPath), files);
+        string temp = mirror + "." + Guid.NewGuid().ToString("N");
+        try
+        {
+            await File.WriteAllTextAsync(temp, body, ct);
+            beforeCommit?.Invoke();
+            ct.ThrowIfCancellationRequested();
+            await BenchmarkEvidenceService.AtomicWriteAsync(index, release, ct);
+            // Root README is a convenience mirror. Distribution takes the indexed card as README.md.
+            try { File.Move(temp, mirror, true); }
+            catch (IOException) { Console.Error.WriteLine($"Index committed. Restore README.md from {card} before upload."); }
+        }
+        finally { File.Delete(temp); }
     }
 
     internal static async Task<string?> ResolveCalibrationAsync(string? expected, string? path, string? configured, CancellationToken ct)
@@ -168,6 +224,7 @@ internal static class ReleaseWriter
         Cache.CurrentModelId = run.Source;
         Cache.OutputDirectory = output;
         Directory.CreateDirectory(output);
+        if (File.Exists(Path.Combine(output, name))) throw new IOException("Choose a new clone filename.");
         if (cfg.Source.TensorInventoryDirectory is string inventoryRoot)
         {
             string db = Path.Combine(inventoryRoot, "tensor-inventory.sqlite");
@@ -177,7 +234,7 @@ internal static class ReleaseWriter
                 // source-bound map, and never use inventory paths from public JSON.
                 var store = new TensorInventoryStore(db);
                 var retained = store.ReadRecipe(recipe.Sha256);
-                if (retained?.PrimarySourceSha256 == run.Source && row.Header == null &&
+                if (retained?.PrimarySourceSha256 == run.Source && row.HeaderState == "none" && row.Header == null &&
                    cfg.Source.FreezeTensorNames.All(n => row.Originals?.Contains(n) == true) &&
                    cfg.Source.FreezeFormats.All(f => run.Formats.Contains(f)) &&
                    (!cfg.Source.StrictExternalFreezeFormats || row.Replay == null))

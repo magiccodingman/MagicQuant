@@ -20,7 +20,7 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
     internal IReadOnlyList<FinalSelectionRow> PromptSaved(SavedRun? run,
         IReadOnlyCollection<BenchmarkSnapshotRecord> survivors,
         IReadOnlyCollection<BenchmarkSnapshotRecord> pureBaselineSnapshots,
-        BenchmarkSnapshotRecord? pplReference = null, bool recovery = false)
+        BenchmarkSnapshotRecord? pplReference = null, bool recovery = false, IReadOnlyList<BenchmarkSnapshotRecord>? alternatives = null, IReadOnlySet<string>? edits = null)
     {
         RequireTerminal(recovery, Console.IsInputRedirected);
         var namingContext = _namingService.CreateContext(pureBaselineSnapshots);
@@ -28,9 +28,13 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
         double? referencePpl = ResolveReferencePpl(pplReference, pureBaselineSnapshots, survivors);
 
         var names = run == null ? null : ReleaseNames.ForApproval(run, FinalArtifactNamingService.ResolveModelPrefix());
-        var rows = survivors
+        var enabled = survivors.Select(s=>s.CandidateIdentity).ToHashSet();
+        var allowed = run?.Rows.Select(r=>r.Key).ToHashSet();
+        var rows = survivors.Concat(alternatives ?? []).DistinctBy(x=>x.CandidateIdentity)
+            .Where(x=>allowed==null || allowed.Contains(x.CandidateIdentity))
             .Where(x => !x.IsNativeReference)
-            .OrderBy(x => x.Kld)
+            .OrderByDescending(x=>enabled.Contains(x.CandidateIdentity))
+            .ThenBy(x => x.Kld)
             .ThenBy(x => x.SizeBytes)
             .Select((snapshot, index) =>
             {
@@ -39,7 +43,7 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
                 return new FinalSelectionRow
                 {
                     Id = index + 1,
-                    Enabled = true,
+                    Enabled = (edits ?? enabled).Contains(snapshot.CandidateIdentity),
                     Snapshot = snapshot,
                     PlannedFileName = name.FileName,
                     // Show the same normalized public short label used by README/manifest tables.
@@ -63,10 +67,16 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
             return rows;
         }
 
-        bool firstRender = true;
+        bool firstRender = true, all = false;
+        string? focus=null;
+        var facts=run?.Rows.ToDictionary(r=>r.Key);
         while (true)
         {
-            Render(rows, referencePpl);
+            var visible=rows.Where(r=>all || r.Enabled || enabled.Contains(r.Snapshot.CandidateIdentity) ||
+                r.Snapshot.CandidateIdentity==focus).ToList();
+            Render(visible, referencePpl, facts);
+            AnsiConsole.WriteLine("all / compact | cap 27 [main|trunk|total] in decimal GB. Main includes MTP and headers, excludes Engram. Toggle an alternative by ID or retain its recipe in publication.");
+            if (focus!=null) AnsiConsole.WriteLine($"Best fitting row {rows.Single(r=>r.Snapshot.CandidateIdentity==focus).Id}");
             if (firstRender)
             {
                 MagicQuant.Runtime.PipelineTrace.Event("brrr.owner-review-ready", new { candidates = rows.Count });
@@ -78,6 +88,14 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
                         .AllowEmpty())
                 .Trim();
 
+            if (input is "all" or "compact") { all=input=="all";focus=null;continue; }
+            if(input.StartsWith("cap ") && run!=null)
+            {
+                var parts=input.Split(' ',StringSplitOptions.RemoveEmptyEntries);
+                focus=parts.Length is 2 or 3 ? SizeChoice.Best(run.Rows,parts.ElementAtOrDefault(2)??"main",parts[1])?.Key : null;
+                if(focus==null) { AnsiConsole.WriteLine("No matching measured row. Press Enter."); Console.ReadLine(); }
+                continue;
+            }
             if (input.Equals("cancel", StringComparison.OrdinalIgnoreCase)) throw new OperationCanceledException();
             if ((!recovery && string.IsNullOrWhiteSpace(input)) ||
                 string.Equals(input, "ready", StringComparison.OrdinalIgnoreCase) ||
@@ -114,7 +132,7 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
     internal static bool ShowEngram(ulong bytes, IEnumerable<string> names) =>
         bytes > 0 && ArtifactSizeDisplay.IsEngramComponent(names);
 
-    private void Render(IReadOnlyCollection<FinalSelectionRow> rows, double? referencePpl)
+    private void Render(IReadOnlyCollection<FinalSelectionRow> rows, double? referencePpl, Dictionary<string,Choice>? facts)
     {
         AnsiConsole.Clear();
         AnsiConsole.Write(new Rule("[yellow]Final Survivor Selection[/]") { Justification = Justify.Left });
@@ -129,14 +147,15 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
         table.AddColumn("PPL Δ %");
         bool showEngram = ShowEngram(displayComponentBytes, Config.ExactSourceComponentTensorNames);
         ulong mtp = showEngram ? (ulong)(InactiveMtp.Current?.Bytes ?? 0) : 0;
-        if (mtp > 0)
+        bool variable = showEngram && facts?.Values.Any(r=>r.Mtp>0)==true;
+        if (mtp > 0 || variable)
         {
             table.AddColumn("Scored trunk*");
-            table.AddColumn("Native MTP");
+            table.AddColumn("MTP");
             table.AddColumn("Engram");
         }
         if (showEngram)
-            table.AddColumn(mtp > 0 ? "With MTP*" : "GPU size (GB)*");
+            table.AddColumn(mtp > 0 || variable ? "With MTP*" : "GPU size (GB)*");
         table.AddColumn(showEngram ? "Total (GB)" : "Size (GB)");
 
         foreach (var row in rows)
@@ -155,7 +174,15 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
             string ppl = row.Enabled ? $"[cyan]{pplDelta}[/]" : $"[grey]{pplDelta}[/]";
             string SizeCell(string value) => row.Enabled ? $"[cyan]{value}[/]" : $"[grey]{value}[/]";
             var cells = new List<string> { row.Id.ToString(), state, display, provider, family, kld, ppl };
-            if (mtp > 0)
+            var fact=facts?.GetValueOrDefault(snap.CandidateIdentity);
+            if(fact?.Omission!=null) cells[1]+=" ("+fact.Omission+")";
+            if(variable)
+            {
+                cells.Add(SizeCell(fact?.Trunk is long bytes ? ArtifactSizeDisplay.ToGB((ulong)bytes) : "?"));
+                cells.Add(SizeCell(fact?.Mtp is long extra ? ArtifactSizeDisplay.ToGB((ulong)extra) : "?"));
+                cells.Add(SizeCell(ArtifactSizeDisplay.ToGB(displayComponentBytes)));
+            }
+            else if (mtp > 0)
             {
                 cells.Add(SizeCell(ArtifactSizeDisplay.ExcludingComponent(snap.SizeBytes, displayComponentBytes + mtp)));
                 cells.Add(SizeCell(ArtifactSizeDisplay.ToGB(mtp)));
@@ -168,7 +195,8 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
         }
 
         AnsiConsole.Write(table);
-        if (mtp > 0)
+        if (variable) AnsiConsole.WriteLine("* Scored tensor payload excludes MTP, Engram and headers. With MTP includes headers. Neither is VRAM.");
+        else if (mtp > 0)
             AnsiConsole.WriteLine("* Projected GB including GGUF overhead. With MTP excludes Engram. Runtime VRAM depends on placement and buffers.");
         else if (showEngram)
             AnsiConsole.MarkupLine($"[grey]* GPU size excludes {ArtifactSizeDisplay.ToGB(displayComponentBytes)} GB of Engram (N-gram table and companions). Actual VRAM depends on offload, KV cache and buffers.[/]");

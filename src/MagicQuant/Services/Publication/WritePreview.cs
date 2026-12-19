@@ -6,6 +6,9 @@ internal sealed record WriteItem(string Id, string File, string Source, string A
 
 internal static class WritePreview
 {
+    internal static HashSet<string> Enabled(IEnumerable<FinalSelectionRow> rows) =>
+        rows.Where(x => x.Enabled).Select(x => x.Snapshot.CandidateIdentity).ToHashSet(StringComparer.Ordinal);
+
     internal static bool Approved { get; set; }
 
     internal static (int Count, long Bytes, int Unknown) Print(string directory, IEnumerable<WriteItem> inputs, TextWriter output)

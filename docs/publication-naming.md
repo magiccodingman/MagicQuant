@@ -54,3 +54,5 @@ lms import "./models/$file" --dry-run
 ```
 
 These are usage examples from documentation. Client loading was outside the CPU-only fixture review.
+
+Combined publication orders variants by source, exact map, header and candidate key, using input order for exact ties. Cosmetic campaign labels do not drive ranking. The optional top-level TOML flag `share_equivalent_builds` lets physically equivalent local builds in different runs share the first filename in alphabetical order while retaining separate recipe IDs. Use distinct tags or leave the option off to keep separate filenames.

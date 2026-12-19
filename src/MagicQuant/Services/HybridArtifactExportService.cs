@@ -10,7 +10,7 @@ namespace MagicQuant.Services;
 
 public sealed class HybridArtifactExportService
 {
-    private static readonly string[] ModelAdjacentFiles =
+    internal static readonly string[] ModelAdjacentFiles =
     [
         "generation_config.json",
         "config.json",
@@ -156,30 +156,9 @@ public sealed class HybridArtifactExportService
 
         await FinishBuildsAsync(buildTasks, Cache.OutputDirectory!, ct);
 
-        // Files outside this approved set must never be included in the new release.
-        var approved = localBuilds.Select(item => item.FullPath).ToHashSet(
-            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        foreach (var file in Directory.EnumerateFiles(Cache.OutputDirectory!, "*.gguf"))
-            if (!approved.Contains(file))
-            {
-                // Keep earlier selections recoverable without including them in this release.
-                string prior = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Cache.OutputDirectory!))!,
-                    ".magicquant-prior-exports", Guid.NewGuid().ToString("N"));
-                Directory.CreateDirectory(prior);
-                File.Move(file, Path.Combine(prior, Path.GetFileName(file)));
-                AnsiConsole.WriteLine($"Previous export retained outside release at {prior}");
-            }
-
-        try
-        {
-            await CopyModelAdjacentFilesAsync(Cache.OutputDirectory!, ct);
-            await CopyImatrixArtifactsAsync(Cache.OutputDirectory!, ct);
-            await _sidecarService.CopyMmprojArtifactsAsync(Cache.OutputDirectory!, ct);
-        }
-        finally
-        {
-            await CleanExportSidecarsAsync(Cache.OutputDirectory!, ct);
-        }
+        await CopyModelAdjacentFilesAsync(Cache.OutputDirectory!, ct);
+        await CopyImatrixArtifactsAsync(Cache.OutputDirectory!, ct);
+        await _sidecarService.CopyMmprojArtifactsAsync(Cache.OutputDirectory!, ct);
 
         return output;
     }
@@ -253,60 +232,7 @@ public sealed class HybridArtifactExportService
     {
         await Task.WhenAll(builds);
         ct.ThrowIfCancellationRequested();
-        // Do not touch the prior release on build failure. Retain metadata across later
-        // generator failures by renaming on the same volume. Never copy model payloads.
-        string backup = Path.Combine(Directory.GetParent(Path.TrimEndingDirectorySeparator(outputDirectory))!.FullName,
-            ".magicquant-prior-exports", Guid.NewGuid().ToString("N"));
-        void Retain(string path)
-        {
-            string target = Path.Combine(backup, Path.GetRelativePath(outputDirectory, path));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            if (Directory.Exists(path)) Directory.Move(path, target);
-            else File.Move(path, target);
-        }
-
-        foreach (string path in Directory.GetFileSystemEntries(outputDirectory))
-        {
-            string name = Path.GetFileName(path);
-            if (name == "magicquant-manifest" && Directory.Exists(path))
-            {
-                foreach (string child in Directory.GetFileSystemEntries(path))
-                {
-                    string file = Path.GetFileName(child);
-                    if (file == MeasuredSelectionCheckpoint.FileName ||
-                        (Config.Current.Discovery.DiagnoseStandaloneFinalists && file == StandaloneFinalistReconciliation.ReportFileName) ||
-                        (Config.AnomalyDetection.Enabled && file == "magicquant.anomaly-selection-reconciliation.json"))
-                        continue;
-                    Retain(child);
-                }
-            }
-            else if (!name.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) &&
-                !name.Contains(".gguf.", StringComparison.OrdinalIgnoreCase))
-                Retain(path);
-        }
-        if (Directory.Exists(backup)) AnsiConsole.WriteLine($"Previous release metadata retained at {backup}");
-    }
-
-    private static async Task CleanExportSidecarsAsync(string outputDirectory, CancellationToken ct)
-    {
-        string[] patterns =
-        [
-            "*.success.json",
-            "*.quantize.log",
-            "*.convert.log",
-            "imatrix.success.json",
-            "imatrix.metadata.json",
-            "imatrix.build.log"
-        ];
-
-        foreach (var pattern in patterns)
-        {
-            foreach (var file in Directory.EnumerateFiles(outputDirectory, pattern, SearchOption.TopDirectoryOnly))
-            {
-                ct.ThrowIfCancellationRequested();
-                await HardDeleteHelper.DeleteFileIfExistsAsync(file);
-            }
-        }
+        // The destination may contain unrelated data. Only replace explicitly named outputs.
     }
 
     private static async Task CopyModelAdjacentFilesAsync(string outputDirectory, CancellationToken ct)

@@ -14,7 +14,7 @@ public sealed class Publication : ICommand
         magicquant publication --list DIR
         magicquant publication --recover FRONTIER --config YAML --campaign ID [--stage A4] --save SNAPSHOT
         magicquant publication --runs SNAPSHOT[,SNAPSHOT] --plan FILE --output DIR
-        magicquant publication --plan FILE [--edit] [--preview-card FILE] [--write [--approve-writes]]
+        magicquant publication --plan FILE [--cap-gb GB --basis main|total|trunk] [--edit] [--preview-card FILE] [--write [--approve-writes]]
         magicquant publication --index FILE_OR_OWNER/REPO [--id ID --config YAML --output DIR --write [--approve-writes]]
         """;
 
@@ -26,7 +26,7 @@ public sealed class Publication : ICommand
             throw new ArgumentException($"Missing --{key}");
         bool Has(string key) => opts.ContainsKey(key);
         string[] flags = ["edit", "write", "approve-writes"];
-        string[] values = ["list", "recover", "config", "campaign", "stage", "save", "runs", "plan", "output", "preview-card", "index", "id"];
+        string[] values = ["cap-gb", "basis", "list", "recover", "config", "campaign", "stage", "save", "runs", "plan", "output", "preview-card", "index", "id"];
         foreach (var (key, value) in opts)
             if (!values.Contains(key) && !(flags.Contains(key) && string.IsNullOrEmpty(value)))
                 throw new ArgumentException($"Unknown or invalid --{key}");
@@ -36,7 +36,7 @@ public sealed class Publication : ICommand
         string[] allowed = Has("index") ? ["index", "id", "config", "output", "write", "approve-writes"] :
             Has("list") ? ["list", "edit", "save", "output"] :
             Has("recover") ? ["recover", "config", "campaign", "stage", "save"] :
-            ["plan", "runs", "output", "preview-card", "edit", "write", "approve-writes"];
+            ["plan", "runs", "output", "cap-gb", "basis", "preview-card", "edit", "write", "approve-writes"];
         if (opts.Keys.Except(allowed).Any() || Has("approve-writes") && !Has("write") ||
             Has("index") && Has("write") && !Has("id"))
             throw new ArgumentException(Usage);
@@ -102,13 +102,24 @@ public sealed class Publication : ICommand
             var rows = ReleaseNames.Assign(plan);
             foreach (var source in rows.Where(e => e.Item.Action != "exclude").DistinctBy(e => e.Item.Run))
                 Console.WriteLine($"{source.Input.Policy.Label} base_model {(source.Item.BaseModels?.Length > 0 ? string.Join(", ", source.Item.BaseModels) : "unspecified")}");
+            if (Has("cap-gb"))
+                foreach(var group in rows.GroupBy(r=>r.Item.Run))
+                {
+                    string axis=opts.GetValueOrDefault("basis") ?? "main";
+                    var best=SizeChoice.Best(group.Where(e=>e.Item.Action!="exclude").Select(e=>e.Input.Row),axis,Need("cap-gb"));
+                    Console.WriteLine($"Best {group.Key} {axis} {Need("cap-gb")} GB: {best?.Id(group.Key)??"none"} KLD {best?.Kld}");
+                }
             foreach (var e in rows)
             {
-                Console.WriteLine($"{e.Item.Id} {e.Input.Row.Label} {(e.Input.Row.Curated ? "curated" : "frontier")} {e.Item.Band} {e.Item.Explanation} [{string.Join(", ", e.Item.ScoredEncodings ?? [])}]");
+                Console.WriteLine($"{e.Item.Id} {e.Input.Row.Label} {(e.Input.Row.Curated ? "curated" : "frontier")} {e.Input.Row.Omission} {e.Item.Band} {e.Item.Explanation} [{string.Join(", ", e.Item.ScoredEncodings ?? [])}]");
                 if (e.Input.Row.Missing.Length > 0) Console.WriteLine("  Missing " + string.Join(", ", e.Input.Row.Missing));
                 if (ReleaseWriter.Problem(e, plan.Output) is string issue) Console.WriteLine("  " + issue);
             }
-            WritePreview.Print(plan.Output, rows.Select(e => ReleaseWriter.Preview(e, plan.Output)), Console.Out);
+            foreach (var group in ReleaseNames.Equivalent(rows))
+                Console.WriteLine($"Equivalent payloads {string.Join(", ", group.Select(e => e.Item.Id))}. share_equivalent_builds = {plan.ShareEquivalentBuilds}");
+            Console.WriteLine("Write immutable recipe metadata and update magicquant-release.json and README.md. Distribute only the indexed files, mapping Card to README.md.");
+            WritePreview.Print(plan.Output, rows.Select(e => ReleaseWriter.Preview(e, plan.Output))
+                .DistinctBy(x => x.Action == "build" ? x.File : x.Id), Console.Out);
             if (edit)
             {
                 for (int n = 0; n < plan.Runs.Count; n++)
@@ -174,7 +185,8 @@ public sealed class Publication : ICommand
         }
         var item = index.Items.Single(x => x.Id == id);
         if (!Regex.IsMatch(item.Id, "^[0-9a-f]{24}$") || !Regex.IsMatch(item.Run, "^[0-9a-f]{16}$") ||
-            item.Manifest != $"recipes/{item.Run}/{id}.json" || !Regex.IsMatch(item.Name, @"\A[A-Za-z0-9][A-Za-z0-9._-]*\.gguf\z"))
+            (item.Manifest != $"recipes/{item.Run}/{id}.json" &&
+             !Regex.IsMatch(item.Manifest, $@"\Arecipes/[a-f0-9]{{32}}/{item.Run}/{id}\.json\z")) || !Regex.IsMatch(item.Name, @"\A[A-Za-z0-9][A-Za-z0-9._-]*\.gguf\z"))
             throw new InvalidDataException("Unsafe release path.");
         var data = await Read(item.Manifest);
         if (Convert.ToHexStringLower(SHA256.HashData(data)) != item.Sha256) throw new InvalidDataException("Recipe digest mismatch.");
@@ -184,6 +196,7 @@ public sealed class Publication : ICommand
         if (run.PublicationName != null && (run.PublicationName != item.Name || run.FilenameTag != item.FilenameTag))
             throw new InvalidDataException("Release name does not match the recipe manifest.");
         Console.WriteLine($"Local output {item.Name}");
+        if (row.HeaderState == "unknown") Console.WriteLine("Historical header unknown. Recipe replay only, with fresh metadata.");
         Console.WriteLine($"Recipe recreation only. Needs native GGUF {run.Source}, configured runtime and scratch. Fresh encoding requires imatrix {run.Matrix ?? "none"} and encoder {row.Encoder ?? "unknown"}.");
         ReleaseWriter.Check(run, row);
         if (!write) { Console.WriteLine($"Projected {row.Bytes / 1e9:F3} GB"); return; }

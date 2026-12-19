@@ -4,7 +4,7 @@ The last screen answers two different questions. Which candidates survived disco
 
 MagicQuant saves the curated choices and unspaced alternatives before approval under `<model>/MagicQuant/Selections/<campaign>/latest.selection.json`. A same-directory atomic rename promotes the completed snapshot. Your plan stores its own small metadata copy under `.selection-pins` and checks its digest. A subsequent run can replace latest without changing a plan. Keep the inventory, authoritative weights, retained headers, calibration and benchmark records. A snapshot does not contain weights.
 
-Ordinary export and clone use a model-write preview. Type `write` to approve. In survivor selection use `back` to change the set. Cancel to leave the snapshot alone. Redirected input needs the explicit `--approve-writes` flag. Existing pipeline and repository-clone commands still have their normal preparation, cleanup and benchmarking behavior. Use a dedicated destination. Use the publication workflow for independent per-source decisions and to avoid running discovery again.
+Ordinary export and clone use a model-write preview. Type `write` to approve. In survivor selection use `back` to change the set. Cancel to leave the snapshot alone. Redirected input needs the explicit `--approve-writes` flag. Back retains edits by candidate identity. Legacy cloning requires an empty destination or only the exact requested GGUFs with reuse enabled. Unverified collisions are refused. Ordinary export leaves unselected GGUFs and unrelated files alone. Use a dedicated destination. Use the publication workflow for independent per-source decisions and to avoid running discovery again.
 
 ## Review the example without model files
 
@@ -61,7 +61,7 @@ magicquant publication --index ./release/magicquant-release.json --id REPLACE_ID
 magicquant publication --index ./release/magicquant-release.json --id REPLACE_ID --config source.yaml --output ./clone --write
 ```
 
-Use `--write --approve-writes` only after reviewing the same plan for unattended execution. This writes local files. Upload is separate. Keep `magicquant-release.json`, the `recipes/` tree, README and chosen GGUFs together. The index records actual output hashes and lengths only for builds. Keep private campaign YAML, plans, snapshot pins and local working files out of public repositories.
+Use `--write --approve-writes` only after reviewing the same plan for unattended execution. This writes local files. Upload is separate. Use only the files in the committed index’s `Distribution` list. Map the indexed `Card` to root `README.md` when distributing. Never upload the working directory recursively. The index records actual output hashes and lengths only for builds. Keep private campaign YAML, plans, snapshot pins and local working files out of public repositories.
 
 A public Hugging Face `owner/repo` can replace the index path. Listing retrieves index metadata. Specifying one ID retrieves that recipe and checks its digest. Use a local YAML with an initialized runtime, `source.gguf_path`, matching source weights and, when required, `imatrix.required_existing_path` and `imatrix.required_existing_sha256`. A local retained graph can avoid encoding. Otherwise the exact-map builder needs a compatible llama.cpp quantizer. The user supplies the dependencies. No unrelated GGUF is fetched. Re-encoding a recipe can change file bytes. Only the original measured payload has the recorded score.
 
@@ -84,3 +84,19 @@ base_model:
 ```
 
 These IDs are publication credits. The source digest in the manifest still controls cloning. The [sample card](examples/publication/preview.md) uses fictitious repositories and tiny fixtures that round to 0.000 GB.
+
+## Browse measured alternatives
+
+At final approval type `all` for the measured frontier or `compact` to return. Extra rows start disabled. Type `cap 27` to find the lowest measured KLD up to 27 decimal GB excluding Engram, including MTP and file overhead. Use `cap 17 trunk` for scored tensor payload alone or `cap 70 total` for serialized size. Toggle a row number to select it. The snapshot retains alternatives for recipe-only publication.
+
+For a pinned publication plan, run `magicquant publication --plan release.toml --cap-gb 27 --basis main`. Compare results per source. Exact integer bytes determine eligibility, including when screen rounding makes a candidate look small enough. Set the returned ID to `recipe` to retain it without a GGUF. These caps do not predict VRAM.
+
+## Reading evidence and replacing releases
+
+Use the original matching calibration pin and retained benchmark metadata. Recovery reads local General results, the read-only registration database where available, and selected recipe records. It handles both older incremental stages and parent-relative stages with embedded map observations. An identifier alone cannot establish a measurement. An unresolved measurement displays no KLD or PPL delta and cannot win a cap query. A projected deployment size is separate from the size that was evaluated. Predictions never fill missing scores. Existing saved selections remain readable. For legacy recovered selections, repeat metadata recovery from the original evidence to apply the stronger checks.
+
+Only a matching acquisition record can supply a historical upstream revision. Ambiguous or missing pins can still receive credit. Choose recipe or build instead of link. Unknown header metadata is different from a verified graph without an override. Recover the bound receipt before exact publication, or explicitly choose recipe replay and review the warning about fresh metadata. A recipe preserves assignments and does not guarantee identical serialized bytes. Unclassified component sizes appear as dashes and do not create scored size bands.
+
+For overlapping runs, inspect equivalent groups in preview. Put `share_equivalent_builds = true` above the first TOML table to request one physical name for eligible local builds. Default false preserves separate names. The source, exact ordered tensor payload map, header contract, encoder, tag, band and provider presentation must agree. Each row keeps its own reference, authorship and recipe. Distinct tags always stay distinct.
+
+The release writer serializes updates per destination. It writes generation-specific recipes and a model card, then atomically replaces the index. It reuses verified GGUFs and refuses incompatible files at the requested names. Choose a new prefix or directory on conflict. Older generations and uncommitted files can remain locally. Only the current index defines distribution. The root README is a convenience copy. Restore it from the indexed card if interrupted after commit. Keep unrelated files and build proofs private. Cancel before approval to leave the destination untouched.
