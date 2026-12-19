@@ -32,7 +32,7 @@ internal static class ReleaseCard
         void Table(string title, IEnumerable<ReleaseEntry> entries)
         {
             b.AppendLine().AppendLine("## " + title).AppendLine();
-            b.AppendLine("| Model | Size band | Scored formats | Recipe and provider | Source / KLD reference | KLD | PPL Δ % | Scored trunk | Native MTP | Engram | With MTP | Total GB |");
+            b.AppendLine("| Model | Size band | Scored formats | Recipe and provider | Source / KLD reference | KLD | PPL Δ % | Scored trunk | MTP | Engram | With MTP | Total GB |");
             b.AppendLine("|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|");
             foreach (var (x, item) in entries)
             {

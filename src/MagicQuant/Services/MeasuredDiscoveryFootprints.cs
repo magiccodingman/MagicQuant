@@ -80,7 +80,7 @@ internal sealed class MeasuredDiscoveryFootprints
         Register(evidence.IdentityHash, receipt.SerializedBytes, receipt.OptimizationBytes);
     }
 
-    private void Register(string identity, long serializedBytes, long optimizationBytes)
+    internal void Register(string identity, long serializedBytes, long optimizationBytes)
     {
         var fact = (serializedBytes, optimizationBytes);
         if (_byEvidenceIdentity.TryGetValue(identity, out var prior) && prior != fact)

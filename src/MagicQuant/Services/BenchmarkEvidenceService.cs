@@ -598,6 +598,9 @@ public static class BenchmarkEvidenceService
         bool required = !RecordedDiagnosticRead.Value && SourcePreservationResourceReceipt.RequiredForDiscovery;
         var receipt = required ? await SourcePreservationResourceReceipt.TryReadAsync(live.BenchmarkDirectory, live.Result, ct) : null;
         if (required && receipt == null) return false;
+        if (InactiveMtp.Carrier is {} carrier && live.Result.Evidence is {SelectedGraph: {} graph} evidence &&
+            evidence.EvaluatorHash == carrier.Evaluator && evidence.NativeSourceSha256 == carrier.Source)
+            carrier.Recipes[evidence.IdentityHash] = graph.RecipeSha256;
         if (InactiveMtp.Current is { } mtp)
         {
             ulong size = mtp.Project(live.Result.ModelSizeBytes ?? 0, live.Result.Evidence);

@@ -84,3 +84,9 @@ base_model:
 ```
 
 These IDs are publication credits. The source digest in the manifest still controls cloning. The [sample card](examples/publication/preview.md) uses fictitious repositories and tiny fixtures that round to 0.000 GB.
+
+## Browse measured alternatives
+
+At final approval type `all` for the measured frontier or `compact` to return. Extra rows start disabled. Type `cap 27` to find the lowest measured KLD up to 27 decimal GB excluding Engram, including MTP and file overhead. Use `cap 17 trunk` for scored tensor payload alone or `cap 70 total` for serialized size. Toggle a row number to select it. The snapshot retains alternatives for recipe-only publication.
+
+For a pinned publication plan, run `magicquant publication --plan release.toml --cap-gb 27 --basis main`. Compare results per source. Exact integer bytes determine eligibility, including when screen rounding makes a candidate look small enough. Set the returned ID to `recipe` to retain it without a GGUF. These caps do not predict VRAM.

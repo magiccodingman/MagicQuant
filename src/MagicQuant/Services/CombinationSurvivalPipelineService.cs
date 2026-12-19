@@ -98,7 +98,9 @@ public sealed class CombinationSurvivalPipelineService
         }
 
         if (Config.Current.Discovery.Incremental is { } stages)
-            selection = await new IncrementalSearch(_quantizationService, stages).RunAsync(selection, ct);
+            selection = stages.ParentRelative
+                ? await new CarrierSearch(_quantizationService, stages).RunAsync(selection, ct)
+                : await new IncrementalSearch(_quantizationService, stages).RunAsync(selection, ct);
         if (Config.Current.Discovery.LocalSubdivision is { } local)
             await LocalGraphSubdivision.ReportAsync(local, selection, ct);
         if (DiscoveryDevelopment.Stop("selection")) return new();
@@ -124,7 +126,7 @@ public sealed class CombinationSurvivalPipelineService
         IReadOnlyList<FinalSelectionRow> selectedRows;
         do
         {
-            selectedRows = _selectionCli.PromptSaved(publication, finalSurvivors, pureBaselines, nativeReference, recovery: restored != null);
+            selectedRows = _selectionCli.PromptSaved(publication, finalSurvivors, pureBaselines, nativeReference, recovery: restored != null, alternatives: selection.UnspacedFrontier);
             var context = new FinalArtifactNamingService().CreateContext(pureBaselines);
             var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var items = new List<WriteItem>();

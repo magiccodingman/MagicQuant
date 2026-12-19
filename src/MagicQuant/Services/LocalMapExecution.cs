@@ -20,7 +20,7 @@ public partial class QuantizationService
         if (OneBitSearch.Disabled && map.Entries.Any(e => OneBitSearch.IsFormat(e.Type))) return null;
         var store = _tensorInventory!;
         string native = EnsureLocalSource();
-        var indexed = InactiveMtp.Current!.Indexed;
+        var indexed = InactiveMtp.Local!.Indexed;
         if (await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(native,ct) != indexed.Sha256)
             throw new InvalidDataException("Current source changed.");
         var originals = indexed.Tensors.ToDictionary(x => x.Name);
@@ -53,7 +53,10 @@ public partial class QuantizationService
         var prepared = await _tensorGraphBuilder!.PrepareSelectedAsync(exact, location, ct);
         if (!IncrementalSearch.Fits(prepared.Layout.SerializedBytes, indexed.Length, Config.ManualMaxPredictedSizeBytes))
             return null;
-        var protectedSource = InactiveMtp.Current.Metadata;
+        if (InactiveMtp.Carrier is {} carrier && map.Entries.Any(t => carrier.Native.ContainsKey(t.TensorName) &&
+            t.PayloadSha256 != inherited[t.TensorName].PayloadSha256))
+            throw new InvalidDataException("Carrier edit changed an inactive tensor.");
+        var protectedSource = InactiveMtp.Local.Metadata;
         foreach (var entry in exact.Entries.Where(x => overrides.ContainsKey(x.TensorName) &&
                      protectedSource.ProtectedTensors.ContainsKey(x.TensorName)))
             if (!SourceRelativeRecipePolicy.CanReleaseFormatFreeze(protectedSource, entry.TensorName, entry.Type, strict) ||
@@ -97,7 +100,7 @@ public partial class QuantizationService
     private string EnsureLocalSource()
     {
         if (_tensorGraphSourcePath == null || _tensorInventory == null || _tensorGraphBuilder == null ||
-            InactiveMtp.Current == null || _tensorGraphSourceSha256 != InactiveMtp.Current.Source)
+            InactiveMtp.Local == null || _tensorGraphSourceSha256 != InactiveMtp.Local.Source)
             throw new InvalidOperationException("Adaptive discovery requires the current verified Qwen4 inventory.");
         return _tensorGraphSourcePath;
     }
