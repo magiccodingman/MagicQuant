@@ -424,7 +424,7 @@ public partial class QuantizationService
         if (!OperatingSystem.IsLinux() || !Config.Current.Baselines.PreferPinnedDirectory)
             return;
 
-        var candidates = enabled.Where(spec => spec.AllowAsLearningBaseline &&
+        var candidates = enabled.Where(spec => !OneBitSearch.Blocks(spec.DynamicBaselineId) && spec.AllowAsLearningBaseline &&
                 (Cache.IsImatrixAvailable || !spec.RequiresImatrix) &&
                 spec.Revision is { Length: 40 } revision && revision.All(Uri.IsHexDigit))
             .Select(spec => BaselineQuants.GetAllRecognizedBaselines()
@@ -441,7 +441,7 @@ public partial class QuantizationService
                     return;
                 using var trace = PipelineTrace.Begin("baseline.provider-prefetch");
                 var directory = await _huggingFaceBaselineService.TryReadPinnedDirectoryAsync(baseline, _paths.GgufDir, token);
-                if (directory != null)
+                if (directory != null && !ExcludeOneBit(baseline, directory.Metadata.TensorTypes.Values))
                     _prefetchedDirectories.TryAdd(baseline.CanonicalKey, directory);
                 trace?.SetOutcome(new { available = directory != null, fetchedBytes = directory?.BytesFetched });
             });
@@ -637,6 +637,7 @@ public partial class QuantizationService
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
         ct.ThrowIfCancellationRequested();
+        if (OneBitSearch.Blocks((TensorConfig)quant)) return SampleProcessState.Skipped;
         string modelName = GenerateHybridName(quant);
         using var trace = !PipelineTrace.Enabled ? null : PipelineTrace.Begin("candidate.evaluate",
             TensorConfigIdentity.ToKey((TensorConfig)quant));
@@ -683,6 +684,8 @@ public partial class QuantizationService
                 prefetched, fetchedBytes = prefetched ? 0 : pinnedDirectory?.BytesFetched, shardCount = pinnedDirectory?.Shards.Count });
             if (pinnedDirectory != null)
             {
+                if (ExcludeOneBit(quant.BaseQuant, pinnedDirectory.Metadata.TensorTypes.Values))
+                    return SampleProcessState.Skipped;
                 nativeInput = await EnsureBaseModelFileAsync();
                 var nativeMetadata = await ReadExternalParitySourceAsync(nativeInput, _paths.GgufDir, ct);
                 pinnedParity = ExternalBaselineTensorParity.ValidateOrThrow(nativeMetadata, pinnedDirectory.Metadata,
@@ -709,6 +712,9 @@ public partial class QuantizationService
                 preparedExternalBaseline = await PrepareExternalBaselineRebuildAsync(
                     quant, inputPath, Path.Combine(modelBenchDir, "external-recipe"),
                     modelBenchDir, forceBaselineRelearn, ct, pinnedParity);
+                if (preparedExternalBaseline == null ||
+                    ExcludeOneBit(quant.BaseQuant, preparedExternalBaseline.NormalizedOverrides.Values))
+                    return SampleProcessState.Skipped;
                 if (preparedExternalBaseline.LearningTruthPersisted)
                 {
                     baselineLearnedTruthExists = true;
@@ -847,6 +853,17 @@ public partial class QuantizationService
                     stageMilliseconds["quantization_with_preparation"] = quantizationClock.Elapsed.TotalMilliseconds;
                     if (holdsCpuPermit)
                         _cpuQuantLock.Release();
+                }
+
+                // Check already resolved formats before either scoring path. Never rescan the GGUF.
+                if (OneBitSearch.Disabled && quantizationReport is { } report &&
+                    (report.PreparedCalibratedRecipe?.Entries.Any(e => OneBitSearch.IsFormat(e.Type)) == true ||
+                     report.SelectedRecipeTypes?.Any(OneBitSearch.IsFormat) == true ||
+                     report.OutputMetadata?.TensorTypes.Values.Any(OneBitSearch.IsFormat) == true ||
+                     report.ResolvedOverrides.Any(o => OneBitSearch.IsFormat(o.SchemeName))))
+                {
+                    AnsiConsole.WriteLine($"One-bit search disabled. Skipping {modelName} (resolved tensor).");
+                    return SampleProcessState.Skipped;
                 }
 
                 if (quantizationReport?.SelectedGraph is { } graph)
@@ -1223,7 +1240,7 @@ public partial class QuantizationService
         return await query.AnyAsync(ct);
     }
 
-    private async Task<PreparedExternalBaselineBuild> PrepareExternalBaselineRebuildAsync(
+    private async Task<PreparedExternalBaselineBuild?> PrepareExternalBaselineRebuildAsync(
         HybridQuant quant,
         string downloadedExternalBaselinePath,
         string logPath,
@@ -1262,6 +1279,7 @@ public partial class QuantizationService
         var parity = pinnedParity ?? await ValidateExternalBaselineTensorParityOrThrow(nativeBasePath, downloadedExternalBaselinePath);
 
         var ggufMetadata = parity.ExternalMetadata;
+        if (ExcludeOneBit(quant.BaseQuant, ggufMetadata.TensorTypes.Values)) return null;
         var ggufTruth = ggufMetadata.TensorTypes
             .ToDictionary(x => x.Key, x => NormalizeQuantName(x.Value), StringComparer.Ordinal);
 
@@ -1355,6 +1373,7 @@ public partial class QuantizationService
             normalizedOverrides, providerAssignments, audit.GroupedByTensor, ct);
         bool competitive = IsCompetitiveExternalRecipe(quant.BaseQuant);
         var effective = competitive ? recipePlans.Competitive : recipePlans.Preserved;
+        if (ExcludeOneBit(quant.BaseQuant, effective.Select(x => x.Effective.Format))) return null;
         foreach (var decision in effective)
         {
             normalizedOverrides[decision.Name] = decision.Effective.Format;
@@ -3428,6 +3447,7 @@ public partial class QuantizationService
                     return new QuantizationExecutionReport
                     {
                         SelectedGraph = selected,
+                        SelectedRecipeTypes = recipe.Entries.Select(e => e.Type),
                         SelectedConstructionProof = proof,
                         SelectedBaselineRecipe = IsLearnableBaselineRun(quant) ? recipe : null,
                         LogPath = quantizeLogPath,
@@ -5307,6 +5327,7 @@ public partial class QuantizationService
         public QualifiedGraphConstruction? ConstructionIdentity { get; set; }
         public NativeConstructionInvocation? NativeInvocation { get; set; }
         public (SelectedTensorGraphLoad Load, TensorRecipeLayout Layout)? SelectedGraph { get; set; }
+        public IEnumerable<string>? SelectedRecipeTypes { get; init; }
         public TensorRecipe? SelectedBaselineRecipe { get; set; }
         public TensorRecipe? PreparedCalibratedRecipe { get; set; }
         public bool RequiresExactGraphReconstruction { get; set; }
