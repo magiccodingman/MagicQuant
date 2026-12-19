@@ -12,7 +12,7 @@ public sealed class StreamingPublicationTests : IDisposable
     private async Task<PublicationPlan> Plan()
     {
         var snapshot = Path.Combine(root, "test.json");
-        await SelectionArchive.Save(snapshot, PublicationTests.Example("one"), default);
+        await SelectionArchive.Save(snapshot, PublicationTests.Example("one") with { Measurements=[new ChartSample("map","id",SelectionArchive.Hash("ref"),"corpus","evaluator","contract",512,.01,"UD","Q4_K_M",true)] }, default);
         var plan = PublicationPlan.Create([snapshot], Path.Combine(root, "out"), root);
         Assert.Equal("local", plan.UploadMode);
         plan.UploadMode = "stream";
@@ -44,6 +44,7 @@ public sealed class StreamingPublicationTests : IDisposable
             {
                 var metadata = q.GetProperty("metadata");
                 Assert.True(metadata.TryGetProperty("README.md", out _));
+                Assert.Contains(metadata.EnumerateObject(), p => p.Name.StartsWith("assets/frontier-") && p.Name.EndsWith(".png"));
                 Assert.True(metadata.TryGetProperty(ReleaseWriter.Index, out _));
                 Assert.DoesNotContain(metadata.EnumerateObject(), p => p.Name.StartsWith('.') || p.Name.EndsWith(".gguf"));
             }

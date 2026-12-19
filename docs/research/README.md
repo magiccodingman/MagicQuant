@@ -1,5 +1,6 @@
 # MagicQuant research
 
+- [Publication charts from complete measured archives](mqe047.md)
 - [Independent measured frontiers and fixed spacing anchors](mqe046.md)
 - [Publication integrity and recovery](mqe045.md)
 - [Parent-relative discovery and measured size choices](mqe044.md)

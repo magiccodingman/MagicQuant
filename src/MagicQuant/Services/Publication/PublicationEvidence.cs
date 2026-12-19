@@ -34,7 +34,8 @@ internal sealed record PublicationEvidence(BenchmarkResult Result, string Direct
             row.Bytes != (long)size)
             return Unresolved(row, "conflicting or incomplete General observation");
         return row with { Kld = kld, Ppl = m.Ppl, Reference = d.ReferenceLogitsSha256,
-            Corpus = d.CorpusSha256, Evaluator = e.EvaluatorHash, Threads = e.QuantizerThreadCount };
+            Corpus = d.CorpusSha256, Evaluator = e.EvaluatorHash, Threads = e.QuantizerThreadCount,
+            EvaluationContract = SelectionArchive.Hash($"{e.ExecutionPolicyHash}|{e.TokenTarget}|{d.ReferenceDefinitionHash}") };
     }
 
     internal Choice Header(Choice row)

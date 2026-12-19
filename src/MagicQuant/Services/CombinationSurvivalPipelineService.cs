@@ -122,7 +122,7 @@ public sealed class CombinationSurvivalPipelineService
         var finalSurvivors = await StandaloneFinalistReconciliation.ForApprovalAsync(selection, Config.Current,
             _quantizationService.RebuildAndMeasureFinalistAsync,
             Path.Combine(Cache.OutputDirectory!, "magicquant-manifest", StandaloneFinalistReconciliation.ReportFileName), ct);
-        var publication = await SelectionArchive.Capture(finalSurvivors, selection.UnspacedFrontier, nativeReference, ct);
+        var publication = await SelectionArchive.Capture(finalSurvivors, selection.UnspacedFrontier, nativeReference, ct, selection.MeasuredSnapshots);
         IReadOnlyList<FinalSelectionRow> selectedRows;
         HashSet<string>? edits = null;
         do

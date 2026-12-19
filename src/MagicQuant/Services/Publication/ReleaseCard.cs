@@ -31,7 +31,7 @@ internal static class ReleaseCard
         b.AppendLine(">").AppendLine("> For upstream links, follow the Source column. Scores describe the local recipe. Provider downloads keep their original names and may differ.");
     }
 
-    internal static string Render(PublicationPlan plan, IEnumerable<ReleaseEntry> all)
+    internal static string Render(PublicationPlan plan, IEnumerable<ReleaseEntry> all, ChartAsset[]? charts = null)
     {
         var rows = all.Where(x => x.Item.Action != "exclude").ToArray();
         var b = new StringBuilder();
@@ -83,6 +83,7 @@ internal static class ReleaseCard
             }
         }
         Table("Available models", rows.Where(x => x.Item.Action != "recipe"));
+        ChartAsset.Describe(b, charts ?? []);
         Table("Other finalists you can rebuild", rows.Where(x => x.Item.Action == "recipe"));
         b.AppendLine().AppendLine("## Credits").AppendLine(plan.Credits);
         foreach (string repo in rows.SelectMany(x => x.Input.Run.Providers).Select(d => d.Repo).Distinct().Order())

@@ -181,8 +181,11 @@ public sealed class Publication : ICommand
             }
             if (Has("preview-card"))
             {
-                await using var preview = new FileStream(Need("preview-card"), FileMode.CreateNew);
-                await preview.WriteAsync(System.Text.Encoding.UTF8.GetBytes(ReleaseCard.Render(plan, rows)), ct);
+                string card = Path.GetFullPath(Need("preview-card"));
+                if (File.Exists(card)) throw new IOException("Use a fresh preview filename.");
+                var charts = await ChartAsset.Write(Path.GetDirectoryName(card)!, plan.Prefix, rows, ct);
+                await using var preview = new FileStream(card, FileMode.CreateNew);
+                await preview.WriteAsync(System.Text.Encoding.UTF8.GetBytes(ReleaseCard.Render(plan, rows, charts)), ct);
             }
             StreamingPublication.Validate(plan);
             if (Has("prepare"))

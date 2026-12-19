@@ -192,13 +192,14 @@ internal static class ReleaseWriter
         // Index is the only commit point. Referenced files are immutable across generations.
         string card = $"{generation}/README.md";
         string cardPath = Path.Combine(plan.Output, card);
-        string body = ReleaseCard.Render(plan, published);
+        var charts = await ChartAsset.Write(plan.Output, plan.Prefix, entries, ct);
+        string body = ReleaseCard.Render(plan, published, charts);
         await File.WriteAllTextAsync(cardPath, body, ct);
         var files = published.Select(e => e.Item.Manifest)
             .Concat(published.Where(e => e.Item.Action == "build").Select(e => e.Item.Name))
-            .Append(Index).Append(card).Distinct(StringComparer.Ordinal).ToArray();
+            .Concat(charts.Select(a => a.PathInRepo)).Append(Index).Append(card).Distinct(StringComparer.Ordinal).ToArray();
         var release = new ReleaseIndex(1, plan.Title, published.Select(x => x.Item).ToArray(),
-            card, SelectionArchive.Digest(cardPath), files);
+            card, SelectionArchive.Digest(cardPath), files, charts.ToDictionary(a => a.PathInRepo,a => a.Sha256));
         string temp = mirror + "." + Guid.NewGuid().ToString("N");
         try
         {

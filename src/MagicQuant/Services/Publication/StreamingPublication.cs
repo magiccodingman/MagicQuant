@@ -127,6 +127,13 @@ internal sealed class StreamingPublication(IHubClient hub)
         Include(release.Card!, release.CardSha256!);
         metadata["README.md"] = release.Card!;
         foreach (var item in release.Items) Include(item.Manifest, item.Sha256);
+        foreach (var (name, digest) in release.Assets ?? [])
+        {
+            if (!Regex.IsMatch(name, @"\Aassets/frontier-[a-f0-9]{20}-[a-f0-9]{20}\.png\z") ||
+                release.Distribution?.Contains(name) != true || SelectionArchive.Digest(Path.Combine(plan.Output,name)) != digest)
+                throw new InvalidDataException("Changed or unlisted publication chart.");
+            metadata[name] = name;
+        }
         state.Published = Revision(await hub.Call(new { op = "finish", repo, folder = plan.Output, @base = state.Base,
             files, head, index = ReleaseWriter.Index, metadata }, ct));
         await BenchmarkEvidenceService.AtomicWriteAsync(path, state, ct);

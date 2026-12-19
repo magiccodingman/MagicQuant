@@ -84,17 +84,19 @@ internal sealed record ModelResourceFootprint
     internal static IReadOnlyDictionary<string, ProtectedTensor> ResolveExactSourceComponent(
         GgufTensorReadResult source, IReadOnlyCollection<string> exactNames)
     {
-        var component = new Dictionary<string, ProtectedTensor>(StringComparer.Ordinal);
-        foreach (string name in exactNames)
+        return ExpandComponentNames(exactNames, source.ProtectedTensors.ContainsKey)
+            .ToDictionary(name => name, name => source.ProtectedTensors[name], StringComparer.Ordinal);
+    }
+
+    internal static HashSet<string> ExpandComponentNames(IEnumerable<string> exactNames, Func<string,bool> present)
+    {
+        var component = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in exactNames)
         {
-            component[name] = source.ProtectedTensors[name];
+            component.Add(name);
             string prefix = name.EndsWith(".weight", StringComparison.Ordinal) ? name[..^7] : name;
             foreach (string suffix in new[] { ".scale", ".input_scale" })
-            {
-                string companionName = prefix + suffix;
-                if (source.ProtectedTensors.TryGetValue(companionName, out var companion))
-                    component[companionName] = companion;
-            }
+                if (present(prefix + suffix)) component.Add(prefix + suffix);
         }
         return component;
     }

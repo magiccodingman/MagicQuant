@@ -83,6 +83,7 @@ internal sealed class PublicationPlan
                 throw new InvalidDataException("Pinned snapshot changed. Generate a new plan explicitly.");
             var run = JsonSerializer.Deserialize<SavedRun>(bytes) ?? throw new InvalidDataException("Missing pinned selection.");
             if (run.Version != 1) throw new InvalidDataException("Unknown snapshot version.");
+            if (run.Measurements == null) Console.Error.WriteLine($"Selection {run.Id} predates chart capture. Use publication --recover for a complete scientific chart.");
             foreach (var row in run.Rows.Where(r => !SelectionArchive.Native(r.Key)))
             {
                 string id = row.Id(run.Id);
@@ -133,7 +134,7 @@ internal sealed class RunPolicy
 internal sealed record ReleaseInput(RunPolicy Policy, SavedRun Run, Choice Row, string Id, string Action, string? Problem);
 internal sealed record PublishedRow(string Id, string Run, string Name, string Band, string Explanation, string Action,
     string Manifest, string Sha256, long? BuiltBytes = null, string? ArtifactSha256 = null, string FilenameTag = "", string[]? UpstreamUrls = null, string[]? ScoredEncodings = null, string[]? BaseModels = null);
-internal sealed record ReleaseIndex(int Version, string Title, PublishedRow[] Items, string? Card = null, string? CardSha256 = null, string[]? Distribution = null);
+internal sealed record ReleaseIndex(int Version, string Title, PublishedRow[] Items, string? Card = null, string? CardSha256 = null, string[]? Distribution = null, Dictionary<string,string>? Assets = null);
 internal sealed record ReleaseEntry(ReleaseInput Input, PublishedRow Item);
 
 internal static class ReleaseNames
