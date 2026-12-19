@@ -75,7 +75,10 @@ public sealed class StreamingPublicationTests : IDisposable
     {
         var plan = await Plan();
         var path = await StreamingPublication.Prepare(plan, ReleaseNames.Assign(plan), default);
-        Assert.Contains("Planned", File.ReadAllText(Path.Combine(path, "README.md")));
+        var card = File.ReadAllText(Path.Combine(path, "README.md"));
+        Assert.Contains("Preview only", card);
+        Assert.DoesNotContain("Planned", card);
+        Assert.Contains("https://sayou.biz/support",card);
         var index = JsonSerializer.Deserialize<ReleaseIndex>(File.ReadAllText(Path.Combine(path, ReleaseWriter.Index)))!;
         Assert.All(index.Items, i => Assert.True(File.Exists(Path.Combine(path, i.Manifest))));
         Assert.Empty(Directory.GetFiles(path, "*.gguf", SearchOption.AllDirectories));

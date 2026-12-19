@@ -47,7 +47,8 @@ internal sealed record Choice(string Key, string Label, string Provider, string 
 internal sealed record SavedRun(string Campaign, string Source, string? Matrix, string? Revision,
     string? PplReference, double? NativePpl, string[] Frozen, string[] Formats, Donor[] Providers,
     Choice[] Rows, Dictionary<string, TensorRecipe> Recipes, string? Inventory, string? Runtime,
-    string? Root, string? ConfigFile, int Version = 1, string? ModelId = null, string[]? ComponentNames = null, string[]? MtpNames = null, string? PublicationName = null, string? FilenameTag = null, string? SourceProfile = null, string[]? BaseModels = null, ChartSample[]? Measurements = null)
+    string? Root, string? ConfigFile, int Version = 1, string? ModelId = null, string[]? ComponentNames = null, string[]? MtpNames = null, string? PublicationName = null, string? FilenameTag = null, string? SourceProfile = null, string[]? BaseModels = null, ChartSample[]? Measurements = null,
+    string? CardLicense = null, string[]? CardTags = null, string? CardTitle = null)
 {
     public string Id => SelectionArchive.Hash(Campaign + "/" + Source)[..16];
     public SavedRun Public() => this with { Measurements = null, Inventory = null, Runtime = null, Root = null, ConfigFile = null };
@@ -541,7 +542,10 @@ internal static class SelectionArchive
             .GroupBy(t => t.Type).OrderByDescending(g => g.Sum(t => t.Length)).ThenBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => g.Key).FirstOrDefault();
         return new(campaign, source ?? model ?? campaign, matrix, revision, pplId, ppl, frozen, cfg.Source.FreezeFormats.ToArray(),
-            donors, result.ToArray(), recipes, inventory, cfg.Paths.MagicQuantRoot, root, null, ModelId: model ?? campaign, ComponentNames: components.ToArray(), MtpNames: mtpNames.ToArray(), SourceProfile: profile, BaseModels: BaseModelIds(cfg.Readme.Frontmatter.GetValueOrDefault("base_model")));
+            donors, result.ToArray(), recipes, inventory, cfg.Paths.MagicQuantRoot, root, null, ModelId: model ?? campaign, ComponentNames: components.ToArray(), MtpNames: mtpNames.ToArray(), SourceProfile: profile, BaseModels: BaseModelIds(cfg.Readme.Frontmatter.GetValueOrDefault("base_model")),
+            CardLicense: cfg.Readme.Frontmatter.GetValueOrDefault("license") as string,
+            CardTags: BaseModelIds(cfg.Readme.Frontmatter.GetValueOrDefault("tags")),
+            CardTitle: cfg.Readme.TitleModelNameOverride);
     }
 
     // Archived reviewed routes without a persisted mask. Never infer inactivity from names alone.

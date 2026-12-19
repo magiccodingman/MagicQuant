@@ -181,3 +181,18 @@ Run `magicquant publication --plan release.toml --prepare` for an offline previe
 - Compact selection and build, link, recipe or exclude choices only control distribution. Even a fully excluded campaign can contribute benchmark points. Excluding a file does not hide its results. The campaign's existing one-bit setting applies at capture.
 
 For older snapshots without a measured archive, follow [historical recovery](#recover-a-completed-older-selection) and generate a fresh plan. Supply a comma-separated list such as `--stage A4.json,follow-up.json` for compatible incremental receipts. The first stage defines the ordinary selection, while all contribute evidence. Completed replay recomputes the frontiers from the union. Retain the original snapshots. No discovery or scoring is needed. Without compatible measurements the card omits the chart rather than presenting a finalist subset as a complete comparison.
+
+## Keep the model card consistent
+
+Discovery, cloning and publication use the same README template for the title, introduction, support, provider guidance and release metadata. Publication uses the release index for rebuilding. A combined table marks fidelity with an asterisk and identifies the source for each tag below the table. Choose distinct campaign tags when comparing references. Details and exact recipe links are in the expandable release metadata.
+
+The following optional top-level plan settings also work with older snapshots that only saved base model IDs. Use the license and tags appropriate to your sources.
+
+```toml
+heading = "MagicQuant Hybrids - Example-35B-A3B"
+display_prefix = "A3B"
+license = "apache-2.0"
+tags = ["gguf", "magicquant", "mixture-of-experts"]
+```
+
+Without overrides, new snapshots supply the original tags, a shared license when all included sources agree, and the title override for a single source. An empty display prefix shows just the tag and recipe suffix. Display settings leave filenames, upstream URLs and evidence unchanged. Preview sizes are estimates. Built models link to their actual files.

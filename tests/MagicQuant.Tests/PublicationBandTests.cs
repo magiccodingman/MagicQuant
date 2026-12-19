@@ -40,6 +40,27 @@ public sealed class PublicationBandTests
     }
 
     [Fact]
+    public void Compact_card_retains_source_metadata_and_full_download_targets()
+    {
+        var x = Sample("nv", "NVFP4", "NVFP4", 145, "Q8_K_L");
+        x = x with { Run = x.Run with { CardTitle="Model OS", CardTags=["gguf","example"], CardLicense="apache-2.0" } };
+        x.Policy.FilenameTag = "NVFP4";
+        var plan = new PublicationPlan { Prefix="Model-35B-A3B", DisplayPrefix="A3B" };
+        var e = ReleaseNames.Assign(plan.Prefix,[x],[]).Single();
+        string card = ReleaseCard.Render(plan,[e with { Item=e.Item with { BuiltBytes=512 } }]);
+        Assert.Contains("# MagicQuant Hybrids - Model OS",card);
+        foreach (var section in new[] { "Support MagicQuant", "## Final survivors", "## Rebuild these quantization recipes",
+            "Provider credits", "Warning - Is MagicQuant Better?", "Re-Uploading External Provider Baselines", "## Release metadata" })
+            Assert.Contains(section,card);
+        Assert.Contains("license: apache-2.0",card);
+        Assert.Contains("  - example",card);
+        Assert.Contains($"[A3B-NVFP4-TNG-P-{e.Item.Band}](./{e.Item.Name})",card);
+        Assert.DoesNotContain("Scored formats |",card);
+        Assert.DoesNotContain("Source / KLD",card);
+        Assert.DoesNotContain("Recipe and provider |",card);
+    }
+
+    [Fact]
     public void Matching_local_anchor_beats_configured_and_donor_without_relabelling_the_link()
     {
         var bf = Sample("bf", "BF16", "Q4_K", 144, "Q4_K_M", "UD", action: "link");

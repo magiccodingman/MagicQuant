@@ -12,6 +12,9 @@ internal sealed class PublicationPlan
     public string Heading { get; set; } = "MagicQuant selection";
     public string Prefix { get; set; } = "Model";
     public string Output { get; set; } = "";
+    public string License { get; set; } = "";
+    public string[] Tags { get; set; } = [];
+    public string DisplayPrefix { get; set; } = "";
     public string Credits { get; set; } = "";
     public string Metadata { get; set; } = "";
     public string Repository { get; set; } = "";
