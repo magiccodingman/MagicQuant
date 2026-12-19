@@ -12,7 +12,7 @@ public sealed class Publication : ICommand
 {
     private const string Usage = """
         magicquant publication --list DIR
-        magicquant publication --recover FRONTIER --config YAML --campaign ID [--stage A4] --save SNAPSHOT
+        magicquant publication --recover FRONTIER --config YAML --campaign ID [--stage A4] --save SNAPSHOT [--replay] [--review]
         magicquant publication --runs SNAPSHOT[,SNAPSHOT] --plan FILE --output DIR
         magicquant publication --plan FILE [--cap-gb GB --basis main|total|trunk] [--edit] [--preview-card FILE] [--write [--approve-writes]]
         magicquant publication --index FILE_OR_OWNER/REPO [--id ID --config YAML --output DIR --write [--approve-writes]]
@@ -25,7 +25,7 @@ public sealed class Publication : ICommand
         string Need(string key) => !string.IsNullOrWhiteSpace(opts.GetValueOrDefault(key)) ? opts[key]! :
             throw new ArgumentException($"Missing --{key}");
         bool Has(string key) => opts.ContainsKey(key);
-        string[] flags = ["edit", "write", "approve-writes"];
+        string[] flags = ["replay", "review", "edit", "write", "approve-writes"];
         string[] values = ["cap-gb", "basis", "list", "recover", "config", "campaign", "stage", "save", "runs", "plan", "output", "preview-card", "index", "id"];
         foreach (var (key, value) in opts)
             if (!values.Contains(key) && !(flags.Contains(key) && string.IsNullOrEmpty(value)))
@@ -35,7 +35,7 @@ public sealed class Publication : ICommand
         var ct = RunCancellation.Token;
         string[] allowed = Has("index") ? ["index", "id", "config", "output", "write", "approve-writes"] :
             Has("list") ? ["list", "edit", "save", "output"] :
-            Has("recover") ? ["recover", "config", "campaign", "stage", "save"] :
+            Has("recover") ? ["recover", "config", "campaign", "stage", "save", "replay", "review"] :
             ["plan", "runs", "output", "cap-gb", "basis", "preview-card", "edit", "write", "approve-writes"];
         if (opts.Keys.Except(allowed).Any() || Has("approve-writes") && !Has("write") ||
             Has("index") && Has("write") && !Has("id"))
@@ -70,13 +70,21 @@ public sealed class Publication : ICommand
         }
         if (Has("recover"))
         {
+            if (Has("review") && (!Has("replay") || Console.IsInputRedirected))
+                throw new ArgumentException("--review needs --replay and an interactive terminal.");
             var cfg = MagicQuantYamlLoader.Read([new CliArg { Name = "config", Value = Need("config") }]).Settings;
             Config.Load(cfg);
             var run = SelectionArchive.Recover(Need("recover"), Need("campaign"), cfg,
                 Path.Combine(cfg.Paths.ModelDir ?? throw new ArgumentException("Missing model_dir"), "MagicQuant"),
-                opts.GetValueOrDefault("stage"));
+                opts.GetValueOrDefault("stage"), Has("replay"));
             if (File.Exists(Need("save"))) throw new IOException("Use a new recovered snapshot filename.");
             await SelectionArchive.Save(Need("save"), run, ct);
+            if (Has("review"))
+            {
+                await new FrontierReview(run, Config.SelectionMinimumNeighborGapFractionOfGlobalSpan)
+                    .ReviewSnapshot(Need("save"), ct);
+                return;
+            }
             foreach (var x in run.Rows) Console.WriteLine($"{x.Id(run.Id)} {x.Label} missing [{string.Join(", ", x.Missing)}]");
             return;
         }

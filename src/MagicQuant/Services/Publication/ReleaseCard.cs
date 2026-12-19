@@ -8,6 +8,29 @@ internal static class ReleaseCard
     private static string Gb(long? bytes) => bytes is null ? "—" : (bytes.Value / 1e9).ToString("F3", CultureInfo.InvariantCulture);
     private static string Clean(string text) => text.Replace("|", "\\|").ReplaceLineEndings(" ");
     private static string Metric(double? n) => n?.ToString("F6", CultureInfo.InvariantCulture) ?? "—";
+    private static void ReferenceNote(StringBuilder b, ReleaseEntry[] rows)
+    {
+        b.AppendLine().AppendLine("> **\\* How to read KLD and PPL Δ**").AppendLine(">");
+        b.AppendLine("> Each campaign compares its recipes with its own original model. A lower KLD means a closer match to that reference. Use these scores to compare recipes within a reference group. They cannot rank different base models.");
+        var measured = rows.Select(x => x.Input.Row)
+            .Where(r => r.ScoreIssue == null && (r.Kld != null || r.Ppl != null)).ToArray();
+        var tests = measured.Select(r => (r.Corpus, r.Evaluator)).Distinct().ToArray();
+        if (tests.Length == 1 && tests[0].Corpus is { Length: 64 } && tests[0].Evaluator is { Length: 64 })
+            b.AppendLine("> The measured recipes share the same evaluation corpus and evaluator.");
+        b.AppendLine(">");
+        foreach (var group in rows.GroupBy(r => r.Item.Run))
+        {
+            var x = group.First().Input;
+            string label = string.IsNullOrWhiteSpace(x.Policy.Label) ? group.Key : Clean(x.Policy.Label);
+            string source = string.Join(", ", x.Policy.SourceRepos().Select(repo => $"`{repo}`"));
+            if (source.Length == 0) source = Clean(x.Run.SourceProfile ?? "original model");
+            string tag = group.All(r => r.Item.Action == "link") ? "upstream filenames" :
+                x.Policy.FilenameTag.Length == 0 ? "no added filename tag" : $"filename tag `{x.Policy.FilenameTag}`";
+            b.AppendLine($"> - **{label}** ({tag}) → {source}");
+        }
+        b.AppendLine(">").AppendLine("> For upstream links, follow the Source column. Scores describe the local recipe. Provider downloads keep their original names and may differ.");
+    }
+
     internal static string Render(PublicationPlan plan, IEnumerable<ReleaseEntry> all)
     {
         var rows = all.Where(x => x.Item.Action != "exclude").ToArray();
@@ -27,12 +50,15 @@ internal static class ReleaseCard
             var r = source.Input.Run;
             b.AppendLine($"- {p.Label} ({source.Item.Run}) {p.Link} {p.Credit} · source `{r.Source}` · PPL reference `{r.PplReference ?? "unknown"}` ({Metric(r.NativePpl)})");
         }
-        b.AppendLine().AppendLine("KLD and PPL describe locally measured recipes against each source’s own reference. Compare within a source. Upstream links point to provider files that may use different calibration, tensor assignments or components. Their scores are unknown here.");
+        bool combined = rows.Select(x => x.Item.Run).Distinct().Skip(1).Any();
+        string mark = combined ? "<sup>*</sup>" : "";
+        if (combined) ReferenceNote(b, rows);
+        else b.AppendLine().AppendLine("KLD and PPL describe locally measured recipes against each source’s own reference. Compare within a source. Upstream links point to provider files that may use different calibration, tensor assignments or components. Their scores are unknown here.");
         b.AppendLine().AppendLine("Bands compare local weight sizes. The formats column lists actual scored tensor types in the local recipe. Neither describes the contents of an untested upstream download. Sizes are decimal GB. Scored trunk excludes the separate embedding and inactive MTP. With MTP sums their encoded trunk and MTP payloads. Total includes headers and alignment. ~ indicates an estimate for our recipe. Offload moves selected layers onto the GPU. Runtime buffers, context and host placement also affect actual VRAM.");
         void Table(string title, IEnumerable<ReleaseEntry> entries)
         {
             b.AppendLine().AppendLine("## " + title).AppendLine();
-            b.AppendLine("| Model | Size band | Scored formats | Recipe and provider | Source / KLD reference | KLD | PPL Δ % | Scored trunk | MTP | Engram | With MTP | Total GB |");
+            b.AppendLine($"| Model | Size band | Scored formats | Recipe and provider | Source / KLD reference | KLD{mark} | PPL Δ %{mark} | Scored trunk | MTP | Engram | With MTP | Total GB |");
             b.AppendLine("|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|");
             foreach (var (x, item) in entries)
             {

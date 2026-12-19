@@ -11,6 +11,7 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
             throw new InvalidOperationException("Pinned frontier recovery requires interactive approval. Attach a terminal (tmux) and type ready after reviewing the selection.");
     }
 
+    private FrontierReview? review;
     private readonly FinalArtifactNamingService _namingService = new();
 
     public IReadOnlyList<FinalSelectionRow> Prompt(IReadOnlyCollection<BenchmarkSnapshotRecord> survivors,
@@ -64,6 +65,16 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
         if (Console.IsInputRedirected)
         {
             AnsiConsole.MarkupLine("[grey]Default survivor selection. Writing requires --approve-writes.[/]");
+            return rows;
+        }
+
+        if (run != null && InactiveMtp.Carrier != null && run.Rows.All(r => r.Trunk > 0 && r.Bytes > r.Component && r.Kld != null))
+        {
+            review ??= new FrontierReview(run, Config.SelectionMinimumNeighborGapFractionOfGlobalSpan);
+            MagicQuant.Runtime.PipelineTrace.Event("brrr.owner-review-ready", new { candidates = rows.Count });
+            var chosen = review.Prompt(Console.In, Console.Out, FinalArtifactNamingService.ResolveModelPrefix());
+            foreach (var row in rows) row.Enabled = chosen.Contains(row.Snapshot.CandidateIdentity);
+            MagicQuant.Runtime.PipelineTrace.Event("brrr.owner-review-released", new { candidates = rows.Count });
             return rows;
         }
 

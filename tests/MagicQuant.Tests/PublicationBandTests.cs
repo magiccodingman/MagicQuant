@@ -58,6 +58,32 @@ public sealed class PublicationBandTests
         Assert.Contains("unknown", card);
     }
 
+    [Fact]
+    public void Combined_reference_note_uses_campaign_metadata_and_only_claims_verified_common_tests()
+    {
+        var bf = Sample("bf", "BF16", "Q4_K", 144, "Q4_K_M", action: "recipe");
+        var nv = Sample("nv", "NVFP4", "NVFP4", 145, "Q8_K_L");
+        nv.Policy.Label = "NVIDIA";
+        nv.Policy.FilenameTag = "NVFP4";
+        nv.Policy.BaseModel = "nvidia/Model-NVFP4";
+        bf.Policy.Label = "Original";
+        bf.Policy.BaseModel = "Qwen/Model";
+        ReleaseInput Measured(ReleaseInput x, string? corpus) => x with
+        {
+            Row = x.Row with { Kld = .01, Corpus = corpus, Evaluator = new string('a',64) }
+        };
+        string Card(params ReleaseInput[] inputs) => ReleaseCard.Render(new(), ReleaseNames.Assign("Example", inputs.ToList(), []));
+        var corpus = new string('b',64);
+        var card = Card(Measured(nv, corpus), Measured(bf, corpus));
+        Assert.Contains("**NVIDIA** (filename tag `NVFP4`) → `nvidia/Model-NVFP4`", card);
+        Assert.Contains("**Original** (no added filename tag) → `Qwen/Model`", card);
+        Assert.Equal(2, card.Split("KLD<sup>*</sup>").Length-1);
+        Assert.Contains("same evaluation corpus and evaluator", card);
+        Assert.DoesNotContain("same evaluation corpus", Card(Measured(nv, corpus), Measured(bf,null)));
+        Assert.DoesNotContain("same evaluation corpus", Card(Measured(nv, corpus), Measured(bf,new string('c',64))));
+        Assert.DoesNotContain("<sup>*</sup>", Card(nv));
+    }
+
     [Theory]
     [InlineData(112, "Q4")]
     [InlineData(144, "Q5")]

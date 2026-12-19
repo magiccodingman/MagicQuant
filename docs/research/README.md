@@ -1,5 +1,6 @@
 # MagicQuant research
 
+- [Independent measured frontiers and fixed spacing anchors](mqe046.md)
 - [Publication integrity and recovery](mqe045.md)
 - [Parent-relative discovery and measured size choices](mqe044.md)
 - [Saved selections and publication fixtures](mqe043.md) records the CPU-only recovery checks.

@@ -232,15 +232,25 @@ internal sealed class CarrierSearch(QuantizationService service, IncrementalDisc
         var removals = new List<BaselineEliminationRecord>();
         IReadOnlyList<BenchmarkSnapshotRecord> frontier = [];
         IReadOnlyList<BenchmarkSnapshotRecord> curated = [];
+        IReadOnlyList<BenchmarkSnapshotRecord> deployment = [];
+        IReadOnlyList<BenchmarkSnapshotRecord> alternatives = [];
         async Task Save(string stage)
         {
             var rows = Current();
             var byId = rows.ToDictionary(p => p.Row.CandidateIdentity);
-            frontier = rows.OrderBy(x => x.Scored).ThenBy(x => x.Row.Kld)
-                .GroupBy(p => p.Scored).Select(g => g.First())
-                .Where(p => !rows.Any(y => y.Scored < p.Scored && y.Row.Kld <= p.Row.Kld)).Select(p => p.Row).ToArray();
+            BenchmarkSnapshotRecord[] Axis(Func<Point,ulong> size) =>
+                FrontierCuration.Pareto(rows, size, p => p.Row.Kld, p => p.Row.CandidateIdentity)
+                    .Select(p => p.Row).ToArray();
+            frontier = Axis(p => checked((ulong)p.Scored));
+            deployment = Axis(p => checked(p.Row.SizeBytes - (ulong)ctx.ComponentBytes));
+            // Native stays in both research ledgers. It cannot eliminate or occupy
+            // an endpoint in either publication view.
+            var eligible = rows.Where(p => !p.Row.IsNativeReference).ToArray();
+            var trunk = FrontierCuration.Pareto(eligible, p => (ulong)p.Scored, p => p.Row.Kld, p => p.Row.CandidateIdentity);
+            var main = FrontierCuration.Pareto(eligible, p => p.Row.SizeBytes - (ulong)ctx.ComponentBytes, p => p.Row.Kld, p => p.Row.CandidateIdentity);
+            alternatives = trunk.Concat(main).Select(p => p.Row).DistinctBy(x => x.CandidateIdentity).ToArray();
             removals = [];
-            curated = MeasuredSurvivorSpacing.Apply(frontier, removals, new FinalRealBenchmarkEliminationService(),
+            curated = MeasuredSurvivorSpacing.Apply(trunk.Select(p => p.Row).ToArray(), removals, new FinalRealBenchmarkEliminationService(),
                 Config.SelectionMinimumNeighborGapFractionOfGlobalSpan, price);
             var caps = Enumerable.Range(1, (int)(native.Scored / 1e9)).Select(gb =>
             {
@@ -266,6 +276,7 @@ internal sealed class CarrierSearch(QuantizationService service, IncrementalDisc
                 held = held.Count,
                 before = control.Survivors.Select(r => r.CandidateIdentity),
                 frontier = frontier.Select(x => Row(byId[x.CandidateIdentity])),
+                deployment = deployment.Select(x => Row(byId[x.CandidateIdentity])),
                 curated = curated.Select(x => x.CandidateIdentity),
                 reports,
                 additions = additions.Select(Row)
@@ -340,7 +351,7 @@ internal sealed class CarrierSearch(QuantizationService service, IncrementalDisc
             {
                 MeasuredSnapshots = control.MeasuredSnapshots.Concat(additions.Select(x => x.Row)).ToArray(),
                 Survivors = curated,
-                UnspacedFrontier = frontier,
+                UnspacedFrontier = alternatives,
                 Eliminations = removals,
                 ValidationFailures = control.ValidationFailures
             };
