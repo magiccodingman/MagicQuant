@@ -142,7 +142,7 @@ internal sealed class TensorRecipeExporter(PythonManager python, TensorInventory
         return indexed;
     }
 
-    private async Task<(IndexedTensorSource Artifact, GgufTensorReadResult Metadata)> WriteAsync(TensorRecipe recipe,
+    internal async Task<(IndexedTensorSource Artifact, GgufTensorReadResult Metadata)> WriteAsync(TensorRecipe recipe,
         string outputPath, string workingDirectory, bool pack, CancellationToken ct, string? expectedArtifactSha256 = null,
         NativeTensorMetadata? nativeMetadata = null, bool fingerprintMetadata = false,
         IReadOnlyCollection<string>? protectedNames = null)

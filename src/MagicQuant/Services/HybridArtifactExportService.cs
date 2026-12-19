@@ -69,33 +69,8 @@ public sealed class HybridArtifactExportService
         foreach (var row in enabledRows)
         {
             var snap = row.Snapshot;
-            bool isHybrid = snap.IsHybrid;
-            bool exportLocally = isHybrid || !snap.IsExternalPureBaseline || Config.ExportExternalLearnedBaselines ||
-                Config.Current.Discovery.ExcludeExactSourceComponent;
-            var name = ResolvePlannedOrBuildName(row, snap, namingContext, reservedFileNames);
-            string measuredDirectory = new ModelArtifactPathService().GetBenchmarkDir(_quantizationService.GenerateHybridName(snap.Quant));
-            string normalizationPath = Path.Combine(measuredDirectory, CalibrationNormalizedRecipe.FileName);
-            if (snap.LocalMap == null && File.Exists(normalizationPath))
-            {
-                var normalization = JsonSerializer.Deserialize<CalibrationNormalizedRecipe>(
-                    await File.ReadAllTextAsync(normalizationPath, ct));
-                if (normalization?.MeasurementIdentity != null && normalization.MeasurementIdentity == snap.EvidenceIdentityHash &&
-                    normalization.EffectiveTypeMapSha256 is { Length: 64 } typeMap && typeMap.All(Uri.IsHexDigit))
-                {
-                    string suffix = $"-calibration-normalized-{typeMap[..12]}";
-                    string fileName = Path.GetFileNameWithoutExtension(name.FileName) + suffix + ".gguf";
-                    if (!reservedFileNames.Add(fileName))
-                        throw new InvalidDataException($"Duplicate normalized output name '{fileName}'.");
-                    name = new FinalArtifactName
-                    {
-                        FileName = fileName,
-                        DisplayName = name.DisplayName + " (calibration-normalized)",
-                        ShortDisplayName = name.ShortDisplayName + suffix,
-                        ProviderToken = name.ProviderToken,
-                        QuantFamilyOrBaseline = normalization.DisplayName,
-                    };
-                }
-            }
+            bool exportLocally = WritePreview.Local(snap);
+            var name = await PlanNameAsync(row, namingContext, reservedFileNames, ct);
             string provider = ResolveReadmeProviderName(snap, name);
 
             if (!exportLocally)
@@ -207,6 +182,37 @@ public sealed class HybridArtifactExportService
         }
 
         return output;
+    }
+
+    internal async Task<FinalArtifactName> PlanNameAsync(FinalSelectionRow row, FinalArtifactNamingContext namingContext,
+        ISet<string> reservedFileNames, CancellationToken ct)
+    {
+        var snap = row.Snapshot;
+        var name = ResolvePlannedOrBuildName(row, snap, namingContext, reservedFileNames);
+        string measuredDirectory = new ModelArtifactPathService().GetBenchmarkDir(_quantizationService.GenerateHybridName(snap.Quant));
+        string normalizationPath = Path.Combine(measuredDirectory, CalibrationNormalizedRecipe.FileName);
+        if (snap.LocalMap == null && File.Exists(normalizationPath))
+        {
+            var normalization = JsonSerializer.Deserialize<CalibrationNormalizedRecipe>(
+                await File.ReadAllTextAsync(normalizationPath, ct));
+            if (normalization?.MeasurementIdentity != null && normalization.MeasurementIdentity == snap.EvidenceIdentityHash &&
+                normalization.EffectiveTypeMapSha256 is { Length: 64 } typeMap && typeMap.All(Uri.IsHexDigit))
+            {
+                string suffix = $"-calibration-normalized-{typeMap[..12]}";
+                string fileName = Path.GetFileNameWithoutExtension(name.FileName) + suffix + ".gguf";
+                if (!reservedFileNames.Add(fileName))
+                    throw new InvalidDataException($"Duplicate normalized output name '{fileName}'.");
+                name = new FinalArtifactName
+                {
+                    FileName = fileName,
+                    DisplayName = name.DisplayName + " (calibration-normalized)",
+                    ShortDisplayName = name.ShortDisplayName + suffix,
+                    ProviderToken = name.ProviderToken,
+                    QuantFamilyOrBaseline = normalization.DisplayName,
+                };
+            }
+        }
+        return name;
     }
 
     private FinalArtifactName ResolvePlannedOrBuildName(

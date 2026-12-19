@@ -28,6 +28,7 @@ public static class CliOptionValidator
         "relearn-baseline-mappings",
         "relearn-tensor-groups-from-db",
         "reuse-existing-final-artifacts",
+        "approve-writes",
         "skip-tensor-group-confirm",
         "strict-config",
         "update",

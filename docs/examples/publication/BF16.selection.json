@@ -1,0 +1,165 @@
+{
+  "Campaign": "BF16",
+  "Source": "b55902d6d1dd9e05b985f15afd806ccd8e70f6f1bbf6843e15dafd6a6734e1ed",
+  "Matrix": "matrix",
+  "Revision": "rev",
+  "PplReference": "reference-BF16",
+  "NativePpl": 4,
+  "Frozen": [
+    "per_layer_token_embd.weight"
+  ],
+  "Formats": [],
+  "Providers": [
+    {
+      "Name": "Q4_K_M",
+      "Repo": "example/provider",
+      "Revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "File": "model-Q4_K_M.gguf",
+      "Shards": [],
+      "Links": [
+        "https://huggingface.co/example/provider/resolve/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/model-Q4_K_M.gguf"
+      ]
+    }
+  ],
+  "Rows": [
+    {
+      "Key": "101:0:0:0:0:0:0:0:0:0",
+      "Label": "Q4_K_M",
+      "Provider": "UD",
+      "Family": "Q4_K_M",
+      "Curated": true,
+      "Pure": true,
+      "Bytes": 512,
+      "Kld": 0.012,
+      "Ppl": 4.1,
+      "Observation": "observation",
+      "Map": "e8c745ba0bfe2bc2db0c6ba1fbf585ad0f0fa75f082b44f514758dfb0517a679",
+      "Header": null,
+      "Reference": "logits-BF16",
+      "Donor": {
+        "Name": "Q4_K_M",
+        "Repo": "example/provider",
+        "Revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "File": "model-Q4_K_M.gguf",
+        "Shards": [],
+        "Links": [
+          "https://huggingface.co/example/provider/resolve/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/model-Q4_K_M.gguf"
+        ]
+      },
+      "Trunk": 144,
+      "Component": 256,
+      "Mtp": 0,
+      "Encoder": null,
+      "Threads": null,
+      "Corpus": null,
+      "Evaluator": null,
+      "Base": null,
+      "Contributors": null,
+      "Originals": [
+        "per_layer_token_embd.weight"
+      ],
+      "MetadataIssue": null,
+      "Replay": null,
+      "CanLink": true,
+      "Missing": []
+    },
+    {
+      "Key": "0:1:0:0:0:0:0:0:0:0",
+      "Label": "Q4_K_M",
+      "Provider": "MQ",
+      "Family": "Q4_K_M",
+      "Curated": true,
+      "Pure": false,
+      "Bytes": 512,
+      "Kld": 0.012,
+      "Ppl": 4.1,
+      "Observation": "observation",
+      "Map": "e8c745ba0bfe2bc2db0c6ba1fbf585ad0f0fa75f082b44f514758dfb0517a679",
+      "Header": null,
+      "Reference": "logits-BF16",
+      "Donor": null,
+      "Trunk": 144,
+      "Component": 256,
+      "Mtp": 0,
+      "Encoder": null,
+      "Threads": null,
+      "Corpus": null,
+      "Evaluator": null,
+      "Base": null,
+      "Contributors": null,
+      "Originals": [
+        "per_layer_token_embd.weight"
+      ],
+      "MetadataIssue": null,
+      "Replay": null,
+      "CanLink": false,
+      "Missing": []
+    },
+    {
+      "Key": "0:2:0:0:0:0:0:0:0:0",
+      "Label": "Q4_K_M",
+      "Provider": "MQ",
+      "Family": "Q4_K_M",
+      "Curated": false,
+      "Pure": false,
+      "Bytes": 512,
+      "Kld": 0.012,
+      "Ppl": 4.1,
+      "Observation": "observation",
+      "Map": "e8c745ba0bfe2bc2db0c6ba1fbf585ad0f0fa75f082b44f514758dfb0517a679",
+      "Header": null,
+      "Reference": "logits-BF16",
+      "Donor": null,
+      "Trunk": 144,
+      "Component": 256,
+      "Mtp": 0,
+      "Encoder": null,
+      "Threads": null,
+      "Corpus": null,
+      "Evaluator": null,
+      "Base": null,
+      "Contributors": null,
+      "Originals": [
+        "per_layer_token_embd.weight"
+      ],
+      "MetadataIssue": null,
+      "Replay": null,
+      "CanLink": false,
+      "Missing": []
+    }
+  ],
+  "Recipes": {
+    "e8c745ba0bfe2bc2db0c6ba1fbf585ad0f0fa75f082b44f514758dfb0517a679": {
+      "Sha256": "e8c745ba0bfe2bc2db0c6ba1fbf585ad0f0fa75f082b44f514758dfb0517a679",
+      "PrimarySourceSha256": "b55902d6d1dd9e05b985f15afd806ccd8e70f6f1bbf6843e15dafd6a6734e1ed",
+      "DirectorySha256": "b55902d6d1dd9e05b985f15afd806ccd8e70f6f1bbf6843e15dafd6a6734e1ed",
+      "Entries": [
+        {
+          "TensorName": "blk.0.weight",
+          "BackingSourceSha256": "07a7c43357c379b3ae9ef43ef042d2a9741be1bed49fbc735d4a00a6c2fcdabb",
+          "Type": "Q4_K",
+          "Shape": "256",
+          "Length": 144,
+          "PayloadSha256": "277089d91c0bdf4f2e6862ba7e4a07605119431f5d13f726dd352b06f1b206a9"
+        },
+        {
+          "TensorName": "per_layer_token_embd.weight",
+          "BackingSourceSha256": "b55902d6d1dd9e05b985f15afd806ccd8e70f6f1bbf6843e15dafd6a6734e1ed",
+          "Type": "BF16",
+          "Shape": "128",
+          "Length": 256,
+          "PayloadSha256": "0d4fc4a78d3706edccafb665a8b2fdd9309e82c78625bb0f2b8e7bb9e1c4d21c"
+        }
+      ]
+    }
+  },
+  "Inventory": null,
+  "Runtime": null,
+  "Root": null,
+  "ConfigFile": null,
+  "Version": 1,
+  "ModelId": null,
+  "ComponentNames": null,
+  "MtpNames": null,
+  "Id": "b57d8113a7115063"
+}

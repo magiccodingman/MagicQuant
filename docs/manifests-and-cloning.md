@@ -1,5 +1,7 @@
 # Publish manifests and clone another MagicQuant release
 
+For new versioned release indexes use the [publication and clone guide](publication.md). The single-repository workflow below uses a separate manifest. **Archived package guidance** — for Magic Man releases through Qwen3.8-27B inclusive use 0.1.2. For newer releases use latest.
+
 A MagicQuant release can carry its tensor configurations alongside its GGUF downloads. That lets someone else point the CLI at the release and rebuild those configurations from their own compatible source model—for example, a fine-tuned variant that the original publisher does not host.
 
 There are two different kinds of config:

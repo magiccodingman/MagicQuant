@@ -1,5 +1,7 @@
 # Understanding MagicQuant
 
+[Save your shortlist before building](publication.md). Imagine liking five recipes but having room for two files. Build those two, keep the other three as recipes, and return later. A link to a provider points to their file. MagicQuant measured its own reconstruction.
+
 [Back to the project README](../README.md) · [Application guides](index.md) · [Technical and research wiki](../wiki/index.md)
 
 MagicQuant helps you find useful GGUF quantizations for a specific model. It is built for people who want to make better use of storage and inference hardware, rather than choose a quantization by its name alone.

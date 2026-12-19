@@ -54,6 +54,8 @@ public class QuantizationPipeline : ICommand
             throw new DirectoryNotFoundException($"The directory '{fullModelPath}' does not exist.");
         }
 
+        if (!Config.ExportExternalLearnedBaselines && (Config.FreezeFormats.Length > 0 || Config.FreezeTensorNames.Length > 0))
+            Console.WriteLine("Frozen tensors configured. An upstream link may differ from the measured recipe. Review local builds in the export preview.");
         InactiveMtp.Reset();
         DiscoveryDevelopment.Validate(Config.Current.Discovery);
         string? resumeDigest = Config.Current.Discovery.ResumeMeasuredFrontierSha256;

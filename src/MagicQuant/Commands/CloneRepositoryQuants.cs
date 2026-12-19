@@ -130,6 +130,10 @@ public sealed class CloneRepositoryQuants : ICommand
             Cache.ModelMagicQuantDirectory!,
             CancellationToken.None);
 
+        Console.WriteLine("Clone input metadata resolved. A missing native conversion or calibration may require additional workspace. Existing clone output is cleaned after approval.");
+        WritePreview.Require(Cache.OutputDirectory!, manifest.Artifacts.Select(a => new WriteItem(
+            a.FileName, a.FileName, manifest.SourceModelId ?? sourceDescription,
+            File.Exists(Path.Combine(Cache.OutputDirectory!,a.FileName)) ? "replace" : "build", (long?)a.SourceSizeBytes)));
         var sourceClonePolicies = LoadCloneArtifactPolicies(manifestLocalPath);
         string? componentInput = Get(args, "qualified-component-gguf");
         var qualifiedArtifacts = manifest.Artifacts

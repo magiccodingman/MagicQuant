@@ -1,5 +1,7 @@
 # Configuration and paths
 
+Keep campaign settings in YAML. Use a [publication TOML](publication.md) for independent per-source defaults and per-row actions. This keeps release choices out of measurement identities.
+
 Create the complete editable tuning profile with `magicquant init-config --output config.yaml`, then pass it explicitly with `--config config.yaml`. See [best practices](best-practices.md) for scratch storage and optional Unsloth baselines.
 
 ## Loading and precedence

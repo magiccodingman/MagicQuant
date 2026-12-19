@@ -1,5 +1,7 @@
 # Using MagicQuant
 
+[Save a selection, combine runs and rebuild an omitted finalist](publication.md).
+
 New to MagicQuant? Start with [Understanding MagicQuant](understanding-magicquant.md), a plain-language explanation of why different tensor recipes matter, how discovery works, and what the measurements mean. The [README](../README.md) gives the project overview and quick start.
 
 ## Get started

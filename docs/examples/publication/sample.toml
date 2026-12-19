@@ -1,0 +1,44 @@
+# Paths are local. Use a fresh explicit output directory.
+# Each run is pinned to a saved snapshot. Label, link and credit are editable.
+# Default action applies to curated rows. Provider applies to pure external rows.
+# Actions: build, link (direct provider only), recipe, exclude. Others default to recipe.
+# Override individual stable IDs in [actions]. Use preview before write.
+# Anchors map conventional labels to scored decimal GB, excluding Engram and MTP.
+title = "Three synthetic sources"
+heading = "MagicQuant publication preview"
+prefix = "Example-3B"
+output = "/example/publication"
+credits = ""
+metadata = ""
+repository = ""
+[[runs]]
+snapshot = "NVFP4.selection.json"
+sha256 = "53c34718d5e324a26f96b264ea52620ac192cc0df86d014ea9ca765e320ba4f7"
+label = "NVFP4"
+link = ""
+credit = ""
+default = "build"
+provider = "build"
+[runs.anchors]
+Q4_K_M = 1.44e-07
+[[runs]]
+snapshot = "BF16.selection.json"
+sha256 = "9d7158fe64b4f6ede91cca782a9645f013988dfe8ba7fbf2e4f2e7fa74c1fdd5"
+label = "BF16"
+link = ""
+credit = ""
+default = "build"
+provider = "link"
+[runs.anchors]
+[[runs]]
+snapshot = "third.selection.json"
+sha256 = "6a4d78761d2cbc15584e9d308269007f4fe273aae14b8283705c3551dc3a5d0b"
+label = "third"
+link = ""
+credit = ""
+default = "build"
+provider = "build"
+[runs.anchors]
+
+[actions]
+92e3394617cdfd0775d7ef6b = "exclude"

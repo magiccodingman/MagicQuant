@@ -1,0 +1,66 @@
+# Save a selection and decide what to publish later
+
+The last screen answers two different questions. Which candidates survived discovery? Which files do you want on disk today? You can keep the answer to the first question even if the answer to the second is “none.”
+
+MagicQuant saves the curated choices and unspaced alternatives before approval under `<model>/MagicQuant/Selections/<campaign>/latest.selection.json`. A same-directory atomic rename promotes the completed snapshot. Your plan stores its own small metadata copy under `.selection-pins` and checks its digest. A subsequent run can replace latest without changing a plan. Keep the inventory, authoritative weights, retained headers, calibration and benchmark records. A snapshot does not contain weights.
+
+Ordinary export and clone use a model-write preview. Type `write` to approve. In survivor selection use `back` to change the set. Cancel to leave the snapshot alone. Redirected input needs the explicit `--approve-writes` flag. Existing pipeline and repository-clone commands still have their normal preparation, cleanup and benchmarking behavior. Use a dedicated destination. Use the publication workflow for independent per-source decisions and to avoid running discovery again.
+
+## Review the example without model files
+
+After the package containing this feature is released, install the latest MagicQuant. For Magic Man Hugging Face releases through **Qwen3.8-27B inclusive**, install **0.1.2** and follow the instructions with that release. The new index is independent of legacy public manifests.
+
+```sh
+dotnet tool install --global MagicQuant
+magicquant publication --plan docs/examples/publication/sample.toml
+```
+
+Before release, use `dotnet run -c Release --project src/MagicQuant -- publication --plan docs/examples/publication/sample.toml` from the checkout. The [example plan](examples/publication/sample.toml) and [preview card](examples/publication/preview.md) use tiny synthetic recipes with deliberately colliding names. They have no physical payloads. A missing inventory warning for a planned build is expected.
+
+## Recover a completed older selection
+
+Work from the matching campaign YAML and its original model directory. Use a distinct campaign ID and a **new** snapshot path. The frontier is in the output folder under `magicquant-manifest`. For an incremental campaign, also supply the final completed stage JSON from `magicquant-manifest/increments`. Without a stage you recover the control frontier only. Do not combine files from different runs.
+
+```sh
+magicquant publication --recover bf16/magicquant-manifest/magicquant.measured-frontier.json --config bf16.yaml --campaign bf16 --save bf16.selection.json
+magicquant publication --recover nv/magicquant-manifest/magicquant.measured-frontier.json --stage nv/magicquant-manifest/increments/REPLACE-A4.json --config nv.yaml --campaign nv --save nv.selection.json
+magicquant publication --list .
+```
+
+The reader uses the observation IDs in the frontier to find matching benchmark metadata. It reads recipe and source directories through read-only SQLite. No CLI approval, original model export, GPU or benchmark is needed. Missing evidence is reported per row. Keep a partial snapshot for inspection. An unknown metric remains unknown. Inspect the exact source, reference and provider revision before accepting an old result. If an effective map is absent, restore the matching metadata or explicitly exclude that row. A display name cannot substitute for tensor evidence.
+
+## Build a plan
+
+```sh
+magicquant publication --runs nv.selection.json,bf16.selection.json --plan release.toml --output ./release
+magicquant publication --plan release.toml --edit
+magicquant publication --plan release.toml --preview-card review.md
+```
+
+One snapshot works too. For interactive campaign selection, use `magicquant publication --list . --edit --save release.toml --output ./release` and enter the campaign IDs. Edit the generated TOML for title, heading, filename prefix, repository (owner/repo), additional metadata, credits, and each source label and link. Snapshot paths resolve relative to the TOML. Keep the output absolute. Keep each source's reference separate. KLD against a BF16 control does not rank a recipe against an NVFP4 control.
+
+For this example, choose `default = "build"` and `provider = "build"` in the NVFP4 run. Choose `default = "build"` and `provider = "link"` for BF16. These are owner choices. MagicQuant does not choose them from a model name or a score. A direct provider link requires a pure recipe, a pinned provider file and no competitive changes. Inspect the preserved components. The upstream artifact may use a different imatrix, embedding or other assignments. The displayed metrics belong to the **local** reconstruction. If no direct counterpart exists, choose build or recipe.
+
+The stable ID in the preview is independent of filenames. At the edit prompt type the ID and one of the actions below, then `save`. Use `back` to discard unsaved edits.
+
+| Action | Result |
+|---|---|
+| build | Write the selected GGUF locally from retained graph payloads |
+| link | Give the actual pinned upstream URL and keep the local recipe |
+| recipe | Include only the recipe and metrics in the omitted finalists section |
+| exclude | Omit the row completely |
+
+Unspaced alternatives start as recipes. Use `[actions]` for exceptions. Preview counts model bytes in decimal GB. It includes an embedded component once for every file that contains it. A verified existing output can be reused. Replacements need temporary space for the new file. Leave room for metadata and scratch. A size band describes a comparable scored weight footprint. It is not a promise that every tensor uses one codec.
+
+## Write and inspect
+
+```sh
+magicquant publication --plan release.toml --write
+magicquant publication --index ./release/magicquant-release.json
+magicquant publication --index ./release/magicquant-release.json --id REPLACE_ID
+magicquant publication --index ./release/magicquant-release.json --id REPLACE_ID --config source.yaml --output ./clone --write
+```
+
+Use `--write --approve-writes` only after reviewing the same plan for unattended execution. This writes local files. Upload is separate. Keep `magicquant-release.json`, the `recipes/` tree, README and chosen GGUFs together. The index records actual output hashes and lengths only for builds. Keep private campaign YAML, plans, snapshot pins and local working files out of public repositories.
+
+A public Hugging Face `owner/repo` can replace the index path. Listing retrieves index metadata. Specifying one ID retrieves that recipe and checks its digest. Use a local YAML with an initialized runtime, `source.gguf_path`, matching source weights and, when required, `imatrix.required_existing_path` and `imatrix.required_existing_sha256`. A local retained graph can avoid encoding. Otherwise the exact-map builder needs a compatible llama.cpp quantizer. The user supplies the dependencies. No unrelated GGUF is fetched. Re-encoding a recipe can change file bytes. Only the original measured payload has the recorded score.

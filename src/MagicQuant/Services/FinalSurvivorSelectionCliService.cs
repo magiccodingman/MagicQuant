@@ -53,7 +53,7 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
 
         if (Console.IsInputRedirected)
         {
-            AnsiConsole.MarkupLine("[grey]Input is redirected. Exporting the default survivor selection.[/]");
+            AnsiConsole.MarkupLine("[grey]Default survivor selection. Writing requires --approve-writes.[/]");
             return rows;
         }
 
@@ -68,10 +68,11 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
             }
 
             string input = AnsiConsole.Prompt(
-                    new TextPrompt<string>("Toggle [cyan]row number[/], or type [green]ready[/] to continue")
+                    new TextPrompt<string>("Toggle [cyan]row number[/], type [green]ready[/] for write preview, or cancel to keep only the snapshot")
                         .AllowEmpty())
                 .Trim();
 
+            if (input.Equals("cancel", StringComparison.OrdinalIgnoreCase)) throw new OperationCanceledException();
             if ((!recovery && string.IsNullOrWhiteSpace(input)) ||
                 string.Equals(input, "ready", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(input, "continue", StringComparison.OrdinalIgnoreCase) ||
