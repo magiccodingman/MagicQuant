@@ -50,8 +50,30 @@ public sealed class PublicationBandTests
         var entry = Assert.Single(ReleaseNames.Assign(prefix, [x], []));
         Assert.Equal("QAT-UD-Q4_K_M",entry.ShortName);
         var card = ReleaseCard.Render(new PublicationPlan { Prefix = prefix }, [entry]);
-        Assert.Contains("| QAT-UD-Q4_K_M ",card);
+        Assert.Contains(action == "recipe" ? "| QAT-UD-Q4_K_M " : "| [QAT-UD-Q4_K_M](",card);
         Assert.DoesNotContain("| " + prefix + "-",card);
+    }
+
+    [Fact]
+    public void Preview_and_built_card_use_the_same_hosted_download_and_pinned_provider_shards()
+    {
+        var local = Sample("nv","NVFP4","NVFP4",145,"Q8_K_L");
+        local.Policy.FilenameTag = "NVFP4";
+        var external = Sample("bf","BF16","Q4_K",144,"Q4_K_M","UD",action:"link");
+        var donor = external.Row.Donor! with { File="model-00001-of-00002.gguf",
+            Shards=["model-00001-of-00002.gguf","model-00002-of-00002.gguf"] };
+        external = external with { Row=external.Row with { Donor=donor } };
+        var plan = new PublicationPlan { Prefix="Example",Repository="owner/models" };
+        var rows = ReleaseNames.Assign(plan.Prefix,[local,external],[]);
+        Assert.Equal(2,donor.Links.Length);
+        foreach (long? size in new long?[] { null, 512 })
+        {
+            var card = ReleaseCard.Render(plan,[rows[0] with { Item=rows[0].Item with { BuiltBytes=size } },rows[1]]);
+            Assert.Contains($"[{rows[0].ShortName}](https://huggingface.co/owner/models/resolve/main/{rows[0].Item.Name}?download=true)",card);
+            Assert.Contains($"[UD-Q4_K_M 1/2]({donor.Links[0]}?download=true)",card);
+            Assert.Contains($"[2/2]({donor.Links[1]}?download=true)",card);
+            Assert.DoesNotContain(rows[1].Item.Name,card);
+        }
     }
 
     [Fact]
@@ -69,7 +91,7 @@ public sealed class PublicationBandTests
             Assert.Contains(section,card);
         Assert.Contains("license: apache-2.0",card);
         Assert.Contains("  - example",card);
-        Assert.Contains($"[A3B-NVFP4-TNG-P-{e.Item.Band}](./{e.Item.Name})",card);
+        Assert.Contains($"[A3B-NVFP4-TNG-P-{e.Item.Band}](./../../resolve/main/{e.Item.Name}?download=true)",card);
         Assert.DoesNotContain("Scored formats |",card);
         Assert.DoesNotContain("Source / KLD",card);
         Assert.DoesNotContain("Recipe and provider |",card);

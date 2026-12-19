@@ -72,13 +72,17 @@ internal static class ReleaseCard
                     if (r.CanLink)
                     {
                         var urls = r.Donor!.Links;
-                        name += " " + string.Join(" ",urls.Select((url,i) =>
-                            $"[{(urls.Length == 1 ? "↗" : (i+1).ToString(CultureInfo.InvariantCulture))}]({url})"));
+                        name = string.Join(" ", urls.Select((url,i) =>
+                        {
+                            string part = urls.Length == 1 ? "" : $" {i+1}/{urls.Length}";
+                            string label = i == 0 ? name + part : part.Trim();
+                            return $"[{label}]({url}?download=true)";
+                        }));
                     }
                     else name += " (unresolved provider link)";
                 }
-                else if (item.Action == "build" && item.BuiltBytes != null)
-                    name = $"[{name}](./{item.Name})";
+                else if (item.Action == "build")
+                    name = $"[{name}]({MagicQuantManifestPathService.HuggingFaceGgufResolvePath(item.Name,plan.Repository)})";
                 else if (item.Action == "recipe" && item.Sha256.Length > 0)
                     name = $"[{name}](./{item.Manifest})";
                 if (r.ScoreIssue != null) name += " (unresolved measurement)";
@@ -96,9 +100,9 @@ internal static class ReleaseCard
                 if (plan.Metadata.Length > 0) b.AppendLine(plan.Metadata).AppendLine();
                 if (engram) b.AppendLine("Main GB includes MTP and file overhead. Total GB also includes Engram.");
                 if (rows.Any(e => e.Item.Action == "link"))
-                    b.AppendLine("Upstream downloads use ↗ or numbered links for individual shards. Sizes shown are for the measured recipes.");
+                    b.AppendLine("Upstream models with numbered links require all parts. Sizes shown are for the measured recipes.");
                 if (rows.Any(e => e.Item.Action == "build" && e.Item.BuiltBytes == null))
-                    b.AppendLine("Preview only. Local file sizes are estimates until the models are built.");
+                    b.AppendLine("Preview only. Local file sizes are estimates. Repository downloads become available after publication.");
             },
             survivors: b =>
             {
@@ -116,7 +120,7 @@ internal static class ReleaseCard
                 string index = string.IsNullOrEmpty(plan.Repository) ? ReleaseWriter.Index : plan.Repository;
                 if (index != ReleaseWriter.Index && !System.Text.RegularExpressions.Regex.IsMatch(index, @"\A[\w.-]+/[\w.-]+\z"))
                     throw new ArgumentException("Repository should be owner/repo.");
-                var example = rows.FirstOrDefault(x => x.Item.Action == "recipe") ?? rows.FirstOrDefault(x => x.Input.Row.Map != null);
+                var example = rows.FirstOrDefault(x => x.Item.Action == "recipe") ?? rows.FirstOrDefault(x => x.Item.Action == "build" && x.Input.Row.Map != null);
                 b.AppendLine("Use the latest MagicQuant for newer releases. For Magic Man releases through Qwen3.8-27B inclusive install version 0.1.2. Supply the matching original GGUF, calibration and configured runtime locally. Reproducing a recipe does not guarantee byte identity.");
                 b.AppendLine("```bash").AppendLine("dotnet tool install --global MagicQuant");
                 b.AppendLine($"magicquant publication --index {index}");

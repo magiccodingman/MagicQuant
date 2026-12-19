@@ -195,3 +195,5 @@ tags = ["gguf", "magicquant", "mixture-of-experts"]
 ```
 
 Without overrides, new snapshots supply the original tags, a shared license when all included sources agree, and the title override for a single source. An empty display prefix shows just the tag and recipe suffix. Display settings leave filenames, upstream URLs and evidence unchanged. Preview sizes are estimates. Built models link to their actual files.
+
+In preview and publication, model labels link directly to GGUF downloads. Set `repository` to the intended Hub ID for absolute links. Otherwise hosted downloads use the repository-relative resolve path. Preview links to future builds work once the files are published. Linked provider models keep their pinned revision and show a download for every shard. Download all numbered parts. Recipe-only labels open manifests instead.

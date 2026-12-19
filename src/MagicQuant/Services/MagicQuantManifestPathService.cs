@@ -67,7 +67,13 @@ public static class MagicQuantManifestPathService
     }
 
     public static string HuggingFaceGgufResolvePath(string fileName)
-        => $"./../../resolve/main/{Uri.EscapeDataString(fileName)}?download=true";
+        => HuggingFaceGgufResolvePath(fileName, null);
+
+    internal static string HuggingFaceGgufResolvePath(string fileName, string? repository)
+    {
+        string root = string.IsNullOrEmpty(repository) ? "./../.." : $"https://huggingface.co/{repository}";
+        return $"{root}/resolve/main/{Uri.EscapeDataString(fileName)}?download=true";
+    }
 
     public static void WriteManifestLog(string message, bool isWarning = false, bool isError = false)
     {
