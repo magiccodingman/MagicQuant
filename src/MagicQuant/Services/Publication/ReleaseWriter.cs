@@ -129,7 +129,7 @@ internal static class ReleaseWriter
             string file = Path.Combine(plan.Output, item.Manifest);
             var recipes = new Dictionary<string, TensorRecipe>();
             if (input.Row.Map is string id) recipes[id] = Check(input.Run, input.Row);
-            var saved = input.Run.Public() with { Rows = [input.Row], Recipes = recipes, PublicationName = item.Name, FilenameTag = item.FilenameTag };
+            var saved = input.Run.Public() with { Rows = [input.Row], Recipes = recipes, BaseModels = item.BaseModels, PublicationName = item.Name, FilenameTag = item.FilenameTag };
             await SelectionArchive.Save(file, saved, ct);
             var final = item.Action == "build" ? await Build(entry, plan.Output, ct) : item;
             published.Add(new(input, final with { Sha256 = SelectionArchive.Digest(file) }));

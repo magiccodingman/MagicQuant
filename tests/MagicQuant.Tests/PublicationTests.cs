@@ -25,7 +25,7 @@ public sealed class PublicationTests : IDisposable
         return new(label, sha, "matrix", "rev", "reference-" + label, 4, ["per_layer_token_embd.weight"], [], [donor],
             [choice,choice with {Key="0:1:0:0:0:0:0:0:0:0",Pure=false,Provider="MQ",Donor=null},
              choice with {Key="0:2:0:0:0:0:0:0:0:0",Pure=false,Provider="MQ",Curated=false,Donor=null}],
-             new() { [map] = new(map, sha, sha, tensors) }, null, null, null, null);
+             new() { [map] = new(map, sha, sha, tensors) }, null, null, null, null, ComponentNames: ["per_layer_token_embd.weight"]);
     }
 
     [Fact]
@@ -46,6 +46,8 @@ public sealed class PublicationTests : IDisposable
         plan.Title = "Three synthetic sources";
         plan.Heading = "MagicQuant publication preview";
         plan.Runs[0].FilenameTag = "NVFP4";
+        plan.Runs[0].BaseModel = "example/Example-3B-NVFP4";
+        plan.Runs[1].BaseModel = plan.Runs[2].BaseModel = "example/Example-3B";
         plan.Runs[0].Anchors["Q4_K_M"] = 0.000000144;
         plan.Runs[1].Provider = "link";
         for (int i = 0; i < 3; i++) plan.Runs[i].Label = Path.GetFileName(files[i]).Split('.')[0];

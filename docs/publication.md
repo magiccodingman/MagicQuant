@@ -68,3 +68,19 @@ A public Hugging Face `owner/repo` can replace the index path. Listing retrieves
 ## Name each campaign
 
 See the [publication naming guide](publication-naming.md). In `publication --plan release.toml --edit`, type `tag 1 NVFP4` and `tag 2 -`, then `save`. Each command updates the preview. The number is the run position displayed in this editor. The tag is saved with that run. The [sample plan](examples/publication/sample.toml) and [preview](examples/publication/preview.md) demonstrate tagged and untagged sources together.
+
+## Which models does the release come from?
+
+The starter copies each campaign’s `readme.frontmatter.base_model` from the saved or recovered snapshot. Override `base_model` in each TOML run or enter `base 1 Qwen/Qwen4-35B-A3B` and `base 2 nvidia/Qwen4-35B-A3B-NVFP4` in the editor. Use `base 2 -` to clear a value. Multiple ancestors for one run can be entered as comma-separated IDs. Check the preview before saving. Missing source IDs stay unspecified.
+
+[Hugging Face model card metadata](https://huggingface.co/docs/hub/model-cards) goes above the title. Every contributing run, including one represented only by a link or a recipe, contributes its declared ancestors once, in plan order. Excluded runs and learned providers do not add ancestors. For example, with BF16 followed by NVFP4 the card begins with
+
+```yaml
+---
+base_model:
+  - Qwen/Qwen4-35B-A3B
+  - nvidia/Qwen4-35B-A3B-NVFP4
+---
+```
+
+These IDs are publication credits. The source digest in the manifest still controls cloning. The [sample card](examples/publication/preview.md) uses fictitious repositories and tiny fixtures that round to 0.000 GB.

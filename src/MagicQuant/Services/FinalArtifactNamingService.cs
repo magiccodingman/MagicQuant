@@ -44,7 +44,7 @@ public sealed class FinalArtifactNamingService
             providerToken = "MQ";
             quantFamily = ResolveHybridRangeFamily(snapshot, context);
             int ordinal = context.NextHybridOrdinal(quantFamily);
-            tag = $"{providerToken}-{SanitizeToken(quantFamily)}_{ordinal}";
+            tag = $"{providerToken}-{ReleaseNames.Letters(ordinal)}-{SanitizeToken(quantFamily)}";
         }
         else if (HybridBenchmarkRepository.ResolveSourceBaselineForProvider(snapshot.Quant).IsExternalRepositoryBaseline)
         {
@@ -395,13 +395,14 @@ public sealed class FinalArtifactNamingService
         while (!reservedFileNames.Add(candidate))
         {
             i++;
-            candidate = $"{stem}_{i}{ext}";
+            int cut = stem.LastIndexOf('-');
+            candidate = stem.Insert(cut < 0 ? 0 : cut, "-" + ReleaseNames.Letters(i)) + ext;
         }
 
         return candidate;
     }
 
-    private static string ResolveModelPrefix()
+    internal static string ResolveModelPrefix()
     {
         string prefix = SanitizeToken(Config.OutputNamePrefix);
         return string.IsNullOrWhiteSpace(prefix) ? "Model" : prefix;

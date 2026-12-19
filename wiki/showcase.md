@@ -6,6 +6,8 @@ Sizes use decimal GB (1,000,000,000 bytes), rounded to two decimals. KLD values 
 
 ## Release naming and maintainer policy
 
+See [current file naming](../docs/publication-naming.md). Historical release tables keep their original numeric suffixes.
+
 New precision-optimized source releases use the recommended **MagicQuant-QO** designation (Quantization-Optimized), followed by the source format when applicable, such as `MagicQuant-QO-NVFP4-GGUF`. The designation means that designated optimized source tensors are preserved while eligible tensors undergo further discovery. The maintainer generally selects one preferred optimized foundation per generation rather than publishing every format variant. This is a publishing preference, not a restriction on other users. Historical repository names below remain unchanged. See the [canonical naming and model-card guidance](../docs/manifests-and-cloning.md#recommended-release-naming).
 
 ## Discovery: a 35B MoE release

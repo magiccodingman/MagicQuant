@@ -43,7 +43,7 @@ internal sealed record Choice(string Key, string Label, string Provider, string 
 internal sealed record SavedRun(string Campaign, string Source, string? Matrix, string? Revision,
     string? PplReference, double? NativePpl, string[] Frozen, string[] Formats, Donor[] Providers,
     Choice[] Rows, Dictionary<string, TensorRecipe> Recipes, string? Inventory, string? Runtime,
-    string? Root, string? ConfigFile, int Version = 1, string? ModelId = null, string[]? ComponentNames = null, string[]? MtpNames = null, string? PublicationName = null, string? FilenameTag = null)
+    string? Root, string? ConfigFile, int Version = 1, string? ModelId = null, string[]? ComponentNames = null, string[]? MtpNames = null, string? PublicationName = null, string? FilenameTag = null, string? SourceProfile = null, string[]? BaseModels = null)
 {
     public string Id => SelectionArchive.Hash(Campaign + "/" + Source)[..16];
     public SavedRun Public() => this with { Inventory = null, Runtime = null, Root = null, ConfigFile = null };
@@ -68,7 +68,7 @@ internal static class SelectionArchive
         byte.TryParse(parts[0], out var id) && BaselineQuants.IsNativeExactAlias(id) &&
         parts.Skip(1).All(x => x == "0");
 
-    internal static async Task Capture(IReadOnlyCollection<BenchmarkSnapshotRecord> finalists,
+    internal static async Task<SavedRun> Capture(IReadOnlyCollection<BenchmarkSnapshotRecord> finalists,
         IReadOnlyList<BenchmarkSnapshotRecord> frontier, BenchmarkSnapshotRecord? reference, CancellationToken ct)
     {
         var cfg = Config.Current;
@@ -92,6 +92,7 @@ internal static class SelectionArchive
         string path = Path.Combine(root, "Selections", Hash(Path.GetFullPath(Cache.OutputDirectory!))[..16], "latest.selection.json");
         await Save(path, run, ct);
         Console.WriteLine($"Saved publication selection {path}");
+        return run;
     }
 
     // Detached historical input: measured frontier v1, optionally overlaid with an incremental stage.
@@ -383,7 +384,21 @@ internal static class SelectionArchive
                 Header = migrated || id != recipe.Sha256 ? null : row.Header
             });
         }
+        string? profile = native.Values.Where(t => !components.Contains(t.TensorName) && !mtpNames.Contains(t.TensorName))
+            .GroupBy(t => t.Type).OrderByDescending(g => g.Sum(t => t.Length)).ThenBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => g.Key).FirstOrDefault();
         return new(campaign, source ?? model ?? campaign, matrix, revision, pplId, ppl, frozen, cfg.Source.FreezeFormats.ToArray(),
-            donors, result.ToArray(), recipes, inventory, cfg.Paths.MagicQuantRoot, root, null, ModelId: model ?? campaign, ComponentNames: components.ToArray(), MtpNames: mtpNames.ToArray());
+            donors, result.ToArray(), recipes, inventory, cfg.Paths.MagicQuantRoot, root, null, ModelId: model ?? campaign, ComponentNames: components.ToArray(), MtpNames: mtpNames.ToArray(), SourceProfile: profile, BaseModels: BaseModelIds(cfg.Readme.Frontmatter.GetValueOrDefault("base_model")));
+    }
+
+    internal static string[] BaseModelIds(object? value)
+    {
+        IEnumerable<string> ids = value switch
+        {
+            string single => [single],
+            IEnumerable<object> list => list.OfType<string>(),
+            _ => []
+        };
+        return ids.Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 }

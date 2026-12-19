@@ -12,6 +12,14 @@ internal static class ReleaseCard
     {
         var rows = all.Where(x => x.Item.Action != "exclude").ToArray();
         var b = new StringBuilder();
+        var bases = rows.DistinctBy(x => x.Item.Run).SelectMany(x => x.Input.Policy.SourceRepos())
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (bases.Length > 0)
+        {
+            b.AppendLine("---").AppendLine("base_model:");
+            foreach (string repo in bases) b.AppendLine($"  - {repo}");
+            b.AppendLine("---").AppendLine();
+        }
         b.AppendLine($"# {plan.Heading}").AppendLine().AppendLine(plan.Title).AppendLine(plan.Metadata);
         foreach (var source in rows.DistinctBy(x => x.Item.Run))
         {
@@ -20,12 +28,12 @@ internal static class ReleaseCard
             b.AppendLine($"- {p.Label} ({source.Item.Run}) {p.Link} {p.Credit} · source `{r.Source}` · PPL reference `{r.PplReference ?? "unknown"}` ({Metric(r.NativePpl)})");
         }
         b.AppendLine().AppendLine("KLD and PPL describe locally measured recipes against each source’s own reference. Compare within a source. Upstream links point to provider files that may use different calibration, tensor assignments or components. Their scores are unknown here.");
-        b.AppendLine().AppendLine("Sizes are decimal GB. Scored trunk excludes the separate embedding and inactive MTP. With MTP sums their encoded trunk and MTP payloads. Total includes headers and alignment. ~ indicates an estimate for our recipe. Offload moves selected layers onto the GPU. Runtime buffers, context and host placement also affect actual VRAM.");
+        b.AppendLine().AppendLine("Bands compare local weight sizes. The formats column lists actual scored tensor types in the local recipe. Neither describes the contents of an untested upstream download. Sizes are decimal GB. Scored trunk excludes the separate embedding and inactive MTP. With MTP sums their encoded trunk and MTP payloads. Total includes headers and alignment. ~ indicates an estimate for our recipe. Offload moves selected layers onto the GPU. Runtime buffers, context and host placement also affect actual VRAM.");
         void Table(string title, IEnumerable<ReleaseEntry> entries)
         {
             b.AppendLine().AppendLine("## " + title).AppendLine();
-            b.AppendLine("| Model | Band | Recipe and provider | Source / KLD reference | KLD | PPL Δ % | Scored trunk | Native MTP | Engram | With MTP | Total GB |");
-            b.AppendLine("|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|");
+            b.AppendLine("| Model | Size band | Scored formats | Recipe and provider | Source / KLD reference | KLD | PPL Δ % | Scored trunk | Native MTP | Engram | With MTP | Total GB |");
+            b.AppendLine("|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|");
             foreach (var (x, item) in entries)
             {
                 var r = x.Row;
@@ -41,7 +49,7 @@ internal static class ReleaseCard
                 string total = item.BuiltBytes == null ? "~" + Gb(r.Bytes) : Gb(item.BuiltBytes);
                 string provenance = Clean(r.Provider + " " + r.Label);
                 if (item.Sha256.Length > 0) provenance = $"[{provenance}](./{item.Manifest})";
-                b.AppendLine($"| {model} | {item.Band} | {provenance} | {Clean(x.Policy.Label)} / {r.Reference?[..Math.Min(r.Reference.Length, 12)] ?? "unknown"} | {Metric(r.Kld)} | {Metric(delta)} | {Gb(r.Trunk)} | {Gb(r.Mtp)} | {Gb(r.Component)} | {Gb(r.Trunk + r.Mtp)} | {total} |");
+                b.AppendLine($"| {model} | {item.Band} | {string.Join(", ", item.ScoredEncodings ?? [])} | {provenance} | {Clean(x.Policy.Label)} / {r.Reference?[..Math.Min(r.Reference.Length, 12)] ?? "unknown"} | {Metric(r.Kld)} | {Metric(delta)} | {Gb(r.Trunk)} | {Gb(r.Mtp)} | {Gb(r.Component)} | {Gb(r.Trunk + r.Mtp)} | {total} |");
             }
         }
         Table("Available models", rows.Where(x => x.Item.Action != "recipe"));

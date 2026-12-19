@@ -199,14 +199,14 @@ public sealed class HybridArtifactExportService
                 normalization.EffectiveTypeMapSha256 is { Length: 64 } typeMap && typeMap.All(Uri.IsHexDigit))
             {
                 string suffix = $"-calibration-normalized-{typeMap[..12]}";
-                string fileName = Path.GetFileNameWithoutExtension(name.FileName) + suffix + ".gguf";
+                string fileName = name.FileName.Insert(name.FileName.LastIndexOf('-'), suffix);
                 if (!reservedFileNames.Add(fileName))
                     throw new InvalidDataException($"Duplicate normalized output name '{fileName}'.");
                 name = new FinalArtifactName
                 {
                     FileName = fileName,
                     DisplayName = name.DisplayName + " (calibration-normalized)",
-                    ShortDisplayName = name.ShortDisplayName + suffix,
+                    ShortDisplayName = _namingService.ToShortDisplayName(fileName),
                     ProviderToken = name.ProviderToken,
                     QuantFamilyOrBaseline = normalization.DisplayName,
                 };

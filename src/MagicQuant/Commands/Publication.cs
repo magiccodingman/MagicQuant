@@ -100,9 +100,11 @@ public sealed class Publication : ICommand
         while (true)
         {
             var rows = ReleaseNames.Assign(plan);
+            foreach (var source in rows.Where(e => e.Item.Action != "exclude").DistinctBy(e => e.Item.Run))
+                Console.WriteLine($"{source.Input.Policy.Label} base_model {(source.Item.BaseModels?.Length > 0 ? string.Join(", ", source.Item.BaseModels) : "unspecified")}");
             foreach (var e in rows)
             {
-                Console.WriteLine($"{e.Item.Id} {e.Input.Row.Label} {(e.Input.Row.Curated ? "curated" : "frontier")} {e.Item.Band} {e.Item.Explanation}");
+                Console.WriteLine($"{e.Item.Id} {e.Input.Row.Label} {(e.Input.Row.Curated ? "curated" : "frontier")} {e.Item.Band} {e.Item.Explanation} [{string.Join(", ", e.Item.ScoredEncodings ?? [])}]");
                 if (e.Input.Row.Missing.Length > 0) Console.WriteLine("  Missing " + string.Join(", ", e.Input.Row.Missing));
                 if (ReleaseWriter.Problem(e, plan.Output) is string issue) Console.WriteLine("  " + issue);
             }
@@ -110,16 +112,23 @@ public sealed class Publication : ICommand
             if (edit)
             {
                 for (int n = 0; n < plan.Runs.Count; n++)
-                    Console.WriteLine($"Run {n + 1} {plan.Runs[n].Label}  filename_tag={plan.Runs[n].FilenameTag}");
+                    Console.WriteLine($"Run {n + 1} {plan.Runs[n].Label}  filename_tag={plan.Runs[n].FilenameTag}  base_model={plan.Runs[n].BaseModel}");
                 Console.WriteLine("recipe publishes a named rebuildable finalist without a GGUF. exclude leaves it out of the release entirely.");
-                Console.Write("tag RUN VALUE (e.g. tag 1 NVFP4, tag 1 - to clear), ID build|link|recipe|exclude, save, back or cancel > ");
+                Console.Write("base RUN owner/repo, tag RUN VALUE (e.g. tag 1 NVFP4, tag 1 - to clear), ID build|link|recipe|exclude, save, back or cancel > ");
                 string? line = Console.ReadLine()?.Trim();
                 if (line is null or "cancel" or "") return;
                 if (line == "back") { plan = PublicationPlan.Read(fileName); continue; }
                 if (line != "save")
                 {
                     var pair = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                    if (pair.Length == 3 && pair[0] == "tag" && int.TryParse(pair[1], out int number)
+                    if (pair.Length == 3 && pair[0] == "base" && int.TryParse(pair[1], out int runIndex)
+                        && runIndex > 0 && runIndex <= plan.Runs.Count)
+                    {
+                        var change = new RunPolicy { BaseModel = pair[2] == "-" ? "" : pair[2] };
+                        try { change.SourceRepos(); plan.Runs[runIndex - 1].BaseModel = change.BaseModel; }
+                        catch (InvalidDataException ex) { Console.WriteLine(ex.Message); }
+                    }
+                    else if (pair.Length == 3 && pair[0] == "tag" && int.TryParse(pair[1], out int number)
                         && number > 0 && number <= plan.Runs.Count && (pair[2] == "-" || RunPolicy.ValidTag(pair[2])))
                         plan.Runs[number - 1].FilenameTag = pair[2] == "-" ? "" : pair[2];
                     else if (pair.Length == 2 && rows.Any(e => e.Item.Id == pair[0]) && pair[1] is "build" or "recipe" or "link" or "exclude")

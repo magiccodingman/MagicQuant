@@ -1,4 +1,5 @@
 # Paths are local. Use a fresh explicit output directory.
+# Set base_model to the source owner/repo, never a provider used only for learning.
 # Optional filename_tag per run, e.g. "NVFP4". Empty leaves the prefix unchanged.
 # Recipe publishes a named rebuildable entry. Exclude omits it entirely.
 # Each run is pinned to a saved snapshot. Label, link and credit are editable.
@@ -15,7 +16,8 @@ metadata = ""
 repository = ""
 [[runs]]
 snapshot = "NVFP4.selection.json"
-sha256 = "97c12ac0fe5a869e4f63cb8f6abaa7fecabd65b81f59e960be4be52d6fab10c6"
+sha256 = "4f964e6506cdc0b815a861362269567e83ce98c86a8ab4d99aa14d60110b800f"
+base_model = "example/Example-3B-NVFP4"
 filename_tag = "NVFP4"
 label = "NVFP4"
 link = ""
@@ -26,7 +28,8 @@ provider = "build"
 Q4_K_M = 1.44e-07
 [[runs]]
 snapshot = "BF16.selection.json"
-sha256 = "2e8c79341f4588679124bf9eebb33c94ae4144baf23160a317b34f32f6b82555"
+sha256 = "b40571228e017687730f0c839aadb78042bc4bf03279df4156786dcaec123301"
+base_model = "example/Example-3B"
 filename_tag = ""
 label = "BF16"
 link = ""
@@ -36,7 +39,8 @@ provider = "link"
 [runs.anchors]
 [[runs]]
 snapshot = "third.selection.json"
-sha256 = "15089aaada74bd3d24d7819973b69f5ea675d77f16d75ad69a758521ea271d42"
+sha256 = "3b8f452013b9e38cb6b1eb27efc4edc539b5157d464a820655f7c6cf827e595e"
+base_model = "example/Example-3B"
 filename_tag = ""
 label = "third"
 link = ""

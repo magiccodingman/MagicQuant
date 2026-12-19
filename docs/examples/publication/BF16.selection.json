@@ -159,9 +159,13 @@
   "ConfigFile": null,
   "Version": 1,
   "ModelId": null,
-  "ComponentNames": null,
+  "ComponentNames": [
+    "per_layer_token_embd.weight"
+  ],
   "MtpNames": null,
   "PublicationName": null,
   "FilenameTag": null,
+  "SourceProfile": null,
+  "BaseModels": null,
   "Id": "b57d8113a7115063"
 }

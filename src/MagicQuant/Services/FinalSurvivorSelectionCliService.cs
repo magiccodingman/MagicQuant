@@ -13,7 +13,11 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
 
     private readonly FinalArtifactNamingService _namingService = new();
 
-    public IReadOnlyList<FinalSelectionRow> Prompt(
+    public IReadOnlyList<FinalSelectionRow> Prompt(IReadOnlyCollection<BenchmarkSnapshotRecord> survivors,
+        IReadOnlyCollection<BenchmarkSnapshotRecord> pureBaselineSnapshots, BenchmarkSnapshotRecord? pplReference = null,
+        bool recovery = false) => PromptSaved(null, survivors, pureBaselineSnapshots, pplReference, recovery);
+
+    internal IReadOnlyList<FinalSelectionRow> PromptSaved(SavedRun? run,
         IReadOnlyCollection<BenchmarkSnapshotRecord> survivors,
         IReadOnlyCollection<BenchmarkSnapshotRecord> pureBaselineSnapshots,
         BenchmarkSnapshotRecord? pplReference = null, bool recovery = false)
@@ -23,13 +27,15 @@ public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes
         var reservedFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         double? referencePpl = ResolveReferencePpl(pplReference, pureBaselineSnapshots, survivors);
 
+        var names = run == null ? null : ReleaseNames.ForApproval(run, FinalArtifactNamingService.ResolveModelPrefix());
         var rows = survivors
             .Where(x => !x.IsNativeReference)
             .OrderBy(x => x.Kld)
             .ThenBy(x => x.SizeBytes)
             .Select((snapshot, index) =>
             {
-                var name = _namingService.BuildName(snapshot, namingContext, reservedFileNames);
+                var name = names?.GetValueOrDefault(snapshot.CandidateIdentity)
+                    ?? _namingService.BuildName(snapshot, namingContext, reservedFileNames);
                 return new FinalSelectionRow
                 {
                     Id = index + 1,
