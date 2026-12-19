@@ -11,6 +11,32 @@ namespace MagicQuant.Tests;
 
 public sealed class PredictionDiagnosticTests
 {
+    [Theory]
+    [InlineData(0)]
+    [InlineData(8193)]
+    public async Task Pava_appends_all_singletons_across_batches_and_restarts(int count)
+    {
+        using var connection = new DuckDBConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = $"""
+            CREATE TEMP TABLE temp_prediction_order AS
+            SELECT i::UBIGINT AS PredictionOrdinal, i::DOUBLE AS InteractionKld
+            FROM range(1, {count + 1}) t(i);
+            """;
+        await cmd.ExecuteNonQueryAsync();
+        for (int run = 0; run < 2; run++)
+        {
+            await DuckDbPredictionMaterializationService.BuildPavaBlocksAsync(connection, default);
+            cmd.CommandText = """
+                SELECT count(*) FROM temp_pava_blocks
+                WHERE StartOrdinal = EndOrdinal AND ProjectedKld = StartOrdinal
+                  AND BlockCount = 1 AND MeanAdjustment = 0;
+                """;
+            Assert.Equal((long)count, await cmd.ExecuteScalarAsync());
+        }
+    }
+
     [Fact]
     public async Task Staging_counts_generated_rows_even_when_marked_virtual()
     {

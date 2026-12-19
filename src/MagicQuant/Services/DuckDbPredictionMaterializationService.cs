@@ -127,6 +127,14 @@ SET PredictedKld = NULL,
         await PrintLookupDiagnosticsAsync(c, model, ct);
         await BuildPredictionWorkTablesAsync(c, model, ct);
         await PrintPredictionWorkDiagnosticsAsync(c, ct);
+        // Diagnostics have consumed these intermediates. Retain the work, order and
+        // cross-term tables until the projection has been joined back to each candidate.
+        await ExecuteAsync(c, """
+            DROP TABLE temp_projection;
+            DROP TABLE temp_effective_group_prediction;
+            DROP TABLE temp_base_predicted_size;
+            DROP TABLE temp_group_size_delta;
+            """, ct);
         await BuildPavaBlocksAsync(c, ct);
         await PersistProjectedPredictionsAsync(c, model, ct);
         if (Config.Current.Prediction.ExportCandidateScores)
@@ -522,7 +530,8 @@ FROM temp_work_group_contrib a
 JOIN temp_work_group_contrib b
   ON a.PredictionWorkId = b.PredictionWorkId
  AND a.GroupOrder < b.GroupOrder
-GROUP BY a.PredictionWorkId;", ct);
+GROUP BY a.PredictionWorkId;
+DROP TABLE temp_work_group_contrib;", ct);
 
         await ExecuteAsync(c, $@"
 DROP TABLE IF EXISTS temp_projection;
@@ -613,19 +622,21 @@ ORDER BY PredictionOrdinal ASC;";
             return;
 
         using var tx = c.BeginTransaction();
-        using var insert = c.CreateCommand();
-        insert.CommandText = "INSERT INTO temp_pava_blocks VALUES (?, ?, ?, ?, ?);";
-
-        foreach (var block in blocks)
+        // Flush the column batches before committing, including the final partial batch.
+        using (var appender = c.CreateAppender("temp_pava_blocks"))
         {
-            insert.Parameters.Clear();
-            double projected = Math.Max(0d, block.Mean);
-            insert.Parameters.Add(new DuckDBParameter { Value = block.StartOrdinal });
-            insert.Parameters.Add(new DuckDBParameter { Value = block.EndOrdinal });
-            insert.Parameters.Add(new DuckDBParameter { Value = projected });
-            insert.Parameters.Add(new DuckDBParameter { Value = block.Count });
-            insert.Parameters.Add(new DuckDBParameter { Value = Math.Abs(projected - block.Mean) });
-            await insert.ExecuteNonQueryAsync(ct);
+            foreach (var block in blocks)
+            {
+                ct.ThrowIfCancellationRequested();
+                double projected = Math.Max(0d, block.Mean);
+                appender.CreateRow()
+                    .AppendValue(block.StartOrdinal)
+                    .AppendValue(block.EndOrdinal)
+                    .AppendValue(projected)
+                    .AppendValue(block.Count)
+                    .AppendValue(Math.Abs(projected - block.Mean))
+                    .EndRow();
+            }
         }
 
         tx.Commit();
