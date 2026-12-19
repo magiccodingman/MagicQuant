@@ -18,9 +18,10 @@ def verify(api, repo, revision, files):
 def execute(q, api):
     from huggingface_hub import CommitOperationAdd, CommitOperationCopy
     from huggingface_hub.errors import RevisionNotFoundError
-    repo, op, branch = q["repo"], q["op"], q.get("branch")
+    op = q["op"]
     if op == "identity":
         return api.whoami()["name"]
+    repo, branch = q["repo"], q.get("branch")
     if op == "create":
         api.create_repo(repo, private=q["private"], exist_ok=False)
     if op in ("create", "existing"):
