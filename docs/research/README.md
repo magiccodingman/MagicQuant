@@ -1,5 +1,7 @@
 # MagicQuant research
 
+- [Saved selections and publication fixtures](mqe043.md) records the CPU-only recovery checks.
+
 MagicQuant looks for useful size and fidelity trade-offs. Model and architecture can determine whether an opportunity exists. Conditional mechanisms earn their place through bounded probes, confirmation, and measured costs.
 
 Start with the [application guides](../index.md) for usage and the [research wiki](../../wiki/index.md) for methodology and published examples.

@@ -1,5 +1,7 @@
 # Commands and workflows
 
+See [publication commands and walkthrough](publication.md) to recover older runs, save a TOML and inspect a single recipe. Model writes require explicit confirmation. For reviewed unattended exports use `--approve-writes`.
+
 Run these examples with the NuGet-installed `magicquant` CLI. Replace paths and identities with your own. For source builds, substitute `dotnet run --project src/MagicQuant -c Release --no-build --` for `magicquant`. `mq` in older help is shorthand, not an installed command.
 
 ## Config creation and version

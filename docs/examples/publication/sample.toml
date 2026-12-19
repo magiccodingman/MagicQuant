@@ -1,0 +1,53 @@
+# Paths are local. Use a fresh explicit output directory.
+# Set base_model to the source owner/repo, never a provider used only for learning.
+# Optional filename_tag per run, e.g. "NVFP4". Empty leaves the prefix unchanged.
+# Recipe publishes a named rebuildable entry. Exclude omits it entirely.
+# Each run is pinned to a saved snapshot. Label, link and credit are editable.
+# Default action applies to curated rows. Provider applies to pure external rows.
+# Actions: build, link (direct provider only), recipe, exclude. Others default to recipe.
+# Override individual stable IDs in [actions]. Use preview before write.
+# Anchors map conventional labels to scored decimal GB, excluding Engram and MTP.
+title = "Three synthetic sources"
+heading = "MagicQuant publication preview"
+prefix = "Example-3B"
+output = "/example/publication"
+credits = ""
+metadata = ""
+repository = ""
+[[runs]]
+snapshot = "NVFP4.selection.json"
+sha256 = "4f964e6506cdc0b815a861362269567e83ce98c86a8ab4d99aa14d60110b800f"
+base_model = "example/Example-3B-NVFP4"
+filename_tag = "NVFP4"
+label = "NVFP4"
+link = ""
+credit = ""
+default = "build"
+provider = "build"
+[runs.anchors]
+Q4_K_M = 1.44e-07
+[[runs]]
+snapshot = "BF16.selection.json"
+sha256 = "b40571228e017687730f0c839aadb78042bc4bf03279df4156786dcaec123301"
+base_model = "example/Example-3B"
+filename_tag = ""
+label = "BF16"
+link = ""
+credit = ""
+default = "build"
+provider = "link"
+[runs.anchors]
+[[runs]]
+snapshot = "third.selection.json"
+sha256 = "3b8f452013b9e38cb6b1eb27efc4edc539b5157d464a820655f7c6cf827e595e"
+base_model = "example/Example-3B"
+filename_tag = ""
+label = "third"
+link = ""
+credit = ""
+default = "build"
+provider = "build"
+[runs.anchors]
+
+[actions]
+92e3394617cdfd0775d7ef6b = "exclude"

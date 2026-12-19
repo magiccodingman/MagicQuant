@@ -93,7 +93,7 @@ internal sealed partial class TensorInventoryStore
         return recipe;
     }
 
-    private static TensorRecipe? ReadRecipe(SqliteConnection db, SqliteTransaction transaction, string sha256)
+    internal static TensorRecipe? ReadRecipe(SqliteConnection db, SqliteTransaction transaction, string sha256)
     {
         string primary, directory;
         using (var command = Command(db, transaction, "SELECT primary_source, directory_sha FROM recipe WHERE sha = $sha;",

@@ -1,5 +1,7 @@
 # Publish manifests and clone another MagicQuant release
 
+For new versioned release indexes use the [publication and clone guide](publication.md). The single-repository workflow below uses a separate manifest. **Archived package guidance** — for Magic Man releases through Qwen3.8-27B inclusive use 0.1.2. For newer releases use latest.
+
 A MagicQuant release can carry its tensor configurations alongside its GGUF downloads. That lets someone else point the CLI at the release and rebuild those configurations from their own compatible source model—for example, a fine-tuned variant that the original publisher does not host.
 
 There are two different kinds of config:
@@ -19,15 +21,15 @@ In the model card, identify the upstream checkpoint and revision, actual upstrea
 
 ### Individual GGUF names
 
-MagicQuant uses the configured output model prefix once, followed by a short recipe label. Source-relative external variants use the provider token, a preservation-policy letter and the donor quant label, in that order.
+MagicQuant uses the configured output model prefix once, followed by a short recipe label. See the [publication naming guide](publication-naming.md) for campaign tags, provider policy, alphabetical variants and size bands. The original recipe stays in provenance.
 
 | GGUF filename | Short label in the CLI and model card | Meaning |
 | --- | --- | --- |
 | `Qwen4-35B-A3B-TNG-P-Q8_K_L.gguf` | `TNG-P-Q8_K_L` | Preserved native formats |
 | `Qwen4-35B-A3B-UD-C-Q3_K_XL.gguf` | `UD-C-Q3_K_XL` | Competitive native formats |
-| `Qwen4-35B-A3B-MQ-Q6_K_1.gguf` | `MQ-Q6_K_1` | MagicQuant hybrid |
+| `Qwen4-35B-A3B-MQ-A-Q6_K.gguf` | `MQ-A-Q6_K` | MagicQuant hybrid |
 
-**P** keeps the frozen native formats. **C** may replace eligible frozen formats with genuinely smaller supported encodings. Both respect strict tensor-name freezes and required companions. These letters describe the construction policy; a competitive recipe may still retain native tensors. The manifest records the actual assignments and preservation evidence. See [competitive native preservation](../wiki/docs/Competitive-Native-Preservation.md). Ordinary recipes and MagicQuant hybrid naming retain their existing conventions. Internal baseline identities and previously saved measurements are unchanged.
+**P** keeps the frozen native formats. **C** may replace eligible frozen formats with genuinely smaller supported encodings. Both respect strict tensor-name freezes and required companions. These letters describe the construction policy; a competitive recipe may still retain native tensors. The manifest records the actual assignments and preservation evidence. See [competitive native preservation](../wiki/docs/Competitive-Native-Preservation.md). Numeric variant suffixes are historical. New releases put the letter before the band. Internal baseline identities and previously saved measurements are unchanged.
 
 For source-relative recipes, the CLI and manifest report the quant family separately. For example, `UD-C-Q3_K_XL` is the short label in the selection and README, while `Q3_K_XL` is the family. The file uses the configured model prefix followed by the short label. Keep the original learning configuration when resuming an existing run.
 

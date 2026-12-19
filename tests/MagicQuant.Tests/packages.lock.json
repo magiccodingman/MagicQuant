@@ -272,6 +272,11 @@
           "System.CodeDom": "10.0.11"
         }
       },
+      "Tomlyn": {
+        "type": "Transitive",
+        "resolved": "0.19.0",
+        "contentHash": "GlI2o8R8jbZIaE+YX6uA/VoAOH7zIxYeqxDm7jHW2hqUhuB+q19oKold35FkMuv8IZDoCqsTMolaBv2eBLBmrQ=="
+      },
       "xunit.abstractions": {
         "type": "Transitive",
         "resolved": "2.0.3",
@@ -325,6 +330,7 @@
           "MQ.DB": "[1.0.0, )",
           "Spectre.Console": "[0.54.0, )",
           "System.Management": "[10.0.11, )",
+          "Tomlyn": "[0.19.0, )",
           "YamlDotNet": "[17.0.1, )"
         }
       },

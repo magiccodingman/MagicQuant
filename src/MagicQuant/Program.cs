@@ -60,6 +60,12 @@ try
         return;
     }
 
+    if (commandInput.Equals("publication", StringComparison.OrdinalIgnoreCase))
+    {
+        await commandInfo.Factory().Run(parsedArgs);
+        return;
+    }
+
     if (commandInput.Equals("init-config", StringComparison.OrdinalIgnoreCase))
     {
         InitConfig.ValidateTokens(args.Skip(1).ToArray());
@@ -76,6 +82,7 @@ try
     }
 
     CliOptionValidator.Validate(parsedArgs);
+    WritePreview.Approved = parsedArgs.Any(a => a.Name?.Equals("approve-writes", StringComparison.OrdinalIgnoreCase) == true);
     var loaded = MagicQuantYamlLoader.Read(parsedArgs);
     CommandPreflight.Validate(commandInput, loaded.Settings, parsedArgs);
     if (parsedArgs.Any(a => string.Equals(a.Name, "check-config", StringComparison.OrdinalIgnoreCase)))

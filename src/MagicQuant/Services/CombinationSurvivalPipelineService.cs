@@ -120,7 +120,29 @@ public sealed class CombinationSurvivalPipelineService
         var finalSurvivors = await StandaloneFinalistReconciliation.ForApprovalAsync(selection, Config.Current,
             _quantizationService.RebuildAndMeasureFinalistAsync,
             Path.Combine(Cache.OutputDirectory!, "magicquant-manifest", StandaloneFinalistReconciliation.ReportFileName), ct);
-        var selectedRows = _selectionCli.Prompt(finalSurvivors, pureBaselines, nativeReference, recovery: restored != null);
+        var publication = await SelectionArchive.Capture(finalSurvivors, selection.UnspacedFrontier, nativeReference, ct);
+        IReadOnlyList<FinalSelectionRow> selectedRows;
+        do
+        {
+            selectedRows = _selectionCli.PromptSaved(publication, finalSurvivors, pureBaselines, nativeReference, recovery: restored != null);
+            var context = new FinalArtifactNamingService().CreateContext(pureBaselines);
+            var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var items = new List<WriteItem>();
+            foreach (var row in HybridArtifactExportService.ExportQueue(selectedRows))
+            {
+                var name = await _exportService.PlanNameAsync(row, context, reserved, ct);
+                var snapshot = row.Snapshot;
+                string action = !WritePreview.Local(snapshot) ? "link" :
+                    File.Exists(Path.Combine(Cache.OutputDirectory!, name.FileName)) ? "replace" : "build";
+                items.Add(new(row.Id.ToString(), action == "link" ? snapshot.ExternalRepositoryUrl ?? name.FileName : name.FileName,
+                    Cache.CurrentModelId!, action, (long)snapshot.SizeBytes));
+            }
+            items.AddRange(selectedRows.Where(r => !r.Enabled).Select(r =>
+                new WriteItem(r.Id.ToString(), r.PlannedFileName, Cache.CurrentModelId!, "excluded", (long)r.Snapshot.SizeBytes)));
+            WritePreview.Print(Cache.OutputDirectory!, items, Console.Out);
+            if (WritePreview.Confirm(WritePreview.Approved,Console.In,Console.Out,Console.IsInputRedirected)) break;
+            if (Console.IsInputRedirected) throw new OperationCanceledException("Snapshot saved. No writes approved.");
+        } while (true);
 
         var exportedArtifacts = await PipelineTrace.MeasureAsync("finalist.export", () => _exportService.ExportAsync(selectedRows, pureBaselines, ct));
 

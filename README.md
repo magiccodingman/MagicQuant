@@ -9,6 +9,8 @@
 
 **Fit more model into your hardware. Keep more of what makes it useful.**
 
+[Save finalists and publish later](docs/publication.md) from one or several campaigns. Review the files and disk cost before writing. The source model remains available as a reference.
+
 MagicQuant is an open-source, benchmark-driven **mixed-precision GGUF discovery engine for llama.cpp**. Instead of accepting the precision assignments of a stock quantization as the final answer, it learns from existing recipes, tests which parts of a model tolerate compression, and discovers new combinations worth keeping.
 
 The goal is simple: **get the best measured fidelity you can for the storage you're willing to spend.** MagicQuant builds and benchmarks real models, not just theoretical bit allocations. It exports a curated set of GGUFs, measurements and reusable tensor recipes so you can choose the trade-off that fits your hardware.
