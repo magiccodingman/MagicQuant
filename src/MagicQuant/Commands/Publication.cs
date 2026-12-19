@@ -108,15 +108,22 @@ public sealed class Publication : ICommand
             WritePreview.Print(plan.Output, rows.Select(e => ReleaseWriter.Preview(e, plan.Output)), Console.Out);
             if (edit)
             {
-                Console.Write("ID build|link|recipe|exclude, save, back or cancel > ");
+                for (int n = 0; n < plan.Runs.Count; n++)
+                    Console.WriteLine($"Run {n + 1} {plan.Runs[n].Label}  filename_tag={plan.Runs[n].FilenameTag}");
+                Console.WriteLine("recipe publishes a named rebuildable finalist without a GGUF. exclude leaves it out of the release entirely.");
+                Console.Write("tag RUN VALUE (e.g. tag 1 NVFP4, tag 1 - to clear), ID build|link|recipe|exclude, save, back or cancel > ");
                 string? line = Console.ReadLine()?.Trim();
                 if (line is null or "cancel" or "") return;
                 if (line == "back") { plan = PublicationPlan.Read(fileName); continue; }
                 if (line != "save")
                 {
                     var pair = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                    if (pair.Length == 2 && rows.Any(e => e.Item.Id == pair[0]) && pair[1] is "build" or "recipe" or "link" or "exclude")
+                    if (pair.Length == 3 && pair[0] == "tag" && int.TryParse(pair[1], out int number)
+                        && number > 0 && number <= plan.Runs.Count && (pair[2] == "-" || RunPolicy.ValidTag(pair[2])))
+                        plan.Runs[number - 1].FilenameTag = pair[2] == "-" ? "" : pair[2];
+                    else if (pair.Length == 2 && rows.Any(e => e.Item.Id == pair[0]) && pair[1] is "build" or "recipe" or "link" or "exclude")
                         plan.Actions[pair[0]] = pair[1];
+                    else Console.WriteLine("Unknown command, invalid tag or row.");
                     continue;
                 }
                 plan.Save(fileName);
@@ -152,7 +159,7 @@ public sealed class Publication : ICommand
         if (index?.Version != 1) throw new InvalidDataException("Unsupported release version.");
         if (id == null)
         {
-            foreach (var x in index.Items) Console.WriteLine($"{x.Id} {x.Run} {x.Name} {x.Action} {x.Band}");
+            foreach (var x in index.Items) Console.WriteLine($"{x.Id} {x.Run} {(x.UpstreamUrls is { Length: > 0 } ? string.Join(" ", x.UpstreamUrls) : x.Name)} {x.Action} {x.Band}");
             return;
         }
         var item = index.Items.Single(x => x.Id == id);
@@ -164,6 +171,9 @@ public sealed class Publication : ICommand
         var run = JsonSerializer.Deserialize<SavedRun>(data)!;
         var row = run.Rows.Single();
         if (run.Version != 1 || run.Id != item.Run || row.Id(run.Id) != id) throw new InvalidDataException("Recipe identity mismatch.");
+        if (run.PublicationName != null && (run.PublicationName != item.Name || run.FilenameTag != item.FilenameTag))
+            throw new InvalidDataException("Release name does not match the recipe manifest.");
+        Console.WriteLine($"Local output {item.Name}");
         Console.WriteLine($"Recipe recreation only. Needs native GGUF {run.Source}, imatrix {run.Matrix ?? "none"}, encoder {row.Encoder ?? "unknown"}, configured runtime and scratch.");
         ReleaseWriter.Check(run, row);
         if (!write) { Console.WriteLine($"Projected {row.Bytes / 1e9:F3} GB"); return; }

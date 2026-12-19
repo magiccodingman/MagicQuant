@@ -31,10 +31,11 @@ internal static class ReleaseCard
                 var r = x.Row;
                 string model = item.Action switch
                 {
-                    "link" => "Upstream " + string.Join(", ", r.Donor!.Links.Select(url => $"[{url.Split('/').Last()}]({url})")),
+                    "link" when r.CanLink => "Upstream " + string.Join(", ", r.Donor!.Links.Select(url => $"[{url.Split('/').Last()}]({url})")),
+                    "link" => "Unresolved provider link",
                     "build" when item.BuiltBytes != null => $"[{item.Name}](./{item.Name})",
                     "build" => "Planned " + item.Name,
-                    _ => "Recipe " + item.Id
+                    _ => "Recipe only " + item.Name
                 };
                 double? delta = x.Run.NativePpl > 0 ? (r.Ppl / x.Run.NativePpl - 1) * 100 : null;
                 string total = item.BuiltBytes == null ? "~" + Gb(r.Bytes) : Gb(item.BuiltBytes);
@@ -62,7 +63,7 @@ internal static class ReleaseCard
         b.AppendLine("Use the latest MagicQuant for newer releases. For Magic Man releases through Qwen3.8-27B inclusive install version 0.1.2. Supply the matching original GGUF, calibration and configured runtime locally. Reproducing a recipe does not guarantee byte identity.");
         b.AppendLine("```bash").AppendLine("dotnet tool install --global MagicQuant");
         b.AppendLine($"magicquant publication --index {index}");
-        if (example != null) b.AppendLine($"magicquant publication --index {index} --id {example.Item.Id} --config source.yaml --output ./clone --write");
+        if (example != null) b.AppendLine($"# Local output: {example.Item.Name}").AppendLine($"magicquant publication --index {index} --id {example.Item.Id} --config source.yaml --output ./clone --write");
         b.AppendLine("```").AppendLine("[MagicQuant](https://github.com/magiccodingman/MagicQuant) · [Publication guide](https://github.com/magiccodingman/MagicQuant/blob/main/docs/publication.md)");
         return b.ToString();
     }

@@ -43,7 +43,7 @@ internal sealed record Choice(string Key, string Label, string Provider, string 
 internal sealed record SavedRun(string Campaign, string Source, string? Matrix, string? Revision,
     string? PplReference, double? NativePpl, string[] Frozen, string[] Formats, Donor[] Providers,
     Choice[] Rows, Dictionary<string, TensorRecipe> Recipes, string? Inventory, string? Runtime,
-    string? Root, string? ConfigFile, int Version = 1, string? ModelId = null, string[]? ComponentNames = null, string[]? MtpNames = null)
+    string? Root, string? ConfigFile, int Version = 1, string? ModelId = null, string[]? ComponentNames = null, string[]? MtpNames = null, string? PublicationName = null, string? FilenameTag = null)
 {
     public string Id => SelectionArchive.Hash(Campaign + "/" + Source)[..16];
     public SavedRun Public() => this with { Inventory = null, Runtime = null, Root = null, ConfigFile = null };
@@ -163,12 +163,46 @@ internal static class SelectionArchive
         return Enumerable.Range(1, count).Select(i => file.Replace("-00001-of-", $"-{i:00000}-of-")).ToArray();
     }
 
+    // Read registration metadata only. Opening the normal DbContext here would run migrations.
+    private static Dictionary<byte, Donor> Registry(MagicQuantYamlConfig cfg, Donor[] providers)
+    {
+        var result = new Dictionary<byte, Donor>();
+        if (cfg.Paths.MagicQuantRoot is not string root) return result;
+        string path = Path.Combine(root, "MagicQuant_SQLite.db");
+        if (!File.Exists(path)) return result;
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+        db.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='BaselineQuantDefinitions'";
+        if (Convert.ToInt64(cmd.ExecuteScalar()) == 0) return result;
+        cmd.CommandText = """
+            SELECT RuntimeBaselineId,SourceRepository,SourceFileName FROM BaselineQuantDefinitions
+            WHERE SourceRepository IS NOT NULL AND SourceFileName IS NOT NULL
+            """;
+        using var reader = cmd.ExecuteReader();
+        var ambiguous = new HashSet<byte>();
+        while (reader.Read())
+        {
+            var matches = providers.Where(x => x.Repo == reader.GetString(1) && x.File == reader.GetString(2)).ToArray();
+            if (matches.Length != 1) continue;
+            byte id = reader.GetByte(0);
+            if (!result.TryAdd(id, matches[0]) && result[id] != matches[0]) ambiguous.Add(id);
+        }
+        foreach (var id in ambiguous) result.Remove(id);
+        return result;
+    }
+
     private static SavedRun Resolve(string campaign, string? matrix, string? revision, MagicQuantYamlConfig cfg, string root,
         Choice[] rows, string? pplId, double? ppl, IEnumerable<string> dirs, string? source, HashSet<string> inactive, string? model = null, Dictionary<string, string>? priorMaps = null)
     {
         var donors = cfg.Baselines.CustomRepositories.Where(r => r.Enabled).SelectMany(r => r.Includes
             .Where(i => i.FileName != null).Select(i => new Donor(i.DisplayName ?? i.FileName!, r.RepoId, r.Revision, i.FileName!, i.ShardFiles.Count > 0 ? i.ShardFiles.ToArray() : SplitFiles(i.FileName!)))).ToArray();
         var specs = cfg.Baselines.ResolvedCustomBaselines;
+        var registered = specs.Count == 0 ? Registry(cfg, donors) : new Dictionary<byte, Donor>();
+        foreach (var spec in specs)
+            registered[spec.DynamicBaselineId] = new Donor(spec.DisplayName, spec.RepoId, spec.Revision, spec.SourceFileName,
+                spec.ShardFiles.Count > 0 ? spec.ShardFiles.ToArray() : SplitFiles(spec.SourceFileName));
         var wanted = rows.Select(x => x.Observation).OfType<string>().ToHashSet();
         var proofs = new Dictionary<string, (BenchmarkEvidenceManifest Evidence, string Directory)>();
         foreach (string directory in dirs)
@@ -246,18 +280,16 @@ internal static class SelectionArchive
         {
             var parts = raw.Key.Split(':');
             bool pureConfig = parts.Length == 10 && parts.Skip(1).All(p => p == "0");
-            var spec = specs.FirstOrDefault(s => s.DynamicBaselineId.ToString() == parts[0]);
-            string name = raw.Label;
-            foreach (string suffix in new[] { "-competitive", "-preserved" })
-                if (name.EndsWith(suffix, StringComparison.Ordinal)) name = name[..^suffix.Length];
-            var matches = donors.Where(d => name == d.Name || name.EndsWith("-" + d.Name, StringComparison.Ordinal)).ToArray();
-            var donor = spec != null ? new Donor(spec.DisplayName, spec.RepoId, spec.Revision, spec.SourceFileName, spec.ShardFiles.Count > 0 ? spec.ShardFiles.ToArray() : SplitFiles(spec.SourceFileName))
-                : matches.Length == 1 ? matches[0] : null;
+            var ids = parts.Take(10).Select((x, i) => byte.TryParse(x, out var id) && id > 0 && i > 0 ?
+                BaselineQuants.DecodeTensorConfigGroupSlotToBaselineId(id) : id).Distinct().ToArray();
+            var donor = registered.GetValueOrDefault(ids[0]);
+            var contributors = ids.Where(registered.ContainsKey).Select(id => registered[id].Repo + "/" + registered[id].File).ToArray();
             var row = raw with
             {
                 Donor = donor,
-                Pure = raw.Pure || (pureConfig && donor != null),
-                Contributors = raw.Contributors ?? (donor == null ? [] : [donor.Repo + "/" + donor.File])
+                Pure = raw.Pure || (pureConfig && (donor != null ||
+                    ids[0] >= BaselineQuants.FirstDynamicCustomBaselineId && ids[0] < 200)),
+                Contributors = raw.Contributors ?? contributors
             };
             proofs.TryGetValue(raw.Observation ?? "", out var proof);
             var e = proof.Evidence;
@@ -284,6 +316,7 @@ internal static class SelectionArchive
                                 Encoder = receipt.Production?.Invocation.Toolchain,
                                 Map = row.Map ?? e.SelectedGraph.RecipeSha256
                             };
+                        else row = row with { MetadataIssue = "graph receipt identity mismatch" };
                     }
                     catch (Exception ex) when (ex is JsonException or InvalidDataException)
                     { row = row with { MetadataIssue = "incompatible graph receipt" }; }
@@ -295,6 +328,17 @@ internal static class SelectionArchive
                 recipe = TensorInventoryStore.ReadRecipe(db, tx!, graph.RecipeSha256);
             if (recipe == null && db != null && priorMaps?.GetValueOrDefault(raw.Key) is string historical)
                 recipe = TensorInventoryStore.ReadRecipe(db, tx!, historical);
+            if (recipe != null && e?.SelectedGraph is { } measured && recipe.Sha256 != measured.RecipeSha256)
+            {
+                var prior = TensorInventoryStore.ReadRecipe(db!, tx!, measured.RecipeSha256);
+                if (prior == null || prior.Entries.Count != recipe.Entries.Count ||
+                    prior.Entries.Zip(recipe.Entries).Any(pair => pair.First.TensorName != pair.Second.TensorName ||
+                        pair.First.PayloadSha256 != pair.Second.PayloadSha256 &&
+                        !inactive.Contains(pair.First.TensorName) &&
+                        !(row.Mtp > 0 && source == "ab65e550e7364f891273ba032da1bd60298d2f87b744290434e79bb60cb8cd3a" &&
+                          pair.First.TensorName.StartsWith("blk.40.", StringComparison.Ordinal))))
+                    throw new InvalidDataException($"Unrelated measured and publication recipes for {raw.Key}.");
+            }
             if (recipe == null || source == null || directoryId == null || recipe.Entries.Count != native.Count ||
                 recipe.Entries.Any(t => !native.ContainsKey(t.TensorName)))
             {

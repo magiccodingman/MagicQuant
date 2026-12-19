@@ -1,4 +1,6 @@
 # Paths are local. Use a fresh explicit output directory.
+# Optional filename_tag per run, e.g. "NVFP4". Empty leaves the prefix unchanged.
+# Recipe publishes a named rebuildable entry. Exclude omits it entirely.
 # Each run is pinned to a saved snapshot. Label, link and credit are editable.
 # Default action applies to curated rows. Provider applies to pure external rows.
 # Actions: build, link (direct provider only), recipe, exclude. Others default to recipe.
@@ -13,7 +15,8 @@ metadata = ""
 repository = ""
 [[runs]]
 snapshot = "NVFP4.selection.json"
-sha256 = "53c34718d5e324a26f96b264ea52620ac192cc0df86d014ea9ca765e320ba4f7"
+sha256 = "97c12ac0fe5a869e4f63cb8f6abaa7fecabd65b81f59e960be4be52d6fab10c6"
+filename_tag = "NVFP4"
 label = "NVFP4"
 link = ""
 credit = ""
@@ -23,7 +26,8 @@ provider = "build"
 Q4_K_M = 1.44e-07
 [[runs]]
 snapshot = "BF16.selection.json"
-sha256 = "9d7158fe64b4f6ede91cca782a9645f013988dfe8ba7fbf2e4f2e7fa74c1fdd5"
+sha256 = "2e8c79341f4588679124bf9eebb33c94ae4144baf23160a317b34f32f6b82555"
+filename_tag = ""
 label = "BF16"
 link = ""
 credit = ""
@@ -32,7 +36,8 @@ provider = "link"
 [runs.anchors]
 [[runs]]
 snapshot = "third.selection.json"
-sha256 = "6a4d78761d2cbc15584e9d308269007f4fe273aae14b8283705c3551dc3a5d0b"
+sha256 = "15089aaada74bd3d24d7819973b69f5ea675d77f16d75ad69a758521ea271d42"
+filename_tag = ""
 label = "third"
 link = ""
 credit = ""

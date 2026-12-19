@@ -67,6 +67,19 @@ public sealed class PublicationRecoveryTests
             cfg.Discovery.ExactSourceComponentTensorNames = ["table"];
             cfg.Baselines.CustomRepositories = [new(){RepoId="EX/repo",Revision=new string('a',40),
                 Includes=[new(){DisplayName="EX-Q4_K_M",FileName="model-Q4_K_M-00001-of-00002.gguf"}]}];
+            var partial = SelectionArchive.Recover(frontier, "sample", cfg, root);
+            Assert.False(partial.Rows.Single().CanLink);
+            cfg.Paths.MagicQuantRoot = root;
+            using (var registration = new Microsoft.Data.Sqlite.SqliteConnection("Pooling=false;Data Source=" + Path.Combine(root, "MagicQuant_SQLite.db")))
+            {
+                registration.Open();
+                using var cmd = registration.CreateCommand();
+                cmd.CommandText = """
+                    CREATE TABLE BaselineQuantDefinitions(RuntimeBaselineId INTEGER,SourceRepository TEXT,SourceFileName TEXT);
+                    INSERT INTO BaselineQuantDefinitions VALUES(101,'EX/repo','model-Q4_K_M-00001-of-00002.gguf');
+                    """;
+                cmd.ExecuteNonQuery();
+            }
             string stage = Path.Combine(root, "stage.json");
             await BenchmarkEvidenceService.AtomicWriteAsync(stage, new
             {

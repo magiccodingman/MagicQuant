@@ -64,3 +64,7 @@ magicquant publication --index ./release/magicquant-release.json --id REPLACE_ID
 Use `--write --approve-writes` only after reviewing the same plan for unattended execution. This writes local files. Upload is separate. Keep `magicquant-release.json`, the `recipes/` tree, README and chosen GGUFs together. The index records actual output hashes and lengths only for builds. Keep private campaign YAML, plans, snapshot pins and local working files out of public repositories.
 
 A public Hugging Face `owner/repo` can replace the index path. Listing retrieves index metadata. Specifying one ID retrieves that recipe and checks its digest. Use a local YAML with an initialized runtime, `source.gguf_path`, matching source weights and, when required, `imatrix.required_existing_path` and `imatrix.required_existing_sha256`. A local retained graph can avoid encoding. Otherwise the exact-map builder needs a compatible llama.cpp quantizer. The user supplies the dependencies. No unrelated GGUF is fetched. Re-encoding a recipe can change file bytes. Only the original measured payload has the recorded score.
+
+## Name each campaign
+
+See the [publication naming guide](publication-naming.md). In `publication --plan release.toml --edit`, type `tag 1 NVFP4` and `tag 2 -`, then `save`. Each command updates the preview. The number is the run position displayed in this editor. The tag is saved with that run. The [sample plan](examples/publication/sample.toml) and [preview](examples/publication/preview.md) demonstrate tagged and untagged sources together.

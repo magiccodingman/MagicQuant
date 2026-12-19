@@ -44,7 +44,7 @@ internal static class ReleaseWriter
         var action = e.Item.Action;
         if (action == "build" && File.Exists(Path.Combine(output, e.Item.Name)))
             action = Previous(e, output) != null ? "present" : "replace";
-        return new(i.Id, action == "link" ? string.Join(" ", i.Row.Donor!.Links) : e.Item.Name, i.Policy.Label, action, i.Row.Bytes);
+        return new(i.Id, action == "link" && i.Row.CanLink ? string.Join(" ", i.Row.Donor!.Links) : e.Item.Name, i.Policy.Label, action, i.Row.Bytes);
     }
 
     private sealed record BuildProof(PublishedRow Row, string? Map, string? Header, long Stamp, string? LinuxStamp);
@@ -129,7 +129,7 @@ internal static class ReleaseWriter
             string file = Path.Combine(plan.Output, item.Manifest);
             var recipes = new Dictionary<string, TensorRecipe>();
             if (input.Row.Map is string id) recipes[id] = Check(input.Run, input.Row);
-            var saved = input.Run.Public() with { Rows = [input.Row], Recipes = recipes };
+            var saved = input.Run.Public() with { Rows = [input.Row], Recipes = recipes, PublicationName = item.Name, FilenameTag = item.FilenameTag };
             await SelectionArchive.Save(file, saved, ct);
             var final = item.Action == "build" ? await Build(entry, plan.Output, ct) : item;
             published.Add(new(input, final with { Sha256 = SelectionArchive.Digest(file) }));

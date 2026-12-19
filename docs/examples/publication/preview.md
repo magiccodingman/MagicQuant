@@ -14,19 +14,19 @@ Sizes are decimal GB. Scored trunk excludes the separate embedding and inactive 
 
 | Model | Band | Recipe and provider | Source / KLD reference | KLD | PPL Δ % | Scored trunk | Native MTP | Engram | With MTP | Total GB |
 |---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| Planned Example-3B-UD-2106bce28cf84859a0d79178-Q4_K_M.gguf | Q4_K_M | UD Q4_K_M | NVFP4 / logits-NVFP4 | 0.012000 | 2.500000 | 0.000 | 0.000 | 0.000 | 0.000 | ~0.000 |
-| Planned Example-3B-MQ-419caa61856a9d28b5f5eda2-Q4_K_M.gguf | Q4_K_M | MQ Q4_K_M | NVFP4 / logits-NVFP4 | 0.012000 | 2.500000 | 0.000 | 0.000 | 0.000 | 0.000 | ~0.000 |
+| Planned Example-3B-NVFP4-UD-A-Q4_K_M.gguf | Q4_K_M | UD Q4_K_M | NVFP4 / logits-NVFP4 | 0.012000 | 2.500000 | 0.000 | 0.000 | 0.000 | 0.000 | ~0.000 |
+| Planned Example-3B-NVFP4-MQ-A-Q4_K_M.gguf | Q4_K_M | MQ Q4_K_M | NVFP4 / logits-NVFP4 | 0.012000 | 2.500000 | 0.000 | 0.000 | 0.000 | 0.000 | ~0.000 |
 | Upstream [model-Q4_K_M.gguf](https://huggingface.co/example/provider/resolve/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/model-Q4_K_M.gguf) | Q4_K_M | UD Q4_K_M | BF16 / logits-BF16 | 0.012000 | 2.500000 | 0.000 | 0.000 | 0.000 | 0.000 | ~0.000 |
-| Planned Example-3B-MQ-ef7b253ba900e6b0d5f48eb2-Q4_K_M.gguf | Q4_K_M | MQ Q4_K_M | BF16 / logits-BF16 | 0.012000 | 2.500000 | 0.000 | 0.000 | 0.000 | 0.000 | ~0.000 |
-| Planned Example-3B-UD-ec71e9b071d01f37135b3253-Q4_K_M.gguf | Q4_K_M | UD Q4_K_M | third / logits-third | 0.012000 | 2.500000 | 0.000 | 0.000 | 0.000 | 0.000 | ~0.000 |
-| Planned Example-3B-MQ-6443966868b1342fa446a509-Q4_K_M.gguf | Q4_K_M | MQ Q4_K_M | third / logits-third | 0.012000 | 2.500000 | 0.000 | 0.000 | 0.000 | 0.000 | ~0.000 |
+| Planned Example-3B-MQ-D-Q4_K_M.gguf | Q4_K_M | MQ Q4_K_M | BF16 / logits-BF16 | 0.012000 | 2.500000 | 0.000 | 0.000 | 0.000 | 0.000 | ~0.000 |
+| Planned Example-3B-UD-B-Q4_K_M.gguf | Q4_K_M | UD Q4_K_M | third / logits-third | 0.012000 | 2.500000 | 0.000 | 0.000 | 0.000 | 0.000 | ~0.000 |
+| Planned Example-3B-MQ-B-Q4_K_M.gguf | Q4_K_M | MQ Q4_K_M | third / logits-third | 0.012000 | 2.500000 | 0.000 | 0.000 | 0.000 | 0.000 | ~0.000 |
 
 ## Other finalists you can rebuild
 
 | Model | Band | Recipe and provider | Source / KLD reference | KLD | PPL Δ % | Scored trunk | Native MTP | Engram | With MTP | Total GB |
 |---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| Recipe 692e15c604e0c74279a2d9d5 | Q4_K_M | MQ Q4_K_M | NVFP4 / logits-NVFP4 | 0.012000 | 2.500000 | 0.000 | 0.000 | 0.000 | 0.000 | ~0.000 |
-| Recipe f64e770ea27b47448ddd047b | Q4_K_M | MQ Q4_K_M | BF16 / logits-BF16 | 0.012000 | 2.500000 | 0.000 | 0.000 | 0.000 | 0.000 | ~0.000 |
+| Recipe only Example-3B-NVFP4-MQ-C-Q4_K_M.gguf | Q4_K_M | MQ Q4_K_M | NVFP4 / logits-NVFP4 | 0.012000 | 2.500000 | 0.000 | 0.000 | 0.000 | 0.000 | ~0.000 |
+| Recipe only Example-3B-MQ-E-Q4_K_M.gguf | Q4_K_M | MQ Q4_K_M | BF16 / logits-BF16 | 0.012000 | 2.500000 | 0.000 | 0.000 | 0.000 | 0.000 | ~0.000 |
 
 ## Credits
 
@@ -46,6 +46,7 @@ Use the latest MagicQuant for newer releases. For Magic Man releases through Qwe
 ```bash
 dotnet tool install --global MagicQuant
 magicquant publication --index magicquant-release.json
+# Local output: Example-3B-NVFP4-MQ-C-Q4_K_M.gguf
 magicquant publication --index magicquant-release.json --id 692e15c604e0c74279a2d9d5 --config source.yaml --output ./clone --write
 ```
 [MagicQuant](https://github.com/magiccodingman/MagicQuant) · [Publication guide](https://github.com/magiccodingman/MagicQuant/blob/main/docs/publication.md)

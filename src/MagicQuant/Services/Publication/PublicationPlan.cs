@@ -31,6 +31,8 @@ internal sealed class PublicationPlan
         {
             File.WriteAllText(temp, """
                 # Paths are local. Use a fresh explicit output directory.
+                # Optional filename_tag per run, e.g. "NVFP4". Empty leaves the prefix unchanged.
+                # Recipe publishes a named rebuildable entry. Exclude omits it entirely.
                 # Each run is pinned to a saved snapshot. Label, link and credit are editable.
                 # Default action applies to curated rows. Provider applies to pure external rows.
                 # Actions: build, link (direct provider only), recipe, exclude. Others default to recipe.
@@ -68,6 +70,7 @@ internal sealed class PublicationPlan
         var inputs = new List<ReleaseInput>();
         foreach (var policy in Runs)
         {
+            if (!RunPolicy.ValidTag(policy.FilenameTag)) throw new InvalidDataException("Use a portable filename_tag or leave it empty.");
             var bytes = File.ReadAllBytes(policy.Snapshot);
             if (Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)) != policy.Sha256)
                 throw new InvalidDataException("Pinned snapshot changed. Generate a new plan explicitly.");
@@ -102,6 +105,8 @@ internal sealed class RunPolicy
 {
     public string Snapshot { get; set; } = "";
     public string Sha256 { get; set; } = "";
+    public string FilenameTag { get; set; } = "";
+    internal static bool ValidTag(string tag) => Regex.IsMatch(tag, @"\A(?:[A-Za-z0-9][A-Za-z0-9._-]*)?\z");
     public string Label { get; set; } = "";
     public string Link { get; set; } = "";
     public string Credit { get; set; } = "";
@@ -112,7 +117,7 @@ internal sealed class RunPolicy
 
 internal sealed record ReleaseInput(RunPolicy Policy, SavedRun Run, Choice Row, string Id, string Action, string? Problem);
 internal sealed record PublishedRow(string Id, string Run, string Name, string Band, string Explanation, string Action,
-    string Manifest, string Sha256, long? BuiltBytes = null, string? ArtifactSha256 = null);
+    string Manifest, string Sha256, long? BuiltBytes = null, string? ArtifactSha256 = null, string FilenameTag = "", string[]? UpstreamUrls = null);
 internal sealed record ReleaseIndex(int Version, string Title, PublishedRow[] Items);
 internal sealed record ReleaseEntry(ReleaseInput Input, PublishedRow Item);
 
@@ -126,7 +131,7 @@ internal static class ReleaseNames
            anchors.DistinctBy(a => a.Key).Count() != anchors.Length)
             throw new InvalidDataException("Use one shared set of positive, nonconflicting band anchors.");
         // Provisional display adapter until the independent naming implementation lands.
-        return inputs.Select(x =>
+        var classified = inputs.Select(x =>
         {
             string band = "Mixed", explanation = "No comparable scored size anchor";
             if (anchors.Length > 0 && x.Row.Trunk is long trunk)
@@ -136,9 +141,39 @@ internal static class ReleaseNames
                 explanation = $"Nearest scored anchor {closest.Value.ToString(CultureInfo.InvariantCulture)} GB, size only";
             }
             var provider = x.Row.Pure ? Regex.Replace(x.Row.Provider, "[^A-Za-z0-9]", "") : "MQ";
-            string name = $"{plan.Prefix}-{provider}-{x.Id}-{band}.gguf";
-            return new ReleaseEntry(x, new(x.Id, x.Run.Id, name, band, explanation, x.Action,
-                $"recipes/{x.Run.Id}/{x.Id}.json", ""));
+            if (x.Row.Pure && x.Row.Label.EndsWith("-preserved", StringComparison.OrdinalIgnoreCase)) provider += "-P";
+            else if (x.Row.Pure && (x.Row.Replay != null || x.Row.Label.EndsWith("-competitive", StringComparison.OrdinalIgnoreCase))) provider += "-C";
+            return (x, band, explanation, provider);
         }).ToArray();
+
+        // Rank before decorating. Build and recipe share one namespace, even across runs.
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new Dictionary<string, ReleaseEntry>();
+        foreach (var group in classified.GroupBy(c => (c.provider + "/" + c.band).ToUpperInvariant()))
+        {
+            var local = group.Where(c => c.x.Action is "build" or "recipe").ToArray();
+            int rank = 0;
+            foreach (var (x, band, explanation, provider) in group.OrderBy(c => c.x.Row.Kld ?? double.PositiveInfinity)
+                .ThenBy(c => c.x.Id, StringComparer.Ordinal))
+            {
+                bool retained = x.Action is "build" or "recipe";
+                string variant = retained ? (!x.Row.Pure || local.Length > 1 ? "-" + Letters(++rank) : "") : "-" + x.Id;
+                string tag = x.Action == "link" ? "" : x.Policy.FilenameTag;
+                string prefix = tag.Length == 0 ? plan.Prefix : $"{plan.Prefix}-{tag}";
+                string name = $"{prefix}-{provider}{variant}-{band}.gguf";
+                if (name.Length > 240 || !names.Add(name))
+                    throw new InvalidDataException($"Ambiguous or overlong filename {name}. Edit the campaign tags or prefix.");
+                result.Add(x.Id, new(x, new(x.Id, x.Run.Id, name, band, explanation, x.Action,
+                    $"recipes/{x.Run.Id}/{x.Id}.json", "", FilenameTag: tag, UpstreamUrls: x.Action == "link" ? x.Row.Donor?.Links : null)));
+            }
+        }
+        return inputs.Select(x => result[x.Id]).ToArray();
+    }
+
+    internal static string Letters(int rank)
+    {
+        string suffix = "";
+        while (rank > 0) { rank--; suffix = (char)('A' + rank % 26) + suffix; rank /= 26; }
+        return suffix;
     }
 }

@@ -45,6 +45,7 @@ public sealed class PublicationTests : IDisposable
         plan.Prefix = "Example-3B";
         plan.Title = "Three synthetic sources";
         plan.Heading = "MagicQuant publication preview";
+        plan.Runs[0].FilenameTag = "NVFP4";
         plan.Runs[0].Anchors["Q4_K_M"] = 0.000000144;
         plan.Runs[1].Provider = "link";
         for (int i = 0; i < 3; i++) plan.Runs[i].Label = Path.GetFileName(files[i]).Split('.')[0];
@@ -105,18 +106,23 @@ public sealed class PublicationTests : IDisposable
         var plan = PublicationPlan.Create([path], Path.Combine(root, "release"), root);
         plan.Runs[0].Provider = "link";
         plan.Runs[0].Default = "recipe";
+        plan.Runs[0].FilenameTag = "QAT";
         plan.Actions[run.Rows[1].Id(run.Id)] = "exclude";
         var rows = ReleaseNames.Assign(plan);
         await ReleaseWriter.Write(plan, rows, default);
         string index = Path.Combine(plan.Output, ReleaseWriter.Index);
         var saved = JsonSerializer.Deserialize<ReleaseIndex>(File.ReadAllText(index))!;
         Assert.Equal(2, saved.Items.Length);
+        Assert.Equal(run.Rows[0].Donor!.Links, saved.Items.Single(x => x.Action == "link").UpstreamUrls);
         string readme = File.ReadAllText(Path.Combine(plan.Output, "README.md"));
         Assert.Contains("Other finalists you can rebuild", readme);
         Assert.Contains(run.Rows[0].Donor!.Links[0], readme);
         Assert.DoesNotContain(root, readme);
         Assert.DoesNotContain(run.Rows[1].Id(run.Id), readme);
         var id = saved.Items.Single(x => x.Action == "recipe");
+        Assert.Contains("-QAT-MQ-A-", id.Name);
+        Assert.Contains(id.Name, readme);
+        Assert.Equal(id.Name, SelectionArchive.Load(Path.Combine(plan.Output, id.Manifest)).PublicationName);
         await new Publication().Run([new() { Name = "index", Value = index }, new() { Name = "id", Value = id.Id }]);
         string recipe = Path.Combine(plan.Output, id.Manifest);
         File.AppendAllText(recipe, " ");
@@ -164,5 +170,49 @@ public sealed class PublicationTests : IDisposable
         Assert.False(WritePreview.Confirm(false, new StringReader("back"), output, false));
         Assert.Throws<OperationCanceledException>(() => WritePreview.Confirm(false, new StringReader(""), output, false));
         Assert.True(WritePreview.Confirm(true, TextReader.Null, output, true));
+    }
+    [Fact]
+    public async Task Tags_decorate_only_after_ranking_and_actions_do_not_renumber()
+    {
+        var paths = new List<string>();
+        foreach (var label in new[] { "first", "second" })
+        {
+            string path = Path.Combine(root, label + ".selection.json");
+            var run = Example(label);
+            run.Rows[0] = run.Rows[0] with { Provider = "TNG", Label = "TNG-Q4_K_L-preserved" };
+            await SelectionArchive.Save(path, run, default);
+            paths.Add(path);
+        }
+        var plan = PublicationPlan.Create(paths, root, root);
+        plan.Prefix = "Example";
+        plan.Runs[0].Anchors["Q4_K_L"] = 144e-9;
+        plan.Runs[1].Provider = "link";
+        var original = ReleaseNames.Assign(plan);
+        Assert.Equal(new[] { "A", "B", "C", "D" }, original.Where(x => !x.Input.Row.Pure).Select(x => x.Item.Name.Split('-')[2]).Order());
+        foreach (var tag in new[] { "NVFP4", "QAD", "MXFP4", "custom_1.0" })
+        {
+            plan.Runs[0].FilenameTag = tag;
+            plan.Runs[1].FilenameTag = "QAT";
+            plan.Actions[original[1].Item.Id] = "recipe";
+            plan.Actions[original[2].Item.Id] = "build";
+            string file = Path.Combine(root, "release.toml");
+            plan.Save(file);
+            Assert.Contains("filename_tag", File.ReadAllText(file));
+            var loaded = PublicationPlan.Read(file);
+            loaded.Runs.Reverse();
+            var updated = ReleaseNames.Assign(loaded);
+            Assert.Contains(updated, x => x.Item.Name == $"Example-{tag}-TNG-P-Q4_K_L.gguf");
+            foreach (var old in original)
+            {
+                var item = updated.Single(x => x.Item.Id == old.Item.Id);
+                Assert.Equal(old.Input.Row.Map, item.Input.Row.Map);
+                Assert.Equal(old.Item.Band, item.Item.Band);
+                Assert.Equal(old.Item.Name, item.Item.Name.Replace($"-{tag}-", "-").Replace("-QAT-", "-"));
+                if (item.Item.Action == "link") Assert.Equal(old.Input.Row.Donor!.Links, item.Input.Row.Donor!.Links);
+            }
+        }
+        plan.Runs[0].FilenameTag = "../escape";
+        Assert.Throws<InvalidDataException>(() => ReleaseNames.Assign(plan));
+        Assert.Equal("AA", ReleaseNames.Letters(27));
     }
 }
