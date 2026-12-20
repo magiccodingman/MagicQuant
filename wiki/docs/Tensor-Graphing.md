@@ -4,7 +4,7 @@ See [adaptive grouping](Adaptive-Grouping.md) for a worked example of using the 
 
 ## Reusable tensor payloads, real benchmarks, and ordinary GGUFs
 
-> **Implementation transition:** This page explains the general-purpose architecture being integrated. Current releases still have selected-loader admission restrictions; the [configuration reference](../../docs/configuration.md#tensor-graphing) describes those releases until the integration lands.
+**Start here.** Linux prefers verified Tensor Graphing by default. A benchmark can read a recipe directly when the loader supports it. You can still export a normal GGUF for the person who wants to run it.
 
 MagicQuant spends a lot of its time asking variations of one question:
 
@@ -173,6 +173,14 @@ Source: [Tensor Graphing research record](../../docs/research/tensor-graphing.md
 
 ## Real examples: what did we actually gain?
 
+### Qwen4 — thirteen experiments from the same inventory
+
+Imagine taking a promising recipe and changing the expert weights near the end of the model. Every replacement already exists in the inventory. Can you skip the test?
+
+You can skip encoding those weights. You still need to find out how they interact with the rest of this particular model. In a [BF16 campaign study](../../docs/research/mqe044.md), eleven proposed recipes and two follow-ups took 1,000.2 seconds of scoring. They required **zero new encodings and zero standalone builds**. The measured frontier grew from 37 to 43 points including the reference. A new point can displace an old one, so the change in count alone doesn't tell you how many experiments succeeded.
+
+The earlier studies below explain how we got here. They include controls that built standalone finalists for comparison.
+
 ### LFM3-1.7B — change one tensor, not 287
 
 In a calibrated Q8_0 carrier, the researchers changed only `blk.18.attn_q.weight` to Q6_K.
@@ -258,11 +266,11 @@ The architecture is designed for new supported models and new combinations. Actu
 
 ## Using and preserving the graph
 
-For settings available in the current release, see the [configuration reference](../../docs/configuration.md#tensor-graphing). The general-purpose integration is in progress; the release-specific settings there remain authoritative until it lands.
+See [configuration](../../docs/configuration.md#tensor-graphing) for production defaults and optional diagnostics. The paired controls in the early experiments above are historical research procedures. Ordinary selection uses measured survivors without automatically rebuilding each finalist.
 
 Keep the inventory directory durable. The database knows where the payloads are, but it does not contain all their weight bytes. Retain the authoritative GGUF, necessary packs, calibration and evidence, including evaluation logs required for compatible score reuse. Don't put this state in disposable scratch or assume that backing files are safe to delete because a campaign finished. Use the [storage and retention guide](../../docs/storage.md#tensor-inventory-and-donor-packs) and [inventory backup command](../../docs/commands.md#back-up-a-tensor-inventory) before maintenance.
 
-To understand performance on your own machine, look at new encodings versus hits, native builds, evaluator work, resource waits, final verification and complete elapsed time. [Pipeline performance tracing](../../docs/commands.md#opt-in-pipeline-performance-tracing) exposes these separately.
+To understand performance on your own machine, look at new encodings versus hits, native builds, evaluator work, resource waits, export work and complete elapsed time. [Pipeline performance tracing](../../docs/commands.md#pipeline-performance-tracing) exposes these separately.
 
 For the full experimental protocols, source identities, measured results and negative findings, see the [tensor graph research record](../../docs/research/tensor-graphing.md), [Qwen4 expert pack qualification](../../docs/research/qwen4-expert-encoder.md) and [campaign research index](../../docs/research/README.md).
 

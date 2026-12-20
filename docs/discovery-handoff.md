@@ -1,5 +1,7 @@
 # Discovery implementation and hardware handoff
 
+> **Implementation history.** For current instructions use the [command guide](commands.md) and [configuration reference](configuration.md). This record preserves the original sequence of experiments.
+
 This change implements the correctness fixes and experimental groundwork from the MagicQuant deep review. It does not claim a new measured model-quality gain. Review baseline: `700c5e8eeaff17c3d69bbcbafa9fe0ea9c8d452f` on `main`. The next agent should preserve a current-control campaign and evaluate the opt-in challengers under the same artifact and data protocol.
 
 ## What each review finding became

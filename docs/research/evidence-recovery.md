@@ -1,6 +1,6 @@
 # Production evidence recovery • 17 December 2026
 
-Scope: Qwen4 NVIDIA NVFP4 Original rediscovery at 8ec3567 following PR #37. The owner stopped execution. No new model execution, benchmark or discovery was used here. Keep [Original and preservation-aware pruning](original-groups.md) enabled as configured.
+Scope: Qwen4 NVIDIA NVFP4 Original rediscovery at 8ec3567 following PR #37. The campaign was stopped before recovery. No new model execution, benchmark or discovery was used here. Keep [Original and preservation-aware pruning](original-groups.md) enabled as configured.
 
 ## Observed costs and recovery
 
@@ -21,7 +21,7 @@ Run dotnet test tests/MagicQuant.Tests -c Release with model smoke inputs unset.
 
 ## NVIDIA December 7 MTP revision migration
 
-This is a single, owner-authorized migration of the stopped NVFP4 campaign, performed after the initial recovery change c664a01. The original Hub name nvidia/Qwen4-35B-NVFP4 resolves to [NVIDIA's Qwen4-35B-A3B-NVFP4](https://huggingface.co/nvidia/Qwen4-35B-A3B-NVFP4/commit/00b1f612ea8c24739c2fc38d010d92ce54349e22). The upstream commit identifies the 1207 MTP update. No speedup was measured.
+This is a one-time migration of the stopped NVFP4 campaign, performed after the initial recovery change c664a01. The original Hub name nvidia/Qwen4-35B-NVFP4 resolves to [NVIDIA's Qwen4-35B-A3B-NVFP4](https://huggingface.co/nvidia/Qwen4-35B-A3B-NVFP4/commit/00b1f612ea8c24739c2fc38d010d92ce54349e22). The upstream commit identifies the 1207 MTP update. No speedup was measured.
 
 | Identity | Before | After |
 | --- | --- | --- |

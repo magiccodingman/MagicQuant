@@ -1,5 +1,9 @@
 # Campaign record template
 
+## Scope and applicability
+
+Identify the model, revision, experiment date when known, and whether the mechanism is current, optional, superseded or experimental. Link the current guide and any follow-up that changed the conclusion. Explain what a reader can learn from the result in plain language.
+
 ## Question and hypothesis
 
 State what would support, contradict, or leave the hypothesis unresolved. Give an activation rule, request and resource budgets, expansion criteria, and stop conditions.

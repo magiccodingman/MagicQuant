@@ -270,6 +270,8 @@ When two compatible stock carriers each have an unmodified measurement and a mea
 
 Completed rehearsals also retain `qualified-loader-placement.json` with named component lazy-read observations and loader-reported model buffer sizes. The associated evaluator log is required to replay a measurement that has this receipt.
 
+### Protect a source component
+
 Use `source.freeze_tensor_names` to preserve specific tensors directly from the authoritative source. Names are exact and case-sensitive. For example, `freeze_tensor_names: [per_layer_token_embd.weight]` protects the Qwen4 table and recognized scale companions while leaving other BF16 tensors eligible for quantization. An unknown name fails when MagicQuant reads the authoritative GGUF. This mode retains the original encoded bytes. Using a separately qualified payload for the same tensor would conflict with source-immutable ownership. Source-name preservation has its own run and evidence identity. Ordinary discovery still uses the total serialized size objective.
 
 A bounded candidate rehearsal can set `qualified_rehearsal.expected_applied_imatrix_sha256` to pin the bytes of the active calibration matrix. Use a separate expected SHA-256 for each arm of a matched calibration comparison. It requires imatrix to be enabled. A missing or different applied matrix stops the rehearsal before candidate construction or measurement reuse. Corpus and qualification evidence are validated separately.
@@ -310,7 +312,7 @@ Only the combined tensor type and shape map participates in learning.
 
 ## Tensor Graphing
 
-> **Release-specific reference:** The settings below describe the existing implementation, including historical research admission requirements. General-purpose graph-first construction is being integrated to replace those requirements. Do not use this section as an architectural prescription or invent qualification receipts for new models. See the [design and evidence](../wiki/docs/Tensor-Graphing.md).
+On Linux, `source.prefer_verified_tensor_graph` defaults to `true`. This selects a preference. Available payloads, runtime support and placement determine whether a particular recipe can be read directly. An ordinary production run needs no research qualification manifest.
 
 For the motivation, worked examples, and measured results, start with the
 [tensor graphing wiki](../wiki/docs/Tensor-Graphing.md).
@@ -329,28 +331,28 @@ range response uses the conventional download path. An exact remote tensor
 pack carries separate object, interval and payload proof and requires a
 trusted payload digest.
 
-`source.prefer_verified_tensor_graph: true` permits qualified graph
-reconstruction for eligible recipes. Set `source.selected_graph_qualification_path`
-to a JSON file containing a paired ordinary/selected receipt or an array of
-such receipts. One recipe may have several qualified evaluation routes with
-the same construction proof. Each route and native invocation must resolve
-unambiguously. The candidate recipe, reference, corpus, coordinates, runtime
-libraries, settings and physical route must match. A built-in baseline can learn its tensor
-map from a selected run when an exact native-construction receipt matches
-and selected scoring succeeds. Forced relearning uses the ordinary
-artifact path. A receipt without independently proven standalone
-construction is insufficient for learning.
-On Linux, `source.calibrated_dense_graph: true` lets supported LFM3
-discovery candidates compose recipes from the in-place BF16 source and
-the active imatrix. The native policy supplies the tensor type plan. The
-encoder validates the supported operator, geometry and format classes,
-and encodes only missing variants. For ordinary scoring, MagicQuant can
-assemble the recipe as a standalone GGUF and verify every tensor payload
-before use. The same graph recipe can supply a final standalone export.
-Fresh selected evaluation requires either an exact paired recipe receipt
-or a qualified composition class, with independently attested payloads.
-Unsupported construction plans use the native quantizer. Calibrated dense
-graphing is opt-in.
+### How a recipe reaches the evaluator
+
+1. Resolve the effective tensor assignments, including original weights, protected tensors and their scales. Reuse compatible encodings. A missing encoding can require new work even when its type name matches a stored tensor.
+2. Check for a compatible observation of the complete recipe. Existing encodings alone cannot tell you how a new combination will score.
+3. When a score is needed, the selected loader can read eligible recipes from their backing files. An ordinary loader needs a standalone GGUF. Unsupported construction can fall back to the native quantizer.
+
+Projected sizes include GGUF metadata and alignment. Use runtime measurements for memory planning.
+
+### Finalists and diagnostics
+
+Normal approval uses the measured survivors. The native reference stays out of the export choices. Selecting a recipe for publication does not by itself request a new benchmark.
+
+- `discovery.diagnose_standalone_finalists: true` opts into a separate comparison that can involve substantial I/O and scoring. Its report, `magicquant.standalone-diagnostic.json`, does not change the ranking.
+- `discovery.verify_standalone_finalists` is parsed for compatibility and has no effect. Remove it from new profiles.
+
+### Optional research controls
+
+The following options describe specific experiments. Leave them unset to use ordinary production routing.
+
+On Linux, `source.calibrated_dense_graph: true` enables a specialized path for supported dense workloads such as LFM3. It uses the source, native type plan and active imatrix to produce missing variants.
+
+`source.selected_graph_qualification_path` selects paired ordinary and selected receipts for an exact evaluation route. The recipe, reference, corpus, coordinates, runtime, settings and physical route must match unambiguously.
 
 The experimental `source.selected_graph_class_qualification_path` accepts
 an LFM3 schema 1 composition manifest of independent paired witnesses.
@@ -380,29 +382,11 @@ campaign database when comparing the effect of a warm tensor inventory.
 The setting bypasses persisted score reuse at execution. It does not
 clear prior discovery state or change within-run request deduplication.
 
-Calibrated graph discovery independently reconstructs and scores finalists
-before release selection. Set `discovery.verify_standalone_finalists: true`
-in the conventional comparison arm to include the same independent finalist
-work in elapsed-time and frontier comparisons.
-
-When the construction proof matches but selected evaluation is unavailable,
-MagicQuant can reconstruct the exact qualified standalone and score it with
-the ordinary loader. The complete serialized hash must match before the
-scratch GGUF becomes available to the benchmark. A missing construction
-proof or a reconstruction mismatch uses native quantization.
-
-Virtual projected bytes describe standalone GGUF serialization. They do not
-measure VRAM or physical model residency. Standalone qualification checks
-both effective payloads and metadata, performs a fresh ordinary evaluation
-and records final reconciliation separately from earlier discovery evidence.
-
 ### Pipeline performance trace
 
-The current release exposes opt-in trace collection. Automatic, checkpoint-aware Brrr reporting is the intended replacement; see [performance accounting](../wiki/docs/Brrr-Performance.md) for the design and metric interpretation.
+The pipeline automatically writes a JSONL trace under `<model_dir>/MagicQuant/Metrics/<campaign>/` and a matching `.metrics.json` report. [Read Brrr's counters](../wiki/docs/Brrr-Performance.md) to distinguish encoding, preparation and scoring.
 
-Set `MAGICQUANT_TRACE_PATH` to a new JSONL file on the intended storage
-volume before running `pipeline`. Tracing is optional and does not change
-candidate selection or measurement identity. It records correlated
+Set `MAGICQUANT_TRACE_PATH` to a fresh JSONL filename to redirect the trace. It records correlated
 monotonic spans and explicit route outcomes. Keep this trace with the run
 manifest and stage receipts. Native command arguments and raw corpus or
 logit contents are excluded.

@@ -1,5 +1,7 @@
 # Qwen4 tensor graph cutover plan
 
+> **Historical study.** The controls and settings here describe this experiment. For current behavior see [Tensor Graphing](../configuration.md#tensor-graphing) and [publication](../publication.md). Standalone finalist diagnostics are optional today.
+
 MQ-014 stays paused under its historical source and database identities.
 The in-place inventory of the official c93e56b revision is a separate
 research artifact. Keep the historical c584822 source and its manifests for
@@ -127,7 +129,7 @@ cutover remain separate gates.
 ## Isolated ordinary-pipeline config preflight
 
 The isolated profile in `qwen4-revised-production-preflight.o4ZQ2f`
-passed `pipeline --strict-config --check-config`. Its World 7 work
+passed `pipeline --strict-config --check-config`. Its dedicated work
 directory uses links to the original inputs, a private inventory snapshot and a
 verified copy of the full 2,936-by-512 imatrix. It pins physical GPU 1
 and uses the measured 18-layer route for its intended bounded check.

@@ -40,6 +40,10 @@ Compare startup, discovery, mature discovery and finalization separately. Missin
 
 ## Using Brrr today
 
-Current releases expose opt-in traces and research summary scripts; see [pipeline performance tracing](../../docs/configuration.md#pipeline-performance-trace). Automatic real-time reporting, suspended-run summaries and checkpoint-aware final reports are the intended production integration currently in development. Exact commands and report locations will be documented against the completed implementation.
+Run `magicquant pipeline` normally. Look under `<model_dir>/MagicQuant/Metrics/<campaign>/` for the JSONL event stream and its matching `.metrics.json` report. To direct a trace elsewhere, see [pipeline performance tracing](../../docs/commands.md#pipeline-performance-tracing).
+
+**Why can a run with zero new encodings still take time?** Suppose you already have every ingredient for 13 combinations. Tensor Graphing can reuse every weight while the evaluator still has 13 new questions to answer. In the [Qwen4 experiment](../../docs/research/mqe044.md), those scores took 1,000.2 seconds. A later run with compatible scores can skip that work too.
+
+Read elapsed time separately from summed stage durations. A worker preparing the next recipe can overlap an evaluation, and a parent span can already include its children.
 
 The objective is simple: spend less time preparing redundant weights, keep the evaluator supplied, and measure the same candidates with less wasted work.

@@ -4,6 +4,10 @@ Read [the research index](docs/research/README.md), the relevant mechanism recor
 
 Update user documentation when commands, defaults, or production behavior change. Update the research records when a mechanism, hypothesis, or experiment changes. Preserve meaningful negative and inconclusive results, cross-regime trade-offs, activation and stopping rules, and unanswered historical questions. A single small model provides a compatibility and research case. Generalization requires additional evidence.
 
+When changing behavior, search for superseded claims in the README, CLI help, configuration examples, wiki, generated model cards and contributor guides. Follow the links a first-time reader would use. Distinguish defaults from optional diagnostics and development history. Link performance claims to a measured workload with its cache conditions and comparison scope.
+
+Keep the public research record focused on questions, methods, findings and limitations. Put assignment messages, scheduling instructions and private workspace labels in project communications. Preserve device roles, experimental constraints and reproducible parameters when they affect interpretation.
+
 Keep earlier records identifiable by revision and cite them from new findings. Maintain the research index and cross-references. Record actual byte counts, measurement identity, budgets, costs, controls, and reproduction instructions using the [research record template](docs/research/record-template.md). Separate measurements, documented history, owner reports, and inferences. Keep model weights, restricted inputs, credentials, raw private logs, and workstation-specific paths out of the public repository.
 
 When running conditional discovery, preserve its activation and stopping decisions, failed and duplicate requests, and the provenance of reused measurements. Keep construction identity, evaluation compatibility, and run timing distinguishable. Record the workload order and which resources or artifacts were reused when comparing schedulers.
