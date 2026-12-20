@@ -31,6 +31,10 @@ class Client(HfApi):
 
 
 class Publication(unittest.TestCase):
+    def test_identity_without_repository(self):
+        api = SimpleNamespace(whoami=lambda: {"name": "owner"})
+        self.assertEqual(hub.execute({"op": "identity"}, api), "owner")
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
