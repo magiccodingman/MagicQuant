@@ -13,9 +13,9 @@
 5. Establish native benchmark truth and compatibility, then run initial/continuation isolation samples.
 6. Apply isolation policy and materialize the remaining candidate space in DuckDB.
 7. Fit predictions, investigate contextual evidence, choose candidates, and validate them with real benchmarks.
-8. Finalize survivors and write GGUFs, manifests, benchmark summaries, and model cards.
+8. Save the measured choices, present the compact or full selection, and preview the requested outputs. [Publication](publication.md) can use saved selections later.
 
-The [research wiki](https://github.com/magiccodingman/MagicQuant) is the source for the mathematical motivation. This guide maps the implementation, not a new algorithm specification.
+The [research wiki](../wiki/index.md) is the source for the mathematical motivation. This guide maps the implementation, not a new algorithm specification.
 
 ## Where to change things
 
@@ -47,13 +47,20 @@ The [research wiki](https://github.com/magiccodingman/MagicQuant) is the source 
 - **Paths are contracts.** Writer and reader use `CombinationDatabasePathService` for the same DuckDB file. `OutputPathService` preserves command-specific destinations. Keep existing filenames, schema IDs, and serialized manifests stable unless a migration is part of the change.
 - **Scratch is leased; downloads are durable.** Use `ScratchStorageService` leases for heavy temporary GGUF work, and durable external-baseline paths for reusable downloads. Do not add ad hoc cleanup of model roots.
 
-## Global state and tests
+## Campaign lifetime and concurrency
 
-`Config.Current`, `Cache`, and several baseline/search registries are process-wide mutable state. The CLI runs one command per process. Do not run multiple campaigns concurrently inside one process without redesigning those boundaries.
+One CLI invocation owns the active configuration, model and search registries. `Config.Current` and `MQ.DB.Cache` are mutable process-wide state. Run separate campaigns in separate processes with isolated writable state. Workers within one campaign can still prepare and evaluate candidates concurrently.
 
-Tests currently disable parallel execution because these globals are shared. Tests that change them must save and restore the prior state in `finally`, use unique temporary directories, and clean up only those directories. Prefer testing a pure policy/path helper when possible. Executable-level CLI tests protect the entry point separately from command implementation tests.
+The [test assembly](../tests/MagicQuant.Tests/AssemblyInfo.cs) disables parallel test execution because fixtures share these registries. See the [contributor guide](../CONTRIBUTING.md#testing-shared-state) for isolation practices.
 
-Large benchmark, quantization, and selection services remain candidates for incremental extraction. Extract a cohesive responsibility behind regression tests instead of splitting files by arbitrary line count or changing numerical policy during a readability patch.
+## Construction, evaluation and publication
+
+A tensor pack answers “do we have these bytes?” A measurement answers “how did this complete recipe score under these conditions?” A publication plan answers “which files will we distribute?” Changing one answer need not invalidate the others.
+
+- [Pipeline startup](../src/MagicQuant/Commands/QuantizationPipeline.cs) connects the inventory and configured graph route.
+- [Benchmarking](../src/MagicQuant/Services/BenchmarkService.cs) distinguishes compatible observations from evaluations that still need to run.
+- [Finalist diagnostics](../src/MagicQuant/Services/StandaloneFinalistReconciliation.cs) are optional. They cannot reorder the selection.
+- [Publication](publication.md) retains recipe provenance for builds, links and recipe-only entries.
 
 `NativeModelConversionService` owns native artifact completion, while `QuantizationConcurrencyPlan` computes CPU/storage limits without IO. `IProcessRunner` permits failure/cancellation tests at that boundary. `RunCancellation` is an async-scoped bridge for legacy service APIs; new APIs should accept explicit cancellation tokens as well. Numerical policy and persisted evidence remain in their existing services.
 
@@ -68,7 +75,7 @@ Resolve compatible proof before downloads, planning, materialization or evaluati
 [MQE-038](research/mqe038.md) uses the existing probe repository and measured
 frontier as resume boundaries. Decisions can share a construction request key
 only within the current run and still require the normal equivalent-evidence
-binding. Local subdivisions are read-only projections outside ranking.
+binding. That experiment inspected subdivisions without ranking them. [Adaptive grouping](../wiki/docs/Adaptive-Grouping.md) explains how later discovery can measure local changes.
 
 ## Scored changes and physical identity
 

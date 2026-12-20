@@ -2,7 +2,13 @@
 
 Some model components warrant their own controlled comparison. Qwen4's Engram lookup table can account for many gigabytes of a download. Under the tested lazy-loading policy, llama.cpp mapped it on the host and allocated the same GPU weight buffer for two very different table sizes. Component qualification asks how much table storage can shrink within a strict fidelity envelope. Main-model discovery then compares the surrounding weights with that component held fixed.
 
-The current draft supports bounded rehearsals and source-bound cloning. Full resource-aware production discovery and a release-qualified Qwen4 profile remain open.
+**For a normal campaign**, [protect the exact source tensors](../docs/configuration.md#protect-a-source-component) and configure component accounting separately. The BF16 Qwen4 study kept the BF16 table. Preserving a source that already carries FP8 keeps that representation instead. The paired compression trials below describe a separate research workflow.
+
+## Which number should I compare?
+
+Take a hypothetical release with a 20 GB trunk, 1 GB of MTP and packaging, and a 40 GB Engram. The download is **61 GB**. The main size is **21 GB**. The fidelity benchmark scores the **20 GB** trunk. Cutting MTP in half could make deployment smaller without changing those scored weights. It tells you nothing about the quality of speculative decoding.
+
+Use [trunk and main views](../docs/publication.md#browse-measured-alternatives) to examine both budgets. Check actual runtime allocations on your hardware.
 
 ## Keep the model identities separate
 

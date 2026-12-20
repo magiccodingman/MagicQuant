@@ -39,9 +39,9 @@ The pipeline converts/loads the native source, reviews tensor groups, resolves i
 
 `--use-imatrix` enables the configured acquisition/build flow. Provide an appropriate `imatrix` source in YAML. `--recheck-hardware-probe` refreshes execution-plan probing after hardware changes. `--skip-tensor-group-confirm` suppresses the tensor-group prompt for an already reviewed unattended campaign; it does not bypass all other confirmations.
 
-## Opt-in pipeline performance tracing
+## Pipeline performance tracing
 
-Set `MAGICQUANT_TRACE_PATH` to a new file on the intended diagnostics volume. The trace is newline-delimited JSON with a monotonic clock, nested stages, candidate correlations, routing outcomes, and a terminal status. Use a separate trace file for each invocation. Leave the variable unset for normal operation.
+The pipeline records [Brrr metrics](../wiki/docs/Brrr-Performance.md) automatically. For a custom trace location, set `MAGICQUANT_TRACE_PATH` to a new file for each invocation. The optional analysis below uses scripts from the repository root.
 
 ```sh
 MAGICQUANT_TRACE_PATH=/data/diagnostics/discovery.jsonl magicquant pipeline --config config.local.yaml --strict-config

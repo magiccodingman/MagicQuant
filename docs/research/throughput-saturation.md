@@ -1,5 +1,7 @@
 # MQ-020D throughput and asynchronous execution
 
+> **Historical study.** The controls and settings here describe this experiment. For current behavior see [Tensor Graphing](../configuration.md#tensor-graphing) and [publication](../publication.md). Standalone finalist diagnostics are optional today.
+
 MQ-020D extends the [graph-first qualification](tensor-graphing.md) and
 [matched LFM3 lifecycle record](pipeline-performance-acceptance.md). The
 review starts at `dcc1636febc2a475702bd5bfb72683eadaffa263`. GPU 1
@@ -74,11 +76,11 @@ cutover. Persistent Qwen4 ranking requires a separate qualification.
 
 ## Storage placement and revised-source control
 
-Cold production discovery took 556.81 s with World 7 scratch and 581.38 s
+Cold production discovery took 556.81 s with the dedicated NVMe scratch and 581.38 s
 with root scratch. Each configuration matched the same reference, 18
 General comparisons, frontier and three survivors and retained three
 native finalist builds. Both output and the durable inventory stayed on
-World 7. This comparison moved temporary GGUF writes and left the source
+the dedicated NVMe. This comparison moved temporary GGUF writes and left the source
 and pack reads on their retained locations. The fixed order and sampled
 host I/O pressure do not support a general preference for either NVMe.
 

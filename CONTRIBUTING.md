@@ -48,3 +48,7 @@ show how to add configuration and test native/process/path changes.
 Application projects are under `src/`; test projects are under `tests/`. Program guides belong in `docs/`; research explanations belong in `wiki/`. Use relative links so documentation remains useful in checkouts and forks. Source paths are separate from model/runtime data paths.
 
 Run the [installed-package checks](docs/testing.md#installed-package-and-release-checks) when changing paths, packaging, startup, or bundled files. Publication is controlled by [release branch automation](docs/releases.md). Never put NuGet keys or personal configuration into a workflow. Original contributions are accepted under the repository's AGPL-3.0-only license; retain third-party attribution.
+
+## Testing shared state
+
+Fixtures that change configuration, caches or registries must restore prior values in `finally`. Give each test its own temporary directory and clean up only what it created. Prefer a pure policy test when possible. Use executable-level tests for CLI behavior. When extracting a responsibility from a service, protect the numerical behavior with a focused regression test.

@@ -1,5 +1,7 @@
 # Tensor graph selected-load qualification
 
+> **Historical study.** The controls and settings here describe this experiment. For current behavior see [Tensor Graphing](../configuration.md#tensor-graphing) and [publication](../publication.md). Standalone finalist diagnostics are optional today.
+
 ## Initial dense witness
 
 A fresh selected process may score a candidate without serializing another
@@ -293,7 +295,7 @@ also account for part of the difference. This is one sequential comparison
 with shared device I/O. It gives no isolated selected-scoring speed estimate
 and shows no reduction in physical request count for these settings.
 
-To inventory cache dependencies before an owner-approved cleanup, run
+To inventory cache dependencies before inventory cleanup, run
 `python3 scripts/research/audit-tensor-inventory-retention.py INVENTORY`.
 The read-only report shows which files are recorded for each source digest,
 which recipes use the source as a primary or backing file, and which native
@@ -363,8 +365,7 @@ inventory backup. It wrote no full-model artifact. Total wall time was
 logs at 83s and 19s. This variation does not support a route speed
 conclusion. Peak child RSS reported by time was 21,310,644 KiB.
 
-The World 7 evidence directory is `qwen4-placement-panel.IAPLmn` within
-the MQ-020 run root. It contains the exact launch arguments, harness,
+The MQ-020 placement record includes the exact launch arguments, harness,
 preflight failures, inventory snapshot, trace files and qualification
 receipt. The trace SHA-256 is
 `a04737ca4e8f53745233ea0538bdb4aa53b72c5230920c27a77f93f1cd8719ef`.
@@ -398,8 +399,7 @@ A fresh LFM3 portable-settings control produced two ordinary and two
 selected native runs on GPU 1 at 25 offloaded layers. All four traces
 matched byte for byte at 15,345 positions. Trace SHA-256 is
 `bc417bae1615547afc8c6e84326d715b164ea4819d6ef361e27f28f43a556c10`.
-World 7 evidence is in `lfm3-portable-pair.BntIqw`, including the new
-qualification and its independent inventory snapshot. The paired
+The evidence includes the new qualification and its independent inventory snapshot. The paired
 controls used the same evaluation paths. Exercising the qualification
 from a relocated production workflow is a separate verification.
 
@@ -519,8 +519,7 @@ against the retained general BF16 reference. Mean KLD was
 
 The alternate used 195,035,136 more serialized bytes and gave lower KLD
 for this specific reference and corpus. The panel took 17m57s including
-standalone construction, readback and scoring. World 7 evidence is in
-`qwen4-alternate-map-plan.DXVGEe`. The reconstruction receipt identifies
+standalone construction, readback and scoring. The reconstruction receipt identifies
 the untouched source files, changed payloads, exact standalone digest and
 paired traces. The temporary standalone was removed after verification,
 reclaiming 79,996,866,880 bytes.
@@ -551,8 +550,7 @@ ordinary map. The production trace matched both ordinary and both
 selected paired controls at 15,345 positions. Its SHA-256 was
 `ffb4dffd23974f9131ec0401492811b810151adcfab1da25d335eb50ca914de2`.
 
-World 7 evidence is in `lfm3-q8-virtual-pair.whjBAs` and
-`lfm3-q8-first-learning.i84G0u`. This demonstrates first learning in a
+This demonstrates first learning in a
 workspace with an existing exact paired qualification. Initial hardware
 probing and models without a qualifying receipt can still require a
 full anchor construction.
@@ -670,7 +668,7 @@ inode. Unique, imported, unmatched and already shared files remain
 retained. Consolidated packs must continue to follow the normal
 immutable publication contract.
 
-In the World 7 maintenance fixture, the tool used two temporary copies of
+In the maintenance fixture, the tool used two temporary copies of
 the actual 24,941,696-byte native LFM3 pack and a private schema-5 snapshot.
 Both registered paths remained usable, the preexisting reader retained the
 same SHA-256, SQLite integrity passed, and both encoding rows were unchanged.

@@ -1,5 +1,17 @@
 # MagicQuant research
 
+**What works today?** Start with [the configuration reference](../configuration.md#tensor-graphing), [reading Brrr](../../wiki/docs/Brrr-Performance.md) and [choosing a release](../publication.md). Each study below describes the code, controls and hardware at the time of the experiment. Historical commands can require the recorded revision.
+
+## Follow a question through the evidence
+
+| Question | Where to start | What changed next |
+| --- | --- | --- |
+| Can we reuse weights safely? | [Selected loading and paired controls](tensor-graphing.md) | [Preparation and throughput](throughput-saturation.md) |
+| What if a good combination never gets proposed? | [Local proposals](mqe038.md) | [Changing a measured parent](mqe044.md) |
+| Why did a measured winner disappear from the short list? | [Replaying both size objectives](mqe046.md) | [Charting the complete archive](mqe047.md) |
+
+## Publication and selection studies
+
 - [Publication charts from complete measured archives](mqe047.md)
 - [Independent measured frontiers and fixed spacing anchors](mqe046.md)
 - [Publication integrity and recovery](mqe045.md)

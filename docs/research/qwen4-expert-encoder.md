@@ -1,5 +1,7 @@
 # Qwen4 expert pack qualification
 
+> **Historical study.** The controls and settings here describe this experiment. For current behavior see [Tensor Graphing](../configuration.md#tensor-graphing) and [publication](../publication.md). Standalone finalist diagnostics are optional today.
+
 MQ-021 begins at `facd5633c6ecd75f895430e96236cab966efd38e`.
 The authoritative revised BF16 GGUF SHA-256 is
 `6e5a3a7fe8900b49380ae36909ce78b926aa0a3b74d320f2504f591949b97d7e`.
@@ -245,7 +247,7 @@ stopped standalone construction for sustained system I/O pressure.
 At that stop memory full PSI was 0%, I/O full PSI was 7.28%
 (10-second averages), and about 80.7 GiB RAM remained available.
 The active writer was reading and writing roughly 55 MiB/s on the
-same World 7 device. The incomplete artifact was removed. A separate
+same NVMe device. The incomplete artifact was removed. A separate
 guarded control can reuse the sealed selected trace and use a different
 physical output disk while checking the same payload and positional
 contracts.
@@ -326,7 +328,7 @@ continues through the ordinary calibrated encoding path. A focused
 fixture confirmed that adoption registered the encoding without
 creating a replacement pack.
 
-Separating World 7 input reads from root output writes raised the
+Separating dedicated NVMe input reads from root output writes raised the
 observed writer traffic to roughly 324 MiB/s per direction in the
 unpaced arm. That arm still stopped on sustained global I/O pressure.
 With a 48 MiB/s logical write cap, the control reached 22.37 GB in

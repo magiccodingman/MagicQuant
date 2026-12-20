@@ -9,17 +9,13 @@
 
 **Fit more model into your hardware. Keep more of what makes it useful.**
 
-[Save finalists and publish later](docs/publication.md) from one or several campaigns. Review the files and disk cost before writing. The source model remains available as a reference.
-For large releases, [stream models to Hugging Face](docs/publication.md#stream-a-publication-to-hugging-face) one at a time after reviewing the README and manifests offline.
-[Frontier charts](docs/publication.md#read-the-quantization-frontier) show how every eligible measured discovery compares with provider recipes, including models left out of the release.
+MagicQuant is an open-source **mixed-precision GGUF discovery engine for llama.cpp**. Give it a model and a question. **If I have room for one more gigabyte, where should I spend it?**
 
-MagicQuant is an open-source, benchmark-driven **mixed-precision GGUF discovery engine for llama.cpp**. Instead of accepting the precision assignments of a stock quantization as the final answer, it learns from existing recipes, tests which parts of a model tolerate compression, and discovers new combinations worth keeping.
+Two recipes can fit the same machine and make very different predictions. MagicQuant learns how llama.cpp and other publishers distribute precision, measures which groups of weights are sensitive, and tries new combinations. You get a range of measured choices, credit for the recipes they came from, and the files needed to reproduce them.
 
-The goal is simple: **get the best measured fidelity you can for the storage you're willing to spend.** MagicQuant builds and benchmarks real models, not just theoretical bit allocations. It exports a curated set of GGUFs, measurements and reusable tensor recipes so you can choose the trade-off that fits your hardware.
-
-- **Better trade-offs:** a historical 4B hybrid achieved 32.6% lower measured divergence for just 5.5% more storage than a smaller external-derived recipe ([worked example](https://github.com/magiccodingman/MagicQuant/blob/main/docs/understanding-magicquant.md#what-makes-a-measured-result-useful)).
-- **Protect what matters:** a packed NVFP4 research model was reduced by approximately 40% while retaining every protected encoded payload ([results below](#research-compress-around-protected-weights)).
-- **Reuse the work:** an entire ten-recipe 35B release was cloned onto a related fine-tune and benchmarked against its own weights ([published example](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/showcase.md#cloning-ten-recipes-on-a-related-model)).
+- **Find a better trade.** In a [4B comparison](docs/understanding-magicquant.md#what-makes-a-measured-result-useful), 5.5% more storage bought 32.6% lower divergence from the reference.
+- **Keep carefully optimized weights intact.** A [packed NVFP4 experiment](#research-compress-around-protected-weights) saved about 40% while retaining every protected payload.
+- **Test a new combination without writing another model.** A [Qwen4 study](docs/research/mqe044.md) measured 13 combinations in 1,000.2 seconds of scoring using existing tensor encodings. It needed **zero new encodings and zero standalone GGUF builds** for those tests.
 
 [Download models on Hugging Face](https://huggingface.co/collections/magiccodingman/magic-quant) · [See measured results](#measured-results) · [Install MagicQuant](#install-and-run) · [Read the plain-English guide](https://github.com/magiccodingman/MagicQuant/blob/main/docs/understanding-magicquant.md) · [Explore the research](https://github.com/magiccodingman/MagicQuant/blob/main/wiki/index.md)
 
@@ -30,7 +26,7 @@ A model is not equally sensitive to compression everywhere. Two GGUFs with a sim
 | What you want | What MagicQuant does |
 | --- | --- |
 | More fidelity at a similar size | Discovers hybrids by combining measured strengths of compatible tensor recipes. |
-| Fit a tighter storage budget | Measures actual file sizes and fidelity across useful compression levels. |
+| Fit a tighter storage budget | Compares projected GGUF sizes and measured fidelity before export. |
 | Make use of expert quantizations | Learns actual tensor assignments from llama.cpp and compatible external GGUFs, including Unsloth recipes. |
 | Preserve a carefully optimized representation | Opt in to exact tensor freezing for supported prepared GGUFs, while still optimizing eligible tensors in partially frozen groups. |
 | Target an aggressive compression region | Choose a discovery anchor and independently configure the maximum ordinary candidate bit family. |
@@ -83,7 +79,7 @@ For more published examples, including a 14.98 GB specialized MXFP4 adaptation a
 1. **Learn.** Read the real tensor assignments inside stock and optional external quantizations, grouping them according to the model architecture.
 2. **Measure.** Test isolated changes and learn which assignments offer useful size/fidelity trades in the selected discovery context.
 3. **Predict.** Prioritize promising combinations instead of exhaustively building every possible model. Bounded contextual and rescue mechanisms can explore missed opportunities.
-4. **Validate.** Build actual GGUFs and benchmark them. Keep useful measured trade-offs, including improvements between conventional quantization sizes.
+4. **Measure the whole recipe.** Score the assembled model through a compatible loader or reuse an exact measurement. Keep the combinations that earn their space.
 5. **Share.** Export a curated release with model cards, measurements and tensor manifests that others can reuse.
 
 **Predictions guide the search. Measured results decide what survives.** A release can include stock baselines, external-derived recipes and MagicQuant hybrids. [Understand the workflow in plain English](https://github.com/magiccodingman/MagicQuant/blob/main/docs/understanding-magicquant.md).
@@ -135,10 +131,9 @@ Update with `dotnet tool update --global MagicQuant`. Pin a package version with
 
 Use the full pipeline when you want to learn a model's own trade-offs. Standard llama.cpp recipes are available as starting points; optional compatible external recipes (Unsloth is the maintainer's recommended starting point) broaden the search. [Commands](https://github.com/magiccodingman/MagicQuant/blob/main/docs/commands.md) · [External-provider example](https://github.com/magiccodingman/MagicQuant/blob/main/examples/pipeline-external.yaml).
 
-To measure a discovery run, enable [pipeline tracing](docs/commands.md#opt-in-pipeline-performance-tracing).
+The pipeline records [Brrr performance metrics](wiki/docs/Brrr-Performance.md) automatically. You can also [inspect the timeline](docs/commands.md#pipeline-performance-tracing).
 The throughput report separates fresh evaluations from reused results and
-shows how much time evaluators spend loaded or running. Independent
-same-GPU evaluation in the current release requires a matching [device receipt](docs/configuration.md); resource-based admission without research receipts is the intended replacement.
+shows how much time evaluators spend loaded or running. See [GPU benchmark scheduling](wiki/docs/GPU-Benchmark-Scheduling.md) for how memory and device limits affect concurrency.
 
 ### Clone an existing release onto compatible weights
 
@@ -169,17 +164,34 @@ These are independent opt-ins; the normal model directory and architecture confi
 
 **Publishing a precision-optimized source?** Use the recommended **QO (Quantization-Optimized)** release designation, for example `Qwen4-35B-A3B-MagicQuant-QO-NVFP4-GGUF`, when preserving designated optimized source tensors and discovering additional compression in the eligible remainder. See the [release naming convention](docs/manifests-and-cloning.md#recommended-release-naming).
 
-### Qualify a component independently
+### Keep original groups during discovery
 
-Some architectures store a large component separately from the GPU weights. Qwen4 Engram is the first research case. The bounded workflow measures whether a component can be compressed within a strict fidelity envelope, then reuses the exact qualified bytes when comparing the surrounding weights. It reports component bytes, remaining model bytes, total download size, and runtime memory separately. The draft implementation supports bounded rehearsals and source-bound cloning. A recipe learned from another publisher keeps its original record, then uses the same qualified component as other baselines in the comparison. To retain authoritative weights, specify exact source tensor names, even when other tensors share their precision. [Independent components and resource-aware discovery](wiki/qualified-components.md).
+MagicQuant can keep individual groups of weights exactly as supplied while compressing others. **ORG** preserves the actual tensor payloads, including mixed precision and scales. An explicit BF16 or F16 override requests one format instead. The normal compression ceiling still applies to learned choices.
+
+Original is on by default. Set `flags.original_group_candidates: false` in YAML or pass `pipeline --no-original-group-candidates` to omit it. See [how Original is measured and cloned](docs/research/original-groups.md).
+
+The smallest isolation probe is a first observation. Before dropping a group, MagicQuant compares measured alternatives against both the model footprint excluding configured fixed components and the bytes that can change in that group. This lets small shared weights compete even when most expert weights stay fixed.
+
+### Know which bytes matter
+
+Imagine a 60 GB download with a 40 GB lookup table on the host. Saving 2 GB on that table makes the download smaller. Saving 2 GB on GPU-resident weights could change which machine can run it. That's why MagicQuant can [hold Engram fixed](wiki/qualified-components.md) and report **trunk**, **main** and **total** separately. Actual VRAM use also depends on the runtime, offload and context.
+
 
 ### Tensor graphing: reuse the weights, not just the recipe
 
-If a candidate changes one group in a 30 GB model, why write another 30 GB file just to test it? MagicQuant can index the source in place, retain verified tensor encodings, and compose new recipes from those exact bytes. The construction design reuses existing encodings, generates missing ones and retains unique payloads so later candidates need less work. Selected loading avoids temporary full GGUFs; ordinary assembly remains available when needed. The general-purpose integration is in progress; see the configuration reference for current release restrictions. Finalists still receive independent measurements, and the published models remain ordinary GGUFs.
+If two candidates differ in one group of weights, why write the other 30 GB twice? **Tensor Graphing** keeps compatible encoded weights and lets eligible benchmarks read a complete recipe directly. Missing encodings can be produced once and reused. Published models are ordinary GGUFs.
 
-In a matched LFM3 rehearsal, graph-first discovery reduced full native build requests from 25 to 5 while retaining the same measured frontier and curated survivors. Fresh-score lifecycle time did not improve in that initial comparison; later preparation and scheduling research targeted the remaining bottlenecks.
+An early [LFM3 test](wiki/docs/Tensor-Graphing.md#real-examples-what-did-we-actually-gain) cut native build requests from 25 to 5. Fresh scoring still took longer overall. Where did the time go? A [later pipeline study](docs/research/throughput-saturation.md) cut elapsed time from 760 to 564 seconds across two dual-scratch runs with the same measured frontier. Much of the gain came from preparing the reference sooner. [Brrr](wiki/docs/Brrr-Performance.md) shows where your own run spends its time.
 
 [Learn how tensor graphing works](wiki/docs/Tensor-Graphing.md) · [Configure graphing](docs/configuration.md#tensor-graphing) · [Research and measured results](docs/research/tensor-graphing.md)
+
+### Pick a model today, publish it later
+
+In one [Qwen4 BF16 run](docs/research/mqe046.md), **60** compressed choices earned a place by scored weight size and **63** by deployment size. They shared 59 recipes. That's **64 distinct choices**, with 23 in the compact trunk view. Why two lists? A smaller set of scored weights can still ship with a larger multi-token prediction module (MTP).
+
+Use [the full frontier](docs/publication.md#browse-measured-alternatives) to see what fits your budget. Lower KLD means the model's token probabilities stayed closer to its own reference on the evaluation text. Check task performance separately, especially when comparing different source models.
+
+[Save a selection](docs/publication.md), combine campaigns, preview [comparison charts](docs/publication.md#read-the-quantization-frontier) and review disk cost before building. You can [stream a release to Hugging Face](docs/publication.md#stream-a-publication-to-hugging-face) or share recipes that others can clone. See how [ten recipes transferred to a related fine-tune](wiki/showcase.md#cloning-ten-recipes-on-a-related-model).
 
 ## Documentation: start simple, go as deep as you like
 
@@ -203,11 +215,3 @@ I build and maintain MagicQuant on the side, for free. Developing it and experim
 MagicQuant is open source under **GNU AGPL version 3 only** (`AGPL-3.0-only`). Commercial use is permitted subject to its terms; distribution and remote interaction with modified versions carry source-availability obligations. See the [license](https://github.com/magiccodingman/MagicQuant/blob/main/LICENSE).
 
 Model weights, generated GGUFs, datasets, and external dependencies retain their applicable licenses. See [third-party notices](https://github.com/magiccodingman/MagicQuant/blob/main/THIRD-PARTY-NOTICES.md).
-
-### Keep original groups during discovery
-
-MagicQuant can keep individual groups of weights exactly as supplied while compressing others. **ORG** preserves the actual tensor payloads, including mixed precision and scales. An explicit BF16 or F16 override requests one format instead. The normal compression ceiling still applies to learned choices.
-
-Original is on by default. Set `flags.original_group_candidates: false` in YAML or pass `pipeline --no-original-group-candidates` to omit it. See [how Original is measured and cloned](docs/research/original-groups.md).
-
-The smallest isolation probe is a first observation. Before dropping a group, MagicQuant compares measured alternatives against both the model footprint excluding configured fixed components and the bytes that can change in that group. This lets small shared weights compete even when most expert weights stay fixed.

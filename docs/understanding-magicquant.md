@@ -121,7 +121,9 @@ This changes how experiments are prepared, not how the prediction engine judges 
 
 A Qwen4 file contains a large Engram lookup table. With the tested lazy-loading runtime, that table is mapped on the host, and selected rows are read during inference. Shrinking it changes the download size while the GPU can still load the same model weights. Host memory, disk behavior, and runtime GPU memory each answer separate deployment questions.
 
-MagicQuant's component workflow asks how much this table can shrink while keeping its behavior close to BF16. It uses matching model pairs so the table is the only change. Once a representation qualifies, all competing recipes use the exact same table. That makes comparisons about the surrounding weights fair, including comparisons with locally rebuilt recipes learned from an external provider. The original BF16 model stays available as the overall quality reference. A second comparison against the same surrounding weights with the original table shows how much the table itself changes the model. Both comparisons matter because a table change can interact with compression elsewhere. If the evidence favors keeping the original table, MagicQuant can protect it by name while continuing to explore the surrounding weights. [Methods and current evidence](../wiki/qualified-components.md).
+Imagine two recipes with identical scored weights. One ships with a larger MTP module. Their **trunk** sizes match, but their **main** sizes differ. Add the Engram table and you get **total** download size. That's why [the selection screen](publication.md#browse-measured-alternatives) can offer two views of the same evidence.
+
+Keep the source table fixed to isolate changes in the surrounding weights. The [independent component experiments](../wiki/qualified-components.md) asked a separate question by holding those surrounding weights fixed and changing only the table. In the BF16 study, the comparison used the original BF16 table. A prepared source can already contain another representation.
 
 ## What's supported versus what's being researched?
 
@@ -129,7 +131,7 @@ MagicQuant's component workflow asks how much this table can shrink while keepin
 | --- | --- |
 | Recipe learning, group-level discovery, measured selection and manifest cloning | Supported workflows |
 | Prepared GGUF input, exact format freezing, built-in discovery anchors and independent candidate-family ceiling | Supported opt-ins, subject to toolchain and model compatibility |
-| Tensor graphing, exact encoder reuse and selected loading | Qualified opt-ins with construction and evaluation admission gates; see [tensor graphing](../wiki/docs/Tensor-Graphing.md) |
+| Tensor graphing, exact encoder reuse and selected loading | Preferred on Linux for eligible recipes, with ordinary loading available when needed; see [tensor graphing](../wiki/docs/Tensor-Graphing.md) |
 | One-shot interior near-miss confirmation and adaptive restoration | Optional bounded mechanisms; see configuration and research qualification |
 | Independent prepared-reference scoring | Isolated research command with strict compatibility, not the pipeline optimization objective |
 | Restricted-space prediction, secondary-context learning and automatic outlier repetition | Research or future qualification |
