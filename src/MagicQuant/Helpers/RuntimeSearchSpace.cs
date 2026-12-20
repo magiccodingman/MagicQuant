@@ -32,6 +32,7 @@ public static class RuntimeSearchSpace
         Bf16SuppressedTensorChoiceGroupIds.Clear();
         _imatrixAvailable = false;
         AllowHighPrecisionHybrids = false;
+        OriginalGroups.Reset();
     }
 
     public static void SetImatrixAvailability(bool available) => _imatrixAvailable = available;
@@ -234,7 +235,7 @@ public static class RuntimeSearchSpace
             return "unused->NULL";
 
         if (IsGroupExplicitCandidateBanned(group))
-            return "explicit-banned->Q8-fallback";
+            return $"explicit-banned->{BaselineQuants.DiscoveryAnchor.Names[0]}-fallback";
 
         if (IsBf16TensorChoiceSuppressed(group))
             return "BF16-suppressed";
@@ -260,7 +261,7 @@ public static class RuntimeSearchSpace
             .ToList();
 
         if (active.Count == 0)
-            return new[] { BaselineQuants.Q8_0 };
+            return new[] { BaselineQuants.DiscoveryAnchor };
 
         return active;
     }

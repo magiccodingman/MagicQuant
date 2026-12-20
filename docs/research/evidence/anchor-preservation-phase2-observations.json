@@ -1,0 +1,1038 @@
+{
+  "version": 1,
+  "protocol": {
+    "qwen_upstream_revision": "53b1e93dc879138587ac068ddbf7ab6544c5cbbf",
+    "gemma_bf16_revision": "a6692c1945954f4aa39a17b8dfba4a7e62db3d4f",
+    "gemma_official_q4_revision": "d1be121d36172a4b0b964657e2ee859d61138593",
+    "llama_cpp": "e5cd6e34ba1070a3e39c49d2388d7f188ef4fe35",
+    "device": "GPU 0 Radeon AI PRO R9700",
+    "context_tokens": 512,
+    "qwen_confirmation_chunks": 8,
+    "other_numerical_chunks": 4,
+    "corpus_sha256": {
+      "development": "3b11a941f07e695ac030c5d057130399b60f2b2e6e927919c5e776b4ad876a0c",
+      "fresh_holdout": "9bdd4fb8e585abd097b8a13a3909744c8139e79f62ed4fed8ee940867a45a432",
+      "second_panel": "137a4795ac71ceeee12e749c3d305b525623a42c08877521ce992e0108984ad8"
+    }
+  },
+  "qwen": {
+    "requests": 95,
+    "measurements": 95,
+    "reused": 0,
+    "failures": [],
+    "axis_seed_count": 17,
+    "axis_mae": 0.00016965625000000026,
+    "axis_concordance": 0.9831349206349206,
+    "caps": [
+      {
+        "cap": 1000000000,
+        "oracle": "IQ2_S__IQ2_S",
+        "axis_choice": null
+      },
+      {
+        "cap": 1050000000,
+        "oracle": "IQ2_S__IQ2_S",
+        "axis_choice": null
+      },
+      {
+        "cap": 1110000000,
+        "oracle": "IQ3_S__IQ4_XS",
+        "axis_choice": null
+      },
+      {
+        "cap": 1165000000,
+        "oracle": "IQ4_NL__Q4_K",
+        "axis_choice": {
+          "pair": [
+            "IQ4_NL",
+            "Q4_K"
+          ],
+          "bytes": 1149261440,
+          "predicted": 0.017863,
+          "observed": 0.018093,
+          "residual": 0.00023000000000000104
+        }
+      },
+      {
+        "cap": 1230000000,
+        "oracle": "IQ4_NL__Q6_K",
+        "axis_choice": {
+          "pair": [
+            "IQ4_NL",
+            "Q6_K"
+          ],
+          "bytes": 1229483648,
+          "predicted": 0.004783,
+          "observed": 0.004737,
+          "residual": -0.000046000000000000034
+        }
+      },
+      {
+        "cap": 1300000000,
+        "oracle": "Q5_K__Q6_K",
+        "axis_choice": {
+          "pair": [
+            "Q5_K",
+            "Q6_K"
+          ],
+          "bytes": 1268379264,
+          "predicted": 0.003561,
+          "observed": 0.00361,
+          "residual": 0.000049
+        }
+      },
+      {
+        "cap": 1500000000,
+        "oracle": "Q8_0__Q8_0",
+        "axis_choice": {
+          "pair": [
+            "Q8_0",
+            "Q8_0"
+          ],
+          "bytes": 1460426368,
+          "predicted": 0.00257,
+          "observed": 0.002591,
+          "residual": 0.000021000000000000185
+        }
+      },
+      {
+        "cap": 1800000000,
+        "oracle": "BF16__Q8_0",
+        "axis_choice": {
+          "pair": [
+            "BF16",
+            "Q8_0"
+          ],
+          "bytes": 1752143488,
+          "predicted": 0.000408,
+          "observed": 0.000408,
+          "residual": 0
+        }
+      }
+    ],
+    "confirmation": [
+      {
+        "label": "BF16__BF16",
+        "bytes": 2043860608,
+        "kld": [
+          -0.0,
+          0.0
+        ],
+        "ppl": [
+          16.673735,
+          1.373957
+        ],
+        "verified_immutable": 701
+      },
+      {
+        "label": "Q4_0__Q6_K",
+        "bytes": 1229483648,
+        "kld": [
+          0.007019,
+          0.000832
+        ],
+        "ppl": [
+          16.697061,
+          1.372322
+        ],
+        "verified_immutable": 701
+      },
+      {
+        "label": "Q4_K__Q6_K",
+        "bytes": 1229483648,
+        "kld": [
+          0.005499,
+          0.000402
+        ],
+        "ppl": [
+          16.668161,
+          1.374756
+        ],
+        "verified_immutable": 701
+      },
+      {
+        "label": "IQ2_S__IQ2_S",
+        "bytes": 998540928,
+        "kld": [
+          0.208318,
+          0.00606
+        ],
+        "ppl": [
+          21.446081,
+          1.869677
+        ],
+        "verified_immutable": 701
+      },
+      {
+        "label": "IQ3_S__IQ4_XS",
+        "bytes": 1098210944,
+        "kld": [
+          0.030312,
+          0.002736
+        ],
+        "ppl": [
+          16.896654,
+          1.394072
+        ],
+        "verified_immutable": 701
+      },
+      {
+        "label": "IQ4_NL__Q4_K",
+        "bytes": 1149261440,
+        "kld": [
+          0.016398,
+          0.000989
+        ],
+        "ppl": [
+          16.801582,
+          1.38535
+        ],
+        "verified_immutable": 701
+      },
+      {
+        "label": "IQ4_NL__Q6_K",
+        "bytes": 1229483648,
+        "kld": [
+          0.00615,
+          0.000801
+        ],
+        "ppl": [
+          16.666229,
+          1.370161
+        ],
+        "verified_immutable": 701
+      },
+      {
+        "label": "Q5_K__Q6_K",
+        "bytes": 1268379264,
+        "kld": [
+          0.003613,
+          0.000194
+        ],
+        "ppl": [
+          16.588982,
+          1.361733
+        ],
+        "verified_immutable": 701
+      },
+      {
+        "label": "Q8_0__Q8_0",
+        "bytes": 1460426368,
+        "kld": [
+          0.002389,
+          0.000127
+        ],
+        "ppl": [
+          16.668247,
+          1.372402
+        ],
+        "verified_immutable": 701
+      },
+      {
+        "label": "BF16__Q8_0",
+        "bytes": 1752143488,
+        "kld": [
+          0.000338,
+          0.000009
+        ],
+        "ppl": [
+          16.690893,
+          1.37502
+        ],
+        "verified_immutable": 701
+      },
+      {
+        "label": "IQ4_XS__Q5_K",
+        "bytes": 1178433152,
+        "kld": [
+          0.008382,
+          0.000514
+        ],
+        "ppl": [
+          16.724171,
+          1.376299
+        ],
+        "verified_immutable": 701
+      },
+      {
+        "label": "IQ4_XS__IQ4_XS",
+        "bytes": 1129813632,
+        "kld": [
+          0.019906,
+          0.000725
+        ],
+        "ppl": [
+          16.855784,
+          1.388733
+        ],
+        "verified_immutable": 701
+      }
+    ]
+  },
+  "gemma": {
+    "prediction": {
+      "native": {
+        "Q8_0": {
+          "anchor": 0.001471,
+          "methods": {
+            "local": {
+              "mae": 0.0000952499999999998,
+              "concordance": 1,
+              "predicted_best": [
+                1,
+                0,
+                1
+              ],
+              "observed_best": [
+                1,
+                0,
+                1
+              ]
+            },
+            "Q8-transfer": {
+              "mae": 0.0000952499999999998,
+              "concordance": 1,
+              "predicted_best": [
+                1,
+                0,
+                1
+              ],
+              "observed_best": [
+                1,
+                0,
+                1
+              ]
+            },
+            "pooled": {
+              "mae": 0.02356699999999999,
+              "concordance": 0.4,
+              "predicted_best": [
+                1,
+                1,
+                1
+              ],
+              "observed_best": [
+                1,
+                0,
+                1
+              ]
+            }
+          },
+          "signed_single_changes": {
+            "001": 0.0,
+            "010": 0.00116,
+            "100": 0.000446
+          }
+        },
+        "Q4_K_M": {
+          "anchor": 0.03827,
+          "methods": {
+            "local": {
+              "mae": 0.003361750000000002,
+              "concordance": 0.5,
+              "predicted_best": [
+                1,
+                1,
+                1
+              ],
+              "observed_best": [
+                1,
+                1,
+                1
+              ]
+            },
+            "Q8-transfer": {
+              "mae": 0.023878249999999997,
+              "concordance": 0.2,
+              "predicted_best": [
+                1,
+                0,
+                1
+              ],
+              "observed_best": [
+                1,
+                1,
+                1
+              ]
+            },
+            "pooled": {
+              "mae": 0.0022575000000000034,
+              "concordance": 0.8333333333333334,
+              "predicted_best": [
+                1,
+                1,
+                1
+              ],
+              "observed_best": [
+                1,
+                1,
+                1
+              ]
+            }
+          },
+          "signed_single_changes": {
+            "001": -0.011028,
+            "010": -0.012284999999999997,
+            "100": -0.008156
+          }
+        },
+        "Q4_0": {
+          "anchor": 0.121841,
+          "methods": {
+            "local": {
+              "mae": 0.004110000000000016,
+              "concordance": 1,
+              "predicted_best": [
+                1,
+                1,
+                1
+              ],
+              "observed_best": [
+                1,
+                1,
+                1
+              ]
+            },
+            "Q8-transfer": {
+              "mae": 0.05318425000000001,
+              "concordance": 0.4,
+              "predicted_best": [
+                1,
+                0,
+                1
+              ],
+              "observed_best": [
+                1,
+                1,
+                1
+              ]
+            },
+            "pooled": {
+              "mae": 0.02963100000000002,
+              "concordance": 1,
+              "predicted_best": [
+                1,
+                1,
+                1
+              ],
+              "observed_best": [
+                1,
+                1,
+                1
+              ]
+            }
+          },
+          "signed_single_changes": {
+            "001": -0.028326000000000004,
+            "010": -0.022246000000000002,
+            "100": -0.011754
+          }
+        }
+      },
+      "official": {
+        "Q8_0": {
+          "anchor": 0.122921,
+          "methods": {
+            "local": {
+              "mae": 0.002120999999999991,
+              "concordance": 0.4,
+              "predicted_best": [
+                0,
+                1,
+                1
+              ],
+              "observed_best": [
+                1,
+                0,
+                1
+              ]
+            },
+            "Q8-transfer": {
+              "mae": 0.002120999999999991,
+              "concordance": 0.4,
+              "predicted_best": [
+                0,
+                1,
+                1
+              ],
+              "observed_best": [
+                1,
+                0,
+                1
+              ]
+            },
+            "pooled": {
+              "mae": 0.010073999999999993,
+              "concordance": 0.8,
+              "predicted_best": [
+                1,
+                0,
+                1
+              ],
+              "observed_best": [
+                1,
+                0,
+                1
+              ]
+            }
+          },
+          "signed_single_changes": {
+            "001": 0.0,
+            "010": 0.0013719999999999982,
+            "100": -0.00026600000000000235
+          }
+        },
+        "Q4_K_M": {
+          "anchor": 0.175837,
+          "methods": {
+            "local": {
+              "mae": 0.0016689999999999969,
+              "concordance": 0.8333333333333334,
+              "predicted_best": [
+                1,
+                1,
+                1
+              ],
+              "observed_best": [
+                1,
+                1,
+                1
+              ]
+            },
+            "Q8-transfer": {
+              "mae": 0.03264674999999997,
+              "concordance": 0.4,
+              "predicted_best": [
+                0,
+                1,
+                1
+              ],
+              "observed_best": [
+                1,
+                1,
+                1
+              ]
+            },
+            "pooled": {
+              "mae": 0.04107074999999998,
+              "concordance": 0,
+              "predicted_best": [
+                1,
+                0,
+                1
+              ],
+              "observed_best": [
+                1,
+                1,
+                1
+              ]
+            }
+          },
+          "signed_single_changes": {
+            "001": -0.01657799999999998,
+            "010": -0.013895999999999992,
+            "100": -0.009821999999999997
+          }
+        },
+        "Q4_0": {
+          "anchor": 0.04692,
+          "methods": {
+            "local": {
+              "mae": 0.011581250000000001,
+              "concordance": 1,
+              "predicted_best": [
+                1,
+                1,
+                0
+              ],
+              "observed_best": [
+                1,
+                1,
+                0
+              ]
+            },
+            "Q8-transfer": {
+              "mae": 0.04645000000000002,
+              "concordance": 0.4,
+              "predicted_best": [
+                0,
+                1,
+                1
+              ],
+              "observed_best": [
+                1,
+                1,
+                0
+              ]
+            },
+            "pooled": {
+              "mae": 0.038026000000000004,
+              "concordance": 0.8333333333333334,
+              "predicted_best": [
+                1,
+                0,
+                1
+              ],
+              "observed_best": [
+                1,
+                1,
+                0
+              ]
+            }
+          },
+          "signed_single_changes": {
+            "001": 0.031904,
+            "010": 0.024415999999999993,
+            "100": 0.017656999999999992
+          }
+        }
+      }
+    },
+    "dual_frontier": [
+      {
+        "label": "Q4_0__000",
+        "bytes": 720425760,
+        "native": 0.121841,
+        "official": 0.04692
+      },
+      {
+        "label": "Q4_0__100",
+        "bytes": 728333088,
+        "native": 0.110087,
+        "official": 0.064577
+      },
+      {
+        "label": "Q4_0__010",
+        "bytes": 773800224,
+        "native": 0.099595,
+        "official": 0.071336
+      },
+      {
+        "label": "Q4_0__110",
+        "bytes": 781707552,
+        "native": 0.087874,
+        "official": 0.087564
+      },
+      {
+        "label": "Q4_K_M__000",
+        "bytes": 806058528,
+        "native": 0.03827,
+        "official": 0.175837
+      },
+      {
+        "label": "Q4_K_M__100",
+        "bytes": 813965856,
+        "native": 0.030114,
+        "official": 0.166015
+      },
+      {
+        "label": "Q4_K_M__010",
+        "bytes": 832745760,
+        "native": 0.025985,
+        "official": 0.161941
+      },
+      {
+        "label": "Phase 1 hybrid 837 MB",
+        "bytes": 837208480,
+        "native": 0.024199,
+        "official": 0.155034
+      },
+      {
+        "label": "Q4_K_M__110",
+        "bytes": 840653088,
+        "native": 0.017111,
+        "official": 0.148812
+      },
+      {
+        "label": "Phase 1 hybrid 914 MB",
+        "bytes": 914035360,
+        "native": 0.011286,
+        "official": 0.138112
+      },
+      {
+        "label": "Q4_0__001",
+        "bytes": 927453984,
+        "native": 0.093515,
+        "official": 0.078824
+      },
+      {
+        "label": "Q4_0__101",
+        "bytes": 935361312,
+        "native": 0.07505,
+        "official": 0.08824
+      },
+      {
+        "label": "Q4_0__011",
+        "bytes": 980828448,
+        "native": 0.068697,
+        "official": 0.099939
+      },
+      {
+        "label": "Q4_0__111",
+        "bytes": 988735776,
+        "native": 0.048265,
+        "official": 0.105147
+      },
+      {
+        "label": "Q4_K_M__111",
+        "bytes": 995924256,
+        "native": 0.008516,
+        "official": 0.135103
+      },
+      {
+        "label": "Official Q4_0",
+        "bytes": 1003541152,
+        "native": 0.124278,
+        "official": 0.0
+      },
+      {
+        "label": "Q8_0__110",
+        "bytes": 1011738912,
+        "native": 0.003325,
+        "official": 0.122773
+      },
+      {
+        "label": "Q8_0__111",
+        "bytes": 1011738912,
+        "native": 0.003325,
+        "official": 0.122773
+      },
+      {
+        "label": "Q8_0__010",
+        "bytes": 1019167008,
+        "native": 0.002631,
+        "official": 0.124293
+      },
+      {
+        "label": "Q8_0__011",
+        "bytes": 1019167008,
+        "native": 0.002631,
+        "official": 0.124293
+      },
+      {
+        "label": "Q8_0__100",
+        "bytes": 1061878560,
+        "native": 0.001917,
+        "official": 0.122655
+      },
+      {
+        "label": "Q8_0__101",
+        "bytes": 1061878560,
+        "native": 0.001917,
+        "official": 0.122655
+      },
+      {
+        "label": "Q8_0__000",
+        "bytes": 1069306656,
+        "native": 0.001471,
+        "official": 0.122921
+      },
+      {
+        "label": "Q8_0__001",
+        "bytes": 1069306656,
+        "native": 0.001471,
+        "official": 0.122921
+      },
+      {
+        "label": "Native BF16",
+        "bytes": 2006573856,
+        "native": -0.000001,
+        "official": 0.12162
+      }
+    ],
+    "practical": {
+      "bf16": {
+        "correct": 7,
+        "tasks": 12
+      },
+      "Q8_0": {
+        "correct": 7,
+        "tasks": 12
+      },
+      "Q4_K_M": {
+        "correct": 8,
+        "tasks": 12
+      },
+      "Q4_0": {
+        "correct": 8,
+        "tasks": 12
+      },
+      "official": {
+        "correct": 10,
+        "tasks": 12
+      },
+      "phase1_hybrid1": {
+        "correct": 7,
+        "tasks": 12
+      },
+      "phase1_hybrid2": {
+        "correct": 7,
+        "tasks": 12
+      },
+      "Q4_K_M__110": {
+        "correct": 7,
+        "tasks": 12
+      }
+    },
+    "direct_q4": [
+      {
+        "label": "Q4_0__000",
+        "carrier": "Q4_0",
+        "mask": [
+          0,
+          0,
+          0
+        ],
+        "bytes": 720425760,
+        "seconds": 4.823,
+        "returncode": 0,
+        "kld": [
+          -0.0,
+          0.0
+        ],
+        "ppl": [
+          22.560014,
+          2.526194
+        ]
+      },
+      {
+        "label": "Q4_0__001",
+        "carrier": "Q4_0",
+        "mask": [
+          0,
+          0,
+          1
+        ],
+        "bytes": 927453984,
+        "seconds": 3.024,
+        "returncode": 0,
+        "kld": [
+          0.05004,
+          0.003142
+        ],
+        "ppl": [
+          23.920202,
+          2.685611
+        ]
+      },
+      {
+        "label": "Q4_0__010",
+        "carrier": "Q4_0",
+        "mask": [
+          0,
+          1,
+          0
+        ],
+        "bytes": 773800224,
+        "seconds": 2.822,
+        "returncode": 0,
+        "kld": [
+          0.037036,
+          0.001955
+        ],
+        "ppl": [
+          23.430152,
+          2.656355
+        ]
+      },
+      {
+        "label": "Q4_0__011",
+        "carrier": "Q4_0",
+        "mask": [
+          0,
+          1,
+          1
+        ],
+        "bytes": 980828448,
+        "seconds": 2.831,
+        "returncode": 0,
+        "kld": [
+          0.080994,
+          0.004134
+        ],
+        "ppl": [
+          25.160362,
+          2.871308
+        ]
+      },
+      {
+        "label": "Q4_0__100",
+        "carrier": "Q4_0",
+        "mask": [
+          1,
+          0,
+          0
+        ],
+        "bytes": 728333088,
+        "seconds": 2.405,
+        "returncode": 0,
+        "kld": [
+          0.024442,
+          0.001277
+        ],
+        "ppl": [
+          22.291925,
+          2.515603
+        ]
+      },
+      {
+        "label": "Q4_0__101",
+        "carrier": "Q4_0",
+        "mask": [
+          1,
+          0,
+          1
+        ],
+        "bytes": 935361312,
+        "seconds": 2.8,
+        "returncode": 0,
+        "kld": [
+          0.06276,
+          0.003698
+        ],
+        "ppl": [
+          23.255063,
+          2.620506
+        ]
+      },
+      {
+        "label": "Q4_0__110",
+        "carrier": "Q4_0",
+        "mask": [
+          1,
+          1,
+          0
+        ],
+        "bytes": 781707552,
+        "seconds": 2.945,
+        "returncode": 0,
+        "kld": [
+          0.058107,
+          0.002779
+        ],
+        "ppl": [
+          23.276545,
+          2.660391
+        ]
+      },
+      {
+        "label": "Q4_0__111",
+        "carrier": "Q4_0",
+        "mask": [
+          1,
+          1,
+          1
+        ],
+        "bytes": 988735776,
+        "seconds": 4.507,
+        "returncode": 0,
+        "kld": [
+          0.088933,
+          0.004445
+        ],
+        "ppl": [
+          24.543004,
+          2.808727
+        ]
+      }
+    ]
+  },
+  "lfm": [
+    {
+      "label": "Q8_0__00",
+      "bytes": 1846238560,
+      "kld": [
+        0.001537,
+        0.000062
+      ],
+      "ppl": [
+        14.484202,
+        1.362711
+      ]
+    },
+    {
+      "label": "Q8_0__01",
+      "bytes": 1663393120,
+      "kld": [
+        0.003417,
+        0.000161
+      ],
+      "ppl": [
+        14.482081,
+        1.36602
+      ]
+    },
+    {
+      "label": "Q8_0__10",
+      "bytes": 1754815840,
+      "kld": [
+        0.002926,
+        0.000144
+      ],
+      "ppl": [
+        14.58488,
+        1.374965
+      ]
+    },
+    {
+      "label": "Q8_0__11",
+      "bytes": 1571970400,
+      "kld": [
+        0.004476,
+        0.000189
+      ],
+      "ppl": [
+        14.532999,
+        1.37035
+      ]
+    },
+    {
+      "label": "Q4_K_M__00",
+      "bytes": 1099627872,
+      "kld": [
+        0.072178,
+        0.003077
+      ],
+      "ppl": [
+        14.540984,
+        1.372769
+      ]
+    },
+    {
+      "label": "Q4_K_M__01",
+      "bytes": 1294269792,
+      "kld": [
+        0.052472,
+        0.002339
+      ],
+      "ppl": [
+        14.796902,
+        1.414006
+      ]
+    },
+    {
+      "label": "Q4_K_M__10",
+      "bytes": 1148288352,
+      "kld": [
+        0.065672,
+        0.002584
+      ],
+      "ppl": [
+        14.451179,
+        1.353666
+      ]
+    },
+    {
+      "label": "Q4_K_M__11",
+      "bytes": 1342930272,
+      "kld": [
+        0.044285,
+        0.001944
+      ],
+      "ppl": [
+        14.759386,
+        1.402946
+      ]
+    }
+  ]
+}

@@ -54,6 +54,7 @@ public sealed class IsolationOptimizationResult
     public List<IsolationGroupDecision> GroupDetails { get; set; } = new();
     public List<IsolationBadTradeRecord> BadTradeDetails { get; set; } = new();
     public List<IsolationSynergySecondChanceRecord> SynergySecondChanceDetails { get; set; } = new();
+    public IReadOnlyList<IsolationRescueCandidate> KldSizeRescueCandidates { get; set; } = Array.Empty<IsolationRescueCandidate>();
 }
 
 public sealed class IsolationBadTradeRecord
@@ -74,8 +75,8 @@ public sealed class IsolationBadTradeRecord
     public double AnchorKld { get; set; }
     public double AnchorPplDeltaPercent { get; set; }
     public double SizeDeltaPercent { get; set; }
-    public double KldRatio { get; set; }
-    public double PplAbsRatio { get; set; }
+    public double? KldRatio { get; set; }
+    public double? PplAbsRatio { get; set; }
 }
 
 public sealed class IsolationSynergySecondChanceRecord
@@ -97,6 +98,18 @@ public sealed class IsolationSynergySecondChanceRecord
 
 public class IsolationOptimizationService
 {
+    private readonly ulong _excludedComponentBytes;
+    internal TensorInventoryStore? Inventory { get; init; }
+    internal IReadOnlyCollection<string> ProtectedNames { get; init; } = [];
+
+    public IsolationOptimizationService() { }
+
+    internal IsolationOptimizationService(ulong excludedComponentBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(excludedComponentBytes);
+        _excludedComponentBytes = excludedComponentBytes;
+    }
+
     public async Task<InitialIsolationAnalysisResult> AnalyzeInitialIsolationProbesAsync(
         RequiredSampleGenerationResult plan,
         IsolationOptimizationOptions? options = null,
@@ -110,7 +123,7 @@ public class IsolationOptimizationService
                                  HybridQuant.CreatePureBaseline(BaselineQuants.GetBF16Quant()), ct)
                              ?? throw new InvalidOperationException($"Required native exact baseline benchmark was not found for model '{Cache.CurrentModelId}'.");
 
-        var carrierBaselineId = BaselineQuants.Q8_0.UniqueId;
+        var carrierBaselineId = BaselineQuants.DiscoveryAnchor.UniqueId;
 
         var carrierBaseOnlyPlan = plan.Plans.First(x =>
             x.Kind == RequiredSampleKind.BaseOnlyIsolation &&
@@ -118,7 +131,7 @@ public class IsolationOptimizationService
             x.Key.StartsWith("carrier-baseonly:", StringComparison.Ordinal));
 
         var carrierBaseOnly = await LoadSnapshotAsync(carrierBaseOnlyPlan.Quant, ct)
-                              ?? throw new InvalidOperationException($"Required carrier base-only benchmark was not found for model '{Cache.CurrentModelId}' and carrier '{BaselineQuants.Q8_0.Names[0]}'.");
+                              ?? throw new InvalidOperationException($"Required carrier base-only benchmark was not found for model '{Cache.CurrentModelId}' and carrier '{BaselineQuants.DiscoveryAnchor.Names[0]}'.");
 
         var groupPlans = plan.Plans
             .Where(x => x.Kind == RequiredSampleKind.GroupIsolationProbe)
@@ -137,7 +150,7 @@ public class IsolationOptimizationService
                 continue;
 
             var candidate = BaselineQuants.FromId(probe.TestedCandidateId!.Value);
-            var reduction = ComputeReductionRatio(carrierBaseOnly.SizeBytes, snap.SizeBytes);
+            var reduction = SizeReductionRatio(carrierBaseOnly.DecisionBytes, snap.DecisionBytes);
             var kld = GetAggregateKld(snap);
             var pplDelta = GetAggregatePplDeltaPercent(snap, nativeBaseline);
 
@@ -157,20 +170,13 @@ public class IsolationOptimizationService
 
             if (reduction < options.MinMeaningfulGroupReductionRatio)
             {
-                RuntimeSearchSpace.BanAllExplicitCombinationCandidatesForGroup(group, phase: "InitialProbe", reason: "smallest probe savings below threshold");
-                decision.ExplicitQuantBanned = true;
-
-                result.Notes.Add(
-                    $"Early stop for '{group.Name}': smallest baseline-candidate probe '{candidate.Names[0]}' only saved {reduction:P2}, below {options.MinMeaningfulGroupReductionRatio:P2}. Explicit baseline-candidate exploration removed for this group.");
-
-                result.GroupDetails.Add(decision);
-                continue;
+                result.Notes.Add($"Deferred '{group.Name}' at {reduction:P2} from '{candidate.Names[0]}'. Compare all available isolation maps before pruning.");
             }
+            else
+                result.Notes.Add($"Continuation enabled for '{group.Name}' at {reduction:P2}.");
 
+            // The same samples were otherwise requested later as archival coverage.
             result.GroupsToContinue.Add(group.UniqueId);
-
-            result.Notes.Add(
-                $"Continuation enabled for '{group.Name}': smallest baseline-candidate probe '{candidate.Names[0]}' saved {reduction:P2}. Candidate-level continuation will honor current runtime bans/prunes.");
 
             if (reduction >= IsolationPruningConfig.MinimumIsolationReductionToSuppressBf16Ratio)
             {
@@ -202,7 +208,7 @@ public class IsolationOptimizationService
                                  HybridQuant.CreatePureBaseline(BaselineQuants.GetBF16Quant()), ct)
                              ?? throw new InvalidOperationException($"Required native exact baseline benchmark was not found for model '{Cache.CurrentModelId}'.");
 
-        var carrierBaselineId = BaselineQuants.Q8_0.UniqueId;
+        var carrierBaselineId = BaselineQuants.DiscoveryAnchor.UniqueId;
 
         var carrierBaseOnlyPlan = fullPlan.Plans.First(x =>
             x.Kind == RequiredSampleKind.BaseOnlyIsolation &&
@@ -210,7 +216,7 @@ public class IsolationOptimizationService
             x.Key.StartsWith("carrier-baseonly:", StringComparison.Ordinal));
 
         var carrierBaseOnly = await LoadSnapshotAsync(carrierBaseOnlyPlan.Quant, ct)
-                              ?? throw new InvalidOperationException($"Required carrier base-only benchmark was not found for model '{Cache.CurrentModelId}' and carrier '{BaselineQuants.Q8_0.Names[0]}'.");
+                              ?? throw new InvalidOperationException($"Required carrier base-only benchmark was not found for model '{Cache.CurrentModelId}' and carrier '{BaselineQuants.DiscoveryAnchor.Names[0]}'.");
 
         var groupPlans = fullPlan.Plans
             .Where(x => x.Kind == RequiredSampleKind.GroupIsolationProbe ||
@@ -245,8 +251,10 @@ public class IsolationOptimizationService
                 {
                     Group = group,
                     CandidateBaseline = candidateBaseline,
+                    GraphRecipe = snap.GraphRecipe,
                     SizeBytes = snap.SizeBytes,
-                    SavingsRatio = ComputeReductionRatio(carrierBaseOnly.SizeBytes, snap.SizeBytes),
+                    DecisionBytes = snap.DecisionBytes,
+                    SavingsRatio = SizeReductionRatio(carrierBaseOnly.DecisionBytes, snap.DecisionBytes),
                     Kld = GetAggregateKld(snap),
                     PplDeltaPercent = GetAggregatePplDeltaPercent(snap, nativeBaseline)
                 });
@@ -288,6 +296,31 @@ public class IsolationOptimizationService
             }
 
             candidates = FilterSurvivors(group, candidates);
+            var eligible = GetActiveExplicitCandidates(group, candidates, phase: "EffectiveSavings");
+            if (eligible.Count > 0)
+            {
+                var anchor = carrierBaseOnly.GraphRecipe is string key ? Inventory?.ReadRecipe(key) : null;
+                var maps = new Dictionary<string, TensorRecipe?>();
+                TensorRecipe? Lookup(string? hash)
+                {
+                    if (anchor == null || hash == null) return null;
+                    if (!maps.TryGetValue(hash, out var recipe))
+                        maps[hash] = recipe = Inventory!.ReadRecipe(hash);
+                    return recipe;
+                }
+
+                var savings = IsolationOpportunity.Assess(group, carrierBaseOnly.DecisionBytes, anchor,
+                    eligible.Select(x => (x.DecisionBytes, Lookup(x.GraphRecipe))).ToArray(),
+                    ProtectedNames, options.MinMeaningfulGroupReductionRatio);
+                result.Notes.Add($"{group.Name}: {savings.Reason}");
+                for (int i = 0; i < eligible.Count; i++)
+                {
+                    if (!savings.Keep[i])
+                        RuntimeSearchSpace.BanCombinationCandidateForGroup(group, eligible[i].CandidateBaseline,
+                            phase: "EffectiveSavings", reason: savings.Reason);
+                }
+            }
+
             ApplyDominanceElimination(group, candidates, result);
             candidates = FilterSurvivors(group, candidates);
             ApplyBadTradeElimination(group, candidates, result, retainedBadTradeEliminations);
@@ -367,6 +400,37 @@ public class IsolationOptimizationService
             result.GroupDetails.Add(decision);
         }
 
+        // Retain the bounded, favorable size/KLD exclusions as evidence. No runtime
+        // bans are changed; only the opt-in selection stage may test local swaps.
+        result.KldSizeRescueCandidates = IsolationRescuePlanner.Select(
+            retainedBadTradeEliminations
+                .Where(x => RuntimeSearchSpace.IsCombinationCandidateRuntimeBannedForGroup(x.Group, x.Removed.CandidateBaseline))
+                .Where(x => !groupWorkItems.First(w => w.Group.UniqueId == x.Group.UniqueId).Candidates.Any(other =>
+                    other.CandidateBaseline.UniqueId != x.Removed.CandidateBaseline.UniqueId &&
+                    IsolationRescuePlanner.IsSizeKldImprovement(other.SizeBytes, other.Kld,
+                        x.Removed.SizeBytes, x.Removed.Kld, IsolationPruningConfig.FloatingPointEpsilon)))
+                .Select(x => new IsolationRescueCandidate
+                {
+                    GroupId = x.Group.UniqueId,
+                    GroupName = x.Group.Name,
+                    CandidateBaselineId = x.Removed.CandidateBaseline.UniqueId,
+                    CandidateName = x.Removed.CandidateBaseline.Names[0],
+                    AnchorBaselineId = x.Anchor.CandidateBaseline.UniqueId,
+                    AnchorName = x.Anchor.CandidateBaseline.Names[0],
+                    CandidateSizeBytes = x.Removed.SizeBytes,
+                    CandidateKld = x.Removed.Kld,
+                    AnchorSizeBytes = x.Anchor.SizeBytes,
+                    AnchorKld = x.Anchor.Kld,
+                    CandidatePplDeltaPercent = x.Removed.PplDeltaPercent,
+                    AnchorPplDeltaPercent = x.Anchor.PplDeltaPercent,
+                    AbsolutePplDeltaRatio = DiagnosticRatio(Math.Abs(x.Removed.PplDeltaPercent),
+                        Math.Abs(x.Anchor.PplDeltaPercent)),
+                    OriginalRemovalReason = x.Reason
+                }),
+            Config.Current.IsolationPruning.KldSizeRescueMaxCandidatesPerGroup,
+            IsolationPruningConfig.FloatingPointEpsilon);
+        result.Notes.Add($"Retained {result.KldSizeRescueCandidates.Count} isolated size/KLD rescue candidate(s); global bans unchanged; contextual testing enabled={Config.Current.IsolationPruning.KldSizeRescueEnabled}.");
+
         var baseOnlyPlans = fullPlan.Plans
             .Where(x => x.Kind == RequiredSampleKind.BaseOnlyIsolation)
             .Where(x => x.Key.StartsWith("baseonly:", StringComparison.Ordinal))
@@ -403,7 +467,8 @@ public class IsolationOptimizationService
             {
                 Baseline = baseline,
                 SizeBytes = snap.SizeBytes,
-                SavingsRatio = ComputeReductionRatio(nativeBaseline.SizeBytes, snap.SizeBytes),
+                DecisionBytes = snap.DecisionBytes,
+                SavingsRatio = SizeReductionRatio(nativeBaseline.DecisionBytes, snap.DecisionBytes),
                 Kld = GetAggregateKld(snap),
                 PplDeltaPercent = GetAggregatePplDeltaPercent(snap, nativeBaseline),
                 UsedBaseOnlySnapshot = usedBaseOnly,
@@ -626,7 +691,8 @@ public class IsolationOptimizationService
                         removedPplDeltaPercent: candidate.PplDeltaPercent,
                         anchorSizeBytes: acceptedAnchor.SizeBytes,
                         anchorKld: acceptedAnchor.Kld,
-                        anchorPplDeltaPercent: acceptedAnchor.PplDeltaPercent));
+                        anchorPplDeltaPercent: acceptedAnchor.PplDeltaPercent,
+                        sizeDeltaPercent: SizeReductionRatio(acceptedAnchor.DecisionBytes, candidate.DecisionBytes) * 100));
 
                     retainedBadTradeEliminations?.Add(new SynergyBadTradeElimination
                     {
@@ -753,20 +819,14 @@ public class IsolationOptimizationService
     {
         reason = string.Empty;
 
-        if (anchor.SizeBytes <= candidate.SizeBytes)
-            return false;
-
-        double sizeDeltaPercent = ((double)anchor.SizeBytes - candidate.SizeBytes) / anchor.SizeBytes * 100.0;
-        if (sizeDeltaPercent > IsolationPruningConfig.BadTradeMaxSizeDeltaPercent)
+        if (!IsKldOnlyBadTrade(anchor.DecisionBytes, candidate.DecisionBytes, anchor.Kld, candidate.Kld,
+                IsolationPruningConfig.BadTradeMaxSizeDeltaPercent, IsolationPruningConfig.BadTradeKldMultiplier,
+                out double sizeDeltaPercent))
             return false;
 
         double kldRatio = anchor.Kld <= IsolationPruningConfig.FloatingPointEpsilon
             ? double.PositiveInfinity
             : candidate.Kld / anchor.Kld;
-
-        bool kldBadTrade = candidate.Kld > anchor.Kld * IsolationPruningConfig.BadTradeKldMultiplier;
-        if (!kldBadTrade)
-            return false;
 
         reason =
             $"Reason: small size gain ({sizeDeltaPercent:F2}%) but disproportionate KLD damage after PPL was ignored for synergy review (KLD x{kldRatio:F2}).";
@@ -943,22 +1003,9 @@ public class IsolationOptimizationService
         double removedPplDeltaPercent,
         ulong anchorSizeBytes,
         double anchorKld,
-        double anchorPplDeltaPercent)
+        double anchorPplDeltaPercent,
+        double sizeDeltaPercent)
     {
-        double sizeDeltaPercent = anchorSizeBytes > 0 && anchorSizeBytes > removedSizeBytes
-            ? ((double)anchorSizeBytes - removedSizeBytes) / anchorSizeBytes * 100.0
-            : 0.0;
-
-        double kldRatio = anchorKld <= IsolationPruningConfig.FloatingPointEpsilon
-            ? double.PositiveInfinity
-            : removedKld / anchorKld;
-
-        double anchorPplAbs = Math.Abs(anchorPplDeltaPercent);
-        double removedPplAbs = Math.Abs(removedPplDeltaPercent);
-        double pplRatio = anchorPplAbs <= IsolationPruningConfig.FloatingPointEpsilon
-            ? double.PositiveInfinity
-            : removedPplAbs / anchorPplAbs;
-
         return new IsolationBadTradeRecord
         {
             Scope = scope,
@@ -977,33 +1024,50 @@ public class IsolationOptimizationService
             AnchorKld = anchorKld,
             AnchorPplDeltaPercent = anchorPplDeltaPercent,
             SizeDeltaPercent = sizeDeltaPercent,
-            KldRatio = kldRatio,
-            PplAbsRatio = pplRatio
+            KldRatio = DiagnosticRatio(removedKld, anchorKld),
+            PplAbsRatio = DiagnosticRatio(Math.Abs(removedPplDeltaPercent), Math.Abs(anchorPplDeltaPercent))
         };
+    }
+
+    internal static double? DiagnosticRatio(double candidate, double anchor)
+    {
+        if (!double.IsFinite(anchor) || anchor <= IsolationPruningConfig.FloatingPointEpsilon)
+            return null;
+        double ratio = candidate / anchor;
+        return double.IsFinite(ratio) ? ratio : null;
     }
 
     private static bool ShouldEliminateAsBadTrade(GroupCandidateEvaluation anchor, GroupCandidateEvaluation candidate, out string reason)
     {
+        return ShouldEliminateAsBadTrade(
+            anchor.DecisionBytes, candidate.DecisionBytes, anchor.Kld, candidate.Kld,
+            anchor.PplDeltaPercent, candidate.PplDeltaPercent,
+            IsolationPruningConfig.BadTradeMaxSizeDeltaPercent, out reason);
+    }
+
+    internal static bool ShouldEliminateAsBadTrade(
+        ulong anchorBytes, ulong candidateBytes, double anchorKld, double candidateKld,
+        double anchorPplDeltaPercent, double candidatePplDeltaPercent, double maximumSizeGainPercent,
+        out string reason)
+    {
         reason = string.Empty;
 
-        if (anchor.SizeBytes <= candidate.SizeBytes)
+        if (!HasSmallSizeGain(anchorBytes, candidateBytes, maximumSizeGainPercent, out double sizeDeltaPercent))
             return false;
 
-        double sizeDeltaPercent = ((double)anchor.SizeBytes - candidate.SizeBytes) / anchor.SizeBytes * 100.0;
-        if (sizeDeltaPercent > IsolationPruningConfig.BadTradeMaxSizeDeltaPercent)
-            return false;
+        double anchorPplAbs = Math.Abs(anchorPplDeltaPercent);
+        double candidatePplAbs = Math.Abs(candidatePplDeltaPercent);
 
-        double anchorPplAbs = Math.Abs(anchor.PplDeltaPercent);
-        double candidatePplAbs = Math.Abs(candidate.PplDeltaPercent);
+        bool compareKld = anchorKld > IsolationPruningConfig.FloatingPointEpsilon;
+        bool comparePpl = anchorPplAbs > IsolationPruningConfig.FloatingPointEpsilon;
+        var kldRatio = compareKld ? (candidateKld / anchorKld).ToString("F2") : "n/a";
+        var pplRatio = comparePpl ? (candidatePplAbs / anchorPplAbs).ToString("F2") : "n/a";
 
-        double kldRatio = anchor.Kld <= IsolationPruningConfig.FloatingPointEpsilon ? double.PositiveInfinity : candidate.Kld / anchor.Kld;
-        double pplRatio = anchorPplAbs <= IsolationPruningConfig.FloatingPointEpsilon ? double.PositiveInfinity : candidatePplAbs / anchorPplAbs;
-
-        bool kldBadTrade = candidate.Kld > anchor.Kld * IsolationPruningConfig.BadTradeKldMultiplier;
-        bool pplBadTrade = candidatePplAbs > anchorPplAbs * IsolationPruningConfig.BadTradePplMultiplier;
+        bool kldBadTrade = compareKld && candidateKld > anchorKld * IsolationPruningConfig.BadTradeKldMultiplier;
+        bool pplBadTrade = comparePpl && candidatePplAbs > anchorPplAbs * IsolationPruningConfig.BadTradePplMultiplier;
 
         bool candidateMeaningfullyBetterKld =
-            candidate.Kld + IsolationPruningConfig.FloatingPointEpsilon < anchor.Kld * 0.90;
+            candidateKld + IsolationPruningConfig.FloatingPointEpsilon < anchorKld * 0.90;
 
         bool candidateMeaningfullyBetterPpl =
             candidatePplAbs + IsolationPruningConfig.FloatingPointEpsilon < anchorPplAbs * 0.90;
@@ -1016,7 +1080,7 @@ public class IsolationOptimizationService
             return false;
 
         reason =
-            $"Reason: small size gain ({sizeDeltaPercent:F2}%) but disproportionate damage (KLD x{kldRatio:F2}, |PPL| x{pplRatio:F2}).";
+            $"Reason: small size gain ({sizeDeltaPercent:F2}%) but disproportionate damage (KLD x{kldRatio}, |PPL| x{pplRatio}).";
 
         return true;
     }
@@ -1041,6 +1105,8 @@ public class IsolationOptimizationService
             return null;
 
         var imatrixDefinitionId = await ImatrixIdentityService.ResolveCurrentImatrixDefinitionIdAsync(db, exactAiModelHashId.Value, createIfMissing: false, ct);
+        if (Cache.IsImatrixAvailable && imatrixDefinitionId == null)
+            return null;
         int architectureFamilyId = TensorGroupProfileService.RequireCurrentArchitectureFamilyId();
         int tensorGroupProfileId = TensorGroupProfileService.RequireCurrentProfileId();
         var lookup = (TensorConfig)quant;
@@ -1068,12 +1134,27 @@ public class IsolationOptimizationService
                     x.c.MoeRouter == lookup.MoeRouter,
                 ct);
 
-        if (row == null)
+        if (row == null || await BenchmarkEvidenceService.ReadCurrentAsync(quant, row.b.EvidenceIdentityHash, ct) is not { } current)
             return null;
 
+        ulong decisionBytes = row.b.SizeBytes;
+        if (_excludedComponentBytes != 0)
+        {
+            var footprint = await SourcePreservationResourceReceipt.TryReadAsync(current.BenchmarkDirectory, current.Result, ct);
+            decisionBytes = ResolveVerifiedDecisionBytes(row.b.SizeBytes, _excludedComponentBytes, footprint);
+        }
+
+        ulong projected = row.b.SizeBytes;
+        if (InactiveMtp.Current is { } mtp)
+        {
+            projected = mtp.Project(row.b.SizeBytes, current.Result.Evidence);
+            decisionBytes = checked(projected - (row.b.SizeBytes - decisionBytes) - (ulong)mtp.Bytes);
+        }
         return new BenchmarkSnapshot
         {
-            SizeBytes = row.b.SizeBytes,
+            SizeBytes = projected,
+            GraphRecipe = current.Result.Evidence?.SelectedGraph?.RecipeSha256,
+            DecisionBytes = decisionBytes,
             Benchmarks = row.b.CategorBenchmarks
                 .Select(x => new CategorySnapshot
                 {
@@ -1086,7 +1167,29 @@ public class IsolationOptimizationService
         };
     }
 
-    private static double ComputeReductionRatio(ulong baselineBytes, ulong candidateBytes)
+    internal static ulong ResolveVerifiedDecisionBytes(ulong serializedBytes, ulong excludedBytes,
+        SourcePreservationResourceReceipt? footprint)
+    {
+        if (footprint == null || footprint.SerializedBytes <= 0 || (ulong)footprint.SerializedBytes != serializedBytes ||
+            footprint.PreservedComponentBytes <= 0 || (ulong)footprint.PreservedComponentBytes != excludedBytes ||
+            excludedBytes >= serializedBytes)
+            throw new InvalidDataException("Component-excluded isolation requires matching footprint evidence for every current benchmark.");
+        return serializedBytes - excludedBytes;
+    }
+
+    internal static bool HasSmallSizeGain(ulong anchorBytes, ulong candidateBytes, double maximumPercent, out double gainPercent)
+    {
+        gainPercent = SizeReductionRatio(anchorBytes, candidateBytes) * 100d;
+        return anchorBytes > candidateBytes && !(gainPercent > maximumPercent);
+    }
+
+    internal static bool IsKldOnlyBadTrade(
+        ulong anchorBytes, ulong candidateBytes, double anchorKld, double candidateKld,
+        double maximumSizeGainPercent, double kldMultiplier, out double sizeGainPercent) =>
+        HasSmallSizeGain(anchorBytes, candidateBytes, maximumSizeGainPercent, out sizeGainPercent) &&
+        anchorKld > IsolationPruningConfig.FloatingPointEpsilon && candidateKld > anchorKld * kldMultiplier;
+
+    internal static double SizeReductionRatio(ulong baselineBytes, ulong candidateBytes)
     {
         if (baselineBytes == 0)
             return 0d;
@@ -1263,7 +1366,8 @@ public class IsolationOptimizationService
                             removedPplDeltaPercent: candidate.PplDeltaPercent,
                             anchorSizeBytes: acceptedAnchor.SizeBytes,
                             anchorKld: acceptedAnchor.Kld,
-                            anchorPplDeltaPercent: acceptedAnchor.PplDeltaPercent));
+                            anchorPplDeltaPercent: acceptedAnchor.PplDeltaPercent,
+                            sizeDeltaPercent: SizeReductionRatio(acceptedAnchor.DecisionBytes, candidate.DecisionBytes) * 100));
                         result.Notes.Add(
                             $"Disabled combination baseline '{candidate.Baseline.Names[0]}' vs accepted carrier anchor '{acceptedAnchor.Baseline.Names[0]}'. {reason}");
                     }
@@ -1320,46 +1424,10 @@ public class IsolationOptimizationService
         BaseBaselineEvaluation candidate,
         out string reason)
     {
-        reason = string.Empty;
-
-        if (anchor.SizeBytes <= candidate.SizeBytes)
-            return false;
-
-        double sizeDeltaPercent = ((double)anchor.SizeBytes - candidate.SizeBytes) / anchor.SizeBytes * 100.0;
-        if (sizeDeltaPercent > IsolationPruningConfig.BadTradeMaxSizeDeltaPercent)
-            return false;
-
-        double anchorPplAbs = Math.Abs(anchor.PplDeltaPercent);
-        double candidatePplAbs = Math.Abs(candidate.PplDeltaPercent);
-
-        double kldRatio = anchor.Kld <= IsolationPruningConfig.FloatingPointEpsilon
-            ? double.PositiveInfinity
-            : candidate.Kld / anchor.Kld;
-
-        double pplRatio = anchorPplAbs <= IsolationPruningConfig.FloatingPointEpsilon
-            ? double.PositiveInfinity
-            : candidatePplAbs / anchorPplAbs;
-
-        bool kldBadTrade = candidate.Kld > anchor.Kld * IsolationPruningConfig.BadTradeKldMultiplier;
-        bool pplBadTrade = candidatePplAbs > anchorPplAbs * IsolationPruningConfig.BadTradePplMultiplier;
-
-        bool candidateMeaningfullyBetterKld =
-            candidate.Kld + IsolationPruningConfig.FloatingPointEpsilon < anchor.Kld * 0.90;
-
-        bool candidateMeaningfullyBetterPpl =
-            candidatePplAbs + IsolationPruningConfig.FloatingPointEpsilon < anchorPplAbs * 0.90;
-
-        bool mixedTradeoff =
-            (kldBadTrade && candidateMeaningfullyBetterPpl) ||
-            (pplBadTrade && candidateMeaningfullyBetterKld);
-
-        if (mixedTradeoff || (!kldBadTrade && !pplBadTrade))
-            return false;
-
-        reason =
-            $"Reason: small size gain ({sizeDeltaPercent:F2}%) but disproportionate damage (KLD x{kldRatio:F2}, |PPL| x{pplRatio:F2}).";
-
-        return true;
+        return ShouldEliminateAsBadTrade(
+            anchor.DecisionBytes, candidate.DecisionBytes, anchor.Kld, candidate.Kld,
+            anchor.PplDeltaPercent, candidate.PplDeltaPercent,
+            IsolationPruningConfig.BadTradeMaxSizeDeltaPercent, out reason);
     }
 
     private static double ToGBNumber(ulong bytes) => bytes / 1000d / 1000d / 1000d;
@@ -1411,9 +1479,11 @@ public class IsolationOptimizationService
 
     private sealed class GroupCandidateEvaluation
     {
+        public string? GraphRecipe { get; init; }
         public TensorGroup Group { get; set; } = default!;
         public BaselineQuants CandidateBaseline { get; set; } = default!;
         public ulong SizeBytes { get; set; }
+        public ulong DecisionBytes { get; set; }
         public double SavingsRatio { get; set; }
         public double Kld { get; set; }
         public double PplDeltaPercent { get; set; }
@@ -1423,6 +1493,7 @@ public class IsolationOptimizationService
     {
         public BaselineQuants Baseline { get; set; } = default!;
         public ulong SizeBytes { get; set; }
+        public ulong DecisionBytes { get; set; }
         public double SavingsRatio { get; set; }
         public double Kld { get; set; }
         public double PplDeltaPercent { get; set; }
@@ -1435,7 +1506,9 @@ public class IsolationOptimizationService
 
     private sealed class BenchmarkSnapshot
     {
+        public string? GraphRecipe { get; init; }
         public ulong SizeBytes { get; set; }
+        public ulong DecisionBytes { get; set; }
         public List<CategorySnapshot> Benchmarks { get; set; } = new();
     }
 

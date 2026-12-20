@@ -1,0 +1,11 @@
+{
+  "previous_sha256": "7ad21bacba0bfbe8c4f12426fea2f80b756f054f7f835acbd79c67a373d871c7",
+  "requested_next_chunk": 1,
+  "confirmed_loaded_and_collecting": true,
+  "exit_code": 75,
+  "output_checkpoint_written": false,
+  "scope_swap_bytes": 0,
+  "free_gpu0_mib": 14413,
+  "global_full_memory_percent": 2.08,
+  "global_full_io_percent": 0.88
+}

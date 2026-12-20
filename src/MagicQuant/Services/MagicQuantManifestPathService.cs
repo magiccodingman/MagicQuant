@@ -7,6 +7,7 @@ public static class MagicQuantManifestPathService
     public const string ManifestDirectoryName = "magicquant-manifest";
 
     public const string CloneConfigsFileName = "magicquant.clone-configs.json";
+    public const string ComponentsFileName = "magicquant.components.json";
     public const string FinalSurvivorsFileName = "magicquant.final-survivors.json";
     public const string ReplacementsFileName = "magicquant.replacements.json";
     public const string HybridMapFileName = "magicquant.hybrid-map.json";
@@ -17,6 +18,7 @@ public static class MagicQuantManifestPathService
     public static readonly IReadOnlyList<string> KnownManifestFileNames =
     [
         CloneConfigsFileName,
+        ComponentsFileName,
         FinalSurvivorsFileName,
         ReplacementsFileName,
         HybridMapFileName,
@@ -65,7 +67,13 @@ public static class MagicQuantManifestPathService
     }
 
     public static string HuggingFaceGgufResolvePath(string fileName)
-        => $"./../../resolve/main/{Uri.EscapeDataString(fileName)}?download=true";
+        => HuggingFaceGgufResolvePath(fileName, null);
+
+    internal static string HuggingFaceGgufResolvePath(string fileName, string? repository)
+    {
+        string root = string.IsNullOrEmpty(repository) ? "./../.." : $"https://huggingface.co/{repository}";
+        return $"{root}/resolve/main/{Uri.EscapeDataString(fileName)}?download=true";
+    }
 
     public static void WriteManifestLog(string message, bool isWarning = false, bool isError = false)
     {

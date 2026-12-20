@@ -1,0 +1,112 @@
+{
+  "scope": "Proposed confirmation coverage, not a frozen evaluation scope or numerical policy",
+  "expected_controls": [
+    "authoritative BF16",
+    "matched BF16 Engram within each carrier"
+  ],
+  "tested_candidate": "Q8_0",
+  "selected_representation": null,
+  "thresholds_frozen": false,
+  "complete_confirmation_cells": 0,
+  "cells": [
+    {
+      "context": "high-fidelity",
+      "domain": "general",
+      "confirmation_status": "missing",
+      "same_route_self_result": "completed on matched 381 General positions",
+      "evidence": [
+        "qwen4-normalization-calibration-followup.json",
+        "qwen4-high-fidelity-self-stop.json"
+      ],
+      "outstanding": [
+        "independent held-out confirmation",
+        "independent practical confirmation"
+      ],
+      "development_mean_local_kld": 0.012039,
+      "development_p95_local_kld": 0.040341,
+      "development_positions": 381,
+      "development_offload_layers": 6,
+      "development_evidence": "qwen4-high-fidelity-local-six-layers.json",
+      "same_route_self_evidence": "qwen4-native-self-six-layers.json"
+    },
+    {
+      "context": "high-fidelity",
+      "domain": "code",
+      "confirmation_status": "missing",
+      "reference_only": true,
+      "reference_evidence": "qwen4-independent-code-admission.json",
+      "outstanding": [
+        "matched native self comparison",
+        "matched Q8_0 candidate",
+        "independent confirmation beyond the diagnostic document"
+      ]
+    },
+    {
+      "context": "high-fidelity",
+      "domain": "math",
+      "confirmation_status": "missing"
+    },
+    {
+      "context": "balanced",
+      "domain": "general",
+      "confirmation_status": "missing",
+      "development_mean_local_kld": 0.018709,
+      "development_p95_local_kld": 0.063657,
+      "evidence": "qwen4-component-development.json",
+      "outstanding": [
+        "independent held-out confirmation",
+        "independent practical confirmation"
+      ],
+      "development_positions": 381,
+      "development_offload_layers": 6,
+      "development_evidence": "qwen4-balanced-local-six-layers.json",
+      "matched_native_absolute_evidence": "qwen4-balanced-absolute-six-layers.json"
+    },
+    {
+      "context": "balanced",
+      "domain": "code",
+      "confirmation_status": "missing",
+      "development_mean_local_kld": 0.014847,
+      "development_p95_local_kld": 0.050235,
+      "development_positions": 127,
+      "development_offload_layers": 6,
+      "development_evidence": "qwen4-balanced-code-q8-retry.json",
+      "outstanding": [
+        "independent Code documents",
+        "same-route Code repeatability",
+        "absolute and practical evaluation"
+      ]
+    },
+    {
+      "context": "balanced",
+      "domain": "math",
+      "confirmation_status": "missing"
+    },
+    {
+      "context": "aggressive",
+      "domain": "general",
+      "confirmation_status": "missing",
+      "construction_stop_evidence": "qwen4-aggressive-stock-construction-stop.json",
+      "development_mean_local_kld": 0.069768,
+      "development_p95_local_kld": 0.216918,
+      "development_positions": 381,
+      "development_offload_layers": 6,
+      "development_evidence": "qwen4-aggressive-matched-six-layers.json",
+      "matched_native_absolute_evidence": "qwen4-aggressive-matched-six-layers.json",
+      "outstanding": [
+        "independent held-out confirmation",
+        "independent practical confirmation"
+      ]
+    },
+    {
+      "context": "aggressive",
+      "domain": "code",
+      "confirmation_status": "missing"
+    },
+    {
+      "context": "aggressive",
+      "domain": "math",
+      "confirmation_status": "missing"
+    }
+  ]
+}

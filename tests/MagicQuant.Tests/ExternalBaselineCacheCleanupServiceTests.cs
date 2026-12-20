@@ -7,12 +7,21 @@ namespace MagicQuant.Tests;
 
 public sealed class ExternalBaselineCacheCleanupServiceTests
 {
-    [Fact]
-    public async Task CleanupStaleArtifactsAsync_HardDeletesCacheTree()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CleanupStaleArtifactsAsync_PreservesInventoryOrDeletesOrdinaryCache(bool containsInventory)
     {
         string temp = Path.Combine(Path.GetTempPath(), "mq-external-cache-test-" + Guid.NewGuid().ToString("N"));
         string modelRoot = Path.Combine(temp, "MagicQuant");
         string cacheRoot = Path.Combine(modelRoot, "ExternalBaselines");
+        string inventory = Path.Combine(cacheRoot, "inventory");
+        string catalog = Path.Combine(inventory, "tensor-inventory.sqlite");
+        if (containsInventory)
+        {
+            Directory.CreateDirectory(inventory);
+            await File.WriteAllTextAsync(catalog, "persistent catalog");
+        }
 
         Directory.CreateDirectory(Path.Combine(cacheRoot, ".cache", "huggingface"));
         await File.WriteAllTextAsync(Path.Combine(cacheRoot, "baseline.gguf"), "GGUF");
@@ -24,9 +33,20 @@ public sealed class ExternalBaselineCacheCleanupServiceTests
 
         try
         {
-            Config.Load(MagicQuantYamlConfig.CreateDefault());
+            var config = MagicQuantYamlConfig.CreateDefault();
+            if (containsInventory)
+                config.Source.TensorInventoryDirectory = inventory;
+            Config.Load(config);
             Cache.ModelMagicQuantDirectory = modelRoot;
             Cache.ExternalBaselineCacheDirectory = cacheRoot;
+
+            if (containsInventory)
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(
+                    () => new ExternalBaselineCacheCleanupService().CleanupStaleArtifactsAsync());
+                Assert.Equal("persistent catalog", await File.ReadAllTextAsync(catalog));
+                return;
+            }
 
             bool cleaned = await new ExternalBaselineCacheCleanupService().CleanupStaleArtifactsAsync();
 

@@ -15,6 +15,17 @@ public sealed class ConfigurationContractTests
     }
 
     [Fact]
+    public void BenchmarkGpuIndexMustBeNonnegativeWhenSpecified()
+    {
+        var config = new MagicQuantYamlConfig { Hardware = new() { BenchmarkGpuIndex = 0 } };
+        ConfigurationShapeValidator.Validate(config);
+
+        config.Hardware.BenchmarkGpuIndex = -1;
+        var error = Assert.Throws<InvalidOperationException>(() => ConfigurationShapeValidator.Validate(config));
+        Assert.Contains("hardware.benchmark_gpu_index", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Explicit_config_path_is_relative_to_working_directory()
     {
         Assert.Equal(Path.GetFullPath("configs/my campaign.yaml"), MagicQuantYamlLoader.ResolveConfigPath(
@@ -43,12 +54,13 @@ public sealed class ConfigurationContractTests
     {
         string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
         string markdown = File.ReadAllText(Path.Combine(root, relativePath));
-        var snippets = System.Text.RegularExpressions.Regex.Matches(markdown, @"```yaml\r?\n(.*?)```",
+        var snippets = System.Text.RegularExpressions.Regex.Matches(markdown,
+            @"(?m)^(?<fence>`{3,}|~{3,})yaml\r?\n(?<yaml>.*?)^\k<fence>[ \t]*\r?$",
             System.Text.RegularExpressions.RegexOptions.Singleline);
         Assert.NotEmpty(snippets);
         foreach (System.Text.RegularExpressions.Match snippet in snippets)
         {
-            string yaml = snippet.Groups[1].Value;
+            string yaml = snippet.Groups["yaml"].Value;
             Assert.Empty(YamlConfigurationDiagnostics.Inspect(yaml));
             var config = new DeserializerBuilder().WithNamingConvention(UnderscoredNamingConvention.Instance)
                 .Build().Deserialize<MagicQuantYamlConfig>(yaml);

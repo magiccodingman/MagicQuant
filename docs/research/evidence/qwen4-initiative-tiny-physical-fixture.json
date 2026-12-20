@@ -1,0 +1,16 @@
+{
+  "scope": "Opt-in CPU-only actual GGUF encoding on a synthetic one-layer Llama fixture. No inference or Qwen4 release evidence.",
+  "fixture_sha256": "e5bfb46e353a7ed07c4398744c64d2d2cd3303db0afe8856b5a851ac65df99d1",
+  "fixture_bytes": 1577184,
+  "fixture_regenerated_byte_identically": true,
+  "passed": 1,
+  "skipped": 0,
+  "log_sha256": "a2f45341a41e1c88226f0e7a2d463714712665bedd85e9a11209c306bc8d18e6",
+  "validated": [
+    "normalized exact-map construction with fixed component",
+    "verified component bytes and measured footprint",
+    "group restoration on a second carrier",
+    "ordinary immutable source export and preservation receipt",
+    "leased artifact cleanup"
+  ]
+}

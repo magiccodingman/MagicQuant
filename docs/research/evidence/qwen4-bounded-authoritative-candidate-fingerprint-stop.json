@@ -1,0 +1,22 @@
+{
+  "source_revision": "3ce3125",
+  "budget": "One exact-source BF16 Engram Q4_0 candidate, no imatrix engineering control. CPU-only construction with 128 MiB quantizer buffer and two threads; 65 GB serialized and 24 GB component-excluded caps. Reuse the verified 256-token GPU 0 six-layer reference. 1200-second deadline and existing watchdog. No campaign or second candidate.",
+  "first_resource_sample_utc": "2026-12-05T06:27:04.784798+00:00",
+  "stopped_utc": "2026-12-05T06:38:51.204821+00:00",
+  "exit_code": 75,
+  "last_stage": "Protected authoritative BF16 Engram tensor fingerprint",
+  "watchdog_reason": "retry pressure stop",
+  "system_full_memory_pressure_avg10_percent": 2.4,
+  "scope_full_memory_pressure_avg10_percent": 0.29,
+  "scope_swap_bytes": 0,
+  "scope_oom_events": 0,
+  "ram_available_mib": 64253,
+  "disk_free_gib": {
+    "/mnt/world7": 648.12,
+    "/": 129.29
+  },
+  "fingerprint_process_storage_reads_bytes": 28128612352,
+  "quantizer_started": false,
+  "candidate_benchmark_started": false,
+  "publication_started": false
+}

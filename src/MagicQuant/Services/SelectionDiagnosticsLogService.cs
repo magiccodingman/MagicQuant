@@ -16,8 +16,9 @@ public sealed class SelectionDiagnosticsLogService
     public async Task WriteAsync(
         IReadOnlyCollection<BenchmarkSnapshotRecord> benchmarkOverview,
         IReadOnlyCollection<CandidateValidationResult> validationFailures,
-        CancellationToken ct = default)
+        CancellationToken ct = default, bool recovery = false)
     {
+        if (recovery) return;
         string directory = ResolveGgufDirectory();
         Directory.CreateDirectory(directory);
 
@@ -25,7 +26,7 @@ public sealed class SelectionDiagnosticsLogService
         string missesPath = Path.Combine(directory, "magicquant-selection-validation-misses.json");
 
         var overview = benchmarkOverview
-            .DistinctBy(x => TensorConfigIdentity.ToKey(x.Config))
+            .DistinctBy(x => x.CandidateIdentity)
             .OrderBy(x => x.Kld)
             .ThenBy(x => x.SizeBytes)
             .Select(ToSnapshotLog)
@@ -47,7 +48,7 @@ public sealed class SelectionDiagnosticsLogService
     {
         return new
         {
-            key = TensorConfigIdentity.ToKey(snap.Config),
+            key = snap.CandidateIdentity,
             displayName = snap.DisplayName,
             provider = snap.ProviderName,
             baselineFamily = snap.BaselineFamily,
@@ -172,7 +173,7 @@ public sealed class SelectionDiagnosticsLogService
     {
         return new
         {
-            key = TensorConfigIdentity.ToKey(anchor.Config),
+            key = anchor.CandidateIdentity,
             displayName = anchor.DisplayName,
             provider = anchor.ProviderName,
             baselineFamily = anchor.BaselineFamily,

@@ -4,6 +4,9 @@ namespace MagicQuant.Configuration;
 
 public sealed class MagicQuantYamlConfig
 {
+    public RuntimeDiscoveryConfig Discovery { get; set; } = new();
+    public RuntimeSourceConfig Source { get; set; } = new();
+    public RuntimeQualifiedRehearsalConfig? QualifiedRehearsal { get; set; }
     public RuntimePathConfig Paths { get; set; } = new();
     public RuntimeFlagConfig Flags { get; set; } = new();
     public RuntimeReadmeConfig Readme { get; set; } = new();
@@ -19,7 +22,106 @@ public sealed class MagicQuantYamlConfig
     public RuntimeSynergyDetectionConfig SynergyDetection { get; set; } = new();
     public RuntimeHardwareConfig Hardware { get; set; } = new();
 
+    internal bool UsesComponentExcludedIsolationRatios =>
+        Discovery.ExcludeExactSourceComponent || IsolationPruning.ExcludeExactSourceComponentFromSizeRatios;
+
+    internal bool UsesComponentExcludedCandidateGrowth =>
+        Discovery.ExcludeExactSourceComponent || CandidateSelection.ExcludeExactSourceComponentFromNearBaselineGrowth;
+
+    internal bool RequiresVerifiedComponentFootprints =>
+        UsesComponentExcludedIsolationRatios || UsesComponentExcludedCandidateGrowth;
+
     public static MagicQuantYamlConfig CreateDefault() => new();
+}
+
+public sealed class LocalSubdivisionOptions
+{
+    public string ParentEvidence { get; set; } = "";
+    public string DonorEvidence { get; set; } = "";
+    public string Group { get; set; } = "";
+    public int LayersPerBand { get; set; }
+    public int? MaxProposals { get; set; }
+    public int? StopAfterFlatBands { get; set; }
+}
+
+public sealed class IncrementalDiscoveryOptions
+{
+    public bool ParentRelative { get; set; }
+    public string? ReviewedInactiveEvaluatorSha256 { get; set; }
+    public string? ReuseObservations { get; set; }
+    public bool NativeFidelity { get; set; }
+    public bool AdaptiveGroups { get; set; }
+    public bool ExpandedExploration { get; set; }
+    public bool RankByEvidence { get; set; }
+    public int? MaxNewRequests { get; set; }
+    public double MinimumGain { get; set; }
+    public long MinimumBytes { get; set; }
+}
+
+public sealed class RuntimeDiscoveryConfig
+{
+    public IncrementalDiscoveryOptions? Incremental { get; set; }
+    public string? StopAfter { get; set; }
+    public bool ResumeIsolation { get; set; }
+    public bool TraceDecisions { get; set; }
+    public bool DeduplicateValidationMaps { get; set; }
+    public LocalSubdivisionOptions? LocalSubdivision { get; set; }
+    public bool ForceFreshCandidateScores { get; set; }
+    // Legacy key retained for parsing only. Never reactivate reconciliation on restart.
+    public bool VerifyStandaloneFinalists { get; set; }
+    public bool ReuseCompatibleGpuPlan { get; set; }
+    public string? ResumeMeasuredFrontierSha256 { get; set; }
+    public bool DiagnoseLegacyGraphControls { get; set; }
+    public bool DiagnoseStandaloneFinalists { get; set; }
+    public int? AnchorBitRange { get; set; }
+    public string? AnchorBaseline { get; set; }
+    public bool DisableOneBitSearch { get; set; } = true;
+    public int? CandidateMaxBitRange { get; set; }
+    public bool ExcludeExactSourceComponent { get; set; }
+    public List<string>? ExactSourceComponentTensorNames { get; set; }
+    public int? MaximumPhysicalQuantizations { get; set; }
+    public bool SerialCandidatePreparation { get; set; }
+}
+
+public sealed class RuntimeQualifiedRehearsalConfig
+{
+    public bool UseAuthoritativeSourceComponent { get; set; }
+    public bool UseFixedSingleGpuRoute { get; set; }
+    public bool PrepareReferenceOnly { get; set; }
+    public int? FixedContextLength { get; set; }
+    public int? MaximumHashReadMibPerSecond { get; set; }
+    public bool RetainAuthoritativeDigest { get; set; }
+    public bool UseDirectAuthoritativeHashReads { get; set; }
+    public bool PrepareAuthoritativeDigestOnly { get; set; }
+    public string? ExpectedAppliedImatrixSha256 { get; set; }
+    public bool ReuseCompatibleMeasurement { get; set; }
+    public bool RequireRetainedMeasurement { get; set; }
+    public string? RestoreGroup { get; set; }
+    public List<string> RestoreGroups { get; set; } = new();
+    public string? ExternalRecipePath { get; set; }
+    public string? ExternalRecipeCarrier { get; set; }
+    public string QualificationPath { get; set; } = string.Empty;
+    public string ComponentGgufPath { get; set; } = string.Empty;
+    public string CorpusPath { get; set; } = string.Empty;
+    public string ReferenceLogitsDirectory { get; set; } = string.Empty;
+    public long MaximumArtifactBytes { get; set; }
+    public long? MaximumOptimizationBytes { get; set; }
+    public int TokenTarget { get; set; }
+}
+
+public sealed class RuntimeSourceConfig
+{
+    public string? GgufPath { get; set; }
+    public string? TensorInventoryDirectory { get; set; }
+    public bool PreferVerifiedTensorGraph { get; set; } = OperatingSystem.IsLinux();
+    public bool CalibratedDenseGraph { get; set; }
+    public bool FastTokenizerDirectory { get; set; } = true;
+    public string? SelectedGraphQualificationPath { get; set; }
+    public string? SelectedGraphClassQualificationPath { get; set; }
+    public List<string> FreezeFormats { get; set; } = new();
+    public bool StrictExternalFreezeFormats { get; set; }
+    public List<string> FreezeTensorNames { get; set; } = new();
+    public Dictionary<string, string> ExpectedFrozenTensorTypes { get; set; } = new(StringComparer.Ordinal);
 }
 
 public sealed class RuntimePathConfig
@@ -27,6 +129,7 @@ public sealed class RuntimePathConfig
     public string? MagicQuantRoot { get; set; }
     public string? ModelDir { get; set; }
     public string? LlamaRoot { get; set; }
+    public string? LlamaRuntime { get; set; }
     public string? LlamaBin { get; set; }
     public string? ConvertScript { get; set; }
     public List<string> ScratchRoots { get; set; } = new();
@@ -38,6 +141,7 @@ public sealed class RuntimeFlagConfig
     public bool UseImatrix { get; set; }
     public bool ForceImatrixRebuild { get; set; }
     public bool ForceRefreshHardwareProbe { get; set; }
+    public bool OriginalGroupCandidates { get; set; } = true;
     public bool AllowHighPrecisionHybrids { get; set; }
 }
 
@@ -52,15 +156,54 @@ public sealed class RuntimeReadmeConfig
 
 public sealed class RuntimeImatrixConfig
 {
+    public string? RequiredExistingPath { get; set; }
+    public string? RequiredExistingSha256 { get; set; }
+    public int? RequiredExistingChunkCount { get; set; }
+    public int? RequiredExistingChunkSize { get; set; }
     public string? ImatrixUrl { get; set; }
     public string? DatasetRepo { get; set; }
     public string? DatasetSplit { get; set; }
     public string? DatasetConfig { get; set; }
     public string? DatasetLocalFile { get; set; }
+    public RuntimeImatrixExecutionConfig? Execution { get; set; }
+    public RuntimeImatrixCheckpointConfig? Checkpoint { get; set; }
+}
+
+public sealed class RuntimeImatrixExecutionConfig
+{
+    public string? Profile { get; set; }
+    public int? ContextSize { get; set; }
+    public int? Threads { get; set; }
+    public int? BatchSize { get; set; }
+    public int? MicroBatchSize { get; set; }
+    public int? GpuLayers { get; set; }
+    public List<string>? Devices { get; set; }
+    public string? SplitMode { get; set; }
+    public string? TensorSplit { get; set; }
+    public bool? CpuMoe { get; set; }
+    public string? LoadMode { get; set; }
+    public string? LazyMode { get; set; }
+    public bool? NoHost { get; set; }
+    public bool? NoPinnedHostMemory { get; set; }
+    public string? Fit { get; set; }
+    public int? FitTargetMib { get; set; }
+    public int? MoeCacheMib { get; set; }
+    public string? PacedReadLibrary { get; set; }
+    public int? PacedReadMib { get; set; }
+    public int? MaxRuntimeHours { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? ExtraTensorNames { get; set; }
+}
+
+public sealed class RuntimeImatrixCheckpointConfig
+{
+    public int IntervalChunks { get; set; }
+    public bool Resume { get; set; } = true;
 }
 
 public sealed class RuntimeIsolationPruningConfig
 {
+    public bool ExcludeExactSourceComponentFromSizeRatios { get; set; }
     public double MinimumIsolationReductionToContinueRatio { get; set; } = 0.04d;
     public double MinimumIsolationReductionToSuppressBf16Ratio { get; set; } = 0.10d;
     public double MaximumIsolationPplDeltaPercent { get; set; } = 5.0d;
@@ -70,10 +213,25 @@ public sealed class RuntimeIsolationPruningConfig
     public double BadTradePplMultiplier { get; set; } = 3.5d;
     public double FloatingPointEpsilon { get; set; } = 1e-8d;
     public double MinimumMeaningfulBaseOnlyReductionRatio { get; set; } = 0.01d;
+
+    /// <summary>
+    /// Opt-in contextual tests of isolated size/KLD Pareto improvements removed by
+    /// the bad-trade heuristic. Does not unban any global Cartesian choices.
+    /// </summary>
+    public bool KldSizeRescueEnabled { get; set; } = false;
+    public int KldSizeRescueMaxCandidatesPerGroup { get; set; } = 1;
+    public int KldSizeRescueMaxContextProbesPerRun { get; set; } = 3;
 }
 
 public sealed class RuntimePredictionConfig
 {
+    /// <summary>
+    /// Stream the complete materialized candidate population and a fingerprinted
+    /// fit/context manifest for offline experiments. Scores are before anomaly
+    /// rules; this does not change prediction or selection behavior.
+    /// </summary>
+    public bool ExportCandidateScores { get; set; } = false;
+
     /// <summary>
     /// Legacy emergency ceiling. Keep at 0 for the rank-safe isolation predictor.
     /// </summary>
@@ -119,6 +277,12 @@ public sealed class RuntimeOutputConfig
 
 public sealed class RuntimeCandidateSelectionConfig
 {
+    public bool ExcludeExactSourceComponentFromNearBaselineGrowth { get; set; }
+    public int? ConditionalDiscoveryMaxNewRequests { get; set; }
+    public bool AdaptiveRestorationEnabled { get; set; }
+    public int AdaptiveRestorationMaxSingles { get; set; } = 3;
+    public int AdaptiveRestorationMaxPairs { get; set; } = 2;
+
     /// <summary>
     /// Phase 2 window. 1.0 means "up to one percent larger than the smaller/higher-damage anchor".
     /// </summary>
@@ -134,6 +298,13 @@ public sealed class RuntimeCandidateSelectionConfig
         0.35d
     ];
 
+    /// <summary>
+    /// Extend the last ordinary interior window to its larger anchor. Keeps the
+    /// same number of windows and the same configured attempts per window.
+    /// </summary>
+    public bool CompleteInteriorCoverage { get; set; } = false;
+
+    public double InteriorNearMissTolerance { get; set; }
     public int MaxCandidatesPerInteriorWindow { get; set; } = 1;
     public int MaxFallbackAttemptsPerAnchor { get; set; } = 5;
 
@@ -334,6 +505,7 @@ public sealed class RuntimeLearningConfig
 
 public sealed class RuntimeBaselineConfig
 {
+    public bool PreferPinnedDirectory { get; set; } = OperatingSystem.IsLinux();
     public string StandardBaselinesMode { get; set; } = "all";
     public List<string> EnabledStandardLearningBaselines { get; set; } = new();
     public List<string> EnabledStandardCombinationCarriers { get; set; } = new();
@@ -365,6 +537,7 @@ public sealed class CustomBaselineIncludeConfig
 {
     public string BaselineFamily { get; set; } = string.Empty;
     public string? FileName { get; set; }
+    public List<string> ShardFiles { get; set; } = [];
     public string? DisplayName { get; set; }
     public string? QuantizeBaseName { get; set; }
     public bool? RequiresImatrix { get; set; }
@@ -384,6 +557,7 @@ public sealed class ResolvedCustomBaselineSpec
     public string? Revision { get; set; }
     public string SourceOwner { get; set; } = string.Empty;
     public string SourceFileName { get; set; } = string.Empty;
+    public IReadOnlyList<string> ShardFiles { get; set; } = [];
     public string ShortSourceName { get; set; } = string.Empty;
     public string BaselineFamily { get; set; } = string.Empty;
     public string QuantizeBaseName { get; set; } = string.Empty;
@@ -399,5 +573,25 @@ public sealed class ResolvedCustomBaselineSpec
 
 public sealed class RuntimeHardwareConfig
 {
+    public int? BenchmarkGpuIndex { get; set; }
+    public string? BenchmarkRocmDeviceUuid { get; set; }
+    public string? BenchmarkRocmBlasBackend { get; set; }
+    internal string? PlannedBenchmarkRocmBlasBackend { get; set; }
+    public int? BenchmarkMaxOffloadLayers { get; set; }
+    public int? BenchmarkFixedOffloadLayers { get; set; }
+    public string? BenchmarkLazyMode { get; set; }
+    public string? BenchmarkPacedReadLibrary { get; set; }
+    public string? BenchmarkSelectedPacedReadLibrary { get; set; }
+    public int? BenchmarkPacedReadMib { get; set; }
+    public bool RetainBenchmarkReferenceDigests { get; set; } = true;
+    public bool UncapBenchmarkReferenceHashReads { get; set; }
+    public int? BenchmarkSelectedPacedReadMib { get; set; }
+    public bool RequireLazyComponentPlacement { get; set; }
+    public bool ExperimentalScratchOverlap { get; set; }
+    public decimal ScratchCapacityMultiplier { get; set; } = 1m;
+    public int SelectedDonorPrefetchMib { get; set; }
+    public string? SelectedGpuConcurrencyReceiptPath { get; set; }
+    public int? SelectedHostPressureTargetPercent { get; set; }
+    public bool BenchmarkConcurrentEvaluators { get; set; } = true;
     public Dictionary<int, double> GpuMemoryLimitsGb { get; set; } = new();
 }

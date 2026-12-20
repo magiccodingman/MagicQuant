@@ -128,31 +128,34 @@ public class QuantDatabaseService
 
         BigInteger expectedTotal = ComboCounter.CountAll();
         bool tableShapeOk = await HasExpectedTableShapeAsync(connection, ct);
-        long currentDbCount = tableShapeOk
-            ? await GetRowCountAsync(connection, ct)
-            : -1;
-        long currentNormalDbCount = tableShapeOk
-            ? await GetNormalRowCountAsync(connection, ct)
-            : -1;
-
-        AnsiConsole.MarkupLine(
-            $"[bold]DuckDB Check:[/] Current Rows: [cyan]{currentDbCount:N0}[/] | Normal Candidate Rows: [cyan]{currentNormalDbCount:N0}[/] | Expected Normal Rows: [yellow]{expectedTotal:N0}[/]");
-
-        if (!tableShapeOk)
-            AnsiConsole.MarkupLine("[yellow]DuckDB table shape is missing or stale. Rebuild required.[/]");
-
-        if (forceRebuild || !tableShapeOk || new BigInteger(currentNormalDbCount) != expectedTotal)
+        var key = UniverseKey();
+        bool matches = await DiscoveryCheckpoint.MatchesAsync(connection, "universe", key,
+            DiscoveryCheckpoint.UniverseColumns, ct, tableShapeOk);
+        if (!forceRebuild && matches)
         {
-            AnsiConsole.MarkupLine("[bold red]DuckDB empty, mismatch, forced, or stale.[/] Initializing/Rebuilding...");
-            await RebuildDatabaseAsync(connection, expectedTotal, ct);
+            AnsiConsole.MarkupLine("[green]Reusing completed candidate universe and virtual anchors.[/]");
+            return;
         }
-        else
-        {
-            var virtualAnchorStats = await AppendVirtualPredictionAnchorRowsAsync(connection, ct);
-            AnsiConsole.MarkupLine(
-                $"[bold green]DuckDB is synchronized and ready.[/] [grey]Virtual anchors inserted={virtualAnchorStats.InsertedRows:N0}, marked={virtualAnchorStats.MarkedExistingRows:N0}[/]");
-        }
+
+        await RebuildDatabaseAsync(connection, expectedTotal, ct);
+        await DiscoveryCheckpoint.PublishAsync(connection, "universe", key, DiscoveryCheckpoint.UniverseColumns, ct);
     }
+
+    internal static string UniverseKey() => BenchmarkEvidenceService.HashJson(new
+    {
+        Version = 3, OriginalGroups.Identity, Cache.CurrentModelId, Cache.CurrentTensorGroupProfileFingerprintHash,
+        Cache.ActiveImatrixIdentityHash, RuntimeSearchSpace.AllowHighPrecisionHybrids,
+        Schema = CreateTableSql, Carrier = ChooseVirtualPredictionAnchorCarrier().UniqueId,
+        Groups = GetVirtualPredictionAnchorActiveGroups().Select(g => g.UniqueId),
+        Bases = RuntimeSearchSpace.GetActiveCombinationBaselines().Select(b => new
+        {
+            b.UniqueId, b.CanonicalKey, b.BitRange, Slots = ComboLogic.GetAllowedCandidateIdsPerGroup(b)
+        }),
+        Anchors = GetVirtualPredictionAnchorBaselines().Select(b => new
+        {
+            b.UniqueId, b.CanonicalKey, b.BitRange, b.ExplicitCandidateSortOrder, b.Names
+        })
+    });
 
     public async Task RebuildAsync(CancellationToken ct = default)
     {
@@ -243,6 +246,9 @@ ALTER TABLE tensor_configs_pruned RENAME TO {TableName};";
         await connection.OpenAsync(ct);
         await ConfigureFastLoadSessionAsync(connection, ct);
 
+        string universe = UniverseKey();
+        if (await DiscoveryCheckpoint.MatchesAsync(connection, "pruned", universe, DiscoveryCheckpoint.UniverseColumns, ct))
+            return 0;
         long beforeCount = await GetRowCountAsync(connection, ct);
         byte bf16Stored = BaselineQuants.EncodeTensorConfigGroupSlotBaselineId(BaselineQuants.BF16_Hybrid.UniqueId);
         byte f16Stored = BaselineQuants.EncodeTensorConfigGroupSlotBaselineId(BaselineQuants.F16_Hybrid.UniqueId);
@@ -267,6 +273,8 @@ ALTER TABLE tensor_configs_pruned RENAME TO {TableName};";
             await cmd.ExecuteNonQueryAsync(ct);
         }
         long afterCount = await GetRowCountAsync(connection, ct);
+        await DiscoveryCheckpoint.PublishAsync(connection, "universe", universe, DiscoveryCheckpoint.UniverseColumns, ct);
+        await DiscoveryCheckpoint.PublishAsync(connection, "pruned", universe, DiscoveryCheckpoint.UniverseColumns, ct);
         return beforeCount - afterCount;
     }
 
@@ -313,11 +321,20 @@ ALTER TABLE tensor_configs_pruned RENAME TO {TableName};";
         return ToInt64(await countCmd.ExecuteScalarAsync(ct));
     }
 
-    private async Task<long> GetNormalRowCountAsync(DuckDBConnection connection, CancellationToken ct)
+    internal static async Task<(long Staged, long Generated, long Nonvirtual)> GetStagingPopulationAsync(
+        DuckDBConnection connection, CancellationToken ct = default)
     {
         using var countCmd = connection.CreateCommand();
-        countCmd.CommandText = $"SELECT COUNT(*) FROM {TableName} WHERE COALESCE(IsVirtualPredictionAnchor, FALSE) = FALSE";
-        return ToInt64(await countCmd.ExecuteScalarAsync(ct));
+        countCmd.CommandText = $"""
+            SELECT COUNT(*),
+                COUNT(*) FILTER (WHERE NOT COALESCE(IsInsertedVirtualAnchor, FALSE)),
+                COUNT(*) FILTER (WHERE NOT COALESCE(IsVirtualPredictionAnchor, FALSE))
+            FROM {TableName};
+            """;
+        using var reader = await countCmd.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct))
+            throw new InvalidOperationException("DuckDB did not return a staging population.");
+        return (reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2));
     }
 
     private async Task RebuildDatabaseAsync(
@@ -327,6 +344,11 @@ ALTER TABLE tensor_configs_pruned RENAME TO {TableName};";
     {
         AnsiConsole.MarkupLine($"[yellow]Starting SQL-native tensor combination generation for {expectedTotal:N0} rows...[/]");
 
+        using (var invalidate = connection.CreateCommand())
+        {
+            invalidate.CommandText = "DROP TABLE IF EXISTS mq_base_ranks; DELETE FROM mq_checkpoints;";
+            await invalidate.ExecuteNonQueryAsync(ct);
+        }
         await RecreateTableAsync(connection, ct);
         await ConfigureFastLoadSessionAsync(connection, ct);
 
@@ -386,6 +408,18 @@ ALTER TABLE tensor_configs_pruned RENAME TO {TableName};";
         DuckDBConnection connection,
         CancellationToken ct)
     {
+        var comparisonIds = BaselineQuants.GetLearningBaselines(RuntimeSearchSpace.HasUsableImatrix())
+            .Where(baseline => baseline.IsComparisonOnlyExternal).Select(baseline => baseline.UniqueId).ToArray();
+        if (comparisonIds.Length > 0)
+        {
+            using var cleanup = connection.CreateCommand();
+            cleanup.CommandText = $"""
+                DELETE FROM tensor_configs
+                WHERE IsInsertedVirtualAnchor AND AnchorBaselineRuntimeId IN ({string.Join(",", comparisonIds)});
+                """;
+            await cleanup.ExecuteNonQueryAsync(ct);
+        }
+
         var activeGroups = GetVirtualPredictionAnchorActiveGroups();
         if (activeGroups.Count == 0)
         {
@@ -466,7 +500,7 @@ ALTER TABLE tensor_configs_pruned RENAME TO {TableName};";
         return BaselineQuants.GetLearningBaselines(hasUsableImatrix)
             .Concat(BaselineQuants.GetGroupCombinationCandidates(hasUsableImatrix, RuntimeSearchSpace.AllowHighPrecisionHybrids))
             .Concat(BaselineQuants.GetCombinationCarrierBaselines(hasUsableImatrix))
-            .Where(x => !BaselineQuants.IsNativeExactAlias(x.UniqueId))
+            .Where(x => !BaselineQuants.IsNativeExactAlias(x.UniqueId) && !x.IsComparisonOnlyExternal)
             .GroupBy(x => NormalizeAnchorKey(x.CanonicalKey), StringComparer.Ordinal)
             .Select(g => g.OrderBy(x => x.UniqueId).First())
             .OrderBy(x => x.UniqueId)
@@ -480,12 +514,12 @@ ALTER TABLE tensor_configs_pruned RENAME TO {TableName};";
             .ToList();
 
         if (activeCarriers.Count == 0)
-            return BaselineQuants.Q8_0;
+            return BaselineQuants.DiscoveryAnchor;
 
         if (activeCarriers.Count == 1)
             return activeCarriers[0];
 
-        var q8 = activeCarriers.FirstOrDefault(x => x.UniqueId == BaselineQuants.Q8_0.UniqueId);
+        var q8 = activeCarriers.FirstOrDefault(x => x.UniqueId == BaselineQuants.DiscoveryAnchor.UniqueId);
         if (q8 != null)
             return q8;
 
@@ -531,8 +565,8 @@ WHERE {BuildSlotPredicateSql(config)};";
         using var insert = connection.CreateCommand();
         insert.CommandText = $@"
 INSERT INTO {TableName}
-({CombinationDuckDbSchema.SlotColumnList}, IsProtectedAnchor, IsVirtualPredictionAnchor, AnchorBaselineRuntimeId, AnchorBaselineCanonicalKey, AnchorDisplayName)
-VALUES ({config.BaseQuant}, {config.Embeddings}, {config.LmHead}, {config.AttnQ}, {config.AttnKV}, {config.AttnOutput}, {config.FfnUpGate}, {config.FfnDown}, {config.MoeExperts}, {config.MoeRouter}, TRUE, TRUE, {baseline.UniqueId}, {SqlString(baseline.CanonicalKey)}, {SqlString(baseline.Names.FirstOrDefault() ?? baseline.CanonicalKey)});";
+({CombinationDuckDbSchema.SlotColumnList}, IsProtectedAnchor, IsVirtualPredictionAnchor, AnchorBaselineRuntimeId, AnchorBaselineCanonicalKey, AnchorDisplayName, IsInsertedVirtualAnchor)
+VALUES ({config.BaseQuant}, {config.Embeddings}, {config.LmHead}, {config.AttnQ}, {config.AttnKV}, {config.AttnOutput}, {config.FfnUpGate}, {config.FfnDown}, {config.MoeExperts}, {config.MoeRouter}, TRUE, TRUE, {baseline.UniqueId}, {SqlString(baseline.CanonicalKey)}, {SqlString(baseline.Names.FirstOrDefault() ?? baseline.CanonicalKey)}, TRUE);";
         await insert.ExecuteNonQueryAsync(ct);
     }
 
@@ -628,7 +662,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
             db,
             model.Id,
             imatrixDefinitionId,
-            HybridQuant.CreatePureBaseline(BaselineQuants.Q8_0),
+            HybridQuant.CreatePureBaseline(BaselineQuants.DiscoveryAnchor),
             ct);
 
         if (pureQ8 == null)
@@ -688,13 +722,13 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
                 pureBaselineSizes[baseline.UniqueId] = snap.SizeBytes;
         }
 
-        pureBaselineSizes[BaselineQuants.Q8_0.UniqueId] = pureQ8.SizeBytes;
+        pureBaselineSizes[BaselineQuants.DiscoveryAnchor.UniqueId] = pureQ8.SizeBytes;
 
         var sizeByGroupAndCandidate = new Dictionary<(byte GroupId, byte CandidateId), ulong>();
 
         var groupPlans = fullPlan.Plans
             .Where(x => x.Kind == RequiredSampleKind.GroupIsolationProbe || x.Kind == RequiredSampleKind.GroupIsolationContinuation)
-            .Where(x => x.TestedBaselineId == BaselineQuants.Q8_0.UniqueId)
+            .Where(x => x.TestedBaselineId == BaselineQuants.DiscoveryAnchor.UniqueId)
             .ToList();
 
         foreach (var plan in groupPlans)

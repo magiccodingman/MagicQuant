@@ -58,6 +58,9 @@ public sealed class CloneConfigManifestGenerationService
         WriteCloneLog($"Starting clone manifest generation for {orderedArtifacts.Count:N0} finalist artifacts.");
 
         int index = 0;
+        string? preservationSourceHash = null;
+        IReadOnlyDictionary<string, ProtectedTensor>? preservedComponent = null;
+        var componentArtifacts = new List<string>();
         foreach (var artifact in orderedArtifacts)
         {
             ct.ThrowIfCancellationRequested();
@@ -86,16 +89,60 @@ public sealed class CloneConfigManifestGenerationService
             WriteCloneLog(
                 $"[{index:N0}/{orderedArtifacts.Count:N0}] Resolved '{artifact.DisplayName}' via {resolution.SourceDescription} in {FormatDuration(artifactSw.Elapsed)}; tensors={resolution.TensorTypes.Count:N0}.");
 
+            SourceTensorPreservation? sourcePreservation = null;
+            var frozenNames = Config.FreezeTensorNames;
+            if (!artifact.IsExternalReference && frozenNames.Length > 0)
+            {
+                if (artifact.FullPath == null)
+                    throw new InvalidDataException("Cannot record source preservation without a local export.");
+                string proofPath = artifact.FullPath + ".quantize.log.preservation.json";
+                using var proof = JsonDocument.Parse(artifact.VerifiedExport?.Preservation ?? await File.ReadAllTextAsync(proofPath, ct));
+                var verifiedNames = proof.RootElement.GetProperty("ExactNames").Deserialize<string[]>();
+                if (verifiedNames == null || !verifiedNames.SequenceEqual(frozenNames, StringComparer.Ordinal))
+                    throw new InvalidDataException("The export preservation proof does not match the exact-name policy.");
+                preservationSourceHash ??= await BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(
+                    new ModelArtifactPathService().GetNativeBaseGgufPath(), ct);
+                sourcePreservation = new(preservationSourceHash, frozenNames,
+                    Config.Current.Discovery.ExactSourceComponentTensorNames == null ? null : Config.ExactSourceComponentTensorNames);
+                if (Config.Current.Discovery.ExcludeExactSourceComponent)
+                {
+                    var payloads = proof.RootElement.GetProperty("Tensors").Deserialize<Dictionary<string, ProtectedTensor>>()
+                        ?? throw new InvalidDataException("The export preservation proof has no tensor payloads.");
+                    var component = ModelResourceFootprint.ResolveExactSourceComponent(
+                        new GgufTensorReadResult { ProtectedTensors = payloads }, Config.ExactSourceComponentTensorNames);
+                    if (artifact.SourcePreservationFootprint is not { } measured ||
+                        measured.ExcludedComponentBytes != component.Values.Sum(x => x.ByteCount) ||
+                        (preservedComponent != null && component.Any(pair =>
+                            !preservedComponent.TryGetValue(pair.Key, out var prior) || prior != pair.Value)) ||
+                        (preservedComponent != null && preservedComponent.Count != component.Count))
+                        throw new InvalidDataException("Exported artifacts disagree on the authoritative component footprint.");
+                    preservedComponent ??= component;
+                    componentArtifacts.Add(ResolveManifestFileName(artifact));
+                }
+            }
+
+            var competitiveReplay = !artifact.IsExternalReference && artifact.FullPath != null
+                ? await _quantizationService.ReadCompetitiveReplayForExportAsync(artifact.Snapshot.Quant,
+                    artifact.FullPath, resolution.TensorTypes, ct, artifact.VerifiedExport, artifact.Snapshot.LocalMap?.Providers)
+                : null;
+
             manifest.Artifacts.Add(new MagicQuantCloneArtifact
             {
+                ExactRecipeSha256 = artifact.Snapshot.LocalMap?.Recipe,
                 FileName = ResolveManifestFileName(artifact),
                 DisplayName = artifact.DisplayName,
-                ShortName = _namingService.ToShortDisplayName(artifact.DisplayName),
+                ShortName = _namingService.ToShortDisplayName(ResolveManifestFileName(artifact)),
                 Provider = artifact.ProviderName,
                 QuantFamily = artifact.BaselineFamily,
                 BaseQuant = ResolveBaseQuantName(artifact),
                 IsHybrid = artifact.Snapshot.IsHybrid,
                 UsedImatrix = Cache.UseImatrix && Cache.IsImatrixAvailable,
+                SourcePreservation = sourcePreservation,
+                CompetitiveSourceReplay = competitiveReplay,
+                OriginalTensorNames = (artifact.Snapshot.LocalMap?.Originals ?? MagicQuant.Helpers.OriginalGroups.Names(artifact.Snapshot.Quant).Concat(InactiveMtp.Names).Distinct().ToArray()) is { Length: > 0 } names ? names : null,
+                SourcePreservationFootprint = artifact.SourcePreservationFootprint is { } footprint
+                    ? JsonSerializer.SerializeToElement(footprint)
+                    : null,
                 SourceKld = artifact.Snapshot.Kld,
                 SourcePpl = artifact.Snapshot.Ppl,
                 SourcePplDeltaPercent = FinalReleaseMetadataService.CalculatePplDeltaPercent(artifact.Snapshot.Ppl, referencePpl),
@@ -107,6 +154,21 @@ public sealed class CloneConfigManifestGenerationService
         }
 
         string path = Path.Combine(manifestDirectory, FileName);
+        if (preservedComponent != null)
+        {
+            await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(manifestDirectory, MagicQuantManifestPathService.ComponentsFileName), new
+            {
+                SchemaVersion = 1,
+                DefaultPolicy = "authoritative-exact-source",
+                AuthoritativeSourceSha256 = preservationSourceHash,
+                ExactTensorNames = Config.ExactSourceComponentTensorNames,
+                Tensors = preservedComponent,
+                EncodedComponentBytes = preservedComponent.Values.Sum(x => x.ByteCount),
+                Artifacts = componentArtifacts,
+                Alternatives = Array.Empty<object>(),
+                Evidence = MagicQuantManifestPathService.CloneConfigsFileName
+            }, ct);
+        }
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(manifest, JsonOptions), ct);
         WriteCloneLog($"Clone configuration JSON generated: {path} | artifacts={manifest.Artifacts.Count:N0}");
         return path;
@@ -128,6 +190,12 @@ public sealed class CloneConfigManifestGenerationService
 
         if (!string.IsNullOrWhiteSpace(artifact.FullPath) && File.Exists(artifact.FullPath))
         {
+            if (artifact.VerifiedExport is { TensorTypes: { } types } proof)
+            {
+                if (LinuxEvidenceFileStamp.Read(artifact.FullPath) != proof.Stamp)
+                    throw new InvalidDataException("Verified export changed before clone manifest generation.");
+                return new CloneTensorMapResolution(types, "verified final export map");
+            }
             var tensorTypes = await _quantizationService.ReadExactTensorTypesAsync(artifact.FullPath, ct);
             return new CloneTensorMapResolution(
                 tensorTypes.ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal),

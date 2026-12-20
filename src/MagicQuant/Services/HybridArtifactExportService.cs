@@ -1,3 +1,4 @@
+using System.Text.Json;
 using MagicQuant.Helpers;
 using MagicQuant.Models;
 using MagicQuant.Services.Progress;
@@ -9,7 +10,7 @@ namespace MagicQuant.Services;
 
 public sealed class HybridArtifactExportService
 {
-    private static readonly string[] ModelAdjacentFiles =
+    internal static readonly string[] ModelAdjacentFiles =
     [
         "generation_config.json",
         "config.json",
@@ -39,6 +40,13 @@ public sealed class HybridArtifactExportService
         _sidecarService = sidecarService;
     }
 
+    internal static List<FinalSelectionRow> ExportQueue(IEnumerable<FinalSelectionRow> selectedRows) =>
+        selectedRows
+            .Where(x => x.Enabled && !x.Snapshot.IsNativeReference)
+            .OrderBy(x => x.Snapshot.Kld)
+            .ThenBy(x => x.Snapshot.SizeBytes)
+            .ToList();
+
     public async Task<IReadOnlyList<ExportedArtifactRecord>> ExportAsync(
         IReadOnlyCollection<FinalSelectionRow> selectedRows,
         IReadOnlyCollection<BenchmarkSnapshotRecord> pureBaselineSnapshots,
@@ -48,26 +56,21 @@ public sealed class HybridArtifactExportService
             throw new InvalidOperationException("Cache.OutputDirectory is not set.");
 
         Directory.CreateDirectory(Cache.OutputDirectory);
-        await CleanOutputDirectoryAsync(Cache.OutputDirectory!, Config.ReuseExistingFinalArtifacts, ct);
+
 
         var output = new List<ExportedArtifactRecord>();
         var reservedFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var namingContext = _namingService.CreateContext(pureBaselineSnapshots);
 
-        var enabledRows = selectedRows
-            .Where(x => x.Enabled)
-            .OrderBy(x => x.Snapshot.Kld)
-            .ThenBy(x => x.Snapshot.SizeBytes)
-            .ToList();
+        var enabledRows = ExportQueue(selectedRows);
 
         var localBuilds = new List<(ExportedArtifactRecord Record, HybridQuant Quant, string FullPath, ulong ExpectedBytes)>();
 
         foreach (var row in enabledRows)
         {
             var snap = row.Snapshot;
-            bool isHybrid = snap.IsHybrid;
-            bool exportLocally = isHybrid || !snap.IsExternalPureBaseline || Config.ExportExternalLearnedBaselines;
-            var name = ResolvePlannedOrBuildName(row, snap, namingContext, reservedFileNames);
+            bool exportLocally = WritePreview.Local(snap);
+            var name = await PlanNameAsync(row, namingContext, reservedFileNames, ct);
             string provider = ResolveReadmeProviderName(snap, name);
 
             if (!exportLocally)
@@ -109,15 +112,6 @@ public sealed class HybridArtifactExportService
                 EffectiveState = await _effectiveResolver.ResolveAsync(snap.Config, ct)
             };
 
-            if (Config.ReuseExistingFinalArtifacts &&
-                TryReuseExistingFinalArtifact(Cache.OutputDirectory!, row, name.FileName, out var existingFullPath, out var actualSizeBytes))
-            {
-                record.ActualSizeBytes = actualSizeBytes;
-                AnsiConsole.MarkupLine($"[green]Reused existing final GGUF:[/] {Markup.Escape(existingFullPath)} [grey]({actualSizeBytes:N0} bytes matched benchmark truth)[/]");
-                output.Add(record);
-                continue;
-            }
-
             output.Add(record);
             localBuilds.Add((record, snap.Quant, fullPath, snap.SizeBytes));
         }
@@ -140,7 +134,8 @@ public sealed class HybridArtifactExportService
             string fileName = Path.GetFileName(item.FullPath);
             try
             {
-                await _quantizationService.BuildExportArtifactAsync(item.Quant, item.FullPath, forceRebuild: true, ct: ct);
+                item.Record.SourcePreservationFootprint = await _quantizationService.BuildMeasuredFinalistArtifactAsync(
+                    item.Record, item.FullPath, ct);
 
                 ulong actualBytes = File.Exists(item.FullPath) ? (ulong)new FileInfo(item.FullPath).Length : 0UL;
                 item.Record.ActualSizeBytes = actualBytes;
@@ -159,20 +154,44 @@ public sealed class HybridArtifactExportService
             }
         });
 
-        await Task.WhenAll(buildTasks);
+        await FinishBuildsAsync(buildTasks, Cache.OutputDirectory!, ct);
 
-        try
-        {
-            await CopyModelAdjacentFilesAsync(Cache.OutputDirectory!, ct);
-            await CopyImatrixArtifactsAsync(Cache.OutputDirectory!, ct);
-            await _sidecarService.CopyMmprojArtifactsAsync(Cache.OutputDirectory!, ct);
-        }
-        finally
-        {
-            await CleanExportSidecarsAsync(Cache.OutputDirectory!, ct);
-        }
+        await CopyModelAdjacentFilesAsync(Cache.OutputDirectory!, ct);
+        await CopyImatrixArtifactsAsync(Cache.OutputDirectory!, ct);
+        await _sidecarService.CopyMmprojArtifactsAsync(Cache.OutputDirectory!, ct);
 
         return output;
+    }
+
+    internal async Task<FinalArtifactName> PlanNameAsync(FinalSelectionRow row, FinalArtifactNamingContext namingContext,
+        ISet<string> reservedFileNames, CancellationToken ct)
+    {
+        var snap = row.Snapshot;
+        var name = ResolvePlannedOrBuildName(row, snap, namingContext, reservedFileNames);
+        string measuredDirectory = new ModelArtifactPathService().GetBenchmarkDir(_quantizationService.GenerateHybridName(snap.Quant));
+        string normalizationPath = Path.Combine(measuredDirectory, CalibrationNormalizedRecipe.FileName);
+        if (snap.LocalMap == null && File.Exists(normalizationPath))
+        {
+            var normalization = JsonSerializer.Deserialize<CalibrationNormalizedRecipe>(
+                await File.ReadAllTextAsync(normalizationPath, ct));
+            if (normalization?.MeasurementIdentity != null && normalization.MeasurementIdentity == snap.EvidenceIdentityHash &&
+                normalization.EffectiveTypeMapSha256 is { Length: 64 } typeMap && typeMap.All(Uri.IsHexDigit))
+            {
+                string suffix = $"-calibration-normalized-{typeMap[..12]}";
+                string fileName = name.FileName.Insert(name.FileName.LastIndexOf('-'), suffix);
+                if (!reservedFileNames.Add(fileName))
+                    throw new InvalidDataException($"Duplicate normalized output name '{fileName}'.");
+                name = new FinalArtifactName
+                {
+                    FileName = fileName,
+                    DisplayName = name.DisplayName + " (calibration-normalized)",
+                    ShortDisplayName = _namingService.ToShortDisplayName(fileName),
+                    ProviderToken = name.ProviderToken,
+                    QuantFamilyOrBaseline = normalization.DisplayName,
+                };
+            }
+        }
+        return name;
     }
 
     private FinalArtifactName ResolvePlannedOrBuildName(
@@ -200,6 +219,7 @@ public sealed class HybridArtifactExportService
 
     private static string ResolveReadmeProviderName(BenchmarkSnapshotRecord snapshot, FinalArtifactName name)
     {
+        if (name.ProviderToken == "Native") return "NVIDIA";
         if (snapshot.IsHybrid)
             return "MagicQuant";
 
@@ -208,90 +228,11 @@ public sealed class HybridArtifactExportService
         return HybridBenchmarkRepository.ResolveProviderName(snapshot.Quant, exportNaming: false);
     }
 
-    private static bool TryReuseExistingFinalArtifact(
-        string outputDirectory,
-        FinalSelectionRow row,
-        string plannedFileName,
-        out string fullPath,
-        out ulong actualSizeBytes)
+    internal static async Task FinishBuildsAsync(IEnumerable<Task> builds, string outputDirectory, CancellationToken ct)
     {
-        actualSizeBytes = 0UL;
-        fullPath = Path.Combine(outputDirectory, plannedFileName);
-
-        if (string.IsNullOrWhiteSpace(plannedFileName))
-            return false;
-
-        string expectedFileName = string.IsNullOrWhiteSpace(row.PlannedFileName)
-            ? plannedFileName
-            : row.PlannedFileName.Trim();
-
-        if (!string.Equals(Path.GetFileName(fullPath), expectedFileName, StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        if (!File.Exists(fullPath))
-            return false;
-
-        var info = new FileInfo(fullPath);
-        if (info.Length <= 0)
-            return false;
-
-        actualSizeBytes = (ulong)info.Length;
-        return actualSizeBytes == row.Snapshot.SizeBytes;
-    }
-
-    private static async Task CleanOutputDirectoryAsync(string outputDirectory, bool preserveReusableGgufs, CancellationToken ct)
-    {
-        if (!Directory.Exists(outputDirectory))
-        {
-            Directory.CreateDirectory(outputDirectory);
-            return;
-        }
-
-        foreach (var file in Directory.EnumerateFiles(outputDirectory, "*", SearchOption.TopDirectoryOnly))
-        {
-            ct.ThrowIfCancellationRequested();
-
-            if (preserveReusableGgufs &&
-                string.Equals(Path.GetExtension(file), ".gguf", StringComparison.OrdinalIgnoreCase) &&
-                new FileInfo(file).Length > 0)
-            {
-                continue;
-            }
-
-            await HardDeleteHelper.DeleteFileIfExistsAsync(file);
-        }
-
-        foreach (var directory in Directory.EnumerateDirectories(outputDirectory, "*", SearchOption.TopDirectoryOnly))
-        {
-            ct.ThrowIfCancellationRequested();
-            await HardDeleteHelper.DeleteDirectoryIfExistsAsync(directory, ct);
-        }
-
-        AnsiConsole.MarkupLine(preserveReusableGgufs
-            ? $"[grey]Cleaned final export directory metadata/non-GGUF files; preserved existing non-empty GGUFs for reuse validation:[/] {Markup.Escape(outputDirectory)}"
-            : $"[grey]Cleaned final export directory:[/] {Markup.Escape(outputDirectory)}");
-    }
-
-    private static async Task CleanExportSidecarsAsync(string outputDirectory, CancellationToken ct)
-    {
-        string[] patterns =
-        [
-            "*.success.json",
-            "*.quantize.log",
-            "*.convert.log",
-            "imatrix.success.json",
-            "imatrix.metadata.json",
-            "imatrix.build.log"
-        ];
-
-        foreach (var pattern in patterns)
-        {
-            foreach (var file in Directory.EnumerateFiles(outputDirectory, pattern, SearchOption.TopDirectoryOnly))
-            {
-                ct.ThrowIfCancellationRequested();
-                await HardDeleteHelper.DeleteFileIfExistsAsync(file);
-            }
-        }
+        await Task.WhenAll(builds);
+        ct.ThrowIfCancellationRequested();
+        // The destination may contain unrelated data. Only replace explicitly named outputs.
     }
 
     private static async Task CopyModelAdjacentFilesAsync(string outputDirectory, CancellationToken ct)

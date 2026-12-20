@@ -1,0 +1,32 @@
+{
+  "scope": "Paired calibration diagnostic stopped during BF16 control before a matrix was written",
+  "exit_code": 75,
+  "physical_requests_started": 1,
+  "completed_matrices": 0,
+  "q8_started": false,
+  "gpu_index": 0,
+  "requested_offload_layers": 6,
+  "offload_count_logged": false,
+  "configured_context": 256,
+  "calibration_prefix_digest": "b08e8b985180a66f8689bda15e4506a774980a7633b89f264af5d03c52ba812c",
+  "runtime_stop": {
+    "time": "2026-12-05T01:11:33.516297+00:00",
+    "event": "stopping",
+    "reason": "retry pressure stop",
+    "disk_free_gib": {
+      "/mnt/world7": 650.17
+    },
+    "available_ram_mib": 66227,
+    "free_swap_mib": 42460,
+    "swapout_pages": 123422684,
+    "memory_full_avg10": 2.04,
+    "io_full_avg10": 0.96,
+    "free_vram_mib": {
+      "0000:03:00.0": 17934,
+      "0000:18:00.0": 31739
+    }
+  },
+  "budget": "One paired calibration diagnostic: at most two llama-imatrix requests, same native trunk and same first 256-token chunk from the owner calibration export. BF16 and Q8_0 Engram. GPU 0 six layers, 12 GiB GPU and 32 GiB host reserves, 2% memory and 5% I/O full pressure stops, 240 seconds each. Up to 1 GiB outputs, no model writes, no replacement of campaign matrix. Stop on failed admission, runtime guard or route failure. No retries.",
+  "log_sha256": "5ec3ebecbdc6ee47fbd72a993dbd44ab3ec5bd502841627e2a2a4cb784bc01bb",
+  "resources_sha256": "4fb8a1f122a2ad6c440ae0fed1a63d6813aef5739550aa0bd860243ba7a6aa66"
+}

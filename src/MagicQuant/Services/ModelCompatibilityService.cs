@@ -19,7 +19,7 @@ public class ModelCompatibilityService
         _pyManager = pyManager;
     }
 
-    public async Task RunCompatibilityCheckAsync(string ggufPath)
+    public async Task RunCompatibilityCheckAsync(string ggufPath, IReadOnlyCollection<string>? frozenTensorNames = null)
     {
         AnsiConsole.Write(new Rule("[yellow]Tensor Compatibility Check[/]") { Justification = Justify.Left });
 
@@ -31,7 +31,8 @@ public class ModelCompatibilityService
         RuntimeSearchSpace.ResetForCompatibilityPass();
         Cache.UnusedTensorGroups.Clear();
 
-        string directory = Path.GetDirectoryName(ggufPath)!;
+        string directory = Config.Current.Source.GgufPath == null
+            ? Path.GetDirectoryName(ggufPath)! : new ModelArtifactPathService().GgufDir;
         string scriptPath = Path.Combine(directory, "check_compat.py");
         string resultPath = Path.Combine(directory, "compat_results.json");
         string debugPath = Path.Combine(directory, "compat_debug.txt");
@@ -49,30 +50,32 @@ public class ModelCompatibilityService
                 gguf_path = ggufPath,
                 output_path = resultPath,
                 groups = groupDefinitions,
+                frozen_names = frozenTensorNames ?? [],
                 schemes = candidateBlockRequirements
             };
 
             string pyCode = GeneratePythonScript(JsonSerializer.Serialize(payload));
-            await File.WriteAllTextAsync(scriptPath, pyCode);
+            var stamp = LinuxEvidenceFileStamp.Read(ggufPath);
+            var jsonResult = stamp == null ? await InspectAsync() :
+                await DerivedEvidenceCache.GetAsync("compatibility-v1", new { stamp = BenchmarkEvidenceService.PriorPlanStamp(ggufPath, stamp) ?? stamp, pyCode }, InspectAsync,
+                    MagicQuant.Runtime.RunCancellation.Token);
+            var result = JsonSerializer.Deserialize<CompatResult>(jsonResult)
+                ?? throw new InvalidDataException("Empty GGUF compatibility result.");
 
-            AnsiConsole.MarkupLine("[grey]Inspecting GGUF structure...[/]");
-            await _pyManager.RunPythonScriptAsync(scriptPath);
-
-            if (!File.Exists(resultPath))
-                throw new Exception("Compatibility script finished but produced no result file.");
-
-            string jsonResult = await File.ReadAllTextAsync(resultPath);
-
-            if (jsonResult.Contains("\"Error\"", StringComparison.Ordinal))
+            async Task<string> InspectAsync()
             {
-                var errorRes = JsonSerializer.Deserialize<CompatResult>(jsonResult);
-                if (!string.IsNullOrEmpty(errorRes?.Error))
-                    throw new Exception($"Python Inspection Failed: {errorRes.Error}");
+                await File.WriteAllTextAsync(scriptPath, pyCode);
+                AnsiConsole.MarkupLine("[grey]Inspecting GGUF structure...[/]");
+                File.Delete(resultPath);
+                await _pyManager.RunPythonScriptAsync(scriptPath);
+                string json = await File.ReadAllTextAsync(resultPath);
+                var parsed = JsonSerializer.Deserialize<CompatResult>(json);
+                if (parsed == null || !string.IsNullOrEmpty(parsed.Error))
+                    throw new InvalidDataException($"Python inspection failed: {parsed?.Error}");
+                if (stamp != null && stamp != LinuxEvidenceFileStamp.Read(ggufPath))
+                    throw new IOException("GGUF changed during compatibility inspection.");
+                return json;
             }
-
-            var result = JsonSerializer.Deserialize<CompatResult>(jsonResult);
-            if (result == null)
-                return;
 
             bool compatVerbose = IsCompatVerbose();
             var focusCandidates = GetFocusCandidates();
@@ -95,7 +98,7 @@ public class ModelCompatibilityService
                 unusedCount++;
                 Cache.UnusedTensorGroups.Add(group);
 
-                RuntimeSearchSpace.BanAllExplicitCombinationCandidatesForGroup(group, phase: "TensorCompatibilityCheck", reason: "group missing in GGUF");
+                RuntimeSearchSpace.BanAllExplicitCombinationCandidatesForGroup(group, phase: "TensorCompatibilityCheck", reason: "group has no eligible source tensors");
             }
 
             var failuresByGroupAndScheme = result.Failures
@@ -219,10 +222,10 @@ public class ModelCompatibilityService
             var allowed = RuntimeSearchSpace.GetAllowedRealExplicitCombinationCandidatesForGroup(group);
             var restricted = raw.Where(x => RuntimeSearchSpace.IsCombinationCandidateRuntimeBannedForGroup(group, x)).ToList();
             MagicQuantDiagnostics.Log("compat:group-result", $"group={group.Name}(id={group.UniqueId}) before={raw.Count} after={allowed.Count} allowed={string.Join(", ", allowed.Select(MagicQuantDiagnostics.CandidateLabel))} restricted={string.Join(", ", restricted.Select(MagicQuantDiagnostics.CandidateLabel))}");
-            if (raw.Count > 5 && allowed.Count == 1 && allowed[0].UniqueId == BaselineQuants.Q8_0.UniqueId)
+            if (raw.Count > 5 && allowed.Count == 1 && allowed[0].UniqueId == BaselineQuants.DiscoveryAnchor.UniqueId)
             {
                 var focusRestricted = restricted.Where(x => x.Names.Any(n => focusCandidates.Contains(n)) || x.Names[0] is "Q6_K" or "Q5_K" or "Q4_K_M").Select(x => x.Names[0]);
-                MagicQuantDiagnostics.Log("compat:collapse-warning", $"group={group.Name} collapsed to Q8_0 only restrictions={restricted.Count} topReason=Block Alignment focusCandidatesRestricted={string.Join(",", focusRestricted)}");
+                MagicQuantDiagnostics.Log($"compat:collapse-warning", $"group={group.Name} collapsed to {BaselineQuants.DiscoveryAnchor.Names[0]} only restrictions={restricted.Count} topReason=Block Alignment focusCandidatesRestricted={string.Join(",", focusRestricted)}");
             }
         }
     }
@@ -255,7 +258,8 @@ except Exception as e:
     write_error(str(e))
 
 tensors_map = {{t.name: t for t in reader.tensors}}
-tensor_names = list(tensors_map.keys())
+frozen = set(config['frozen_names'])
+tensor_names = [name for name in tensors_map if name not in frozen]
 
 found_groups = []
 failures = []

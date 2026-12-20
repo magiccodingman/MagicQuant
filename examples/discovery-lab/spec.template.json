@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "campaign_id": "replace-with-campaign-name",
+  "base_artifact": "incumbent.gguf",
+  "max_recipes": 27,
+  "byte_ceilings": [40000000000, 50000000000, 60000000000],
+  "artifact_context": {
+    "source_weights_sha256": "REPLACE_WITH_ACTUAL_SHA256",
+    "quantizer_sha256": "REPLACE_WITH_ACTUAL_SHA256",
+    "imatrix_sha256": null,
+    "quantizer_options": {}
+  },
+  "evaluation_contexts": {
+    "discovery": {
+      "chunks_sha256": "REPLACE_WITH_DISCOVERY_CHUNKS_SHA256",
+      "tokenizer_sha256": "REPLACE_WITH_ACTUAL_SHA256",
+      "reference_sha256": "REPLACE_WITH_DISCOVERY_REFERENCE_SHA256",
+      "evaluator_sha256": "REPLACE_WITH_ACTUAL_SHA256",
+      "context_length": 2048,
+      "token_budget": 32768,
+      "sample_policy": "nested_prefix",
+      "numerical_topology": "REPLACE_WITH_RECORDED_DEVICE_AND_EXECUTION_POLICY"
+    },
+    "validation": {
+      "chunks_sha256": "REPLACE_WITH_VALIDATION_CHUNKS_SHA256",
+      "tokenizer_sha256": "REPLACE_WITH_ACTUAL_SHA256",
+      "reference_sha256": "REPLACE_WITH_VALIDATION_REFERENCE_SHA256",
+      "evaluator_sha256": "REPLACE_WITH_ACTUAL_SHA256",
+      "context_length": 2048,
+      "token_budget": 32768,
+      "sample_policy": "nested_prefix",
+      "numerical_topology": "REPLACE_WITH_RECORDED_DEVICE_AND_EXECUTION_POLICY"
+    },
+    "holdout": {
+      "chunks_sha256": "REPLACE_WITH_HOLDOUT_CHUNKS_SHA256",
+      "tokenizer_sha256": "REPLACE_WITH_ACTUAL_SHA256",
+      "reference_sha256": "REPLACE_WITH_HOLDOUT_REFERENCE_SHA256",
+      "evaluator_sha256": "REPLACE_WITH_ACTUAL_SHA256",
+      "context_length": 2048,
+      "token_budget": 32768,
+      "sample_policy": "nested_prefix",
+      "numerical_topology": "REPLACE_WITH_RECORDED_DEVICE_AND_EXECUTION_POLICY"
+    }
+  },
+  "dimensions": [
+    {
+      "name": "attention-kv",
+      "tensor_patterns": ["blk.*.attn_k.weight", "blk.*.attn_v.weight"],
+      "states": [
+        {"name": "incumbent", "donor_artifact": "$base"},
+        {"name": "donor-a", "donor_artifact": "donor-a.gguf"},
+        {"name": "donor-b", "donor_artifact": "donor-b.gguf"}
+      ]
+    },
+    {
+      "name": "ffn-down",
+      "tensor_patterns": ["blk.*.ffn_down.weight"],
+      "states": [
+        {"name": "incumbent", "donor_artifact": "$base"},
+        {"name": "donor-a", "donor_artifact": "donor-a.gguf"},
+        {"name": "donor-b", "donor_artifact": "donor-b.gguf"}
+      ]
+    },
+    {
+      "name": "attention-output",
+      "tensor_patterns": ["blk.*.attn_output.weight"],
+      "states": [
+        {"name": "incumbent", "donor_artifact": "$base"},
+        {"name": "donor-a", "donor_artifact": "donor-a.gguf"},
+        {"name": "donor-b", "donor_artifact": "donor-b.gguf"}
+      ]
+    }
+  ]
+}

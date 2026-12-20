@@ -1,0 +1,15 @@
+{
+  "carrier_sha256": "2159700e4f9d946b7fa22b3c5c41dc803c6e217d4786afeaae2696cd8af212d9",
+  "carrier_bytes": 40530169888,
+  "tensor_count": 911,
+  "normalized_trunk_payload_bytes": 40519163392,
+  "native_bf16_engram_import_observed": true,
+  "gpu0_offload_layers": 6,
+  "lazy_engram_observed": true,
+  "score_exit_code": 75,
+  "score_published": false,
+  "scope_swap_bytes": 0,
+  "free_gpu0_mib": 20947,
+  "global_full_io_percent": 6.82,
+  "global_full_memory_percent": 0.01
+}

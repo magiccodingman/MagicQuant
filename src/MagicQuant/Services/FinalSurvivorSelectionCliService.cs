@@ -3,29 +3,48 @@ using Spectre.Console;
 
 namespace MagicQuant.Services;
 
-public sealed class FinalSurvivorSelectionCliService
+public sealed class FinalSurvivorSelectionCliService(ulong displayComponentBytes = 0)
 {
+    internal static void RequireTerminal(bool recovery, bool redirected)
+    {
+        if (recovery && redirected)
+            throw new InvalidOperationException("Pinned frontier recovery requires interactive approval. Attach a terminal (tmux) and type ready after reviewing the selection.");
+    }
+
+    private FrontierReview? review;
     private readonly FinalArtifactNamingService _namingService = new();
 
-    public IReadOnlyList<FinalSelectionRow> Prompt(
+    public IReadOnlyList<FinalSelectionRow> Prompt(IReadOnlyCollection<BenchmarkSnapshotRecord> survivors,
+        IReadOnlyCollection<BenchmarkSnapshotRecord> pureBaselineSnapshots, BenchmarkSnapshotRecord? pplReference = null,
+        bool recovery = false) => PromptSaved(null, survivors, pureBaselineSnapshots, pplReference, recovery);
+
+    internal IReadOnlyList<FinalSelectionRow> PromptSaved(SavedRun? run,
         IReadOnlyCollection<BenchmarkSnapshotRecord> survivors,
         IReadOnlyCollection<BenchmarkSnapshotRecord> pureBaselineSnapshots,
-        BenchmarkSnapshotRecord? pplReference = null)
+        BenchmarkSnapshotRecord? pplReference = null, bool recovery = false, IReadOnlyList<BenchmarkSnapshotRecord>? alternatives = null, IReadOnlySet<string>? edits = null)
     {
+        RequireTerminal(recovery, Console.IsInputRedirected);
         var namingContext = _namingService.CreateContext(pureBaselineSnapshots);
         var reservedFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         double? referencePpl = ResolveReferencePpl(pplReference, pureBaselineSnapshots, survivors);
 
-        var rows = survivors
-            .OrderBy(x => x.Kld)
+        var names = run == null ? null : ReleaseNames.ForApproval(run, FinalArtifactNamingService.ResolveModelPrefix());
+        var enabled = survivors.Select(s=>s.CandidateIdentity).ToHashSet();
+        var allowed = run?.Rows.Select(r=>r.Key).ToHashSet();
+        var rows = survivors.Concat(alternatives ?? []).DistinctBy(x=>x.CandidateIdentity)
+            .Where(x=>allowed==null || allowed.Contains(x.CandidateIdentity))
+            .Where(x => !x.IsNativeReference)
+            .OrderByDescending(x=>enabled.Contains(x.CandidateIdentity))
+            .ThenBy(x => x.Kld)
             .ThenBy(x => x.SizeBytes)
             .Select((snapshot, index) =>
             {
-                var name = _namingService.BuildName(snapshot, namingContext, reservedFileNames);
+                var name = names?.GetValueOrDefault(snapshot.CandidateIdentity)
+                    ?? _namingService.BuildName(snapshot, namingContext, reservedFileNames);
                 return new FinalSelectionRow
                 {
                     Id = index + 1,
-                    Enabled = true,
+                    Enabled = (edits ?? enabled).Contains(snapshot.CandidateIdentity),
                     Snapshot = snapshot,
                     PlannedFileName = name.FileName,
                     // Show the same normalized public short label used by README/manifest tables.
@@ -43,22 +62,62 @@ public sealed class FinalSurvivorSelectionCliService
             return rows;
         }
 
+        if (Console.IsInputRedirected)
+        {
+            AnsiConsole.MarkupLine("[grey]Default survivor selection. Writing requires --approve-writes.[/]");
+            return rows;
+        }
+
+        if (run != null && InactiveMtp.Carrier != null && run.Rows.All(r => r.Trunk > 0 && r.Bytes > r.Component && r.Kld != null))
+        {
+            review ??= new FrontierReview(run, Config.SelectionMinimumNeighborGapFractionOfGlobalSpan);
+            MagicQuant.Runtime.PipelineTrace.Event("brrr.owner-review-ready", new { candidates = rows.Count });
+            var chosen = review.Prompt(Console.In, Console.Out, FinalArtifactNamingService.ResolveModelPrefix());
+            foreach (var row in rows) row.Enabled = chosen.Contains(row.Snapshot.CandidateIdentity);
+            MagicQuant.Runtime.PipelineTrace.Event("brrr.owner-review-released", new { candidates = rows.Count });
+            return rows;
+        }
+
+        bool firstRender = true, all = false;
+        string? focus=null;
+        var facts=run?.Rows.ToDictionary(r=>r.Key);
         while (true)
         {
-            Render(rows, referencePpl);
+            var visible=rows.Where(r=>all || r.Enabled || enabled.Contains(r.Snapshot.CandidateIdentity) ||
+                r.Snapshot.CandidateIdentity==focus).ToList();
+            Render(visible, referencePpl, facts);
+            AnsiConsole.WriteLine("all / compact | cap 27 [main|trunk|total] in decimal GB. Main includes MTP and headers, excludes Engram. Toggle an alternative by ID or retain its recipe in publication.");
+            if (focus!=null) AnsiConsole.WriteLine($"Best fitting row {rows.Single(r=>r.Snapshot.CandidateIdentity==focus).Id}");
+            if (firstRender)
+            {
+                MagicQuant.Runtime.PipelineTrace.Event("brrr.owner-review-ready", new { candidates = rows.Count });
+                firstRender = false;
+            }
 
             string input = AnsiConsole.Prompt(
-                    new TextPrompt<string>("Toggle [cyan]row number[/], or type [green]ready[/] to continue")
+                    new TextPrompt<string>("Toggle [cyan]row number[/], type [green]ready[/] for write preview, or cancel to keep only the snapshot")
                         .AllowEmpty())
                 .Trim();
 
-            if (string.IsNullOrWhiteSpace(input) ||
+            if (input is "all" or "compact") { all=input=="all";focus=null;continue; }
+            if(input.StartsWith("cap ") && run!=null)
+            {
+                var parts=input.Split(' ',StringSplitOptions.RemoveEmptyEntries);
+                focus=parts.Length is 2 or 3 ? SizeChoice.Best(run.Rows,parts.ElementAtOrDefault(2)??"main",parts[1])?.Key : null;
+                if(focus==null) { AnsiConsole.WriteLine("No matching measured row. Press Enter."); Console.ReadLine(); }
+                continue;
+            }
+            if (input.Equals("cancel", StringComparison.OrdinalIgnoreCase)) throw new OperationCanceledException();
+            if ((!recovery && string.IsNullOrWhiteSpace(input)) ||
                 string.Equals(input, "ready", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(input, "continue", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(input, "done", StringComparison.OrdinalIgnoreCase))
             {
                 if (rows.Any(x => x.Enabled))
+                {
+                    MagicQuant.Runtime.PipelineTrace.Event("brrr.owner-review-released", new { candidates = rows.Count });
                     return rows;
+                }
 
                 AnsiConsole.MarkupLine("[red]At least one survivor must remain enabled.[/]");
                 continue;
@@ -81,7 +140,10 @@ public sealed class FinalSurvivorSelectionCliService
         }
     }
 
-    private static void Render(IReadOnlyCollection<FinalSelectionRow> rows, double? referencePpl)
+    internal static bool ShowEngram(ulong bytes, IEnumerable<string> names) =>
+        bytes > 0 && ArtifactSizeDisplay.IsEngramComponent(names);
+
+    private void Render(IReadOnlyCollection<FinalSelectionRow> rows, double? referencePpl, Dictionary<string,Choice>? facts)
     {
         AnsiConsole.Clear();
         AnsiConsole.Write(new Rule("[yellow]Final Survivor Selection[/]") { Justification = Justify.Left });
@@ -94,7 +156,18 @@ public sealed class FinalSurvivorSelectionCliService
         table.AddColumn("Quant Family");
         table.AddColumn("KLD");
         table.AddColumn("PPL Δ %");
-        table.AddColumn("Size (GB)");
+        bool showEngram = ShowEngram(displayComponentBytes, Config.ExactSourceComponentTensorNames);
+        ulong mtp = showEngram ? (ulong)(InactiveMtp.Current?.Bytes ?? 0) : 0;
+        bool variable = showEngram && facts?.Values.Any(r=>r.Mtp>0)==true;
+        if (mtp > 0 || variable)
+        {
+            table.AddColumn("Scored trunk*");
+            table.AddColumn("MTP");
+            table.AddColumn("Engram");
+        }
+        if (showEngram)
+            table.AddColumn(mtp > 0 || variable ? "With MTP*" : "GPU size (GB)*");
+        table.AddColumn(showEngram ? "Total (GB)" : "Size (GB)");
 
         foreach (var row in rows)
         {
@@ -110,25 +183,40 @@ public sealed class FinalSurvivorSelectionCliService
             string kld = row.Enabled ? $"[cyan]{snap.Kld:0.000000}[/]" : $"[grey]{snap.Kld:0.000000}[/]";
             string pplDelta = FormatPplDeltaPercent(snap.Ppl, referencePpl);
             string ppl = row.Enabled ? $"[cyan]{pplDelta}[/]" : $"[grey]{pplDelta}[/]";
-            string sizeGb = (snap.SizeBytes / 1000d / 1000d / 1000d).ToString("0.00");
-
-            table.AddRow(
-                row.Id.ToString(),
-                state,
-                display,
-                provider,
-                family,
-                kld,
-                ppl,
-                row.Enabled ? $"[cyan]{sizeGb}[/]" : $"[grey]{sizeGb}[/]");
+            string SizeCell(string value) => row.Enabled ? $"[cyan]{value}[/]" : $"[grey]{value}[/]";
+            var cells = new List<string> { row.Id.ToString(), state, display, provider, family, kld, ppl };
+            var fact=facts?.GetValueOrDefault(snap.CandidateIdentity);
+            if(fact?.Omission!=null) cells[1]+=" ("+fact.Omission+")";
+            if(variable)
+            {
+                cells.Add(SizeCell(fact?.Trunk is long bytes ? ArtifactSizeDisplay.ToGB((ulong)bytes) : "?"));
+                cells.Add(SizeCell(fact?.Mtp is long extra ? ArtifactSizeDisplay.ToGB((ulong)extra) : "?"));
+                cells.Add(SizeCell(ArtifactSizeDisplay.ToGB(displayComponentBytes)));
+            }
+            else if (mtp > 0)
+            {
+                cells.Add(SizeCell(ArtifactSizeDisplay.ExcludingComponent(snap.SizeBytes, displayComponentBytes + mtp)));
+                cells.Add(SizeCell(ArtifactSizeDisplay.ToGB(mtp)));
+                cells.Add(SizeCell(ArtifactSizeDisplay.ToGB(displayComponentBytes)));
+            }
+            if (showEngram)
+                cells.Add(SizeCell(ArtifactSizeDisplay.ExcludingComponent(snap.SizeBytes, displayComponentBytes)));
+            cells.Add(SizeCell(ArtifactSizeDisplay.ToGB(snap.SizeBytes)));
+            table.AddRow(cells.ToArray());
         }
 
         AnsiConsole.Write(table);
+        if (variable) AnsiConsole.WriteLine("* Scored tensor payload excludes MTP, Engram and headers. With MTP includes headers. Neither is VRAM.");
+        else if (mtp > 0)
+            AnsiConsole.WriteLine("* Projected GB including GGUF overhead. With MTP excludes Engram. Runtime VRAM depends on placement and buffers.");
+        else if (showEngram)
+            AnsiConsole.MarkupLine($"[grey]* GPU size excludes {ArtifactSizeDisplay.ToGB(displayComponentBytes)} GB of Engram (N-gram table and companions). Actual VRAM depends on offload, KV cache and buffers.[/]");
         AnsiConsole.MarkupLine("[grey]PPL Δ % is measured against the native/reference PPL when available. Negative is better; larger positive values are worse.[/]");
     }
 
     private static string ResolveProviderName(BenchmarkSnapshotRecord snapshot, FinalArtifactName name)
     {
+        if (name.ProviderToken == "Native") return "NVIDIA";
         if (snapshot.IsHybrid)
             return "MagicQuant";
 

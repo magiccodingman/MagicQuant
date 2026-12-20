@@ -2,6 +2,7 @@ using MagicQuant.Commands;
 using MagicQuant.Configuration;
 using MagicQuant.Helpers;
 using MagicQuant.Models;
+using MagicQuant.Runtime;
 using MagicQuant.Services;
 using MQ.DB;
 using MQ.DB.Models;
@@ -44,6 +45,7 @@ ConsoleCancelEventHandler onCancel = (_, e) =>
 };
 Console.CancelKeyPress += onCancel;
 RunProvenanceService? provenance = null;
+PipelineTrace? trace = null;
 string completionStatus = "failed";
 string? completionError = null;
 
@@ -58,6 +60,12 @@ try
         return;
     }
 
+    if (commandInput.Equals("publication", StringComparison.OrdinalIgnoreCase))
+    {
+        await commandInfo.Factory().Run(parsedArgs);
+        return;
+    }
+
     if (commandInput.Equals("init-config", StringComparison.OrdinalIgnoreCase))
     {
         InitConfig.ValidateTokens(args.Skip(1).ToArray());
@@ -65,7 +73,16 @@ try
         return;
     }
 
+    if (commandInput.Equals("replay-qualified-rehearsal", StringComparison.OrdinalIgnoreCase) ||
+        commandInput.Equals("backup-tensor-inventory", StringComparison.OrdinalIgnoreCase) ||
+        commandInput.Equals("index-tensor-source", StringComparison.OrdinalIgnoreCase))
+    {
+        await commandInfo.Factory().Run(parsedArgs);
+        return;
+    }
+
     CliOptionValidator.Validate(parsedArgs);
+    WritePreview.Approved = parsedArgs.Any(a => a.Name?.Equals("approve-writes", StringComparison.OrdinalIgnoreCase) == true);
     var loaded = MagicQuantYamlLoader.Read(parsedArgs);
     CommandPreflight.Validate(commandInput, loaded.Settings, parsedArgs);
     if (parsedArgs.Any(a => string.Equals(a.Name, "check-config", StringComparison.OrdinalIgnoreCase)))
@@ -74,11 +91,20 @@ try
         AnsiConsole.WriteLine("Configuration and input paths are valid. No runtime setup was performed.");
         return;
     }
+    if (commandInput.Equals("pipeline", StringComparison.OrdinalIgnoreCase))
+        FinalSurvivorSelectionCliService.RequireTerminal(loaded.Settings.Discovery.ResumeMeasuredFrontierSha256 != null &&
+            loaded.Settings.Discovery.StopAfter != "selection", Console.IsInputRedirected);
+    if (commandInput.Equals("pipeline", StringComparison.OrdinalIgnoreCase))
+        trace = PipelineTrace.OpenProduction(loaded.Settings.Paths.ModelDir!,
+            Environment.GetEnvironmentVariable("MAGICQUANT_TRACE_PATH"),
+            BenchmarkEvidenceService.HashJson(loaded.Settings));
+    using var rootSpan = trace?.BeginRoot();
     MagicQuantYamlLoader.Apply(loaded);
     var loadedConfig = loaded.Settings;
     provenance = new RunProvenanceService(commandInput, args, loaded);
     var startupScratch = new ScratchStorageService();
-    await startupScratch.CleanupStaleScratchArtifactsAsync();
+    using (PipelineTrace.Begin("scratch.startup-cleanup"))
+        await startupScratch.CleanupStaleScratchArtifactsAsync();
 
     TensorWeightScheme.ValidateSmallestConfiguration();
     BaselineQuants.ValidateIntegrityOrThrow();
@@ -113,7 +139,8 @@ try
         await provenance.CaptureToolchainAsync();
     cancellation.Token.ThrowIfCancellationRequested();
     var commandInstance = commandInfo.Factory();
-    await commandInstance.Run(parsedArgs);
+    using (PipelineTrace.Begin("command.execute"))
+        await commandInstance.Run(parsedArgs);
     if (commandInput.Equals("initialize-llama-cpp", StringComparison.OrdinalIgnoreCase))
         await provenance.CaptureToolchainAsync();
     cancellation.Token.ThrowIfCancellationRequested();
@@ -134,6 +161,8 @@ catch (Exception ex)
 finally
 {
     Console.CancelKeyPress -= onCancel;
+    trace?.Complete(completionStatus);
+    trace?.Dispose();
     try { provenance?.Complete(completionStatus, completionError); }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
     {

@@ -1,0 +1,76 @@
+--- a/tools/imatrix/imatrix.cpp
++++ b/tools/imatrix/imatrix.cpp
+@@ -1,3 +1,6 @@
++#include <fcntl.h>
++#include <unistd.h>
++#include <cstdlib>
+ #include "llama.h"
+
+ #include "arg.h"
+@@ -71,7 +74,7 @@
+     void set_params(common_params params) { m_params = std::move(params); }
+     bool collect_imatrix(struct ggml_tensor * t, bool ask, void * user_data);
+     void save_imatrix_legacy(int32_t ncall = -1) const;
+-    void save_imatrix(int32_t n_chunk = -1) const;
++    void save_imatrix(int32_t n_chunk = -1, bool atomic = false) const;
+     bool load_imatrix(const char * file_name);
+     const std::unordered_map<std::string, Stats> & get_mstats() const { return m_stats; }
+     void set_n_layer_nextn(int32_t n_layer_nextn) { m_n_layer_nextn = n_layer_nextn; }
+@@ -863,7 +866,7 @@
+     LOG_DBGV(1, "%s: stored collected data after %d chunks in %s\n", __func__, m_last_chunk, fname.c_str());
+ }
+
+-void IMatrixCollector::save_imatrix(int32_t n_chunk) const {
++void IMatrixCollector::save_imatrix(int32_t n_chunk, bool atomic) const {
+     auto fname = m_params.out_file;
+     int8_t use_legacy_format = m_params.imat_dat;
+
+@@ -1045,7 +1048,28 @@
+         }
+     }
+
+-    gguf_write_to_file(ctx_gguf, fname.c_str(), false);
++    const auto temporary = atomic ? fname + ".partial" : fname;
++    if (!gguf_write_to_file(ctx_gguf, temporary.c_str(), false)) {
++        throw std::runtime_error("imatrix checkpoint write failed");
++    }
++    if (atomic) {
++        const int file_fd = open(temporary.c_str(), O_RDONLY);
++        if (file_fd < 0 || fsync(file_fd) != 0) {
++            if (file_fd >= 0) close(file_fd);
++            throw std::runtime_error("imatrix checkpoint sync failed");
++        }
++        close(file_fd);
++        if (rename(temporary.c_str(), fname.c_str()) != 0) {
++            throw std::runtime_error("imatrix checkpoint publication failed");
++        }
++        const std::string dir = fname.substr(0, fname.find_last_of('/'));
++        const int dir_fd = open(dir.c_str(), O_RDONLY | O_DIRECTORY);
++        if (dir_fd < 0 || fsync(dir_fd) != 0) {
++            if (dir_fd >= 0) close(dir_fd);
++            throw std::runtime_error("imatrix checkpoint directory sync failed");
++        }
++        close(dir_fd);
++    }
+
+     LOGV(1, "\n");
+     LOG_DBGV(1, "%s: stored collected data after %d chunks in %s\n", __func__, m_last_chunk, fname.c_str());
+@@ -1579,6 +1603,18 @@
+
+             logits.clear();
+         }
++        const int completed = i + n_seq_batch;
++        if (std::getenv("MQ002_POST_CHUNK_SAVE") && completed % 4 == 0) {
++            llama_synchronize(ctx);
++            const auto before_save = std::chrono::steady_clock::now();
++            g_collector.save_imatrix(params.i_chunk + completed, true);
++            const auto write_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
++                std::chrono::steady_clock::now() - before_save).count();
++            LOG_INF("MQ002 durable checkpoint after chunk %d in %lld ms\n", params.i_chunk + completed, (long long)write_ms);
++        }
++        if (std::getenv("MQ002_POST_CHUNK_SAVE")) {
++            LOG_INF("MQ002 completed chunk %d\n", params.i_chunk + completed);
++        }
+     }
+
+     LOG("\n");

@@ -47,19 +47,6 @@
           "DuckDB.NET.Bindings.Full": "1.4.3"
         }
       },
-      "LibGit2Sharp": {
-        "type": "Transitive",
-        "resolved": "0.31.0",
-        "contentHash": "b3+UfV7LjKMjAHWwl7VawejiOv2gJIC6dTCA/S0puLTHACAA/Oeb5JJmWUQMeyH/T/WR/LaIK8bk2RbdFnrZvg==",
-        "dependencies": {
-          "LibGit2Sharp.NativeBinaries": "[2.0.323]"
-        }
-      },
-      "LibGit2Sharp.NativeBinaries": {
-        "type": "Transitive",
-        "resolved": "2.0.323",
-        "contentHash": "Kg+fJGWhGj5qRXG0Ilj4ddhuodGXZg57yhfX6OVUDR0M2DKg/UR42/d74+qv5l1qotc1qJilo/ho7xQnULP6yA=="
-      },
       "Microsoft.CodeCoverage": {
         "type": "Transitive",
         "resolved": "17.14.1",
@@ -272,6 +259,16 @@
           "SQLitePCLRaw.core": "2.1.12"
         }
       },
+      "StbImageWriteSharp": {
+        "type": "Transitive",
+        "resolved": "1.16.7",
+        "contentHash": "NF9kOxi0iS9VunklnRKgOpAWC2knCGKRjdy7RT6XAqYNyb7LQfyPHPdl4l1fJw7TFYKrGQzQOmK1XpBONC2MoA=="
+      },
+      "StbTrueTypeSharp": {
+        "type": "Transitive",
+        "resolved": "1.26.13",
+        "contentHash": "vfl9hIROP2CeDSqPTVxfXrH/ZaFN6o6h0EsoG9aSzErrXUTwp8bZ4NpycVMSKtdmPGBI4eyvTIg1yzGs1jthMw=="
+      },
       "System.CodeDom": {
         "type": "Transitive",
         "resolved": "10.0.11",
@@ -284,6 +281,11 @@
         "dependencies": {
           "System.CodeDom": "10.0.11"
         }
+      },
+      "Tomlyn": {
+        "type": "Transitive",
+        "resolved": "0.19.0",
+        "contentHash": "GlI2o8R8jbZIaE+YX6uA/VoAOH7zIxYeqxDm7jHW2hqUhuB+q19oKold35FkMuv8IZDoCqsTMolaBv2eBLBmrQ=="
       },
       "xunit.abstractions": {
         "type": "Transitive",
@@ -335,10 +337,12 @@
         "dependencies": {
           "Blake3": "[2.2.0, )",
           "DuckDB.NET.Data.Full": "[1.4.3, )",
-          "LibGit2Sharp": "[0.31.0, )",
           "MQ.DB": "[1.0.0, )",
           "Spectre.Console": "[0.54.0, )",
+          "StbImageWriteSharp": "[1.16.7, )",
+          "StbTrueTypeSharp": "[1.26.13, )",
           "System.Management": "[10.0.11, )",
+          "Tomlyn": "[0.19.0, )",
           "YamlDotNet": "[17.0.1, )"
         }
       },

@@ -65,7 +65,8 @@ public sealed class CloneManifestTensorMapBuildService
         bool allowMissingManifestTensors,
         string? missingManifestBaseQuantName = null,
         bool forceRebuild = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        CompetitiveSourceReplay? competitiveReplay = null, IReadOnlyCollection<string>? originalNames = null)
     {
         if (tensorTypes == null || tensorTypes.Count == 0)
             throw new ArgumentException("A clone tensor map must contain at least one tensor entry.", nameof(tensorTypes));
@@ -94,6 +95,9 @@ public sealed class CloneManifestTensorMapBuildService
                           unexpectedInManifest.Count == 0 &&
                           sourceTensorNames.Count == tensorTypes.Count;
 
+        if ((competitiveReplay != null || originalNames is { Count: > 0 }) && (!exactMatch || allowManifestSubset))
+            throw new InvalidDataException("Competitive replay requires the complete exact tensor map.");
+
         if (exactMatch)
         {
             var exactOutputPath = await _quantizationService.BuildExportArtifactFromExactTensorMapAsync(
@@ -101,7 +105,7 @@ public sealed class CloneManifestTensorMapBuildService
                 outputPath: outputPath,
                 baseQuantName: baseQuantName,
                 forceRebuild: forceRebuild,
-                ct: ct);
+                ct: ct, competitiveReplay: competitiveReplay, originalNames: originalNames);
 
             var resolvedTensorTypes = await CaptureResolvedTensorTypesAsync(exactOutputPath, tensorTypes, ct);
             await PersistResolvedTensorTypesToOutputManifestAsync(exactOutputPath, resolvedTensorTypes, ct);
@@ -147,6 +151,15 @@ public sealed class CloneManifestTensorMapBuildService
         CancellationToken ct)
     {
         var baseQuant = ResolveCloneBaseQuantOrThrow(baseQuantName, missingManifestBaseQuantName);
+        if (Config.Current.Source.GgufPath != null || Config.HasSourcePreservation)
+        {
+            string built = await _quantizationService.BuildExportArtifactFromExactTensorMapAsync(
+                tensorTypes, outputFile, baseQuant.Names[0], forceRebuild, ct, allowMissingTensors: true);
+            var observed = await CaptureResolvedTensorTypesAsync(built, tensorTypes, ct);
+            await PersistResolvedTensorTypesToOutputManifestAsync(built, observed, ct);
+            return new CloneManifestTensorMapBuildResult(built, true, baseQuant.Names[0], missingInManifest, observed);
+        }
+
         bool hasMissingManifestBaseQuantOverride = !string.IsNullOrWhiteSpace(missingManifestBaseQuantName);
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputFile)!);
@@ -192,9 +205,7 @@ public sealed class CloneManifestTensorMapBuildService
 
         if (_imatrixService.ShouldUseImatrixForQuant(HybridQuant.CreatePureBaseline(baseQuant)))
         {
-            string imatrixPath = _imatrixService.GetCanonicalImatrixPath();
-            if (!File.Exists(imatrixPath))
-                throw new InvalidOperationException($"Imatrix was marked active but canonical artifact is missing: {imatrixPath}");
+            string imatrixPath = _imatrixService.GetActiveImatrixPath();
 
             args.Add("--imatrix");
             args.Add(imatrixPath);
@@ -268,14 +279,13 @@ public sealed class CloneManifestTensorMapBuildService
                     .ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
             }
         }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            AnsiConsole.MarkupLine($"[yellow]Could not capture resolved tensor map from clone GGUF; preserving manifest tensor map:[/] {Markup.Escape(ex.Message)}");
+            throw new InvalidOperationException("Cannot verify the clone's emitted tensor map. Requested types must not be published as observed types.", ex);
         }
 
-        return fallbackTensorTypes
-            .OrderBy(x => x.Key, StringComparer.Ordinal)
-            .ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
+        throw new InvalidOperationException("The clone GGUF contained no readable tensor types; its exact recipe is unverified.");
     }
 
     private static async Task PersistResolvedTensorTypesToOutputManifestAsync(

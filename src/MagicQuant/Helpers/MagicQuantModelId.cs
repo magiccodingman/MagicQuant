@@ -18,6 +18,26 @@ public static class MagicQuantModelId
         public string Id { get; set; } = default!;
     }
 
+    public static async Task<string> GetRunModelIdAsync(string modelDirectory)
+    {
+        string modelId = GetOrCreateModelId(modelDirectory);
+        string? gguf = Config.Current.Source.GgufPath;
+        var formats = Config.FreezeFormats;
+        var names = Config.FreezeTensorNames;
+        if (gguf == null && formats.Length == 0 && names.Length == 0)
+            return modelId;
+
+        string? sourceHash = gguf == null
+            ? null
+            : await Services.BenchmarkEvidenceService.HashConfiguredAuthoritativeSourceAsync(gguf, Runtime.RunCancellation.Token);
+        // Preserve the existing logical namespace only for the audited trunk.
+        sourceHash = Services.MtpSourceMigration.For(sourceHash)?.Previous ?? sourceHash;
+        string policyHash = Services.BenchmarkEvidenceService.HashJson(new { Source = sourceHash, Formats = formats });
+        if (names.Length != 0)
+            policyHash = Services.BenchmarkEvidenceService.HashJson(new { Policy = policyHash, PreserveSourceTensorNames = names });
+        return $"{modelId}-{policyHash[..16]}";
+    }
+
     public static string GetOrCreateModelId(string modelDirectory)
     {
         if (string.IsNullOrWhiteSpace(modelDirectory))

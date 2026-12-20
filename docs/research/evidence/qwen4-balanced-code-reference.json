@@ -1,0 +1,74 @@
+{
+  "scope": "One reserved Code block, balanced trunk, component-local diagnostic",
+  "request_budget": 2,
+  "physical_requests": 2,
+  "gpu_index": 0,
+  "offload_layers": 6,
+  "reference_completed": true,
+  "reference": {
+    "reference_sha256": "8ca333507f873954c03d05c1027de5a812db8b34ea4f55380b90055ae9d8474d",
+    "ordered_token_bytes_sha256": "13af273e032a73866b127cce36a2efdef38ff996ec5cb80e4628089ec2b5de3d",
+    "context": 256,
+    "vocabulary": 248320,
+    "chunks": 1,
+    "evaluated_positions_per_chunk": 127,
+    "included_decoded_probability_mass": {
+      "min": 0.99829578746443,
+      "mean": 0.999656901136869,
+      "max": 0.9999991397853728
+    },
+    "mean_zero_coded_coordinates_per_position": 244330.70078740158,
+    "zero_coded_target_positions": 0,
+    "decoded_target_perplexity": 4.334924228672155
+  },
+  "reference_log_sha256": "21ee604140c6b5c150d3f1ef90ae144a5cb27e8451a205fc2c7c1b1be915e037",
+  "reference_ledger_sha256": "6eb7f126be6a14a85e0148952d80115e3717968325bb14977b8fe35ad6e9f253",
+  "q8_scored_positions": 0,
+  "q8_log_sha256": "784e11142ed7294b17d9b8417165effc7c084f48acd43eb7e7a627a87a45e841",
+  "q8_ledger_sha256": "66aaf278aa455e36086af20673ce066c7ca3feca083505f87c3b78c5b09592a3",
+  "q8_stop": {
+    "time": "2026-12-05T06:00:04.648489+00:00",
+    "event": "stopping",
+    "reason": "retry pressure stop",
+    "disk_free_gib": {
+      "/": 129.42,
+      "/mnt/world7": 648.22
+    },
+    "available_ram_mib": 60410,
+    "free_swap_mib": 47161,
+    "swapout_pages": 123650810,
+    "memory_full_avg10": 0.0,
+    "io_full_avg10": 5.83,
+    "free_vram_mib": {
+      "0000:03:00.0": 23536,
+      "0000:18:00.0": 8159
+    },
+    "scope_memory": {
+      "io_full_avg10": 9.15,
+      "io_by_live_process": {
+        "3481278:69684997": {
+          "read_bytes": 12288,
+          "write_bytes": 12288
+        },
+        "3482144:69686203": {
+          "read_bytes": 0,
+          "write_bytes": 0
+        },
+        "3482145:69686203": {
+          "read_bytes": 570118144,
+          "write_bytes": 405504
+        }
+      },
+      "memory_current_bytes": 795320320,
+      "swap_current_bytes": 0,
+      "memory_full_avg10": 0.0,
+      "memory_events": {
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0
+      }
+    }
+  },
+  "corpus_sha256": "7bd338c5a475d1101064603d3baa5507446d3c5e73f741f6d6e77c6204c1eb65"
+}

@@ -5,11 +5,14 @@ namespace MagicQuant.Models;
 public sealed class RankSafePredictionRow
 {
     public TensorConfig Config { get; init; }
+    // Synthetic coordinate used by the predictor. Keep the real artifact key separate.
+    public TensorConfig PredictionConfig { get; init; }
     public HybridQuant Quant { get; init; } = default!;
     public ulong PredictedSizeBytes { get; set; }
     public bool IsSizePredictable { get; set; } = true;
     public double AdditiveKld { get; set; }
     public double InteractionKld { get; set; }
+    public double ProjectedKld { get; set; }
     public double PredictedKld { get; set; }
     public double PredictionConfidence { get; set; } = 1.0d;
     public double PredictedPpl { get; set; }
@@ -27,6 +30,7 @@ public sealed class RankSafePredictionRow
     public int? ActualRank { get; set; }
     public ulong? PredictedRank { get; set; }
     public double AnomalyAdjustmentKld { get; set; }
+    public double ProjectionAdjustmentKld => ProjectedKld - InteractionKld;
 
     public double AbsoluteKldError =>
         double.IsNaN(ActualKld) ? double.NaN : Math.Abs(PredictedKld - ActualKld);
@@ -39,6 +43,7 @@ public sealed class RankSafePredictionSet
 {
     public IReadOnlyList<RankSafePredictionRow> Rows { get; init; } = Array.Empty<RankSafePredictionRow>();
     public RankSafePredictionFit Fit { get; init; } = new();
+    public IReadOnlyList<string> FitTrainingConfigKeys { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> Notes { get; init; } = Array.Empty<string>();
 
     public IReadOnlyList<RankSafePredictionRow> PredictableRows =>
@@ -152,11 +157,19 @@ public sealed class RankSafeValidationSummary
 {
     public int RowCount { get; init; }
     public int PredictableCount { get; init; }
-    public double Mae { get; init; }
-    public double Rmse { get; init; }
-    public double MaxAbsoluteError { get; init; }
-    public double MeanSignedError { get; init; }
-    public double PairwiseAccuracyPercent { get; init; }
+    public int UnpredictableCount => RowCount - PredictableCount;
+    public int SizePredictableCount { get; init; }
+    public double? Mae { get; init; }
+    public double? Rmse { get; init; }
+    public double? MaxAbsoluteError { get; init; }
+    public double? MeanSignedError { get; init; }
+    // Among actual-distinct pairs, predicted ties earn half credit. Null means
+    // no actual-distinct pairs, not perfect discrimination.
+    public double? PairwiseAccuracyPercent { get; init; }
+    public double? KendallTauB { get; init; }
+    public long OrderableActualPairs { get; init; }
+    public long TiedActualPairs { get; init; }
+    public long TiedBothPairs { get; init; }
     public long ConcordantPairs { get; init; }
     public long DiscordantPairs { get; init; }
     public long TiedPredictedPairs { get; init; }
@@ -173,6 +186,8 @@ public sealed class PredictionValidationExportResult
     public RankSafeValidationSummary Summary { get; init; } = new();
     public string CsvPath { get; init; } = string.Empty;
     public string MarkdownPath { get; init; } = string.Empty;
+    public string JsonPath { get; init; } = string.Empty;
+    public string Mode { get; init; } = "in_sample_reconstruction";
     public IReadOnlyList<RankSafePredictionRow> Rows { get; init; } = Array.Empty<RankSafePredictionRow>();
 }
 
@@ -185,6 +200,8 @@ public sealed class PhaseValidationResult
 public sealed class PredictionGuidedSelectionResult
 {
     public IReadOnlyList<BenchmarkSnapshotRecord> Survivors { get; init; } = Array.Empty<BenchmarkSnapshotRecord>();
+    public IReadOnlyList<BenchmarkSnapshotRecord> MeasuredSnapshots { get; init; } = Array.Empty<BenchmarkSnapshotRecord>();
+    public IReadOnlyList<BenchmarkSnapshotRecord> UnspacedFrontier { get; init; } = Array.Empty<BenchmarkSnapshotRecord>();
     public IReadOnlyList<BaselineEliminationRecord> Eliminations { get; init; } = Array.Empty<BaselineEliminationRecord>();
     public IReadOnlyList<CandidateValidationResult> ValidationFailures { get; init; } = Array.Empty<CandidateValidationResult>();
 }

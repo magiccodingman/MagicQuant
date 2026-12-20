@@ -352,7 +352,8 @@ WHERE COALESCE(FinalPredictedKld, PredictedKld) IS NOT NULL
         ulong predictionWindowMaxSize,
         ulong deterministicWindowMinSize,
         ulong deterministicWindowMaxSize,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool applyNearAnchorRequirement = false)
     {
         var effectiveWindow = IntersectSizeWindows(
             predictionWindowMinSize,
@@ -362,6 +363,9 @@ WHERE COALESCE(FinalPredictedKld, PredictedKld) IS NOT NULL
 
         if (effectiveWindow == null)
             return 0;
+
+        var eligibility = NearAnchorGainRequirement.Create(higherDamageSmaller, lowerDamageLarger);
+        string eligibilitySql = applyNearAnchorRequirement ? $"AND {NearAnchorGainRequirement.SqlPredicate}" : string.Empty;
 
         string sql = $@"
 WITH scored AS (
@@ -377,29 +381,34 @@ WITH scored AS (
       AND {CombinationDuckDbSchema.ActiveCandidatePredicateSql}
       AND {CombinationDuckDbSchema.HybridPredicateSql}
       AND PredictedSizeBytes BETWEEN ? AND ?
+),
+ranked AS (
+    SELECT *, LinearExpectedKld - PredictedKld AS Gain FROM scored
 )
 SELECT COUNT(*)
-FROM scored
-WHERE LinearExpectedKld - PredictedKld > ?;";
+FROM ranked
+WHERE Gain > ?
+  {eligibilitySql};";
 
         double denominator = Math.Max(
             (double)lowerDamageLarger.PredictedSizeBytes - higherDamageSmaller.PredictedSizeBytes,
             1d);
 
-        return await ExecuteCountAsync(
-            sql,
-            new object[]
-            {
-                higherDamageSmaller.PredictedKld,
-                (double)higherDamageSmaller.PredictedSizeBytes,
-                denominator,
-                lowerDamageLarger.PredictedKld,
-                higherDamageSmaller.PredictedKld,
-                effectiveWindow.Value.Min,
-                effectiveWindow.Value.Max,
-                Config.SelectionMinimumKldImprovementEpsilon
-            },
-            ct);
+        var parameters = new List<object>
+        {
+            higherDamageSmaller.PredictedKld,
+            (double)higherDamageSmaller.PredictedSizeBytes,
+            denominator,
+            lowerDamageLarger.PredictedKld,
+            higherDamageSmaller.PredictedKld,
+            effectiveWindow.Value.Min,
+            effectiveWindow.Value.Max,
+            Config.SelectionMinimumKldImprovementEpsilon
+        };
+        if (applyNearAnchorRequirement)
+            parameters.AddRange(eligibility.SqlParameters);
+
+        return await ExecuteCountAsync(sql, parameters.ToArray(), ct);
     }
 
     public Task<IReadOnlyList<RankSafePredictionRow>> QueryStrictDominanceCandidatesAsync(
@@ -455,7 +464,8 @@ LIMIT ?;";
         HybridSelectionReason reason,
         string windowLabel,
         int limit,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        double? minimumPredictedGain = null)
     {
         var effectiveWindow = IntersectSizeWindows(
             predictionWindowMinSize,
@@ -498,6 +508,7 @@ SELECT {CombinationDuckDbSchema.SlotColumnList},
        Gain
 FROM ranked
 WHERE Gain > ?
+  AND {NearAnchorGainRequirement.SqlPredicate}
 ORDER BY Gain DESC,
          PredictionConfidence DESC,
          PredictedSizeBytes ASC,
@@ -517,18 +528,21 @@ LIMIT ?;";
         using var cmd = c.CreateCommand();
         cmd.CommandText = sql;
 
-        foreach (var value in new object[]
-                 {
-                     higherDamagePredictionAnchor.PredictedKld,
-                     (double)higherDamagePredictionAnchor.PredictedSizeBytes,
-                     denominator,
-                     lowerDamagePredictionAnchor.PredictedKld,
-                     higherDamagePredictionAnchor.PredictedKld,
-                     effectiveWindow.Value.Min,
-                     effectiveWindow.Value.Max,
-                     Config.SelectionMinimumKldImprovementEpsilon,
-                     limit
-                 })
+        var parameters = new List<object>
+        {
+            higherDamagePredictionAnchor.PredictedKld,
+            (double)higherDamagePredictionAnchor.PredictedSizeBytes,
+            denominator,
+            lowerDamagePredictionAnchor.PredictedKld,
+            higherDamagePredictionAnchor.PredictedKld,
+            effectiveWindow.Value.Min,
+            effectiveWindow.Value.Max,
+            minimumPredictedGain ?? Config.SelectionMinimumKldImprovementEpsilon
+        };
+        parameters.AddRange(NearAnchorGainRequirement.Create(higherDamagePredictionAnchor, lowerDamagePredictionAnchor).SqlParameters);
+        parameters.Add(Math.Max(0, limit));
+
+        foreach (var value in parameters)
         {
             cmd.Parameters.Add(new DuckDBParameter { Value = value });
         }
@@ -684,14 +698,14 @@ LIMIT ?;";
 
     private static TensorConfig CanonicalizeConfigForPredictionSpace(TensorConfig config)
     {
-        if (config.BaseQuant == BaselineQuants.Q8_0.UniqueId)
+        if (config.BaseQuant == BaselineQuants.DiscoveryAnchor.UniqueId)
             return config;
 
         var baseBaseline = BaselineQuants.FromId(config.BaseQuant);
         byte inheritedBaseSlot = BaselineQuants.EncodeTensorConfigGroupSlot(baseBaseline);
 
         return new TensorConfig(
-            baseQuant: BaselineQuants.Q8_0.UniqueId,
+            baseQuant: BaselineQuants.DiscoveryAnchor.UniqueId,
             embeddings: CanonicalizePredictionSlot(TReg.Embeddings, config.Embeddings, inheritedBaseSlot),
             lmHead: CanonicalizePredictionSlot(TReg.LmHead, config.LmHead, inheritedBaseSlot),
             attnQ: CanonicalizePredictionSlot(TReg.AttnQ, config.AttnQ, inheritedBaseSlot),

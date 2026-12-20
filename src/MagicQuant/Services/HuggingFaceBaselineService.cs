@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using MQ.DB.Data;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using MagicQuant.Runtime;
 using MagicQuant.Configuration;
 using MagicQuant.Helpers;
 using MQ.DB;
@@ -20,7 +22,7 @@ public sealed class HuggingFaceBaselineService
     }
 
 
-    public async Task<IReadOnlyList<ResolvedCustomBaselineSpec>> PrecheckAndRegisterConfiguredBaselinesAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<ResolvedCustomBaselineSpec>> PrecheckAndRegisterConfiguredBaselinesAsync(CancellationToken ct = default, string? authoritativePath = null)
     {
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
@@ -31,6 +33,17 @@ public sealed class HuggingFaceBaselineService
             ?? throw new InvalidOperationException("Custom baseline sync requires the architecture family to be resolved first.");
 
         var enabledRepos = Config.Current.Baselines.CustomRepositories.Where(x => x.Enabled).ToList();
+        bool canPlanCompetitive = false;
+        if (enabledRepos.Count != 0 && Config.FreezeFormats.Length != 0 &&
+            !Config.Current.Source.StrictExternalFreezeFormats && authoritativePath != null)
+        {
+            var source = await new GgufMetadataReader(_python).ReadAsync(authoritativePath, Cache.OutputDirectory!, ct,
+                freezeFormats: Config.FreezeFormats, freezeTensorNames: Config.FreezeTensorNames,
+                fingerprintProtectedPayloads: false, readProtectedOptions: true);
+            var strict = Config.FreezeTensorNames.ToHashSet(StringComparer.Ordinal);
+            canPlanCompetitive = source.ProtectedTensors.Keys.Any(name => source.EncodingLayouts.Keys.Any(format =>
+                SourceRelativeRecipePolicy.CanReleaseFormatFreeze(source, name, format, strict)));
+        }
         var resolved = new List<ResolvedCustomBaselineSpec>();
         BaselineQuants.ResetDynamicCustomBaselines();
 
@@ -59,7 +72,8 @@ public sealed class HuggingFaceBaselineService
         foreach (var persistedId in existingDefinitions.Select(x => x.RuntimeBaselineId))
             reservedIds.Add(persistedId);
 
-        byte nextId = BaselineQuants.GetFirstAvailableDynamicBaselineId();
+        // An entirely allocated catalog can still resume using its existing IDs.
+        byte nextId = BaselineQuants.FirstDynamicCustomBaselineId;
         var now = DateTime.UtcNow;
 
         foreach (var repo in enabledRepos)
@@ -76,7 +90,10 @@ public sealed class HuggingFaceBaselineService
             AnsiConsole.MarkupLine(
                 $"[cyan]Repo:[/] {Markup.Escape(repo.RepoId)} [grey](revision={Markup.Escape(revisionLabel)}, includes={repo.Includes.Count})[/]");
 
-            var repoFiles = await ListRepoFilesAsync(repo.RepoId, repo.Revision, ct);
+            var repoFiles = repo.Revision is { Length: 40 } pin && pin.All(Uri.IsHexDigit)
+                ? await DerivedEvidenceCache.GetAsync("provider-list-v1", new { repo.RepoId, pin },
+                    () => ListRepoFilesAsync(repo.RepoId, pin, ct), ct)
+                : await ListRepoFilesAsync(repo.RepoId, repo.Revision, ct);
             if (repoFiles.Count == 0)
                 throw new InvalidOperationException($"No files were returned from Hugging Face repo '{repo.RepoId}'.");
 
@@ -97,135 +114,153 @@ public sealed class HuggingFaceBaselineService
                         $"Custom baseline include '{include.BaselineFamily}' in repo '{repo.RepoId}' could not be matched to a built-in baseline family.");
 
                 string resolvedFileName = ResolveRepoFileName(repoFiles, include, standardFamily);
-                string normalizedRepo = BaselineDefinitionResolver.NormalizeRepoId(repo.RepoId);
-                string normalizedFile = BaselineDefinitionResolver.NormalizeFileName(resolvedFileName);
-                string canonicalKey = BuildCanonicalKey(Cache.CurrentArchitectureFamilyName, repo.RepoId, resolvedFileName);
-                string normalizedCanonicalKey = BaselineDefinitionResolver.NormalizeCanonicalKey(canonicalKey);
-
-                string displayName = string.IsNullOrWhiteSpace(include.DisplayName)
-                    ? $"{shortSourceName}-{standardFamily.Names[0]}"
-                    : include.DisplayName!.Trim();
-
-                bool requiresImatrix = include.RequiresImatrix ?? standardFamily.RequiresImatrix;
-                bool allowAsLearning = include.AllowAsLearningBaseline ?? repo.AllowAsLearningBaseline;
-                bool allowAsCarrier = include.AllowAsCombinationCarrier ?? repo.AllowAsCombinationCarrier;
-                bool allowAsExplicit = include.AllowAsExplicitGroupCandidate ?? repo.AllowAsExplicitGroupCandidate;
-                string quantizeBaseName = string.IsNullOrWhiteSpace(include.QuantizeBaseName)
-                    ? standardFamily.Names[0]
-                    : include.QuantizeBaseName!.Trim();
-
-                var bannedGroups = include.BannedGroupIds.Count > 0
-                    ? include.BannedGroupIds.ToArray()
-                    : standardFamily.BannedGroupIds.ToArray();
-
-                var definition = existingDefinitions.FirstOrDefault(x =>
-                    string.Equals(x.NormalizedSourceRepository, normalizedRepo, StringComparison.Ordinal) &&
-                    string.Equals(x.NormalizedSourceFileName, normalizedFile, StringComparison.Ordinal));
-
-                if (definition != null && !string.Equals(definition.BaselineFamily, standardFamily.Names[0], StringComparison.Ordinal) && !include.ForceRelearn)
+                var splitFiles = ResolveSplitFileNames(resolvedFileName, repo.Revision, include.ShardFiles);
+                if (include.ShardFiles.Count > 0 && (!OperatingSystem.IsLinux() ||
+                    !Config.Current.Baselines.PreferPinnedDirectory))
+                    throw new InvalidOperationException("Explicit shard paths require pinned directory recipe learning on Linux.");
+                foreach (string shard in splitFiles)
                 {
-                    throw new InvalidOperationException(
-                        $"Custom baseline semantic family changed for {repo.RepoId}/{resolvedFileName}: " +
-                        $"DB has '{definition.BaselineFamily}', YAML now says '{standardFamily.Names[0]}'. " +
-                        "This is destructive. Set this include's force_relearn: true so MagicQuant can plan and confirm targeted invalidation before resyncing the definition.");
+                    if (!repoFiles.Contains(shard, StringComparer.Ordinal))
+                        throw new InvalidOperationException($"Configured split baseline '{resolvedFileName}' is missing shard '{shard}'.");
                 }
-
-                byte dynamicBaselineId = definition?.RuntimeBaselineId ?? ResolveDynamicBaselineId(
-                    normalizedCanonicalKey,
-                    existingDynamicIdsByCanonicalKey,
-                    reservedIds,
-                    ref nextId);
-
-                var nextDefinition = new BaselineQuantDefinition
+                foreach (bool competitive in canPlanCompetitive ? new[] { false, true } : [false])
                 {
-                    ArchitectureFamilyId = architectureFamilyId,
-                    RuntimeBaselineId = dynamicBaselineId,
-                    CanonicalKey = canonicalKey,
-                    NormalizedCanonicalKey = normalizedCanonicalKey,
-                    BaselineName = displayName,
-                    DisplayName = displayName,
-                    QuantizeBaseArgumentName = quantizeBaseName,
-                    DefaultTensorSchemeId = standardFamily.PrimaryTensorWeightScheme.UniqueId,
-                    DefaultTensorSchemeName = standardFamily.PrimaryTensorWeightScheme.Names[0],
-                    SourceKind = repo.SourceKind,
-                    SourceOwner = DeriveSourceOwner(repo.RepoId),
-                    SourceRepository = repo.RepoId,
-                    NormalizedSourceRepository = normalizedRepo,
-                    SourceFileName = resolvedFileName,
-                    NormalizedSourceFileName = normalizedFile,
-                    ShortSourceName = shortSourceName,
-                    BaselineFamily = standardFamily.Names[0],
-                    IsCustomBaseline = true,
-                    IsLearningBaseline = allowAsLearning,
-                    IsCombinationCarrierCandidate = allowAsCarrier,
-                    IsExplicitGroupCombinationCandidate = allowAsExplicit,
-                    RequiresImatrix = requiresImatrix,
-                    BitRange = standardFamily.BitRange,
-                    ExplicitCandidateSortOrder = standardFamily.ExplicitCandidateSortOrder,
-                    IsActiveInCurrentConfig = true,
-                    FirstSeenUtc = definition?.FirstSeenUtc ?? now,
-                    LastSeenUtc = now,
-                    LastUpdatedUtc = now
-                };
+                    string variant = competitive
+                        ? QuantizationService.CompetitiveExternalRecipeSuffix : "|preserved-source-relative-v1";
+                    string normalizedRepo = BaselineDefinitionResolver.NormalizeRepoId(repo.RepoId);
+                    string normalizedFile = BaselineDefinitionResolver.NormalizeFileName(resolvedFileName) + variant;
+                    string canonicalKey = BuildCanonicalKey(Cache.CurrentArchitectureFamilyName, repo.RepoId, resolvedFileName) + variant;
+                    string normalizedCanonicalKey = BaselineDefinitionResolver.NormalizeCanonicalKey(canonicalKey);
 
-                if (definition == null)
-                {
-                    definition = nextDefinition;
-                    db.BaselineQuantDefinitions.Add(definition);
-                    existingDefinitions.Add(definition);
+                    string displayName = string.IsNullOrWhiteSpace(include.DisplayName)
+                        ? $"{shortSourceName}-{standardFamily.Names[0]}"
+                        : include.DisplayName!.Trim();
+
+                    if (canPlanCompetitive)
+                        displayName += competitive ? "-competitive" : "-preserved";
+
+                    bool requiresImatrix = include.RequiresImatrix ?? standardFamily.RequiresImatrix;
+                    bool allowAsLearning = include.AllowAsLearningBaseline ?? repo.AllowAsLearningBaseline;
+                    bool allowAsCarrier = include.AllowAsCombinationCarrier ?? repo.AllowAsCombinationCarrier;
+                    bool allowAsExplicit = include.AllowAsExplicitGroupCandidate ?? repo.AllowAsExplicitGroupCandidate;
+                    string quantizeBaseName = string.IsNullOrWhiteSpace(include.QuantizeBaseName)
+                        ? standardFamily.Names[0]
+                        : include.QuantizeBaseName!.Trim();
+
+                    var bannedGroups = include.BannedGroupIds.Count > 0
+                        ? include.BannedGroupIds.ToArray()
+                        : standardFamily.BannedGroupIds.ToArray();
+
+                    var definition = existingDefinitions.FirstOrDefault(x =>
+                        string.Equals(x.NormalizedSourceRepository, normalizedRepo, StringComparison.Ordinal) &&
+                        string.Equals(x.NormalizedSourceFileName, normalizedFile, StringComparison.Ordinal));
+
+                    if (definition != null && !string.Equals(definition.BaselineFamily, standardFamily.Names[0], StringComparison.Ordinal) && !include.ForceRelearn)
+                    {
+                        throw new InvalidOperationException(
+                            $"Custom baseline semantic family changed for {repo.RepoId}/{resolvedFileName}: " +
+                            $"DB has '{definition.BaselineFamily}', YAML now says '{standardFamily.Names[0]}'. " +
+                            "This is destructive. Set this include's force_relearn: true so MagicQuant can plan and confirm targeted invalidation before resyncing the definition.");
+                    }
+
+                    byte dynamicBaselineId = definition?.RuntimeBaselineId ?? ResolveDynamicBaselineId(
+                        normalizedCanonicalKey,
+                        existingDynamicIdsByCanonicalKey,
+                        reservedIds,
+                        ref nextId);
+
+                    var nextDefinition = new BaselineQuantDefinition
+                    {
+                        ArchitectureFamilyId = architectureFamilyId,
+                        RuntimeBaselineId = dynamicBaselineId,
+                        CanonicalKey = canonicalKey,
+                        NormalizedCanonicalKey = normalizedCanonicalKey,
+                        BaselineName = displayName,
+                        DisplayName = displayName,
+                        QuantizeBaseArgumentName = quantizeBaseName,
+                        DefaultTensorSchemeId = standardFamily.PrimaryTensorWeightScheme.UniqueId,
+                        DefaultTensorSchemeName = standardFamily.PrimaryTensorWeightScheme.Names[0],
+                        SourceKind = repo.SourceKind,
+                        SourceOwner = DeriveSourceOwner(repo.RepoId),
+                        SourceRepository = repo.RepoId,
+                        NormalizedSourceRepository = normalizedRepo,
+                        SourceFileName = resolvedFileName,
+                        NormalizedSourceFileName = normalizedFile,
+                        ShortSourceName = shortSourceName,
+                        BaselineFamily = standardFamily.Names[0],
+                        IsCustomBaseline = true,
+                        IsLearningBaseline = allowAsLearning,
+                        IsCombinationCarrierCandidate = allowAsCarrier,
+                        IsExplicitGroupCombinationCandidate = allowAsExplicit,
+                        RequiresImatrix = requiresImatrix,
+                        BitRange = standardFamily.BitRange,
+                        ExplicitCandidateSortOrder = standardFamily.ExplicitCandidateSortOrder,
+                        IsActiveInCurrentConfig = true,
+                        FirstSeenUtc = definition?.FirstSeenUtc ?? now,
+                        LastSeenUtc = now,
+                        LastUpdatedUtc = now
+                    };
+
+                    if (definition == null)
+                    {
+                        definition = nextDefinition;
+                        db.BaselineQuantDefinitions.Add(definition);
+                        existingDefinitions.Add(definition);
+                    }
+                    else
+                    {
+                        MagicQuantContext.ApplyBaselineDefinitionUpdate(definition, nextDefinition, preserveFirstSeen: true);
+                    }
+
+                    var dynamicBaseline = BaselineQuants.CreateDynamicCustomBaseline(
+                        uniqueId: dynamicBaselineId,
+                        displayName: displayName,
+                        quantizeBaseArgumentName: quantizeBaseName,
+                        sourceRepository: repo.RepoId,
+                        sourceFileName: resolvedFileName,
+                        shortSourceName: shortSourceName,
+                        sourceOwner: DeriveSourceOwner(repo.RepoId),
+                        sourceKind: repo.SourceKind,
+                        canonicalKey: canonicalKey,
+                        primaryTensorWeightScheme: standardFamily.PrimaryTensorWeightScheme,
+                        learnedMatchTensorWeightSchemes: standardFamily.LearnedMatchTensorWeightSchemes,
+                        bannedGroupIds: bannedGroups,
+                        requiresImatrix: requiresImatrix,
+                        isLearningBaseline: allowAsLearning,
+                        isCombinationCarrierCandidate: allowAsCarrier,
+                        isExplicitGroupCombinationCandidate: allowAsExplicit,
+                        bitRange: standardFamily.BitRange,
+                        explicitCandidateSortOrder: standardFamily.ExplicitCandidateSortOrder);
+
+                    BaselineQuants.RegisterDynamicCustomBaseline(dynamicBaseline);
+
+                    var spec = new ResolvedCustomBaselineSpec
+                    {
+                        DynamicBaselineId = dynamicBaseline.UniqueId,
+                        BaselineQuantDefinitionId = definition.Id == 0 ? null : definition.Id,
+                        CanonicalKey = dynamicBaseline.CanonicalKey,
+                        DisplayName = dynamicBaseline.Names[0],
+                        RepoId = repo.RepoId,
+                        Revision = repo.Revision,
+                        SourceOwner = dynamicBaseline.SourceOwner ?? string.Empty,
+                        SourceFileName = dynamicBaseline.SourceFileName ?? string.Empty,
+                        ShardFiles = include.ShardFiles.ToArray(),
+                        ShortSourceName = dynamicBaseline.ShortSourceName ?? shortSourceName,
+                        BaselineFamily = standardFamily.Names[0],
+                        QuantizeBaseName = dynamicBaseline.QuantizeBaseArgumentName,
+                        RequiresImatrix = dynamicBaseline.RequiresImatrix,
+                        AllowAsLearningBaseline = dynamicBaseline.IsLearningBaseline,
+                        AllowAsCombinationCarrier = dynamicBaseline.IsCombinationCarrierCandidate,
+                        AllowAsExplicitGroupCandidate = dynamicBaseline.IsExplicitGroupCombinationCandidate,
+                        ForceRelearn = include.ForceRelearn,
+                        IsActiveInCurrentConfig = true,
+                        BannedGroupIds = dynamicBaseline.BannedGroupIds
+                    };
+
+                    resolved.Add(spec);
+                    AnsiConsole.MarkupLine(
+                        $"  [green]Resolved:[/] id=[cyan]{dynamicBaseline.UniqueId}[/] family=[yellow]{Markup.Escape(standardFamily.Names[0])}[/] file=[blue]{Markup.Escape(resolvedFileName)}[/] learning={allowAsLearning} carrier={allowAsCarrier} explicit={allowAsExplicit} relearn={include.ForceRelearn}");
                 }
-                else
-                {
-                    MagicQuantContext.ApplyBaselineDefinitionUpdate(definition, nextDefinition, preserveFirstSeen: true);
-                }
-
-                var dynamicBaseline = BaselineQuants.CreateDynamicCustomBaseline(
-                    uniqueId: dynamicBaselineId,
-                    displayName: displayName,
-                    quantizeBaseArgumentName: quantizeBaseName,
-                    sourceRepository: repo.RepoId,
-                    sourceFileName: resolvedFileName,
-                    shortSourceName: shortSourceName,
-                    sourceOwner: DeriveSourceOwner(repo.RepoId),
-                    sourceKind: repo.SourceKind,
-                    canonicalKey: canonicalKey,
-                    primaryTensorWeightScheme: standardFamily.PrimaryTensorWeightScheme,
-                    learnedMatchTensorWeightSchemes: standardFamily.LearnedMatchTensorWeightSchemes,
-                    bannedGroupIds: bannedGroups,
-                    requiresImatrix: requiresImatrix,
-                    isLearningBaseline: allowAsLearning,
-                    isCombinationCarrierCandidate: allowAsCarrier,
-                    isExplicitGroupCombinationCandidate: allowAsExplicit,
-                    bitRange: standardFamily.BitRange,
-                    explicitCandidateSortOrder: standardFamily.ExplicitCandidateSortOrder);
-
-                BaselineQuants.RegisterDynamicCustomBaseline(dynamicBaseline);
-
-                var spec = new ResolvedCustomBaselineSpec
-                {
-                    DynamicBaselineId = dynamicBaseline.UniqueId,
-                    BaselineQuantDefinitionId = definition.Id == 0 ? null : definition.Id,
-                    CanonicalKey = dynamicBaseline.CanonicalKey,
-                    DisplayName = dynamicBaseline.Names[0],
-                    RepoId = repo.RepoId,
-                    Revision = repo.Revision,
-                    SourceOwner = dynamicBaseline.SourceOwner ?? string.Empty,
-                    SourceFileName = dynamicBaseline.SourceFileName ?? string.Empty,
-                    ShortSourceName = dynamicBaseline.ShortSourceName ?? shortSourceName,
-                    BaselineFamily = standardFamily.Names[0],
-                    QuantizeBaseName = dynamicBaseline.QuantizeBaseArgumentName,
-                    RequiresImatrix = dynamicBaseline.RequiresImatrix,
-                    AllowAsLearningBaseline = dynamicBaseline.IsLearningBaseline,
-                    AllowAsCombinationCarrier = dynamicBaseline.IsCombinationCarrierCandidate,
-                    AllowAsExplicitGroupCandidate = dynamicBaseline.IsExplicitGroupCombinationCandidate,
-                    ForceRelearn = include.ForceRelearn,
-                    IsActiveInCurrentConfig = true,
-                    BannedGroupIds = dynamicBaseline.BannedGroupIds
-                };
-
-                resolved.Add(spec);
-                AnsiConsole.MarkupLine(
-                    $"  [green]Resolved:[/] id=[cyan]{dynamicBaseline.UniqueId}[/] family=[yellow]{Markup.Escape(standardFamily.Names[0])}[/] file=[blue]{Markup.Escape(resolvedFileName)}[/] learning={allowAsLearning} carrier={allowAsCarrier} explicit={allowAsExplicit} relearn={include.ForceRelearn}");
             }
         }
 
@@ -295,8 +330,52 @@ public sealed class HuggingFaceBaselineService
         return allocated;
     }
 
+    internal async Task<PinnedGgufDonor?> TryReadPinnedDirectoryAsync(
+        BaselineQuants baseline, string workingDirectory, CancellationToken ct)
+    {
+        if (!Config.Current.Baselines.PreferPinnedDirectory || !OperatingSystem.IsLinux())
+            return null;
+        var spec = Config.GetResolvedCustomBaseline(baseline.CanonicalKey);
+        if (spec?.Revision is not { Length: 40 } revision || !revision.All(Uri.IsHexDigit))
+            return null;
+        try
+        {
+            using var metadata = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+            using var ranges = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true });
+            var remote = new HuggingFacePinnedRangeReader(metadata, ranges);
+            var files = ResolveSplitFileNames(spec.SourceFileName, revision, spec.ShardFiles);
+            if (files.Count == 0)
+                files = [spec.SourceFileName];
+            var reader = new HuggingFaceGgufDirectoryReader(remote, new GgufMetadataReader(_python));
+            var directories = new List<PinnedGgufDirectory>(files.Count);
+            foreach (string file in files)
+            {
+                bool fetched = false;
+                var directory = await DerivedEvidenceCache.GetAsync("provider-directory-v1",
+                    new { spec.RepoId, revision, file }, async () =>
+                    {
+                        var pinned = await remote.ResolveProviderObjectAsync(spec.RepoId, revision, file, ct);
+                        fetched = true;
+                        return await reader.ReadAsync(pinned, workingDirectory, ct);
+                    }, ct);
+                directories.Add(fetched ? directory : directory with { BytesFetched = 0 });
+            }
+            return PinnedGgufDonor.Combine(directories);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested &&
+            ex is HttpRequestException or IOException or InvalidDataException or InvalidOperationException or ArgumentException or TaskCanceledException)
+        {
+            if (spec.ShardFiles.Count > 0)
+                throw new InvalidOperationException($"Pinned directory could not verify the explicitly listed shards of '{spec.SourceFileName}' ({ex.GetType().Name}).");
+            // Do not print HTTP exception messages which may include signed object URLs.
+            AnsiConsole.WriteLine($"Pinned directory unavailable ({ex.GetType().Name}). Using the conventional external download.");
+            return null;
+        }
+    }
+
     public async Task<string> DownloadBaselineAsync(BaselineQuants baseline, string destinationPath, bool forceRedownload = false, CancellationToken ct = default)
     {
+        using var trace = MagicQuant.Runtime.PipelineTrace.Begin("provider.full-download");
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
         ct.ThrowIfCancellationRequested();
@@ -307,6 +386,11 @@ public sealed class HuggingFaceBaselineService
 
         var spec = Config.GetResolvedCustomBaseline(baseline.CanonicalKey)
             ?? throw new InvalidOperationException($"No resolved custom baseline spec exists for canonical key '{baseline.CanonicalKey}'.");
+
+        if (spec.ShardFiles.Count > 0)
+            throw new InvalidOperationException($"'{spec.SourceFileName}' uses explicit shard paths and must be learned from verified pinned directories.");
+        var splitFiles = ResolveSplitFileNames(spec.SourceFileName, spec.Revision);
+        bool split = splitFiles.Count > 0;
 
         Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
 
@@ -322,6 +406,7 @@ public sealed class HuggingFaceBaselineService
                 repo_id = spec.RepoId,
                 revision = spec.Revision,
                 file_name = spec.SourceFileName,
+                split_files = splitFiles,
                 target_path = destinationPath,
                 force_redownload = forceRedownload,
                 result_path = resultPath
@@ -342,19 +427,18 @@ public sealed class HuggingFaceBaselineService
             os.makedirs(os.path.dirname(target_path), exist_ok=True)
 
             try:
-                downloaded = hf_hub_download(
-                    repo_id=payload['repo_id'],
-                    revision=payload.get('revision') or None,
-                    filename=payload['file_name'],
-                    local_dir=os.path.dirname(target_path),
-                    force_download=payload.get('force_redownload', False),
-                )
-
-                result = {
-                    'ok': True,
-                    'downloaded_path': downloaded,
-                    'size_bytes': os.path.getsize(downloaded) if os.path.exists(downloaded) else 0,
-                }
+                names = payload['split_files'] or [payload['file_name']]
+                paths = [
+                    hf_hub_download(
+                        repo_id=payload['repo_id'],
+                        revision=payload.get('revision') or None,
+                        filename=name,
+                        local_dir=os.path.dirname(target_path),
+                        force_download=payload.get('force_redownload', False),
+                    )
+                    for name in names
+                ]
+                result = {'ok': True, 'downloaded_paths': paths}
             except Exception as ex:
                 result = {
                     'ok': False,
@@ -366,21 +450,43 @@ public sealed class HuggingFaceBaselineService
             """;
 
             await File.WriteAllTextAsync(scriptPath, py, ct);
-            await _python.RunPythonScriptAsync(scriptPath, $"\"{payloadPath}\"");
+            await _python.RunPythonScriptAsync(scriptPath, [payloadPath], ct: ct);
 
             var json = JsonDocument.Parse(await File.ReadAllTextAsync(resultPath, ct)).RootElement;
             if (!json.GetProperty("ok").GetBoolean())
                 throw new InvalidOperationException($"External baseline download failed: {json.GetProperty("error").GetString()}");
 
-            string downloadedPath = json.GetProperty("downloaded_path").GetString()
-                ?? throw new InvalidOperationException("External baseline download did not return a source path.");
-            if (!File.Exists(downloadedPath) || new FileInfo(downloadedPath).Length == 0)
-                throw new InvalidOperationException($"External baseline download completed but produced no file: {downloadedPath}");
-            if (!HasGgufMagic(downloadedPath))
-                throw new InvalidOperationException($"Downloaded external baseline is not a GGUF file: {downloadedPath}");
+            string destinationDirectory = Path.GetDirectoryName(Path.GetFullPath(destinationPath))!;
+            var downloadedPaths = json.GetProperty("downloaded_paths").EnumerateArray()
+                .Select(path => path.GetString() ?? throw new InvalidOperationException("External baseline download returned a null path."))
+                .ToArray();
+            if (downloadedPaths.Length != (split ? splitFiles.Count : 1))
+                throw new InvalidOperationException("External baseline download returned an incomplete file list.");
 
-            bool reused = CanReuseDownloadedFile(downloadedPath, destinationPath);
-            if (!reused && !PathsReferToSameLocation(downloadedPath, destinationPath))
+            foreach (string path in downloadedPaths)
+            {
+                if (!IsPathInsideDirectory(path, destinationDirectory))
+                    throw new InvalidOperationException($"External baseline download escaped its staging directory: {path}");
+                if (!File.Exists(path) || !HasGgufMagic(path))
+                    throw new InvalidOperationException($"Downloaded external baseline is not a valid GGUF file: {path}");
+            }
+
+            string downloadedPath = downloadedPaths[0];
+            bool reused = !split && CanReuseDownloadedFile(downloadedPath, destinationPath);
+            if (split)
+            {
+                string llamaBin = Cache.LlamaBin ?? throw new InvalidOperationException("llama.cpp binaries are not configured.");
+                string executable = Path.Combine(llamaBin, OperatingSystem.IsWindows() ? "llama-gguf-split.exe" : "llama-gguf-split");
+                if (!File.Exists(executable))
+                    throw new FileNotFoundException("Split external baselines require llama-gguf-split in llama_bin.", executable);
+
+                var command = new NativeCommand(executable, ["--merge", downloadedPath, atomicStagingPath]);
+                var result = await new ProcessRunner().RunAsync(command.CreateStartInfo(), ct: ct);
+                if (result.ExitCode != 0 || !File.Exists(atomicStagingPath) || !HasGgufMagic(atomicStagingPath))
+                    throw new InvalidOperationException($"External baseline split merge failed: {result.StdErr}");
+                File.Move(atomicStagingPath, destinationPath, overwrite: true);
+            }
+            else if (!reused && !PathsReferToSameLocation(downloadedPath, destinationPath))
             {
                 await CopyDownloadedFileAtomicallyAsync(downloadedPath, atomicStagingPath, destinationPath, ct);
             }
@@ -388,16 +494,10 @@ public sealed class HuggingFaceBaselineService
             if (!File.Exists(destinationPath) || new FileInfo(destinationPath).Length == 0 || !HasGgufMagic(destinationPath))
                 throw new InvalidOperationException($"External baseline staging produced no valid GGUF file: {destinationPath}");
 
-            if (!PathsReferToSameLocation(downloadedPath, destinationPath))
+            foreach (string path in downloadedPaths)
             {
-                string destinationDirectory = Path.GetDirectoryName(Path.GetFullPath(destinationPath))!;
-                if (!IsPathInsideDirectory(downloadedPath, destinationDirectory))
-                {
-                    throw new InvalidOperationException(
-                        $"Refusing to delete Hugging Face staging artifact outside the external baseline cache: {downloadedPath}");
-                }
-
-                await HardDeleteHelper.DeleteFileIfExistsAsync(downloadedPath);
+                if (!PathsReferToSameLocation(path, destinationPath))
+                    await HardDeleteHelper.DeleteFileIfExistsAsync(path);
             }
 
             AnsiConsole.MarkupLine(reused
@@ -412,6 +512,40 @@ public sealed class HuggingFaceBaselineService
             TryDelete(resultPath);
             TryDelete(atomicStagingPath);
         }
+    }
+
+    internal static IReadOnlyList<string> ResolveSplitFileNames(string fileName, string? revision, IReadOnlyList<string>? configuredShards = null)
+    {
+        var shard = Regex.Match(fileName, @"^(.+)-([0-9]{5})-of-([0-9]{5})\.gguf$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!shard.Success)
+        {
+            if (configuredShards is { Count: > 0 })
+                throw new InvalidOperationException("Explicit shard paths require an indexed primary GGUF.");
+            return [];
+        }
+
+        string countText = shard.Groups[3].Value;
+        int count = int.Parse(countText, System.Globalization.CultureInfo.InvariantCulture);
+        if (shard.Groups[2].Value != "00001" || count < 2)
+            throw new InvalidOperationException("A split baseline include must specify the first GGUF shard.");
+        if (revision == null || !Regex.IsMatch(revision, @"\A[0-9a-fA-F]{40}\z"))
+            throw new InvalidOperationException("A split baseline requires a full Hugging Face commit SHA.");
+
+        if (configuredShards is { Count: > 0 })
+        {
+            if (configuredShards.Count != count ||
+                !string.Equals(configuredShards[0], fileName, StringComparison.Ordinal) ||
+                configuredShards.Distinct(StringComparer.Ordinal).Count() != count ||
+                configuredShards.Any(path => !path.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) ||
+                    path.Contains('\\') || path.Split('/').Any(segment => segment is "" or "." or "..")))
+                throw new InvalidOperationException("Explicit shard paths must match the declared count, start with the primary GGUF and contain unique repository-relative GGUF files.");
+            return configuredShards.ToArray();
+        }
+
+        return Enumerable.Range(1, count)
+            .Select(number => FormattableString.Invariant($"{shard.Groups[1].Value}-{number:00000}-of-{countText}.gguf"))
+            .ToArray();
     }
 
     internal static bool CanReuseDownloadedFile(string downloadedPath, string destinationPath)

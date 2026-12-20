@@ -8,7 +8,31 @@ namespace MagicQuant.Configuration;
 /// <summary>Rejects malformed state before normalization or global caches are changed.</summary>
 public static class ConfigurationShapeValidator
 {
-    public static void Validate(MagicQuantYamlConfig config) => ValidateObject(config, "");
+    public static void Validate(MagicQuantYamlConfig config)
+    {
+        ValidateObject(config, "");
+        if (config.CandidateSelection.InteriorNearMissTolerance < 0d)
+            throw new InvalidOperationException("Configuration 'candidate_selection.interior_near_miss_tolerance' must be nonnegative.");
+        if (config.Hardware.BenchmarkLazyMode is not (null or "on" or "off" or "auto"))
+            throw new InvalidOperationException("Configuration 'hardware.benchmark_lazy_mode' must be on, off, or auto.");
+        if ((config.Hardware.BenchmarkPacedReadLibrary == null) != (config.Hardware.BenchmarkPacedReadMib == null) ||
+            config.Hardware.BenchmarkPacedReadMib is <= 0 or > 512 ||
+            config.Hardware.BenchmarkPacedReadLibrary is string interposer &&
+            (!OperatingSystem.IsLinux() || !Path.IsPathFullyQualified(interposer) || !File.Exists(interposer)))
+            throw new InvalidOperationException("Benchmark pacing requires Linux, an existing absolute interposer path and a read cap of 1 to 512 MiB/s.");
+        if (config.Hardware.BenchmarkSelectedPacedReadLibrary is string selectedInterposer &&
+            (config.Hardware.BenchmarkPacedReadLibrary == null || config.Hardware.BenchmarkRocmDeviceUuid == null ||
+             config.Hardware.BenchmarkGpuIndex == null || !Path.IsPathFullyQualified(selectedInterposer) ||
+             !File.Exists(selectedInterposer)))
+            throw new InvalidOperationException("Selected pacing requires an absolute existing interposer, standalone pacing and a pinned GPU.");
+        if (config.Hardware.BenchmarkSelectedPacedReadMib is int selectedCap &&
+            (selectedCap is < 1 or > 512 || config.Hardware.BenchmarkSelectedPacedReadLibrary == null))
+            throw new InvalidOperationException("A selected read cap requires the selected interposer and a rate of 1 to 512 MiB/s.");
+        if (config.Hardware.BenchmarkMaxOffloadLayers is <= 0)
+            throw new InvalidOperationException("Configuration 'hardware.benchmark_max_offload_layers' must be positive.");
+        if (config.Hardware.BenchmarkGpuIndex < 0)
+            throw new InvalidOperationException("Configuration 'hardware.benchmark_gpu_index' must be nonnegative.");
+    }
 
     private static void ValidateObject(object value, string path)
     {

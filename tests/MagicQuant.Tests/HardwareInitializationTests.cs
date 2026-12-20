@@ -2,6 +2,8 @@ using MagicQuant.Commands;
 using MagicQuant.Configuration;
 using MagicQuant.Models;
 using MQ.DB;
+using MQ.DB.Models;
+using Spectre.Console;
 using Xunit;
 
 namespace MagicQuant.Tests;
@@ -15,6 +17,31 @@ public sealed class HardwareInitializationCollection
 [Collection(HardwareInitializationCollection.Name)]
 public sealed class HardwareInitializationTests
 {
+    [Theory]
+    [InlineData("Intel [8086:7113]")]
+    [InlineData("[red]Device[/]")]
+    public void Hardware_labels_are_rendered_literally_without_interpreting_markup(string label)
+    {
+        using var output = new StringWriter();
+        var console = AnsiConsole.Create(new AnsiConsoleSettings
+        {
+            Ansi = AnsiSupport.No,
+            Out = new AnsiConsoleOutput(output)
+        });
+        var system = new SystemInfo
+        {
+            RamGb = 64,
+            ThreadCount = 4,
+            GpuInfo = [new GpuInfo { GpuVendor = GpuVendor.Intel, GpuName = label, VramGb = 8 }]
+        };
+
+        InitializeLlamaCpp.WriteSystemInfo(console, system);
+
+        Assert.Contains(label, output.ToString());
+        Assert.Contains("Detected GPU:", output.ToString());
+        Assert.Contains("Detected RAM:", output.ToString());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

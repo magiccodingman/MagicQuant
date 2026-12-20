@@ -18,6 +18,13 @@ public sealed class NativeModelConversionService(ModelArtifactPathService paths,
 
     public async Task<string> EnsureAsync(bool deleteProcess = false)
     {
+        if (Config.Current.Source.GgufPath is string source)
+        {
+            if (!File.Exists(source))
+                throw new FileNotFoundException("Configured source GGUF was not found.", source);
+            return _paths.GetNativeBaseGgufPath();
+        }
+
         await BaseModelLock.WaitAsync(MagicQuant.Runtime.RunCancellation.Token);
         try
         {
@@ -29,6 +36,11 @@ public sealed class NativeModelConversionService(ModelArtifactPathService paths,
             string outputPath = Path.Combine(_paths.GgufDir, fileName);
             string successFile = Path.Combine(_paths.GgufDir, $"{fileName}.success.json");
             string convertLogPath = outputPath + ".convert.log";
+
+            if (!deleteProcess && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0 && File.Exists(successFile))
+                return outputPath;
+            Directory.CreateDirectory(_paths.GgufDir);
+            using var claim = await ScratchDeviceWriterLease.AcquireAsync(_paths.GgufDir, RunCancellation.Token);
 
             if (deleteProcess)
             {

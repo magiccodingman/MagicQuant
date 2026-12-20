@@ -30,7 +30,7 @@ public sealed class FinalReleaseMetadataService
         double? referencePpl = ResolveReferencePpl(pplReference, pureBaselineSnapshots, exportedArtifacts.Select(x => x.Snapshot).ToList());
         var namingContext = _namingService.CreateContext(pureBaselineSnapshots);
         var exportedByKey = exportedArtifacts
-            .GroupBy(x => TensorConfigIdentity.ToKey(x.Snapshot.Config), StringComparer.Ordinal)
+            .GroupBy(x => x.Snapshot.CandidateIdentity, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
         var replacementMap = BuildReplacementMap(eliminations);
@@ -45,7 +45,7 @@ public sealed class FinalReleaseMetadataService
 
         string replacementsPath = Path.Combine(manifestDirectory, ReplacementsFileName);
         var replacements = eliminations
-            .DistinctBy(x => $"{TensorConfigIdentity.ToKey(x.Eliminated.Config)}::{TensorConfigIdentity.ToKey(x.Eliminator.Config)}::{x.Reason}")
+            .DistinctBy(x => $"{x.Eliminated.CandidateIdentity}::{x.Eliminator.CandidateIdentity}::{x.Reason}")
             .OrderBy(x => x.Eliminated.Kld)
             .ThenBy(x => x.Eliminated.SizeBytes)
             .Select(x => ToReplacementJson(x, exportedByKey, namingContext, referencePpl))
@@ -62,11 +62,11 @@ public sealed class FinalReleaseMetadataService
         IReadOnlyDictionary<string, List<BaselineEliminationRecord>> replacementMap,
         FinalArtifactNamingContext namingContext)
     {
-        string key = TensorConfigIdentity.ToKey(artifact.Snapshot.Config);
+        string key = artifact.Snapshot.CandidateIdentity;
         var replacements = ResolveTransitiveReplacements(key, replacementMap)
             .Select(x => new
             {
-                key = TensorConfigIdentity.ToKey(x.Eliminated.Config),
+                key = x.Eliminated.CandidateIdentity,
                 shortName = ToSnapshotShortName(x.Eliminated, null, namingContext),
                 internalDisplayName = x.Eliminated.DisplayName,
                 kld = x.Eliminated.Kld,
@@ -83,9 +83,8 @@ public sealed class FinalReleaseMetadataService
         return new
         {
             key,
-            fileName = artifact.IsExternalReference
-                ? EnsureGgufExtension(artifact.DisplayName)
-                : artifact.FileName,
+            exactRecipe = artifact.Snapshot.LocalMap?.Recipe,
+            fileName = artifact.FileName ?? EnsureGgufExtension(artifact.DisplayName),
             displayName = artifact.DisplayName,
             shortName = _namingService.ToPublicArtifactShortName(
                 artifact.DisplayName,
@@ -156,7 +155,7 @@ public sealed class FinalReleaseMetadataService
         FinalArtifactNamingContext namingContext,
         double? referencePpl)
     {
-        string key = TensorConfigIdentity.ToKey(snapshot.Config);
+        string key = snapshot.CandidateIdentity;
         string displayName;
         string fileName;
         string shortName;
@@ -173,7 +172,7 @@ public sealed class FinalReleaseMetadataService
                 artifact.BaselineFamily,
                 artifact.Snapshot,
                 namingContext);
-            fileName = artifact.IsExternalReference ? EnsureGgufExtension(artifact.DisplayName) : artifact.FileName ?? EnsureGgufExtension(artifact.DisplayName);
+            fileName = artifact.FileName ?? EnsureGgufExtension(artifact.DisplayName);
             provider = artifact.ProviderName;
             quantFamily = artifact.BaselineFamily;
         }
@@ -195,6 +194,7 @@ public sealed class FinalReleaseMetadataService
         return new
         {
             key,
+            exactRecipe = snapshot.LocalMap?.Recipe,
             fileName,
             displayName,
             shortName,
@@ -217,7 +217,7 @@ public sealed class FinalReleaseMetadataService
         IReadOnlyCollection<BaselineEliminationRecord> eliminations)
     {
         return eliminations
-            .GroupBy(x => TensorConfigIdentity.ToKey(x.Eliminator.Config), StringComparer.Ordinal)
+            .GroupBy(x => x.Eliminator.CandidateIdentity, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
     }
 
@@ -239,14 +239,14 @@ public sealed class FinalReleaseMetadataService
             foreach (var row in direct)
             {
                 output.Add(row);
-                Visit(TensorConfigIdentity.ToKey(row.Eliminated.Config));
+                Visit(row.Eliminated.CandidateIdentity);
             }
         }
 
         Visit(finalWinnerKey);
 
         return output
-            .DistinctBy(x => TensorConfigIdentity.ToKey(x.Eliminated.Config), StringComparer.Ordinal)
+            .DistinctBy(x => x.Eliminated.CandidateIdentity, StringComparer.Ordinal)
             .ToList();
     }
 

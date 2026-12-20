@@ -23,7 +23,7 @@ public sealed class CombinationDatabasePathTests
             Cache.IsImatrixAvailable = imatrix;
             Cache.ActiveImatrixIdentityHash = hash;
             RuntimeSearchSpace.AllowHighPrecisionHybrids = highPrecision;
-            string expected = Path.Combine(Cache.ModelMagicQuantDirectory, $"MagicQuant_Combinations_model123_{suffix}.duckdb");
+            string expected = Path.Combine(Cache.ModelMagicQuantDirectory, $"MagicQuant_Combinations_model123_{suffix}_no-1bit.duckdb");
             Assert.Equal(expected, CombinationDatabasePathService.GetPath());
             Assert.Equal(expected, new RemainingCombinationStore().GetDatabaseFilePath());
             Cache.ModelMagicQuantDirectory = null;

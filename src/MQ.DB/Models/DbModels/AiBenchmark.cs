@@ -27,6 +27,10 @@ public class AiBenchmark : ISQLiteEntity<AiBenchmark>
 
     public double TokensPerSecond { get; set; }
 
+    /// <summary>Identity of the measured artifact/evaluation envelope. Null means legacy,
+    /// unproven evidence, which must not be used as current measured truth.</summary>
+    public string? EvidenceIdentityHash { get; set; }
+
     public int ArchitectureFamilyId { get; set; }
     public ArchitectureFamily ArchitectureFamily { get; set; } = default!;
 
@@ -59,6 +63,8 @@ public class AiBenchmark : ISQLiteEntity<AiBenchmark>
         
         builder.Property(x => x.Id)
             .ValueGeneratedNever();
+
+        builder.Property(x => x.EvidenceIdentityHash).HasMaxLength(64);
 
         builder.HasIndex(x => new { x.ArchitectureFamilyId, x.TensorGroupProfileId, x.AiModelHashId, x.ImatrixDefinitionId, x.TensorComboId })
             .IsUnique();

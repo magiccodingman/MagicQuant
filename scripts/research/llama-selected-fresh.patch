@@ -1,0 +1,174 @@
+diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
+index ca75d58..fbad7cc 100644
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -12,6 +12,7 @@
+ #include <cstdint>
+ #include <cstring>
+ #include <future>
++#include <fstream>
+ #include <regex>
+ #include <unordered_set>
+ 
+@@ -642,13 +643,41 @@ llama_model_loader::llama_model_loader(
+         }
+         const bool has_extras = paths.size() > n_backbone;
+ 
++        // Explicit selection generated from the verified recipe by the launcher.
++        // Each line selects one tensor from the zero-based extra shard index.
++        std::unordered_map<std::string, size_t> grafts;
++        const char * graft_path = std::getenv("MQ_GRAFT_SELECTION");
++        if (graft_path != nullptr) {
++            std::ifstream input(graft_path);
++            std::string line;
++            if (!input || !has_extras) {
++                throw std::runtime_error("grafting requires a readable selection and extra GGUF shards");
++            }
++            while (std::getline(input, line)) {
++                const auto tab = line.find('\t');
++                if (tab == 0 || tab == std::string::npos || tab + 1 == line.size() ||
++                        line.find_first_not_of("0123456789", tab + 1) != std::string::npos) {
++                    throw std::runtime_error("invalid tensor graft selection");
++                }
++                const auto donor = std::stoull(line.substr(tab + 1));
++                if (donor >= paths.size() - n_backbone || !grafts.emplace(line.substr(0, tab), donor).second) {
++                    throw std::runtime_error("duplicate tensor or invalid graft donor index");
++                }
++            }
++            if (!input.eof() || grafts.empty()) {
++                throw std::runtime_error("empty or unreadable tensor graft selection");
++            }
++        }
++        size_t applied_grafts = 0;
++
++
+         // special case for PLE-only GGUFs: no need to follow the exact split numbering (allow flexibility)
+         // ref: https://github.com/ggml-org/llama.cpp/pull/31185
+         auto is_ple_only = [](const gguf_context * ctx) {
+             return gguf_get_n_tensors(ctx) == 1 && std::strcmp(gguf_get_tensor_name(ctx, 0), "per_layer_token_embd.weight") == 0;
+         };
+         bool skip_shard_order_validation = false;
+-        for (size_t idx = n_backbone; idx < paths.size(); idx++) {
++        for (size_t idx = n_backbone; graft_path == nullptr && idx < paths.size(); idx++) {
+             struct gguf_init_params probe_params = {
+                 /*.no_alloc = */ true,
+                 /*.ctx      = */ nullptr,
+@@ -722,9 +751,21 @@ llama_model_loader::llama_model_loader(
+             for (ggml_tensor * cur = ggml_get_first_tensor(ctx); cur; cur = ggml_get_next_tensor(ctx, cur)) {
+                 const std::string tensor_name = cur->name;
+                 auto it = weights_map.find(tensor_name);
++                bool selected = false;
++                if (graft_path != nullptr && idx >= n_backbone) {
++                    const auto choice = grafts.find(tensor_name);
++                    if (choice == grafts.end() || choice->second != idx - n_backbone) {
++                        continue;
++                    }
++                    if (it == weights_map.end() || !ggml_are_same_shape(cur, it->second.tensor)) {
++                        throw std::runtime_error("graft tensor missing from backbone or shape differs: " + tensor_name);
++                    }
++                    selected = true;
++                    ++applied_grafts;
++                }
+                 if (it != weights_map.end()) {
+                     // only override tensors of the model, not of another extra shard
+-                    if (!allow_override_tensor || it->second.idx >= n_backbone_files) {
++                    if ((!allow_override_tensor && !selected) || it->second.idx >= n_backbone_files) {
+                         throw std::runtime_error(format("invalid model: tensor '%s' is duplicated", ggml_get_name(cur)));
+                     }
+                     LLAMA_LOG_INFO("%s: tensor '%s' overridden by %s\n", __func__, tensor_name.c_str(), fname_split);
+@@ -738,6 +779,10 @@ llama_model_loader::llama_model_loader(
+             }
+         }
+ 
++        if (applied_grafts != grafts.size()) {
++            throw std::runtime_error("one or more selected graft tensors are absent from their donor");
++        }
++
+         if (n_skipped > 0) {
+             // the external table can only replace one tensor of the numbered set
+             int declared_tensors = 0;
+@@ -1589,6 +1634,13 @@ void llama_model_loader::done_getting_tensors(bool partial) const {
+ }
+ 
+ void llama_model_loader::init_mappings(bool prefetch, llama_mlocks * mlock_mmaps) {
++    // Selected tensor loading. Keep the heavyweight eager hints opt-in and keep lazy tensors lazy.
++    const char * mode = std::getenv("MQ_GRAFT_PREFETCH");
++    const bool selected = mode != nullptr && std::strcmp(mode, "selected") == 0;
++    const bool demand = mode != nullptr && std::strcmp(mode, "demand") == 0;
++    if (mode != nullptr && !selected && !demand) {
++        throw std::runtime_error("invalid MQ_GRAFT_PREFETCH experiment mode");
++    }
+     // note: read_lazy also requires mmap; this condition make sure it's usable even when --load-mode is not set to mmap
+     if (use_mmap || lazy.any()) {
+         mappings.reserve(files.size());
+@@ -1607,10 +1659,37 @@ void llama_model_loader::init_mappings(bool prefetch, llama_mlocks * mlock_mmaps
+                 }
+             }
+ 
+-            const size_t prefetch_size = prefetch && use_mmap ? -1 : 0;
++            const size_t prefetch_size = prefetch && use_mmap && !selected && !demand ? -1 : 0;
+ 
+             std::unique_ptr<llama_mmap> mapping = std::make_unique<llama_mmap>(file.get(), prefetch_size, is_numa,
+                     lazy.for_file(idx));
++            if (selected || demand) {
++                llama_memory_ranges ranges;
++                size_t chosen_bytes = 0;
++                size_t deferred_bytes = 0;
++                const auto deferred = lazy.for_file(idx);
++                for (const auto & entry : weights_map) {
++                    const auto & weight = entry.second;
++                    if (weight.idx != idx) {
++                        continue;
++                    }
++                    const size_t length = ggml_nbytes(weight.tensor);
++                    chosen_bytes += length;
++                    const bool is_deferred = std::any_of(deferred.begin(), deferred.end(), [&](const auto & range) {
++                        return weight.offs < range.second && range.first < weight.offs + length;
++                    });
++                    if (is_deferred) {
++                        deferred_bytes += length;
++                    } else if (selected && prefetch && use_mmap && !is_numa) {
++                        ranges.push_back({static_cast<const char *>(mapping->addr()) + weight.offs, length});
++                    }
++                }
++                LLAMA_LOG_INFO("mq-frontier: file %u mapped=%zu selected=%zu lazy=%zu advised_tensors=%zu\n",
++                        idx, mapping->size(), chosen_bytes, deferred_bytes, ranges.size());
++                if (!ranges.empty()) {
++                    llama_prefetch(std::move(ranges));
++                }
++            }
+             mmaps_used.emplace_back(mapping->size(), 0);
+             if (mlock_mmaps) {
+                 std::unique_ptr<llama_mlock> mlock_mmap(new llama_mlock());
+--- a/tools/perplexity/perplexity.cpp
++++ b/tools/perplexity/perplexity.cpp
+@@ -11,6 +11,7 @@
+ #include <clocale>
+ #include <cmath>
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <ctime>
+ #include <fstream>
+@@ -1890,6 +1891,21 @@
+ 
+     if (kld.count < 100) return; // we do not wish to do statistics on so few values
+ 
++    // An external pair verifier records the precise scoring coordinates and values.
++    if (const char * path = std::getenv("MQ_EVAL_POSITION_RECORD")) {
++        std::ofstream trace(std::string(path) + ".0", std::ios::binary | std::ios::trunc);
++        const std::array<uint32_t, 4> coordinates = {n_ctx, static_cast<uint32_t>(n_chunk),
++            static_cast<uint32_t>(n_vocab), static_cast<uint32_t>(kld.count)};
++        trace.write(reinterpret_cast<const char *>(coordinates.data()), sizeof(coordinates));
++        trace.write(reinterpret_cast<const char *>(tokens.data()), size_t(n_ctx) * n_chunk * sizeof(llama_token));
++        trace.write(reinterpret_cast<const char *>(kld_values.data()), kld.count * sizeof(float));
++        trace.write(reinterpret_cast<const char *>(p_diff_values.data()), kld.count * sizeof(float));
++        trace.close();
++        if (!trace) {
++            throw std::runtime_error("Could not write selected benchmark positional evidence");
++        }
++    }
++
+     std::sort(kld_values.begin(), kld_values.end());
+     std::sort(p_diff_values.begin(), p_diff_values.end());
+ 

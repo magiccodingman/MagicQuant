@@ -12,6 +12,8 @@ Repeat with `-c Debug` when changing startup or compilation-dependent behavior. 
 
 The suite covers CLI startup/preflight, YAML contracts, managed/output path containment, symlinks on Linux, SQLite/DuckDB identity, native argument construction, log parsing, conversion success markers, concurrency policy, and existing research-policy regressions. It does not establish numerical equivalence for every model or hardware topology. Tests remain serial because the legacy runtime registries are shared.
 
+Discovery regression coverage also exercises content-identified measurements and native references, clone artifact proof, exact imatrix snapshots, SQL eligibility before LIMIT, bounded rescue scope, probe reconciliation, unspaced frontier preservation, prediction target independence, coefficient holdouts, tie-aware diagnostics, and C#/DuckDB projection parity. The standard Python suite includes `test_discovery_lab.py`, covering frozen plans, exact-map factorials, partition/fidelity identity, observed-pool acquisition, screening misses, and paired block statistics. All of these use temporary or synthetic fixtures; follow the [hardware handoff](discovery-handoff.md) to establish model-quality and throughput results.
+
 To update dependencies intentionally, edit package versions, run an unlocked `dotnet restore`, review `packages.lock.json` changes, and rerun the suite. Audit with:
 
 ```sh
@@ -69,3 +71,5 @@ PR CI runs these checks on both operating systems. [Release documentation](relea
 The `Secret scan` CI job runs a checksum-pinned Gitleaks binary on full fetched history and the current tree. On Linux x64 run `python3 scripts/scan_secrets.py`. Reports redact candidate credentials. `.gitleaks.toml` retains default detectors and narrowly allows only the exact known tensor-name test fixture; do not suppress whole directories to silence new findings.
 
 A scanner is one check, not proof that every kind of sensitive information is absent. Review changes for private model names, personal paths, datasets, and credentials too. Git history preserves deleted files and author metadata. If a real credential is found, rotate it before planning any history rewrite.
+
+The mixed-packed GGUF fixture uses tiny synthetic MXFP4 and NVFP4 payloads. Set `MQ_SMOKE_RUNTIME_ROOT` to a prepared runtime with the pinned Python GGUF reader and `MQ_SMOKE_OUTPUT` to writable scratch. Filter tests by `Mixed_packed_formats`. The real packed build additionally needs `MQ_SMOKE_PACKED_SOURCE` and `MQ_SMOKE_LLAMA_BIN`.

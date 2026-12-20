@@ -21,6 +21,22 @@ public static class TensorConfigIdentity
             config.MoeRouter);
     }
 
+    internal static TensorConfig ParseKey(string key)
+    {
+        string[] parts = key.Split(':');
+        var values = new byte[10];
+        if (parts.Length != values.Length)
+            throw new ArgumentException("A tensor configuration key needs ten colon-separated bytes.");
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (!byte.TryParse(parts[i], System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out values[i]))
+                throw new ArgumentException("A tensor configuration key needs ten colon-separated bytes.");
+        }
+        return new TensorConfig(values[0], values[1], values[2], values[3], values[4], values[5],
+            values[6], values[7], values[8], values[9]);
+    }
+
     public static bool IsPureBaseline(TensorConfig config)
     {
         return config.Embeddings == BaselineQuants.TensorConfigNullSlotValue &&
@@ -137,6 +153,17 @@ public sealed class SurvivalStageReport
 
 public sealed class BenchmarkSnapshotRecord
 {
+    internal Services.LocalMapEvidence? LocalMap { get; init; }
+    internal string? NormalizedRecipeIdentity { get; init; }
+    // Local maps can share the reference's config while changing individual payloads.
+    internal bool IsNativeReference => NormalizedRecipeIdentity is null && LocalMap is null &&
+        BaselineQuants.IsNativeExactAlias(Config.BaseQuant) &&
+        Config.Equals(new TensorConfig(Config.BaseQuant, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+
+    internal string CandidateIdentity => NormalizedRecipeIdentity is string recipe
+        ? $"{TensorConfigIdentity.ToKey(Config)}:{recipe}"
+        : TensorConfigIdentity.ToKey(Config);
+    public string? EvidenceIdentityHash { get; init; }
     public TensorConfig Config { get; init; }
     public HybridQuant Quant { get; init; } = default!;
     public string DisplayName { get; init; } = string.Empty;
@@ -197,11 +224,14 @@ public sealed class ExportedArtifactRecord
     public string DownloadTarget { get; init; } = string.Empty;
     public ulong ExpectedSizeBytes { get; init; }
     public ulong? ActualSizeBytes { get; set; }
+    internal Services.MeasuredExportProof? VerifiedExport { get; set; }
+    internal Services.ModelResourceFootprint? SourcePreservationFootprint { get; set; }
     public EffectiveStateResolutionResult? EffectiveState { get; init; }
 }
 
 public sealed class HybridMapEntry
 {
+    public string? ExactRecipeSha256 { get; set; }
     public string ExportedFileName { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
     public string ProviderSource { get; set; } = string.Empty;

@@ -1,0 +1,15 @@
+{
+  "batch": 64,
+  "microbatch": 32,
+  "context": 512,
+  "requested_offload_layers": 6,
+  "physical_gpu_index": 0,
+  "completed_chunks": 0,
+  "exit_code": 75,
+  "log_sha256": "20cb6252509a7a6584d1efbe374f8cd5320e585b13e84e5f5e5285adf935a706",
+  "global_full_memory_pressure_percent": 2.4,
+  "global_full_io_pressure_percent": 0.4,
+  "scope_memory_bytes": 11257921536,
+  "scope_swap_bytes": 0,
+  "checkpoint_appended": false
+}

@@ -1,0 +1,14 @@
+{
+  "completed_chunks": 898,
+  "total_chunks": 2936,
+  "remaining_chunks": 2038,
+  "successful_single_chunk_samples": 898,
+  "median_guarded_segment_seconds": 23.774,
+  "segment_seconds_p10": 21.971,
+  "segment_seconds_p90": 27.771,
+  "minimum_nominal_between_segment_seconds": 22,
+  "projected_active_hours_at_median": 13.46,
+  "projected_serial_hours_at_median_plus_minimum_wait": 25.91,
+  "complete_receipt_exists": false,
+  "identity": "Historical BF16 one-chunk serial calibration route. Excludes retries, extra admission delays and any route changes."
+}

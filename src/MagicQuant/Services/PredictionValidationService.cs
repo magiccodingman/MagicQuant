@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using MagicQuant.Models;
+using MQ.DB;
 using MQ.DB.Models;
 using MQ.DB.Models.DbModels;
 using Spectre.Console;
@@ -8,10 +10,9 @@ using Spectre.Console;
 namespace MagicQuant.Services;
 
 /// <summary>
-/// Offline validator for the rank-safe isolation predictor.
-/// It scores every currently benchmarked general-category combo in the active
-/// scoped-model/imatrix bucket, compares predicted KLD to real KLD, and reports
-/// rank/order accuracy.
+/// Offline reconstruction/coefficient-holdout diagnostic. Its PAVA population is
+/// the requested measured subset; it is not a replay of production eligibility,
+/// whole-universe projection, or post-projection anomaly rules.
 /// </summary>
 public sealed class PredictionValidationService
 {
@@ -28,23 +29,33 @@ public sealed class PredictionValidationService
 
     public async Task<PredictionValidationExportResult> ExportAsync(
         string outputDirectory,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IReadOnlyCollection<string>? holdoutConfigKeys = null)
     {
         Directory.CreateDirectory(outputDirectory);
 
-        var actual = await _repository.LoadAllBenchmarkSnapshotsForCurrentContextAsync(
+        var available = await _repository.LoadAllBenchmarkSnapshotsForCurrentContextAsync(
             category: (byte)BenchmarkCategory.General,
             strictImatrixContext: true,
             ct: ct);
 
-        if (actual.Count == 0)
+        if (available.Count == 0)
             throw new InvalidOperationException("No category=General benchmark snapshots were found for the active scoped model/imatrix context.");
 
-        var predictions = await _predictionService.PredictAsync(actual.Select(x => x.Config).ToList(), ct);
+        var requestedKeys = (holdoutConfigKeys ?? Array.Empty<string>()).ToHashSet(StringComparer.Ordinal);
+        var availableKeys = available.Select(x => TensorConfigIdentity.ToKey(x.Config)).ToHashSet(StringComparer.Ordinal);
+        var missing = requestedKeys.Except(availableKeys, StringComparer.Ordinal).ToList();
+        if (missing.Count > 0)
+            throw new InvalidOperationException($"Holdout configuration keys were not found in the active benchmark bucket: {string.Join(", ", missing)}");
+
+        var actual = available.Where(x => requestedKeys.Count == 0 || requestedKeys.Contains(TensorConfigIdentity.ToKey(x.Config))).ToList();
+        string mode = requestedKeys.Count == 0 ? "in_sample_reconstruction" : "coefficient_holdout_subset_diagnostic";
+        var configs = actual.Select(x => x.Config).ToList();
+        var predictions = await _predictionService.PredictAsync(
+            configs, ct, excludedFitConfigs: requestedKeys.Count == 0 ? null : configs);
 
         var actualByKey = actual.ToDictionary(x => TensorConfigIdentity.ToKey(x.Config), StringComparer.Ordinal);
         var rows = predictions.Rows
-            .Where(x => x.IsPredictable)
             .Where(x => actualByKey.ContainsKey(TensorConfigIdentity.ToKey(x.Config)))
             .ToList();
 
@@ -61,17 +72,21 @@ public sealed class PredictionValidationService
         var summary = BuildSummary(rows);
         string csvPath = Path.Combine(outputDirectory, "prediction_validation_general.csv");
         string markdownPath = Path.Combine(outputDirectory, "prediction_validation_general.md");
+        string jsonPath = Path.Combine(outputDirectory, "prediction_validation_general.json");
 
         await File.WriteAllTextAsync(csvPath, BuildCsv(rows), ct);
-        await File.WriteAllTextAsync(markdownPath, BuildMarkdown(summary, rows, predictions.Notes), ct);
+        await File.WriteAllTextAsync(markdownPath, BuildMarkdown(summary, rows, predictions.Notes, mode), ct);
+        await File.WriteAllTextAsync(jsonPath, BuildJson(summary, rows, predictions, mode, requestedKeys), ct);
 
-        PrintSummary(summary, csvPath, markdownPath);
+        PrintSummary(summary, csvPath, markdownPath, jsonPath, mode);
 
         return new PredictionValidationExportResult
         {
             Summary = summary,
             CsvPath = csvPath,
             MarkdownPath = markdownPath,
+            JsonPath = jsonPath,
+            Mode = mode,
             Rows = rows
                 .OrderByDescending(x => x.AbsoluteKldError)
                 .ThenByDescending(x => RankDistance(x))
@@ -81,71 +96,102 @@ public sealed class PredictionValidationService
 
     private static void AssignRanks(IReadOnlyList<RankSafePredictionRow> rows)
     {
+        foreach (var row in rows)
+        {
+            row.ActualRank = null;
+            row.PredictedRank = null;
+        }
+        var comparable = rows.Where(IsComparable).ToList();
         int actualRank = 1;
-        foreach (var row in rows.OrderBy(x => x.ActualKld).ThenBy(x => x.ActualSizeBytes ?? ulong.MaxValue))
+        foreach (var row in comparable.OrderBy(x => x.ActualKld).ThenBy(x => x.ActualSizeBytes ?? ulong.MaxValue))
             row.ActualRank = actualRank++;
 
         ulong predictedRank = 1;
-        foreach (var row in rows.OrderBy(x => x.PredictedKld).ThenBy(x => x.PredictedSizeBytes))
+        foreach (var row in comparable.OrderBy(x => x.PredictedKld).ThenBy(x => x.PredictedSizeBytes))
             row.PredictedRank = predictedRank++;
     }
 
-    private static RankSafeValidationSummary BuildSummary(IReadOnlyList<RankSafePredictionRow> rows)
-    {
-        if (rows.Count == 0)
-            return new RankSafeValidationSummary();
+    internal static bool IsComparable(RankSafePredictionRow row) =>
+        row.IsPredictable && double.IsFinite(row.PredictedKld) && double.IsFinite(row.ActualKld);
 
-        double mae = rows.Average(x => x.AbsoluteKldError);
-        double rmse = Math.Sqrt(rows.Average(x => x.SignedKldError * x.SignedKldError));
-        double maxAbs = rows.Max(x => x.AbsoluteKldError);
-        double meanSigned = rows.Average(x => x.SignedKldError);
+    internal static RankSafeValidationSummary BuildSummary(IReadOnlyList<RankSafePredictionRow> rows)
+    {
+        var comparable = rows.Where(IsComparable).ToList();
+        int sizePredictableCount = rows.Count(x => x.IsSizePredictable && x.ActualSizeBytes.HasValue);
+        if (comparable.Count == 0)
+            return new RankSafeValidationSummary { RowCount = rows.Count, SizePredictableCount = sizePredictableCount };
+
+        double mae = comparable.Average(x => x.AbsoluteKldError);
+        double rmse = Math.Sqrt(comparable.Average(x => x.SignedKldError * x.SignedKldError));
+        double maxAbs = comparable.Max(x => x.AbsoluteKldError);
+        double meanSigned = comparable.Average(x => x.SignedKldError);
 
         long concordant = 0;
         long discordant = 0;
         long tiedPred = 0;
+        long tiedActual = 0;
+        long tiedBoth = 0;
 
-        for (int i = 0; i < rows.Count; i++)
+        for (int i = 0; i < comparable.Count; i++)
         {
-            for (int j = i + 1; j < rows.Count; j++)
+            for (int j = i + 1; j < comparable.Count; j++)
             {
-                double actualDiff = rows[i].ActualKld - rows[j].ActualKld;
-                double predDiff = rows[i].PredictedKld - rows[j].PredictedKld;
+                double actualDiff = comparable[i].ActualKld - comparable[j].ActualKld;
+                double predDiff = comparable[i].PredictedKld - comparable[j].PredictedKld;
 
                 int actualSign = Math.Sign(actualDiff);
                 int predSign = Math.Sign(predDiff);
 
+                if (actualSign == 0 && predSign == 0)
+                {
+                    tiedBoth++;
+                    continue;
+                }
+                if (actualSign == 0)
+                {
+                    tiedActual++;
+                    continue;
+                }
                 if (predSign == 0)
                 {
                     tiedPred++;
                     continue;
                 }
 
-                if (actualSign == 0 || actualSign == predSign)
+                if (actualSign == predSign)
                     concordant++;
                 else
                     discordant++;
             }
         }
 
-        long denominator = concordant + discordant;
-        double pairwise = denominator == 0 ? 100d : concordant * 100d / denominator;
+        long denominator = concordant + discordant + tiedPred;
+        double? pairwise = denominator == 0 ? null : (concordant + 0.5d * tiedPred) * 100d / denominator;
+        double tauDenominator = Math.Sqrt(
+            (double)(concordant + discordant + tiedPred) * (concordant + discordant + tiedActual));
+        double? tau = tauDenominator == 0d ? null : (concordant - discordant) / tauDenominator;
 
         int ShiftWithin(int maxShift) =>
-            rows.Count(x => x.ActualRank.HasValue && x.PredictedRank.HasValue &&
+            comparable.Count(x => x.ActualRank.HasValue && x.PredictedRank.HasValue &&
                             RankDistance(x) <= (ulong)maxShift);
 
         return new RankSafeValidationSummary
         {
             RowCount = rows.Count,
-            PredictableCount = rows.Count,
+            PredictableCount = comparable.Count,
+            SizePredictableCount = sizePredictableCount,
             Mae = mae,
             Rmse = rmse,
             MaxAbsoluteError = maxAbs,
             MeanSignedError = meanSigned,
             PairwiseAccuracyPercent = pairwise,
+            KendallTauB = tau,
+            OrderableActualPairs = denominator,
             ConcordantPairs = concordant,
             DiscordantPairs = discordant,
-            TiedPredictedPairs = tiedPred,
+            TiedPredictedPairs = tiedPred + tiedBoth,
+            TiedActualPairs = tiedActual + tiedBoth,
+            TiedBothPairs = tiedBoth,
             ExactRankMatches = ShiftWithin(0),
             WithinOneRank = ShiftWithin(1),
             WithinTwoRanks = ShiftWithin(2),
@@ -158,7 +204,7 @@ public sealed class PredictionValidationService
     private static string BuildCsv(IReadOnlyList<RankSafePredictionRow> rows)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("config_key,display_name,is_hybrid,base_quant,is_size_predictable,predicted_kld,actual_kld,abs_error,signed_error,predicted_rank,actual_rank,rank_shift,predicted_size_bytes,actual_size_bytes,size_abs_error_bytes,size_abs_error_percent,predicted_ppl,actual_ppl,effective_groups,notes");
+        sb.AppendLine("config_key,display_name,is_hybrid,base_quant,is_size_predictable,predicted_kld,actual_kld,abs_error,signed_error,predicted_rank,actual_rank,rank_shift,predicted_size_bytes,actual_size_bytes,size_abs_error_bytes,size_abs_error_percent,predicted_ppl,actual_ppl,effective_groups,notes,is_predictable,prediction_config_key,additive_kld,cross_term,raw_interaction_kld,projected_kld,projection_adjustment_kld");
 
         foreach (var row in rows
                      .OrderByDescending(x => x.AbsoluteKldError)
@@ -176,7 +222,7 @@ public sealed class PredictionValidationService
             sb.Append(Format(row.SignedKldError)).Append(',');
             sb.Append(row.PredictedRank?.ToString(CultureInfo.InvariantCulture) ?? "").Append(',');
             sb.Append(row.ActualRank?.ToString(CultureInfo.InvariantCulture) ?? "").Append(',');
-            sb.Append(shift.ToString(CultureInfo.InvariantCulture)).Append(',');
+            sb.Append(row.ActualRank.HasValue && row.PredictedRank.HasValue ? shift.ToString(CultureInfo.InvariantCulture) : "").Append(',');
             sb.Append(row.PredictedSizeBytes.ToString(CultureInfo.InvariantCulture)).Append(',');
             sb.Append(row.ActualSizeBytes?.ToString(CultureInfo.InvariantCulture) ?? "").Append(',');
             long sizeError = row.ActualSizeBytes.HasValue ? (long)row.PredictedSizeBytes - (long)row.ActualSizeBytes.Value : 0L;
@@ -188,22 +234,108 @@ public sealed class PredictionValidationService
             sb.Append(Format(row.PredictedPpl)).Append(',');
             sb.Append(Format(row.ActualPpl)).Append(',');
             sb.Append(Csv(BuildEffectiveGroupSummary(row.Config))).Append(',');
-            sb.Append(Csv(string.Join(" | ", row.Notes)));
+            sb.Append(Csv(string.Join(" | ", row.Notes))).Append(',');
+            sb.Append(row.IsPredictable ? "true" : "false").Append(',');
+            sb.Append(Csv(TensorConfigIdentity.ToKey(row.PredictionConfig))).Append(',');
+            sb.Append(Format(row.AdditiveKld)).Append(',');
+            sb.Append(Format(row.CrossTerm)).Append(',');
+            sb.Append(Format(row.InteractionKld)).Append(',');
+            sb.Append(Format(row.ProjectedKld)).Append(',');
+            sb.Append(Format(row.ProjectionAdjustmentKld));
             sb.AppendLine();
         }
 
         return sb.ToString();
     }
 
+    internal static string BuildJson(
+        RankSafeValidationSummary summary,
+        IReadOnlyList<RankSafePredictionRow> rows,
+        RankSafePredictionSet predictions,
+        string mode,
+        IReadOnlyCollection<string> requestedHoldoutKeys)
+    {
+        static double? Finite(double value) => double.IsFinite(value) ? value : null;
+        var population = rows.Select(x => TensorConfigIdentity.ToKey(x.Config))
+            .OrderBy(x => x, StringComparer.Ordinal).ToList();
+        return JsonSerializer.Serialize(new
+        {
+            schema_version = 1,
+            mode,
+            generated_at_utc = DateTime.UtcNow,
+            prediction_context = new
+            {
+                model_id = Cache.CurrentModelId,
+                architecture_family_id = Cache.CurrentArchitectureFamilyId,
+                tensor_group_profile_id = Cache.CurrentTensorGroupProfileId,
+                tensor_group_profile_fingerprint = Cache.CurrentTensorGroupProfileFingerprintHash,
+                imatrix_identity = Cache.IsImatrixAvailable ? Cache.ActiveImatrixIdentityHash : "off",
+                category = "General"
+            },
+            scoring_scope = "requested_measured_subset_before_anomaly_rules",
+            projection_mode = "rank_safe",
+            production_replay = false,
+            eligibility_scope = "prediction_coverage_only",
+            limitations = new[]
+            {
+                "PAVA depends on the requested subset; scores need not equal full DuckDB materialization.",
+                "Production pruning, anomaly rules, candidate eligibility and selection budgets are not replayed.",
+                "Coefficient holdout excludes requested configurations and canonical aliases from fitting; input isolation/pure/base-only observations remain shared and cannot themselves be held out.",
+                "Tensor-map equivalence between a real artifact and its virtual carrier coordinates is not verified here.",
+                "The legacy effective-state key is diagnostic metadata, not an artifact-content hash or evaluation identity."
+            },
+            fit = predictions.Fit,
+            fit_training_config_key_scope = "canonical_prediction_coordinates",
+            fit_training_config_keys = predictions.FitTrainingConfigKeys,
+            requested_holdout_config_keys = requestedHoldoutKeys.OrderBy(x => x, StringComparer.Ordinal).ToList(),
+            score_population_keys = population,
+            score_population_key_hash = TensorConfigIdentity.StableHash(string.Join("\n", population)),
+            summary,
+            records = rows.Select(x => new
+            {
+                config_key = TensorConfigIdentity.ToKey(x.Config),
+                prediction_config_key = TensorConfigIdentity.ToKey(x.PredictionConfig),
+                effective_state_key = x.EffectiveStateKey,
+                has_unknown_mappings = x.HasUnknownMappings,
+                is_predictable = x.IsPredictable,
+                is_size_predictable = x.IsSizePredictable,
+                prediction_coverage = x.IsPredictable && x.IsSizePredictable && double.IsFinite(x.PredictedKld) ? "covered" : "incomplete",
+                selection_eligible = (bool?)null,
+                additive_kld = Finite(x.AdditiveKld),
+                cross_term = Finite(x.CrossTerm),
+                raw_interaction_kld = Finite(x.InteractionKld),
+                projected_kld = Finite(x.ProjectedKld),
+                predicted_kld = Finite(x.PredictedKld),
+                projection_adjustment_kld = Finite(x.ProjectionAdjustmentKld),
+                projection_changed_score = double.IsFinite(x.ProjectionAdjustmentKld) && x.ProjectionAdjustmentKld != 0d,
+                predicted_size_bytes = x.IsSizePredictable ? (ulong?)x.PredictedSizeBytes : null,
+                predicted_rank = x.PredictedRank,
+                actual_kld = Finite(x.ActualKld),
+                actual_ppl = Finite(x.ActualPpl),
+                actual_size_bytes = x.ActualSizeBytes,
+                actual_rank_within_comparable_subset = x.ActualRank,
+                notes = x.Notes
+            }),
+            notes = predictions.Notes
+        }, new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower });
+    }
+
     private static string BuildMarkdown(
         RankSafeValidationSummary summary,
         IReadOnlyList<RankSafePredictionRow> rows,
-        IReadOnlyList<string> notes)
+        IReadOnlyList<string> notes,
+        string mode)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("# MagicQuant Rank-Safe Prediction Validation");
+        sb.AppendLine("# MagicQuant Prediction Reconstruction / Coefficient-Holdout Diagnostic");
         sb.AppendLine();
-        sb.AppendLine("This report compares predicted KLD to real category=General benchmark KLD for the active scoped model/imatrix bucket.");
+        sb.AppendLine($"Mode: `{mode}`. This report compares predicted KLD to category=General benchmark KLD in the active scoped model/imatrix bucket.");
+        sb.AppendLine();
+        sb.AppendLine(mode == "in_sample_reconstruction"
+            ? "The same available outcomes participate in fitting. These are reconstruction metrics, not held-out discovery accuracy."
+            : "Listed target configurations and their canonical aliases are excluded from coefficient/threshold fitting. Pure, base-only and isolation inputs cannot be held out through this mode because their outcomes are also features. This is a configuration-level coefficient holdout, not a new-corpus or full-production replay.");
+        sb.AppendLine();
+        sb.AppendLine("PAVA runs over the requested measured subset. The report does not apply production candidate pruning, whole-universe projection, anomaly rules or eligibility gates. Virtual Q8-carrier coordinates do not establish actual tensor-map equivalence for uncovered tensors. Unknown/unpredictable rows remain in the export and coverage denominator.");
         sb.AppendLine();
 
         sb.AppendLine("## Summary");
@@ -211,18 +343,31 @@ public sealed class PredictionValidationService
         sb.AppendLine("| Metric | Value |");
         sb.AppendLine("|---|---:|");
         sb.AppendLine($"| Rows | {summary.RowCount:N0} |");
-        sb.AppendLine($"| MAE | {summary.Mae:0.000000} |");
-        sb.AppendLine($"| RMSE | {summary.Rmse:0.000000} |");
-        sb.AppendLine($"| Max abs error | {summary.MaxAbsoluteError:0.000000} |");
-        sb.AppendLine($"| Mean signed error | {summary.MeanSignedError:0.000000} |");
-        sb.AppendLine($"| Pairwise order accuracy | {summary.PairwiseAccuracyPercent:0.0000}% |");
+        sb.AppendLine($"| Comparable predictable rows | {summary.PredictableCount:N0} |");
+        sb.AppendLine($"| Unscored/noncomparable rows | {summary.UnpredictableCount:N0} |");
+        sb.AppendLine($"| MAE | {Display(summary.Mae)} |");
+        sb.AppendLine($"| RMSE | {Display(summary.Rmse)} |");
+        sb.AppendLine($"| Max abs error | {Display(summary.MaxAbsoluteError)} |");
+        sb.AppendLine($"| Mean signed error | {Display(summary.MeanSignedError)} |");
+        sb.AppendLine($"| Tie-aware pairwise accuracy (%) | {Display(summary.PairwiseAccuracyPercent)} |");
+        sb.AppendLine($"| Kendall tau-b | {Display(summary.KendallTauB)} |");
+        sb.AppendLine($"| Actual-distinct pairs | {summary.OrderableActualPairs:N0} |");
         sb.AppendLine($"| Concordant pairs | {summary.ConcordantPairs:N0} |");
         sb.AppendLine($"| Discordant pairs | {summary.DiscordantPairs:N0} |");
         sb.AppendLine($"| Tied predicted pairs | {summary.TiedPredictedPairs:N0} |");
+        sb.AppendLine($"| Tied actual pairs | {summary.TiedActualPairs:N0} |");
+        sb.AppendLine($"| Pairs tied in both | {summary.TiedBothPairs:N0} |");
+        sb.AppendLine();
+        sb.AppendLine("Pairwise accuracy excludes actual ties and gives predicted ties half credit. An all-tied predictor is 50% when actual values differ; no orderable actual pairs yields n/a. Kendall tau-b is n/a for a completely tied axis. Exact ties are numerical equality, not statistical equivalence.");
 
-        var sizeRows = rows.Where(x => x.ActualSizeBytes.HasValue && x.IsSizePredictable).ToList();
+        var sizeRows = rows.Where(x => x.ActualSizeBytes is > 0 && x.IsSizePredictable).ToList();
         if (sizeRows.Count > 0)
         {
+            sb.AppendLine();
+            sb.AppendLine("## Size reconstruction");
+            sb.AppendLine();
+            sb.AppendLine("| Metric | Value |");
+            sb.AppendLine("|---|---:|");
             double sizeMaePercent = sizeRows.Average(x => Math.Abs((long)x.PredictedSizeBytes - (long)x.ActualSizeBytes!.Value) * 100d / x.ActualSizeBytes!.Value);
             double sizeMaxPercent = sizeRows.Max(x => Math.Abs((long)x.PredictedSizeBytes - (long)x.ActualSizeBytes!.Value) * 100d / x.ActualSizeBytes!.Value);
             sb.AppendLine($"| Size-safe rows | {sizeRows.Count:N0} |");
@@ -235,12 +380,12 @@ public sealed class PredictionValidationService
         sb.AppendLine();
         sb.AppendLine("| Window | Count | Percent |");
         sb.AppendLine("|---|---:|---:|");
-        AppendRankWindow(sb, "Exact", summary.ExactRankMatches, summary.RowCount);
-        AppendRankWindow(sb, "Within 1", summary.WithinOneRank, summary.RowCount);
-        AppendRankWindow(sb, "Within 2", summary.WithinTwoRanks, summary.RowCount);
-        AppendRankWindow(sb, "Within 5", summary.WithinFiveRanks, summary.RowCount);
-        AppendRankWindow(sb, "Within 10", summary.WithinTenRanks, summary.RowCount);
-        AppendRankWindow(sb, "Within 20", summary.WithinTwentyRanks, summary.RowCount);
+        AppendRankWindow(sb, "Exact", summary.ExactRankMatches, summary.PredictableCount);
+        AppendRankWindow(sb, "Within 1", summary.WithinOneRank, summary.PredictableCount);
+        AppendRankWindow(sb, "Within 2", summary.WithinTwoRanks, summary.PredictableCount);
+        AppendRankWindow(sb, "Within 5", summary.WithinFiveRanks, summary.PredictableCount);
+        AppendRankWindow(sb, "Within 10", summary.WithinTenRanks, summary.PredictableCount);
+        AppendRankWindow(sb, "Within 20", summary.WithinTwentyRanks, summary.PredictableCount);
         sb.AppendLine();
 
         if (notes.Count > 0)
@@ -274,6 +419,7 @@ public sealed class PredictionValidationService
         sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|---:|---|");
 
         foreach (var row in rows
+                     .Where(IsComparable)
                      .OrderByDescending(x => x.AbsoluteKldError)
                      .ThenByDescending(x => RankDistance(x))
                      .Take(100))
@@ -287,15 +433,20 @@ public sealed class PredictionValidationService
         return sb.ToString();
     }
 
-    private static void PrintSummary(RankSafeValidationSummary summary, string csvPath, string markdownPath)
+    private static void PrintSummary(RankSafeValidationSummary summary, string csvPath, string markdownPath, string jsonPath, string mode)
     {
-        AnsiConsole.Write(new Rule("[yellow]Prediction Validation[/]") { Justification = Justify.Left });
-        AnsiConsole.MarkupLine($"[green]Rows:[/] [cyan]{summary.RowCount:N0}[/]");
-        AnsiConsole.MarkupLine($"[green]MAE:[/] [cyan]{summary.Mae:0.000000}[/]  [green]RMSE:[/] [cyan]{summary.Rmse:0.000000}[/]  [green]MaxAbs:[/] [cyan]{summary.MaxAbsoluteError:0.000000}[/]");
-        AnsiConsole.MarkupLine($"[green]Pairwise order accuracy:[/] [cyan]{summary.PairwiseAccuracyPercent:0.0000}%[/]  [grey]discordant={summary.DiscordantPairs:N0} tied-pred={summary.TiedPredictedPairs:N0}[/]");
+        AnsiConsole.Write(new Rule("[yellow]Prediction Diagnostic[/]") { Justification = Justify.Left });
+        AnsiConsole.MarkupLine($"[yellow]Mode:[/] {mode}; subset projection, not production discovery replay.");
+        AnsiConsole.MarkupLine($"[green]Rows:[/] [cyan]{summary.PredictableCount:N0}[/] comparable / [cyan]{summary.RowCount:N0}[/] requested");
+        AnsiConsole.MarkupLine($"[green]MAE:[/] [cyan]{Display(summary.Mae)}[/]  [green]RMSE:[/] [cyan]{Display(summary.Rmse)}[/]  [green]MaxAbs:[/] [cyan]{Display(summary.MaxAbsoluteError)}[/]");
+        AnsiConsole.MarkupLine($"[green]Tie-aware pairwise accuracy (%):[/] [cyan]{Display(summary.PairwiseAccuracyPercent)}[/]  [grey]discordant={summary.DiscordantPairs:N0} tied-pred={summary.TiedPredictedPairs:N0}[/]");
         AnsiConsole.MarkupLine($"[green]CSV:[/] [blue]{Markup.Escape(csvPath)}[/]");
         AnsiConsole.MarkupLine($"[green]Markdown:[/] [blue]{Markup.Escape(markdownPath)}[/]");
+        AnsiConsole.MarkupLine($"[green]JSON:[/] [blue]{Markup.Escape(jsonPath)}[/]");
     }
+
+    private static string Display(double? value) => value.HasValue && double.IsFinite(value.Value)
+        ? value.Value.ToString("0.000000", CultureInfo.InvariantCulture) : "n/a";
 
     private static void AppendRankWindow(StringBuilder sb, string label, int count, int total)
     {

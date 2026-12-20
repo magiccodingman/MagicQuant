@@ -10,7 +10,7 @@ public static class CliOptionValidator
     {
         "allow-architecture-family-alias-override",
         "allow-eight-bit-anchor-replacements",
-        "allow-high-precision-hybrids",
+        "allow-high-precision-hybrids", "no-original-group-candidates",
         "allow-missing-manifest-tensors",
         "check-config",
         "disable-tensor-group-rebucket",
@@ -28,6 +28,7 @@ public static class CliOptionValidator
         "relearn-baseline-mappings",
         "relearn-tensor-groups-from-db",
         "reuse-existing-final-artifacts",
+        "approve-writes",
         "skip-tensor-group-confirm",
         "strict-config",
         "update",
@@ -39,8 +40,15 @@ public static class CliOptionValidator
     };
     private static readonly HashSet<string> Values = new(StringComparer.OrdinalIgnoreCase)
     {
+        "anchor-bit-range",
+        "anchor-baseline",
+        "candidate-max-bit-range",
+        "freeze-formats",
+        "source-gguf",
         "architecture-family",
+        "benchmark-corpus",
         "clone-json",
+        "qualified-component-gguf",
         "clone-repo",
         "config",
         "convert-script",
@@ -53,15 +61,18 @@ public static class CliOptionValidator
         "imatrix-url",
         "llama-bin",
         "llama-root",
+        "llama-runtime",
         "magic-quant-root",
         "manual-max-predicted-size-bytes",
         "missing-manifest-base-quant",
         "model-dir",
+        "ensure-qualified-tensor-config",
         "output-dir",
         "output-name-prefix",
         "prediction-bit-stress-threshold-candidates",
         "prediction-default-bit-stress-threshold",
         "prediction-minimum-fit-rows",
+        "prediction-holdout-keys",
         "selection-diversify-validation-candidates",
         "selection-diversity-low-bit-only",
         "selection-diversity-scan-max-candidates",
@@ -107,6 +118,8 @@ public static class CliOptionValidator
             "selection-minimum-kld-improvement-epsilon", "selection-minimum-neighbor-gap-fraction",
             "selection-near-lower-anchor-brutal-zone-fraction", "selection-near-anchor-required-kld-gain-fraction"];
         bool valid = true;
+        if (name == "ensure-qualified-tensor-config")
+            _ = TensorConfigIdentity.ParseKey(value);
         if (integers.Contains(name))
             valid = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) && n >= (name == "prediction-minimum-fit-rows" ? 2 : 1);
         else if (numbers.Contains(name))

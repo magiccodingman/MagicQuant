@@ -10,6 +10,17 @@ namespace MagicQuant.Services;
 
 public sealed class HybridBenchmarkRepository
 {
+    internal async Task<Dictionary<string, BenchmarkSnapshotRecord>> LoadReusableProbesAsync(
+        IEnumerable<TensorConfig> configs, CancellationToken ct)
+    {
+        if (Config.Current.Discovery.ForceFreshCandidateScores || Cache.SuppressBenchmarkPersistence ||
+            BenchmarkService.CurrentExecutionPlanFingerprint().StartsWith("undiscovered", StringComparison.Ordinal))
+            return new(StringComparer.Ordinal);
+        var measured = await LoadBenchmarkSnapshotsAsync(configs, ct);
+        return measured.Where(kv => MeasuredFrontierArchive.HasValidMetrics(kv.Value))
+            .ToDictionary(StringComparer.Ordinal);
+    }
+
     public async Task<Dictionary<string, BenchmarkSnapshotRecord>> LoadBenchmarkSnapshotsAsync(
         IEnumerable<TensorConfig> configs,
         CancellationToken ct = default)
@@ -30,12 +41,15 @@ public sealed class HybridBenchmarkRepository
         TensorConfig config,
         CancellationToken ct = default)
     {
+        if (OneBitSearch.Blocks(config)) return null;
         await using var db = new MagicQuantContext();
         var scopedAiModelHashId = await ArchitectureFamilyService.ResolveScopedAiModelHashIdOrNullAsync(db, ct);
         if (scopedAiModelHashId == null)
             return null;
 
         int? activeImatrixId = await ResolveActiveImatrixIdAsync(db, scopedAiModelHashId.Value, ct);
+        if (Cache.IsImatrixAvailable && activeImatrixId == null)
+            return null;
         int architectureFamilyId = TensorGroupProfileService.RequireCurrentArchitectureFamilyId();
         int tensorGroupProfileId = TensorGroupProfileService.RequireCurrentProfileId();
 
@@ -46,6 +60,7 @@ public sealed class HybridBenchmarkRepository
             .Where(x => x.ArchitectureFamilyId == architectureFamilyId)
             .Where(x => x.TensorGroupProfileId == tensorGroupProfileId)
             .Where(x => x.AiModelHashId == scopedAiModelHashId.Value)
+            .Where(x => x.ImatrixDefinitionId == activeImatrixId)
             .Where(x => x.TensorCombo.BaseQuant == config.BaseQuant)
             .Where(x => x.TensorCombo.Embeddings == config.Embeddings)
             .Where(x => x.TensorCombo.LmHead == config.LmHead)
@@ -61,23 +76,21 @@ public sealed class HybridBenchmarkRepository
         if (rows.Count == 0)
             return null;
 
-        AiBenchmark chosen = rows
-            .OrderByDescending(x => activeImatrixId != null && x.ImatrixDefinitionId == activeImatrixId.Value)
-            .ThenByDescending(x => x.ImatrixDefinitionId != null)
-            .ThenBy(x => x.Id)
-            .First();
+        AiBenchmark chosen = rows.OrderBy(x => x.Id).First();
 
-        var general = chosen.CategorBenchmarks.FirstOrDefault(x => x.Category == (byte)BenchmarkCategory.General)
-            ?? chosen.CategorBenchmarks.OrderBy(x => x.Category).FirstOrDefault();
+        var general = chosen.CategorBenchmarks.FirstOrDefault(x => x.Category == (byte)BenchmarkCategory.General);
 
         if (general == null)
             return null;
 
         var quant = (HybridQuant)config;
+        if (!await BenchmarkEvidenceService.IsCurrentAsync(quant, chosen.EvidenceIdentityHash, ct))
+            return null;
         var sourceBaseline = ResolveSourceBaselineForProvider(quant);
 
         return new BenchmarkSnapshotRecord
         {
+            EvidenceIdentityHash = chosen.EvidenceIdentityHash,
             Config = config,
             Quant = quant,
             DisplayName = BuildDisplayName(quant),
@@ -87,7 +100,7 @@ public sealed class HybridBenchmarkRepository
             IsExternalPureBaseline = quant.Tensors.Count == 0 && sourceBaseline.IsExternalRepositoryBaseline,
             IsExternalRebuiltBaseline = IsExternalRebuiltBaseline(quant),
             IsMaterializedTensorMapped = quant.Tensors.Count > 0,
-            SizeBytes = chosen.SizeBytes,
+            SizeBytes = InactiveMtp.Projected(chosen.SizeBytes, chosen.EvidenceIdentityHash),
             Kld = general.Kld,
             Ppl = general.Ppl,
             OutputModelPath = await FindLatestSuccessfulOutputPathAsync(config, ct),
@@ -171,6 +184,8 @@ public sealed class HybridBenchmarkRepository
             return null;
 
         int? activeImatrixId = await ResolveActiveImatrixIdAsync(db, scopedAiModelHashId.Value, ct);
+        if (Cache.IsImatrixAvailable && activeImatrixId == null)
+            return null;
         int architectureFamilyId = TensorGroupProfileService.RequireCurrentArchitectureFamilyId();
         int tensorGroupProfileId = TensorGroupProfileService.RequireCurrentProfileId();
 
@@ -269,6 +284,8 @@ public sealed class HybridBenchmarkRepository
             return new List<BenchmarkSnapshotRecord>();
 
         int? activeImatrixId = await ResolveActiveImatrixIdAsync(db, scopedAiModelHashId.Value, ct);
+        if (Cache.IsImatrixAvailable && activeImatrixId == null)
+            return new List<BenchmarkSnapshotRecord>();
         int architectureFamilyId = TensorGroupProfileService.RequireCurrentArchitectureFamilyId();
         int tensorGroupProfileId = TensorGroupProfileService.RequireCurrentProfileId();
 
@@ -280,17 +297,22 @@ public sealed class HybridBenchmarkRepository
             .Where(x => x.TensorGroupProfileId == tensorGroupProfileId)
             .Where(x => x.AiModelHashId == scopedAiModelHashId.Value);
 
-        if (strictImatrixContext)
-            query = query.Where(x => x.ImatrixDefinitionId == activeImatrixId);
+        // Current measured truth never falls back to another calibration context.
+        // The parameter remains for source compatibility; historical comparisons need a distinct API.
+        query = query.Where(x => x.ImatrixDefinitionId == activeImatrixId);
 
         var rows = await query.ToListAsync(ct);
+        var paths = await db.QuantizationRuns.AsNoTracking()
+            .Where(x => x.ArchitectureFamilyId == architectureFamilyId && x.TensorGroupProfileId == tensorGroupProfileId &&
+                x.AiModelHashId == scopedAiModelHashId.Value && x.ImatrixDefinitionId == activeImatrixId && x.Succeeded)
+            .GroupBy(x => x.TensorComboId)
+            .Select(g => new { Id = g.Key, Path = g.OrderByDescending(x => x.CompletedUtc).Select(x => x.OutputModelPath).FirstOrDefault() })
+            .ToDictionaryAsync(x => x.Id, x => x.Path, ct);
         var result = new List<BenchmarkSnapshotRecord>();
 
         foreach (var benchmark in rows)
         {
-            var metric = benchmark.CategorBenchmarks.FirstOrDefault(x => x.Category == category)
-                         ?? benchmark.CategorBenchmarks.FirstOrDefault(x => x.Category == (byte)BenchmarkCategory.General)
-                         ?? benchmark.CategorBenchmarks.OrderBy(x => x.Category).FirstOrDefault();
+            var metric = benchmark.CategorBenchmarks.FirstOrDefault(x => x.Category == category);
 
             if (metric == null)
                 continue;
@@ -308,11 +330,22 @@ public sealed class HybridBenchmarkRepository
                 moeExperts: combo.MoeExperts,
                 moeRouter: combo.MoeRouter);
 
+            if (OneBitSearch.Blocks(config)) continue;
             var quant = (HybridQuant)config;
+            string domain = (BenchmarkCategory)category switch
+            {
+                BenchmarkCategory.General => "general",
+                BenchmarkCategory.Code => "code",
+                BenchmarkCategory.Math => "math",
+                _ => throw new ArgumentOutOfRangeException(nameof(category))
+            };
+            if (!await BenchmarkEvidenceService.IsCurrentAsync(quant, benchmark.EvidenceIdentityHash, ct, [domain]))
+                continue;
             var sourceBaseline = ResolveSourceBaselineForProvider(quant);
 
             result.Add(new BenchmarkSnapshotRecord
             {
+                EvidenceIdentityHash = benchmark.EvidenceIdentityHash,
                 Config = config,
                 Quant = quant,
                 DisplayName = BuildDisplayName(quant),
@@ -322,10 +355,10 @@ public sealed class HybridBenchmarkRepository
                 IsExternalPureBaseline = quant.Tensors.Count == 0 && sourceBaseline.IsExternalRepositoryBaseline,
                 IsExternalRebuiltBaseline = IsExternalRebuiltBaseline(quant),
                 IsMaterializedTensorMapped = quant.Tensors.Count > 0,
-                SizeBytes = benchmark.SizeBytes,
+                SizeBytes = InactiveMtp.Projected(benchmark.SizeBytes, benchmark.EvidenceIdentityHash),
                 Kld = metric.Kld,
                 Ppl = metric.Ppl,
-                OutputModelPath = await FindLatestSuccessfulOutputPathAsync(config, ct),
+                OutputModelPath = paths.GetValueOrDefault(combo.Id),
                 ExternalRepositoryUrl = BuildExternalRepositoryUrl(sourceBaseline)
             });
         }
@@ -389,6 +422,9 @@ public sealed class HybridBenchmarkRepository
         var activeTensors = GetActiveTensors(quant).ToList();
         if (activeTensors.Count == 0)
             return false;
+
+        if (activeTensors.Any(x => x.ExactTensorScheme == TensorWeightScheme.Original))
+            return true;
 
         if (activeTensors.All(x => x.OverrideMode == HybridTensorOverrideMode.ExactTensorScheme))
             return false;
@@ -496,13 +532,16 @@ public sealed class HybridBenchmarkRepository
 
     private static async Task<int?> ResolveActiveImatrixIdAsync(MagicQuantContext db, uint scopedAiModelHashId, CancellationToken ct)
     {
-        if (!Cache.IsImatrixAvailable || string.IsNullOrWhiteSpace(Cache.ActiveImatrixIdentityHash))
+        if (!Cache.IsImatrixAvailable)
             return null;
+
+        var activeHash = await ImatrixIdentityService.EnsureActiveImatrixIdentityHashAsync(ct);
+        if (string.IsNullOrWhiteSpace(activeHash)) return null;
 
         return await db.ImatrixDefinitions
             .AsNoTracking()
             .Where(x => x.AiModelHashId == scopedAiModelHashId)
-            .Where(x => x.IdentityHash == Cache.ActiveImatrixIdentityHash)
+            .Where(x => x.IdentityHash == activeHash)
             .Select(x => (int?)x.Id)
             .FirstOrDefaultAsync(ct);
     }

@@ -1,0 +1,28 @@
+{
+  "profile": "stock Q3_K_M, authoritative BF16 input, no imatrix, CPU only, 256 MiB slabs",
+  "budget": "One CPU-only stock Q3_K_M build from the authoritative GGUF, no imatrix, 256 MiB quantizer slabs. Startup and runtime watchdog gates, 180 GiB disk floor, 32 GiB available RAM floor, 2% memory and 5% I/O full pressure limits, 900-second timeout. No retry or automatic evaluation.",
+  "exit_code": 75,
+  "completed_artifact": false,
+  "output_bytes_before_verified_cleanup": 3792699392,
+  "active_tensor_at_stop": "per_layer_token_embd.weight",
+  "target_type_at_stop": "Q4_0",
+  "stop": {
+    "time": "2026-12-04T23:58:06.525601+00:00",
+    "event": "stopping",
+    "reason": "sidecar pressure stop",
+    "disk_free_gib": {
+      "/mnt/world7": 665.68
+    },
+    "available_ram_mib": 66060,
+    "free_swap_mib": 40860,
+    "swapout_pages": 123075301,
+    "memory_full_avg10": 3.23,
+    "io_full_avg10": 0.51,
+    "free_vram_mib": {
+      "0000:03:00.0": 26058,
+      "0000:18:00.0": 8168
+    }
+  },
+  "log_sha256": "bc80e5cb0a41543b64aa6b7072d882316def5bfcb89cd82be420151ed68ca579",
+  "resources_sha256": "3476e726efeb6d524f8d83978243b0e7dc4a934b08b067fe2974602aba7e54e8"
+}

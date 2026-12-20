@@ -7,6 +7,28 @@ namespace MagicQuant.Tests;
 public sealed class LlamaBinaryPathTests
 {
     [Fact]
+    public void Benchmark_validation_requires_bench_and_perplexity_without_cli()
+    {
+        string? old = Cache.LlamaBin;
+        var directory = Directory.CreateTempSubdirectory("mq-benchmark-tools-");
+        try
+        {
+            Cache.LlamaBin = directory.FullName;
+            var binaries = new LlamaBinaries(null);
+            File.WriteAllText(binaries.Bench, string.Empty);
+            Assert.Throws<FileNotFoundException>(binaries.ValidateBenchmarkTools);
+            File.WriteAllText(binaries.Ppl, string.Empty);
+            binaries.ValidateBenchmarkTools();
+            Assert.Throws<FileNotFoundException>(binaries.Validate);
+        }
+        finally
+        {
+            Cache.LlamaBin = old;
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void Explicit_binary_directory_wins_and_checkout_root_is_a_real_fallback()
     {
         string? old = Cache.LlamaBin;

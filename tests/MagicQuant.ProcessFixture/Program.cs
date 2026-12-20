@@ -12,6 +12,8 @@ public static class Program
             case "echo":
                 foreach (string arg in args.Skip(1)) Console.WriteLine(arg);
                 return 0;
+            case "fail":
+                return 7;
             case "flood":
                 for (int i = 0; i < 12000; i++)
                 {

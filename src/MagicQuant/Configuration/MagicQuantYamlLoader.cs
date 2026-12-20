@@ -42,6 +42,28 @@ public static class MagicQuantYamlLoader
         ConfigurationShapeValidator.Validate(config);
         ApplyCliOverrides(config, args);
         ConfigurationShapeValidator.Validate(config);
+        if (config.Hardware.ScratchCapacityMultiplier < 1m)
+            throw new InvalidOperationException("hardware.scratch_capacity_multiplier must be at least 1.0.");
+        if (config.Hardware.SelectedHostPressureTargetPercent is < 1 or > 99)
+            throw new InvalidDataException("hardware.selected_host_pressure_target_percent must be 1–99.");
+        if (config.Hardware.SelectedDonorPrefetchMib < 0)
+            throw new InvalidOperationException("hardware.selected_donor_prefetch_mib must be nonnegative.");
+        BaselineQuants.ValidateCandidateMaxBitRange(config.Discovery.CandidateMaxBitRange);
+        BaselineQuants.ResolveDiscoveryAnchor(config.Discovery.AnchorBitRange, config.Discovery.AnchorBaseline, config.Flags.UseImatrix);
+        if (string.Equals(config.Baselines.StandardBaselinesMode?.Trim(), "selected", StringComparison.OrdinalIgnoreCase))
+        {
+            var unsupportedCarriers = (config.Baselines.EnabledStandardCombinationCarriers ?? [])
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => BaselineQuants.ResolveBuiltInStandardRoleBaseline(name.Trim()))
+                .OfType<BaselineQuants>()
+                .Where(baseline => !baseline.IsCombinationCarrierCandidate)
+                .Select(baseline => baseline.Names[0])
+                .Distinct()
+                .ToArray();
+            if (unsupportedCarriers.Length > 0)
+                warnings = warnings.Append(
+                    $"baselines.enabled_standard_combination_carriers: {string.Join(", ", unsupportedCarriers)} cannot act as built-in combination carriers. The list only filters existing carrier roles.").ToArray();
+        }
         return new LoadedConfiguration(configPath, config, warnings);
     }
 
@@ -149,9 +171,16 @@ public static class MagicQuantYamlLoader
         config.CandidateSelection.MaxFallbackAttemptsPerAnchor = Math.Max(1, config.CandidateSelection.MaxFallbackAttemptsPerAnchor);
         config.CandidateSelection.NearBaselineMaxSizeGrowthPercent = Math.Max(0d, config.CandidateSelection.NearBaselineMaxSizeGrowthPercent);
         config.CandidateSelection.MinimumKldImprovementEpsilon = Math.Max(0d, config.CandidateSelection.MinimumKldImprovementEpsilon);
+        if (config.CandidateSelection.ConditionalDiscoveryMaxNewRequests is int requestLimit)
+            config.CandidateSelection.ConditionalDiscoveryMaxNewRequests = Math.Clamp(requestLimit, 0, 160);
+        config.CandidateSelection.AdaptiveRestorationMaxSingles = Math.Clamp(config.CandidateSelection.AdaptiveRestorationMaxSingles, 0, 16);
+        config.CandidateSelection.AdaptiveRestorationMaxPairs = Math.Clamp(config.CandidateSelection.AdaptiveRestorationMaxPairs, 0, 16);
         config.CandidateSelection.DiversityScanMultiplier = Math.Max(1, config.CandidateSelection.DiversityScanMultiplier);
         config.CandidateSelection.DiversityScanMinCandidates = Math.Max(1, config.CandidateSelection.DiversityScanMinCandidates);
         config.CandidateSelection.DiversityScanMaxCandidates = Math.Max(config.CandidateSelection.DiversityScanMinCandidates, config.CandidateSelection.DiversityScanMaxCandidates);
+
+        config.IsolationPruning.KldSizeRescueMaxCandidatesPerGroup = Math.Clamp(config.IsolationPruning.KldSizeRescueMaxCandidatesPerGroup, 0, 16);
+        config.IsolationPruning.KldSizeRescueMaxContextProbesPerRun = Math.Clamp(config.IsolationPruning.KldSizeRescueMaxContextProbesPerRun, 0, 128);
 
         config.AnomalyDetection ??= new RuntimeAnomalyDetectionConfig();
         config.SynergyDetection ??= new RuntimeSynergyDetectionConfig();
@@ -284,14 +313,35 @@ public static class MagicQuantYamlLoader
         config.Paths.MagicQuantRoot = Prefer(Get("magic-quant-root"), config.Paths.MagicQuantRoot);
         config.Paths.ModelDir = Prefer(Get("model-dir"), config.Paths.ModelDir);
         config.Paths.LlamaRoot = Prefer(Get("llama-root"), config.Paths.LlamaRoot);
+        config.Paths.LlamaRuntime = Prefer(Get("llama-runtime"), config.Paths.LlamaRuntime);
         config.Paths.LlamaBin = Prefer(Get("llama-bin"), config.Paths.LlamaBin);
         config.Paths.ConvertScript = Prefer(Get("convert-script"), config.Paths.ConvertScript);
+
+        config.Discovery ??= new RuntimeDiscoveryConfig();
+        config.Source ??= new RuntimeSourceConfig();
+        config.Source.GgufPath = NormalizeNullOrFullPath(Prefer(Get("source-gguf"), config.Source.GgufPath));
+        config.Source.TensorInventoryDirectory = NormalizeNullOrFullPath(config.Source.TensorInventoryDirectory);
+        config.Hardware.SelectedGpuConcurrencyReceiptPath = NormalizeNullOrFullPath(config.Hardware.SelectedGpuConcurrencyReceiptPath);
+        config.Source.SelectedGraphQualificationPath = NormalizeNullOrFullPath(config.Source.SelectedGraphQualificationPath);
+        config.Source.SelectedGraphClassQualificationPath = NormalizeNullOrFullPath(config.Source.SelectedGraphClassQualificationPath);
+        if (Get("anchor-bit-range") is string anchorBitRange)
+            config.Discovery.AnchorBitRange = int.TryParse(anchorBitRange, out int family)
+                ? family
+                : throw new InvalidOperationException("--anchor-bit-range must be an integer.");
+        if (Get("candidate-max-bit-range") is string maxBitRange)
+            config.Discovery.CandidateMaxBitRange = int.TryParse(maxBitRange, out int maximum)
+                ? maximum
+                : throw new InvalidOperationException("--candidate-max-bit-range must be an integer.");
+        config.Discovery.AnchorBaseline = Prefer(Get("anchor-baseline"), config.Discovery.AnchorBaseline);
+        if (Get("freeze-formats") is string formats)
+            config.Source.FreezeFormats = formats.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
 
         if (Has("use-imatrix")) config.Flags.UseImatrix = true;
         if (Has("imatrix-force-rebuild")) config.Flags.ForceImatrixRebuild = true;
         if (Has("relearn-baseline-mappings") || Has("force-relearn-baseline-tensor-mappings"))
             throw new InvalidOperationException("--relearn-baseline-mappings was removed because it globally wiped learned tensor truth. Use YAML learning.force_relearn_architecture_family, learning.force_relearn_standard_baselines, or custom_repositories/includes/force_relearn instead.");
         if (Has("recheck-hardware-probe") || Has("force-refresh-hardware-probe") || Has("force_refresh_hardware_probe")) config.Flags.ForceRefreshHardwareProbe = true;
+        if (Has("no-original-group-candidates")) config.Flags.OriginalGroupCandidates = false;
         if (Has("allow-high-precision-hybrids")) config.Flags.AllowHighPrecisionHybrids = true;
         if (Has("rebucket-learned-tensor-groups") || Has("rebucket-tensor-groups-from-db") || Has("relearn-tensor-groups-from-db"))
         {

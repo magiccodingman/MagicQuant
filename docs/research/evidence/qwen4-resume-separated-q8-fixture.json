@@ -1,0 +1,11 @@
+{
+  "build_fixture": "synthetic Qwen4 metadata with six Q8 trunk tensors and an omitted BF16 Engram tensor",
+  "checkpoint_tensor_index": 5,
+  "checkpoint_bytes": 82251584,
+  "resumed_sha256": "9cdd5c538eb461cdbe0b2e4eaa2be4e45bd65ccfdeddc55c3defa4fc9234bba5",
+  "baseline_sha256": "9cdd5c538eb461cdbe0b2e4eaa2be4e45bd65ccfdeddc55c3defa4fc9234bba5",
+  "invalid_restart_identity_rejected": true,
+  "uncommitted_tail_discarded": true,
+  "forced_interruption": true,
+  "physical_gpu_requests": 0
+}

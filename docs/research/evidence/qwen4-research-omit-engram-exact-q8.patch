@@ -1,0 +1,12 @@
+--- a/src/llama-quant.cpp
++++ b/src/llama-quant.cpp
+@@ -3405,0 +3406,3 @@
++    const bool exact_q8_carrier = ftype == LLAMA_FTYPE_MOSTLY_Q8_0 &&
++        qs.tensor_type_patterns.size() == metadata.size() &&
++        tensor_type_override_for(qs, "per_layer_token_embd.weight") == GGML_TYPE_BF16;
+@@ -3407 +3410 @@
+-        ftype != LLAMA_FTYPE_MOSTLY_Q3_K_M || model->arch != LLM_ARCH_QWEN4EXP ||
++        (ftype != LLAMA_FTYPE_MOSTLY_Q3_K_M && !exact_q8_carrier) || model->arch != LLM_ARCH_QWEN4EXP ||
+@@ -3411 +3414 @@
+-        throw std::runtime_error("research Engram omission requires a single Qwen4 Q3_K_M carrier");
++        throw std::runtime_error("research Engram omission requires a single Qwen4 Q3_K_M or exact-map Q8_0 carrier");

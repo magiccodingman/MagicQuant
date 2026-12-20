@@ -1,0 +1,68 @@
+{
+  "local-self.log": {
+    "log_sha256": "5053eea8bd3e908bf4bcf2541eb47ee1fde882401d53c26b96c3d47cb3d1c58a",
+    "context": 256,
+    "batch": 128,
+    "parallel_sequences": 1,
+    "scored_positions_per_block": 127,
+    "blocks": [
+      {
+        "chunk": 1,
+        "mean_reference_kld": {
+          "estimate": -0.0,
+          "rounding_lower": -5e-06,
+          "rounding_upper": 5e-06
+        },
+        "mean_log_perplexity_ratio": {
+          "estimate": 0.00628,
+          "rounding_lower": 0.006275,
+          "rounding_upper": 0.006285
+        }
+      }
+    ]
+  },
+  "local-q8.log": {
+    "log_sha256": "65b1d2d39995e7e0f9377c76e3653647f6e76f283df80158b004c13fdcff77fa",
+    "context": 256,
+    "batch": 128,
+    "parallel_sequences": 1,
+    "scored_positions_per_block": 127,
+    "blocks": [
+      {
+        "chunk": 1,
+        "mean_reference_kld": {
+          "estimate": 0.02274,
+          "rounding_lower": 0.022735,
+          "rounding_upper": 0.022745
+        },
+        "mean_log_perplexity_ratio": {
+          "estimate": -0.01975,
+          "rounding_lower": -0.019755,
+          "rounding_upper": -0.019745
+        }
+      }
+    ]
+  },
+  "local-q8-repeat.log": {
+    "log_sha256": "8bd2594f0f325ed3377a4926ea68c20000b90237528521b718c19cadf92ed229",
+    "context": 256,
+    "batch": 128,
+    "parallel_sequences": 1,
+    "scored_positions_per_block": 127,
+    "blocks": [
+      {
+        "chunk": 1,
+        "mean_reference_kld": {
+          "estimate": 0.02274,
+          "rounding_lower": 0.022735,
+          "rounding_upper": 0.022745
+        },
+        "mean_log_perplexity_ratio": {
+          "estimate": -0.01975,
+          "rounding_lower": -0.019755,
+          "rounding_upper": -0.019745
+        }
+      }
+    ]
+  }
+}

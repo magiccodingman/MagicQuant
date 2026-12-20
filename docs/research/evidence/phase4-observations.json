@@ -1,0 +1,3023 @@
+{
+  "schema_version": 1,
+  "phase3_revision": "e1de353039e0cfa1d85b37574547ff3bd551c596",
+  "rt_revision": "e5cd6e34ba1070a3e39c49d2388d7f188ef4fe35",
+  "hardware": "AMD Radeon AI PRO R9700, GPU 0",
+  "runtime_context": {
+    "native_sha256": "b913890738b88cc239d57e73193adb400f142494fc999246afdeba53451d3a72",
+    "evaluator_and_libraries_sha256": "a3c208f3c26fc55e00a9c6b244eda0a56890b2e78af2addf872ecdac815483ce",
+    "execution_policy_sha256": "8b3ef26832f12aae25894cf89cae391cfc91369a3c5c91ac906120e123c67f56",
+    "general_reference": {
+      "CorpusSha256": "5d38d98dce15f54e9a1a926187b6058e65cd8b3dd9b5cc2729b0a5fd249228b0",
+      "ReferenceDefinitionHash": "2c0f2a5583753cf47f821f6d13d3e8e4fc47d61c3ec245033cf885524e292e6c",
+      "ReferenceLogitsSha256": null
+    }
+  },
+  "scheduling": {
+    "phase3": {
+      "control": {
+        "exit_code": 0,
+        "process_runs": 27,
+        "telemetry": {
+          "samples": 1011,
+          "samples_with_both_processes": 0,
+          "sampled_max_scratch_bytes": 3261816352,
+          "sampled_max_scratch_count": 1,
+          "sampled_max_memory_bytes": 40322076672,
+          "sampled_mean_gpu0_busy_percent": 34.12660731948566
+        },
+        "sampled_resource_interval": {
+          "wall_sampled_seconds": 708.3842487335205,
+          "cpu_seconds": 2375.345829,
+          "cgroup_disk_read_bytes": 0,
+          "cgroup_disk_write_bytes": 0,
+          "maximum_concurrent_quantizers": 1,
+          "maximum_concurrent_evaluators": 1
+        },
+        "measured_frontier": 11,
+        "strict_frontier_coordinates": [
+          [
+            1003794976,
+            0.095846
+          ],
+          [
+            1099628064,
+            0.061757
+          ],
+          [
+            1241587232,
+            0.046973
+          ],
+          [
+            1265180192,
+            0.034008
+          ],
+          [
+            1328668192,
+            0.032739
+          ],
+          [
+            1468751392,
+            0.026444
+          ],
+          [
+            1846238752,
+            0.003059
+          ],
+          [
+            2554027552,
+            0.000951
+          ],
+          [
+            3218562592,
+            0.000727
+          ],
+          [
+            3261816352,
+            0.000656
+          ],
+          [
+            3466626400,
+            0
+          ]
+        ],
+        "stages": {
+          "scratch_queue_wait": {
+            "median_seconds": 20.6005359,
+            "total_seconds": 554.9484485,
+            "n": 27
+          },
+          "cpu_queue_wait": {
+            "median_seconds": 8.000000000000001e-07,
+            "total_seconds": 2.2e-05,
+            "n": 27
+          },
+          "quantization_with_preparation": {
+            "median_seconds": 10.5686574,
+            "total_seconds": 318.0465376,
+            "n": 27
+          },
+          "benchmark_with_identity_and_persistence": {
+            "median_seconds": 8.8985837,
+            "total_seconds": 291.3770084,
+            "n": 27
+          },
+          "gpu_queue_wait": {
+            "median_seconds": 2.63e-05,
+            "total_seconds": 0.0007548,
+            "n": 27
+          },
+          "perplexity_general_process_total": {
+            "median_seconds": 7.680233,
+            "total_seconds": 252.6985022,
+            "n": 27
+          },
+          "processing_total": {
+            "median_seconds": 41.635569499999995,
+            "total_seconds": 1188.1700324,
+            "n": 27
+          }
+        },
+        "seconds": 998.84,
+        "cpu_peak_kib": "4376196",
+        "filesystem_io_counters": {
+          "inputs": "131580272",
+          "outputs": "203806208"
+        }
+      },
+      "overlap": {
+        "exit_code": 0,
+        "process_runs": 27,
+        "telemetry": {
+          "samples": 1135,
+          "samples_with_both_processes": 32,
+          "sampled_max_scratch_bytes": 6523632704,
+          "sampled_max_scratch_count": 2,
+          "sampled_max_memory_bytes": 39420280832,
+          "sampled_mean_gpu0_busy_percent": 37.42290748898679
+        },
+        "sampled_resource_interval": {
+          "wall_sampled_seconds": 795.2365419864655,
+          "cpu_seconds": 3113.686513,
+          "cgroup_disk_read_bytes": 0,
+          "cgroup_disk_write_bytes": 0,
+          "maximum_concurrent_quantizers": 1,
+          "maximum_concurrent_evaluators": 1
+        },
+        "measured_frontier": 11,
+        "strict_frontier_coordinates": [
+          [
+            1003794976,
+            0.095846
+          ],
+          [
+            1099628064,
+            0.061757
+          ],
+          [
+            1241587232,
+            0.046973
+          ],
+          [
+            1265180192,
+            0.034008
+          ],
+          [
+            1328668192,
+            0.032739
+          ],
+          [
+            1468751392,
+            0.026444
+          ],
+          [
+            1846238752,
+            0.003059
+          ],
+          [
+            2554027552,
+            0.000951
+          ],
+          [
+            3218562592,
+            0.000727
+          ],
+          [
+            3261816352,
+            0.000656
+          ],
+          [
+            3466626400,
+            0
+          ]
+        ],
+        "stages": {
+          "scratch_queue_wait": {
+            "median_seconds": 0.6657542,
+            "total_seconds": 106.8905727,
+            "n": 27
+          },
+          "cpu_queue_wait": {
+            "median_seconds": 4.0000000000000003e-07,
+            "total_seconds": 1.06e-05,
+            "n": 27
+          },
+          "quantization_with_preparation": {
+            "median_seconds": 10.5974982,
+            "total_seconds": 316.9386545,
+            "n": 27
+          },
+          "benchmark_with_identity_and_persistence": {
+            "median_seconds": 7.2582321,
+            "total_seconds": 259.0287429,
+            "n": 27
+          },
+          "gpu_queue_wait": {
+            "median_seconds": 2.02e-05,
+            "total_seconds": 8.2265602,
+            "n": 27
+          },
+          "perplexity_general_process_total": {
+            "median_seconds": 6.2173475,
+            "total_seconds": 210.5553258,
+            "n": 27
+          },
+          "processing_total": {
+            "median_seconds": 23.2718686,
+            "total_seconds": 706.8506121,
+            "n": 27
+          }
+        },
+        "seconds": 795.92,
+        "cpu_peak_kib": "4379620",
+        "filesystem_io_counters": {
+          "inputs": "137433080",
+          "outputs": "203806008"
+        }
+      },
+      "parity": {
+        "matched_measurement_names": 27,
+        "same_all_comparable_fields": 0,
+        "differing_fields": {
+          "BF16": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-IQ4_XS": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q4_K_M": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-E-IQ4XS-QKOUD-B16": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-E-Q4KM-QKOUD-B16": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-E-Q80-QKOUD-B16": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-ED-Q4KM-QKO-Q80-U-IQ4XS": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EKOUD-B16-Q-IQ4XS": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EKOUD-B16-Q-Q4KM": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EKOUD-B16-Q-Q80": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EQKO-Q80-UD-Q4KM": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EQKOD-B16-U-IQ4XS": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EQKOD-B16-U-Q4KM": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EQKOD-B16-U-Q80": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EQKOD-Q80-U-Q4KM": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EQKOU-B16-D-IQ4XS": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EQKOU-B16-D-Q4KM": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EQKOU-B16-D-Q80": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EQKOUD-B16": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EQKUD-B16-O-IQ4XS": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EQKUD-B16-O-Q4KM": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EQKUD-B16-O-Q80": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EQOUD-B16-K-IQ4XS": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EQOUD-B16-K-Q4KM": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EQOUD-B16-K-Q80": [
+            "identity",
+            "reference"
+          ],
+          "LFM3-1.7B-LiquidAI-Q8_0-EUD-Q4KM-QKO-Q80": [
+            "identity",
+            "reference"
+          ]
+        },
+        "only_control": [],
+        "only_overlap": [],
+        "release_entries_equal": true,
+        "strict_frontier_coordinates_equal": true,
+        "strict_frontier_counts": [
+          11,
+          11
+        ],
+        "physical_input_quality_and_artifact_hash_match": 27,
+        "native_reference_logit_byte_parity": {
+          "kld_logits_math.evidence.json": true,
+          "kld_logits_code.evidence.json": true,
+          "kld_logits_general.evidence.json": true
+        },
+        "topology_slots_equal": true,
+        "differing_execution_plan_fields": [
+          "SlotsJson"
+        ]
+      }
+    },
+    "phase4": {
+      "control": {
+        "exit_code": 0,
+        "process_runs": 27,
+        "telemetry": {
+          "samples": 1272,
+          "samples_with_both_processes": 0,
+          "sampled_max_scratch_bytes": 3261816352,
+          "sampled_max_scratch_count": 1,
+          "sampled_max_memory_bytes": 31631581184,
+          "sampled_mean_gpu0_busy_percent": 36.69654088050314
+        },
+        "sampled_resource_interval": {
+          "wall_sampled_seconds": 894.6751048564911,
+          "cpu_seconds": 3038.866871,
+          "cgroup_disk_read_bytes": 0,
+          "cgroup_disk_write_bytes": 0,
+          "maximum_concurrent_quantizers": 1,
+          "maximum_concurrent_evaluators": 1
+        },
+        "measured_frontier": 11,
+        "strict_frontier_coordinates": [
+          [
+            1003794976,
+            0.095846
+          ],
+          [
+            1099628064,
+            0.061757
+          ],
+          [
+            1241587232,
+            0.046973
+          ],
+          [
+            1265180192,
+            0.034008
+          ],
+          [
+            1328668192,
+            0.032739
+          ],
+          [
+            1468751392,
+            0.026444
+          ],
+          [
+            1846238752,
+            0.003059
+          ],
+          [
+            2554027552,
+            0.000951
+          ],
+          [
+            3218562592,
+            0.000727
+          ],
+          [
+            3261816352,
+            0.000656
+          ],
+          [
+            3466626400,
+            0
+          ]
+        ],
+        "stages": {
+          "scratch_queue_wait": {
+            "median_seconds": 17.1353719,
+            "total_seconds": 436.7609155,
+            "n": 27
+          },
+          "cpu_queue_wait": {
+            "median_seconds": 8.000000000000001e-07,
+            "total_seconds": 2.34e-05,
+            "n": 27
+          },
+          "quantization_with_preparation": {
+            "median_seconds": 10.4058905,
+            "total_seconds": 306.8329919,
+            "n": 27
+          },
+          "benchmark_with_identity_and_persistence": {
+            "median_seconds": 6.8760244,
+            "total_seconds": 191.6386658,
+            "n": 27
+          },
+          "gpu_queue_wait": {
+            "median_seconds": 2.3e-05,
+            "total_seconds": 0.0006368,
+            "n": 27
+          },
+          "perplexity_general_process_total": {
+            "median_seconds": 5.3997659,
+            "total_seconds": 157.0008537,
+            "n": 27
+          },
+          "processing_total": {
+            "median_seconds": 34.818213799999995,
+            "total_seconds": 957.7997014,
+            "n": 27
+          }
+        },
+        "seconds": 895.47,
+        "cpu_peak_kib": "4377708",
+        "filesystem_io_counters": {
+          "inputs": "44950080",
+          "outputs": "203757488"
+        }
+      },
+      "overlap": {
+        "exit_code": 0,
+        "process_runs": 27,
+        "telemetry": {
+          "samples": 781,
+          "samples_with_both_processes": 41,
+          "sampled_max_scratch_bytes": 6435683392,
+          "sampled_max_scratch_count": 2,
+          "sampled_max_memory_bytes": 17553002496,
+          "sampled_mean_gpu0_busy_percent": 37.67221510883483
+        },
+        "sampled_resource_interval": {
+          "wall_sampled_seconds": 547.0733890533447,
+          "cpu_seconds": 2764.058519,
+          "cgroup_disk_read_bytes": 0,
+          "cgroup_disk_write_bytes": 0,
+          "maximum_concurrent_quantizers": 1,
+          "maximum_concurrent_evaluators": 1
+        },
+        "measured_frontier": 11,
+        "strict_frontier_coordinates": [
+          [
+            1003794976,
+            0.095846
+          ],
+          [
+            1099628064,
+            0.061757
+          ],
+          [
+            1241587232,
+            0.046973
+          ],
+          [
+            1265180192,
+            0.034008
+          ],
+          [
+            1328668192,
+            0.032739
+          ],
+          [
+            1468751392,
+            0.026444
+          ],
+          [
+            1846238752,
+            0.003059
+          ],
+          [
+            2554027552,
+            0.000951
+          ],
+          [
+            3218562592,
+            0.000727
+          ],
+          [
+            3261816352,
+            0.000656
+          ],
+          [
+            3466626400,
+            0
+          ]
+        ],
+        "stages": {
+          "scratch_queue_wait": {
+            "median_seconds": 1.6691106,
+            "total_seconds": 102.4982479,
+            "n": 27
+          },
+          "cpu_queue_wait": {
+            "median_seconds": 5e-07,
+            "total_seconds": 1.4599999999999999e-05,
+            "n": 27
+          },
+          "quantization_with_preparation": {
+            "median_seconds": 11.1398065,
+            "total_seconds": 340.8343838,
+            "n": 27
+          },
+          "benchmark_with_identity_and_persistence": {
+            "median_seconds": 9.1628338,
+            "total_seconds": 267.7201792,
+            "n": 27
+          },
+          "gpu_queue_wait": {
+            "median_seconds": 2.37e-05,
+            "total_seconds": 8.7476587,
+            "n": 27
+          },
+          "perplexity_general_process_total": {
+            "median_seconds": 7.0068889,
+            "total_seconds": 219.6644361,
+            "n": 27
+          },
+          "processing_total": {
+            "median_seconds": 24.142557,
+            "total_seconds": 739.6777534,
+            "n": 27
+          }
+        },
+        "seconds": 759.77,
+        "cpu_peak_kib": "4376320",
+        "filesystem_io_counters": {
+          "inputs": "199724848",
+          "outputs": "203902536"
+        }
+      },
+      "parity": {
+        "matched_measurement_names": 27,
+        "same_all_comparable_fields": 27,
+        "differing_fields": {},
+        "only_control": [],
+        "only_overlap": [],
+        "release_entries_equal": true,
+        "strict_frontier_coordinates_equal": true,
+        "strict_frontier_counts": [
+          11,
+          11
+        ],
+        "physical_input_quality_and_artifact_hash_match": 27,
+        "native_reference_logit_byte_parity": {
+          "kld_logits_math.evidence.json": true,
+          "kld_logits_code.evidence.json": true,
+          "kld_logits_general.evidence.json": true
+        },
+        "topology_slots_equal": true,
+        "differing_execution_plan_fields": [
+          "SlotsJson"
+        ]
+      }
+    },
+    "order": {
+      "phase3": [
+        "control",
+        "overlap"
+      ],
+      "phase4": [
+        "overlap",
+        "control"
+      ]
+    }
+  },
+  "adaptive": {
+    "exit": 0,
+    "seconds": 1100.92,
+    "attempts": [
+      {
+        "incumbent": {
+          "key": "7:0:0:0:0:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-IQ3_S",
+          "provider": "llama.cpp",
+          "baselineFamily": "IQ3_S",
+          "sizeBytes": 854876960,
+          "sizeGiB": 0.7961662113666534,
+          "kld": 0.264818,
+          "ppl": 16.495796,
+          "evidenceIdentityHash": "4c1afafd7e2a77fa7bb57416d529fb1183fef9193940335bade422b209f607c1",
+          "bitRange": 3,
+          "quantizeBase": "IQ3_S"
+        },
+        "ceiling": {
+          "key": "100:0:0:0:0:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-BARTOWSKI_IQ4_XS",
+          "provider": "Bartowski",
+          "baselineFamily": "BARTOWSKI_IQ4_XS",
+          "sizeBytes": 997303840,
+          "sizeGiB": 0.9288115799427032,
+          "kld": 0.084576,
+          "ppl": 17.230201,
+          "evidenceIdentityHash": "87e15826124f8d7980b960ac87d1cd1ffafdc5703e8b5f11caee8fd415efa750",
+          "bitRange": 4,
+          "quantizeBase": "IQ4_XS"
+        },
+        "candidateGroups": 6,
+        "proposalOrder": [
+          {
+            "group": "embeddings",
+            "donor": "custom:lfm3-1.7b:bartowski/lfm3-1.7b-gguf:lfm3-1.7b-iq4_xs.gguf"
+          },
+          {
+            "group": "attn_q",
+            "donor": "custom:lfm3-1.7b:bartowski/lfm3-1.7b-gguf:lfm3-1.7b-iq4_xs.gguf"
+          },
+          {
+            "group": "attn_kv",
+            "donor": "custom:lfm3-1.7b:bartowski/lfm3-1.7b-gguf:lfm3-1.7b-iq4_xs.gguf"
+          },
+          {
+            "group": "attn_output",
+            "donor": "custom:lfm3-1.7b:bartowski/lfm3-1.7b-gguf:lfm3-1.7b-iq4_xs.gguf"
+          },
+          {
+            "group": "ffn_up_gate",
+            "donor": "custom:lfm3-1.7b:bartowski/lfm3-1.7b-gguf:lfm3-1.7b-iq4_xs.gguf"
+          },
+          {
+            "group": "ffn_down",
+            "donor": "custom:lfm3-1.7b:bartowski/lfm3-1.7b-gguf:lfm3-1.7b-iq4_xs.gguf"
+          }
+        ]
+      },
+      {
+        "stage": "incumbent rebuild",
+        "configKey": "7:8:0:8:8:8:8:8:0:0",
+        "reused": false,
+        "elapsedSeconds": 56.9591535,
+        "execution": {
+          "Requested": 1,
+          "Completed": 1,
+          "Skipped": 0,
+          "Failed": 0,
+          "rawErrorCount": 0
+        },
+        "status": "measured",
+        "result": {
+          "key": "7:8:0:8:8:8:8:8:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-D-IQ3_S-E-IQ3_S-K-IQ3_S-O-IQ3_S-Q-IQ3_S-U-IQ3_S",
+          "provider": "MagicQuant",
+          "baselineFamily": "IQ3_S",
+          "sizeBytes": 854876960,
+          "sizeGiB": 0.7961662113666534,
+          "kld": 0.264818,
+          "ppl": 16.495796,
+          "evidenceIdentityHash": "4131076662f9d4aae78d4c0138958c416dd1ebd13dbf8f661dc08ba2252836bc",
+          "bitRange": 3,
+          "quantizeBase": "IQ3_S"
+        },
+        "construction_sha256": "10062dfdb0f37608bc323788cf38a6dee2fb072a5b444609ad940988459e1067"
+      },
+      {
+        "stage": "single",
+        "configKey": "7:101:0:0:0:0:0:0:0:0",
+        "reused": false,
+        "elapsedSeconds": 67.2407827,
+        "execution": {
+          "Requested": 1,
+          "Completed": 1,
+          "Skipped": 0,
+          "Failed": 0,
+          "rawErrorCount": 0
+        },
+        "status": "measured",
+        "result": {
+          "key": "7:101:0:0:0:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-E-BARTOWSKI_IQ4_XS",
+          "provider": "MagicQuant",
+          "baselineFamily": "IQ3_S",
+          "sizeBytes": 820060960,
+          "sizeGiB": 0.7637412846088409,
+          "kld": 0.259653,
+          "ppl": 16.822879,
+          "evidenceIdentityHash": "0199e9b501e5d8d2d6392a9e114f796f10f5e5cf3b93b83243134cb20507b22f",
+          "bitRange": 3,
+          "quantizeBase": "IQ3_S"
+        },
+        "construction_sha256": "ff432a29b277dce3ad79f098c1ed95bd96ab7d755470189fe87f318233754721"
+      },
+      {
+        "stage": "single",
+        "configKey": "7:0:0:101:0:0:0:0:0:0",
+        "reused": false,
+        "elapsedSeconds": 62.7478994,
+        "execution": {
+          "Requested": 1,
+          "Completed": 1,
+          "Skipped": 0,
+          "Failed": 0,
+          "rawErrorCount": 0
+        },
+        "status": "measured",
+        "result": {
+          "key": "7:0:0:101:0:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-Q-BARTOWSKI_IQ4_XS",
+          "provider": "MagicQuant",
+          "baselineFamily": "IQ3_S",
+          "sizeBytes": 859562784,
+          "sizeGiB": 0.8005302250385284,
+          "kld": 0.262037,
+          "ppl": 16.488801,
+          "evidenceIdentityHash": "85064cdc56768934c95108020236df0ad77bfefd5d64f53b6dc0b3505ff8516d",
+          "bitRange": 3,
+          "quantizeBase": "IQ3_S"
+        },
+        "construction_sha256": "8e908fc5824f9ed0ba6c1e4392875830ef9fd328045121e831b180ac5a306629"
+      },
+      {
+        "stage": "single",
+        "configKey": "7:0:0:0:101:0:0:0:0:0",
+        "reused": false,
+        "elapsedSeconds": 56.2205897,
+        "execution": {
+          "Requested": 1,
+          "Completed": 1,
+          "Skipped": 0,
+          "Failed": 0,
+          "rawErrorCount": 0
+        },
+        "status": "measured",
+        "result": {
+          "key": "7:0:0:0:101:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-K-BARTOWSKI_IQ4_XS",
+          "provider": "MagicQuant",
+          "baselineFamily": "IQ3_S",
+          "sizeBytes": 865616672,
+          "sizeGiB": 0.8061683475971222,
+          "kld": 0.235021,
+          "ppl": 16.921987,
+          "evidenceIdentityHash": "19f9f06b388eebd9895a43df8c2b77ff5ae41e0cb85c4eb5ce0598a0b11ac4ea",
+          "bitRange": 3,
+          "quantizeBase": "IQ3_S"
+        },
+        "construction_sha256": "96f55a4ed1574aabc96282e854bd459999938c0a28905500e3a9f72286926f3e"
+      },
+      {
+        "stage": "pair",
+        "configKey": "7:101:0:0:101:0:0:0:0:0",
+        "reused": false,
+        "elapsedSeconds": 56.0861137,
+        "execution": {
+          "Requested": 1,
+          "Completed": 1,
+          "Skipped": 0,
+          "Failed": 0,
+          "rawErrorCount": 0
+        },
+        "status": "measured",
+        "result": {
+          "key": "7:101:0:0:101:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-E-BARTOWSKI_IQ4_XS-K-BARTOWSKI_IQ4_XS",
+          "provider": "MagicQuant",
+          "baselineFamily": "IQ3_S",
+          "sizeBytes": 830800672,
+          "sizeGiB": 0.7737434208393097,
+          "kld": 0.232789,
+          "ppl": 17.305602,
+          "evidenceIdentityHash": "b20352959faeb25ab0393460935bd507837f43819c5e25a85d596f6a7b6ba01c",
+          "bitRange": 3,
+          "quantizeBase": "IQ3_S"
+        },
+        "construction_sha256": "058a408d0529d918d1e0d28e900ea9db24e63209b03ef091e75a4491aa753cf3"
+      },
+      {
+        "stage": "pair",
+        "configKey": "7:0:0:101:101:0:0:0:0:0",
+        "reused": false,
+        "elapsedSeconds": 51.1807886,
+        "execution": {
+          "Requested": 1,
+          "Completed": 1,
+          "Skipped": 0,
+          "Failed": 0,
+          "rawErrorCount": 0
+        },
+        "status": "measured",
+        "result": {
+          "key": "7:0:0:101:101:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-K-BARTOWSKI_IQ4_XS-Q-BARTOWSKI_IQ4_XS",
+          "provider": "MagicQuant",
+          "baselineFamily": "IQ3_S",
+          "sizeBytes": 870302496,
+          "sizeGiB": 0.8105323612689972,
+          "kld": 0.231004,
+          "ppl": 16.915108,
+          "evidenceIdentityHash": "247d757deb7a6e00f800f9642b4d2d16919c1db45d0ef9e6cac4f2d3a5e2e527",
+          "bitRange": 3,
+          "quantizeBase": "IQ3_S"
+        },
+        "construction_sha256": "625c7c38154fe389796e36f144090dcba6bb1b3f63f58297ec90b5cdb6481450"
+      },
+      {
+        "expanded": true,
+        "promisingSingles": 3,
+        "elapsedSeconds": 350.4429026
+      }
+    ],
+    "archive": [
+      {
+        "key": "7:101:0:0:0:0:0:0:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-E-BARTOWSKI_IQ4_XS",
+        "provider": "MagicQuant",
+        "baselineFamily": "IQ3_S",
+        "sizeBytes": 820060960,
+        "sizeGiB": 0.7637412846088409,
+        "kld": 0.259653,
+        "ppl": 16.822879,
+        "evidenceIdentityHash": "0199e9b501e5d8d2d6392a9e114f796f10f5e5cf3b93b83243134cb20507b22f",
+        "bitRange": 3,
+        "quantizeBase": "IQ3_S",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": true,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "7:101:0:0:101:0:0:0:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-E-BARTOWSKI_IQ4_XS-K-BARTOWSKI_IQ4_XS",
+        "provider": "MagicQuant",
+        "baselineFamily": "IQ3_S",
+        "sizeBytes": 830800672,
+        "sizeGiB": 0.7737434208393097,
+        "kld": 0.232789,
+        "ppl": 17.305602,
+        "evidenceIdentityHash": "b20352959faeb25ab0393460935bd507837f43819c5e25a85d596f6a7b6ba01c",
+        "bitRange": 3,
+        "quantizeBase": "IQ3_S",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": true,
+        "inCuratedSelection": true
+      },
+      {
+        "key": "7:8:0:8:8:8:8:8:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-D-IQ3_S-E-IQ3_S-K-IQ3_S-O-IQ3_S-Q-IQ3_S-U-IQ3_S",
+        "provider": "MagicQuant",
+        "baselineFamily": "IQ3_S",
+        "sizeBytes": 854876960,
+        "sizeGiB": 0.7961662113666534,
+        "kld": 0.264818,
+        "ppl": 16.495796,
+        "evidenceIdentityHash": "4131076662f9d4aae78d4c0138958c416dd1ebd13dbf8f661dc08ba2252836bc",
+        "bitRange": 3,
+        "quantizeBase": "IQ3_S",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "7:0:0:0:0:0:0:0:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-IQ3_S",
+        "provider": "llama.cpp",
+        "baselineFamily": "IQ3_S",
+        "sizeBytes": 854876960,
+        "sizeGiB": 0.7961662113666534,
+        "kld": 0.264818,
+        "ppl": 16.495796,
+        "evidenceIdentityHash": "4c1afafd7e2a77fa7bb57416d529fb1183fef9193940335bade422b209f607c1",
+        "bitRange": 3,
+        "quantizeBase": "IQ3_S",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "7:0:0:101:0:0:0:0:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-Q-BARTOWSKI_IQ4_XS",
+        "provider": "MagicQuant",
+        "baselineFamily": "IQ3_S",
+        "sizeBytes": 859562784,
+        "sizeGiB": 0.8005302250385284,
+        "kld": 0.262037,
+        "ppl": 16.488801,
+        "evidenceIdentityHash": "85064cdc56768934c95108020236df0ad77bfefd5d64f53b6dc0b3505ff8516d",
+        "bitRange": 3,
+        "quantizeBase": "IQ3_S",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "7:0:0:0:101:0:0:0:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-K-BARTOWSKI_IQ4_XS",
+        "provider": "MagicQuant",
+        "baselineFamily": "IQ3_S",
+        "sizeBytes": 865616672,
+        "sizeGiB": 0.8061683475971222,
+        "kld": 0.235021,
+        "ppl": 16.921987,
+        "evidenceIdentityHash": "19f9f06b388eebd9895a43df8c2b77ff5ae41e0cb85c4eb5ce0598a0b11ac4ea",
+        "bitRange": 3,
+        "quantizeBase": "IQ3_S",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "7:0:0:101:101:0:0:0:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-K-BARTOWSKI_IQ4_XS-Q-BARTOWSKI_IQ4_XS",
+        "provider": "MagicQuant",
+        "baselineFamily": "IQ3_S",
+        "sizeBytes": 870302496,
+        "sizeGiB": 0.8105323612689972,
+        "kld": 0.231004,
+        "ppl": 16.915108,
+        "evidenceIdentityHash": "247d757deb7a6e00f800f9642b4d2d16919c1db45d0ef9e6cac4f2d3a5e2e527",
+        "bitRange": 3,
+        "quantizeBase": "IQ3_S",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": true,
+        "inCuratedSelection": true
+      },
+      {
+        "key": "100:101:0:101:101:101:7:101:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-BARTOWSKI_IQ4_XS-D-BARTOWSKI_IQ4_XS-E-BARTOWSKI_IQ4_XS-K-BARTOWSKI_IQ4_XS-O-BARTOWSKI_IQ4_XS-Q-BARTOWSKI_IQ4_XS-U-IQ4_XS",
+        "provider": "MagicQuant",
+        "baselineFamily": "BARTOWSKI_IQ4_XS",
+        "sizeBytes": 996812320,
+        "sizeGiB": 0.9283538162708282,
+        "kld": 0.084586,
+        "ppl": 17.239831,
+        "evidenceIdentityHash": "ff4001658bb0195e4adc7d03a5a83ded3e2d11bcd2ca707cc2fc923d333679ef",
+        "bitRange": 4,
+        "quantizeBase": "IQ4_XS",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "100:0:0:0:0:0:0:0:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-BARTOWSKI_IQ4_XS",
+        "provider": "Bartowski",
+        "baselineFamily": "BARTOWSKI_IQ4_XS",
+        "sizeBytes": 997303840,
+        "sizeGiB": 0.9288115799427032,
+        "kld": 0.084576,
+        "ppl": 17.230201,
+        "evidenceIdentityHash": "87e15826124f8d7980b960ac87d1cd1ffafdc5703e8b5f11caee8fd415efa750",
+        "bitRange": 4,
+        "quantizeBase": "IQ4_XS",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": true,
+        "inCuratedSelection": true
+      },
+      {
+        "key": "6:0:0:0:0:0:0:0:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-IQ4_XS",
+        "provider": "llama.cpp",
+        "baselineFamily": "IQ4_XS",
+        "sizeBytes": 1003794976,
+        "sizeGiB": 0.9348569214344025,
+        "kld": 0.095846,
+        "ppl": 17.192358,
+        "evidenceIdentityHash": "aace6dadd337d4f48dde351255f703c62156ca0bee007d7f8a79e3fb211937f3",
+        "bitRange": 4,
+        "quantizeBase": "IQ4_XS",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "3:0:0:0:0:0:0:0:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q4_K_M",
+        "provider": "llama.cpp",
+        "baselineFamily": "Q4_K_M",
+        "sizeBytes": 1099628064,
+        "sizeGiB": 1.0241084396839142,
+        "kld": 0.061757,
+        "ppl": 16.684766,
+        "evidenceIdentityHash": "176ad712f9463880a44a28163aff3442943aa52c96fa3afce70fdc13611a8be1",
+        "bitRange": 4,
+        "quantizeBase": "Q4_K_M",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": true,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "3:4:0:4:101:4:4:4:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q4_K_M-D-Q4_K_M-E-Q4_K_M-K-BARTOWSKI_IQ4_XS-O-Q4_K_M-Q-Q4_K_M-U-Q4_K_M",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q4_K_M",
+        "sizeBytes": 1105952288,
+        "sizeGiB": 1.0299983322620392,
+        "kld": 0.057584,
+        "ppl": 16.703004,
+        "evidenceIdentityHash": "776968e1b07f23776b83ea4c3704d577978dd7aa1c3e056b15a5c5dbfc9e7911",
+        "bitRange": 4,
+        "quantizeBase": "Q4_K_M",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": true,
+        "inCuratedSelection": true
+      },
+      {
+        "key": "0:4:0:1:1:1:7:4:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-Q4_K_M-E-Q4_K_M-K-Q8_0-O-Q8_0-Q-Q8_0-U-IQ4_XS",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 1241587232,
+        "sizeGiB": 1.1563182175159454,
+        "kld": 0.046973,
+        "ppl": 16.069989,
+        "evidenceIdentityHash": "18c7b05957c10d21297ea62102c2c741a7ce717d2b3fc14beec3042d6cf0c1c4",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:4:0:1:101:1:4:4:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-Q4_K_M-E-Q4_K_M-K-BARTOWSKI_IQ4_XS-O-Q8_0-Q-Q8_0-U-Q4_K_M",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 1261321760,
+        "sizeGiB": 1.1746974289417267,
+        "kld": 0.035306,
+        "ppl": 16.528577,
+        "evidenceIdentityHash": "f557f044d069bda19cd74d7ebea20dfe26c3517bd598f478d43cb2f12e14811d",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": true,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:4:0:1:1:1:4:4:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-Q4_K_M-E-Q4_K_M-K-Q8_0-O-Q8_0-Q-Q8_0-U-Q4_K_M",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 1265180192,
+        "sizeGiB": 1.1782908737659454,
+        "kld": 0.034008,
+        "ppl": 16.534737,
+        "evidenceIdentityHash": "48ffbb46b05943eb1f1c9a4f6adcfb1dce1c3f7e04f2782bd09f0288f6e33216",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": true,
+        "inCuratedSelection": true
+      },
+      {
+        "key": "0:1:0:1:101:1:4:4:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-Q4_K_M-E-Q8_0-K-BARTOWSKI_IQ4_XS-O-Q8_0-Q-Q8_0-U-Q4_K_M",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 1324809760,
+        "sizeGiB": 1.2338252365589142,
+        "kld": 0.033505,
+        "ppl": 16.465614,
+        "evidenceIdentityHash": "805d9a3e93bb727a649c207e57d085d7b672c6fdf551729df1bf94a974541085",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": true,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:1:0:1:1:1:4:4:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-Q4_K_M-E-Q8_0-K-Q8_0-O-Q8_0-Q-Q8_0-U-Q4_K_M",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 1328668192,
+        "sizeGiB": 1.237418681383133,
+        "kld": 0.032739,
+        "ppl": 16.468261,
+        "evidenceIdentityHash": "af55ac8d5860b49f90360aa94b9988406a1fc3510966319c700e8f20ea1c9ee3",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": true,
+        "inCuratedSelection": true
+      },
+      {
+        "key": "0:4:0:1:101:1:4:1:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-Q8_0-E-Q4_K_M-K-BARTOWSKI_IQ4_XS-O-Q8_0-Q-Q8_0-U-Q4_K_M",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 1401404960,
+        "sizeGiB": 1.3051600754261017,
+        "kld": 0.028095,
+        "ppl": 16.417024,
+        "evidenceIdentityHash": "807e333cce9955f84896cff3e8614d27de2fd92472c44b2d1e27b17f437d0968",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": true,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:4:0:1:1:1:4:1:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-Q8_0-E-Q4_K_M-K-Q8_0-O-Q8_0-Q-Q8_0-U-Q4_K_M",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 1405263392,
+        "sizeGiB": 1.3087535202503204,
+        "kld": 0.027426,
+        "ppl": 16.424669,
+        "evidenceIdentityHash": "8d3ce54b4667fbc687e0bb24e4b2049c88bbd0762648e7fcddd57bba7da68752",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": true,
+        "inCuratedSelection": true
+      },
+      {
+        "key": "0:1:0:1:101:1:4:1:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-Q8_0-E-Q8_0-K-BARTOWSKI_IQ4_XS-O-Q8_0-Q-Q8_0-U-Q4_K_M",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 1464892960,
+        "sizeGiB": 1.3642878830432892,
+        "kld": 0.027311,
+        "ppl": 16.338678,
+        "evidenceIdentityHash": "065086fc923f837bb56cfa46a1e1fc458a191f48ccdd838964540a25e5ee15cb",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": true,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:1:0:1:1:1:4:1:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-Q8_0-E-Q8_0-K-Q8_0-O-Q8_0-Q-Q8_0-U-Q4_K_M",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 1468751392,
+        "sizeGiB": 1.367881327867508,
+        "kld": 0.026444,
+        "ppl": 16.34375,
+        "evidenceIdentityHash": "7d40999b87da56ce818024702b7d4524090961ce42a8ae466d36d7ebd45c66e4",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": true,
+        "inCuratedSelection": true
+      },
+      {
+        "key": "0:0:0:0:0:0:0:0:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0",
+        "provider": "llama.cpp",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 1846238752,
+        "sizeGiB": 1.719443827867508,
+        "kld": 0.003059,
+        "ppl": 16.036924,
+        "evidenceIdentityHash": "9b3afa942145ba88a4ccc18c8e1605a36988216545659b4be3bdaa74357e66f8",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": true,
+        "inCuratedSelection": true
+      },
+      {
+        "key": "0:202:0:202:202:202:8:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-BF16-O-BF16-Q-BF16-U-IQ3_S",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 2076270112,
+        "sizeGiB": 1.933677226305008,
+        "kld": 0.096575,
+        "ppl": 17.517198,
+        "evidenceIdentityHash": "c21891dd97eb3a37ede1c575d01956bc42d05d3b2d2922586fd99f94c12cfc28",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:202:202:7:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-BF16-O-BF16-Q-BF16-U-IQ4_XS",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 2152947232,
+        "sizeGiB": 2.005088359117508,
+        "kld": 0.039865,
+        "ppl": 15.991723,
+        "evidenceIdentityHash": "e6c19f5caa3f2adb64d248a064f5cd331319294704fd009b9ceec55fdb437a8e",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:202:202:101:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-BF16-O-BF16-Q-BF16-U-BARTOWSKI_IQ4_XS",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 2153438752,
+        "sizeGiB": 2.005546122789383,
+        "kld": 0.039881,
+        "ppl": 15.983562,
+        "evidenceIdentityHash": "a01fefb5f4e706fc51248e001c22e11b13443269efe0e38197525d171596109e",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:202:202:4:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-BF16-O-BF16-Q-BF16-U-Q4_K_M",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 2176540192,
+        "sizeGiB": 2.027061015367508,
+        "kld": 0.024869,
+        "ppl": 16.453956,
+        "evidenceIdentityHash": "633ac746598507f82eecfdf4c1ce1537a68b25309126065998a04fa3b9f60ea7",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:202:202:1:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-BF16-O-BF16-Q-BF16-U-Q8_0",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 2554027552,
+        "sizeGiB": 2.378623515367508,
+        "kld": 0.000951,
+        "ppl": 16.118062,
+        "evidenceIdentityHash": "edae61b9c2c0df7ed3302657e512aee99a7540e5d7a7c0fe1dfcdefe22c88f70",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:202:202:202:8:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-IQ3_S-E-BF16-K-BF16-O-BF16-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 2669043232,
+        "sizeGiB": 2.485740214586258,
+        "kld": 0.058572,
+        "ppl": 16.434483,
+        "evidenceIdentityHash": "2a404a300e0bc43f350181578724ec92b5b5bda3adb9dc68b057e61d051df86d",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:202:202:202:101:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BARTOWSKI_IQ4_XS-E-BF16-K-BF16-O-BF16-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 2707381792,
+        "sizeGiB": 2.521445780992508,
+        "kld": 0.019314,
+        "ppl": 16.268367,
+        "evidenceIdentityHash": "a331727edd1e1c6283ccd99e4966584f73bc2292c1637fb61eff998cbbf4cafd",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:202:202:202:7:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-IQ4_XS-E-BF16-K-BF16-O-BF16-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 2707381792,
+        "sizeGiB": 2.521445780992508,
+        "kld": 0.019314,
+        "ppl": 16.268367,
+        "evidenceIdentityHash": "fae5a5bcb69b5333b5d5f4f0fc7bd20b7c6e8cf28ec9ae0871029af3b83cac09",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:202:202:202:4:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-Q4_K_M-E-BF16-K-BF16-O-BF16-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 2767838752,
+        "sizeGiB": 2.577750712633133,
+        "kld": 0.007624,
+        "ppl": 16.209136,
+        "evidenceIdentityHash": "3d15bbf60330bf33bbcbc6eb77c4d93a60db973b89eaa0a3fb3738495209a27b",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:202:202:202:1:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-Q8_0-E-BF16-K-BF16-O-BF16-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 2907921952,
+        "sizeGiB": 2.708213359117508,
+        "kld": 0.001246,
+        "ppl": 16.087482,
+        "evidenceIdentityHash": "af3b735a2f33fc31da399b397fe0b2cfe7c46b1d98592dab60c569d74918b66b",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:101:0:202:202:202:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BARTOWSKI_IQ4_XS-K-BF16-O-BF16-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 2917752352,
+        "sizeGiB": 2.717368632555008,
+        "kld": 0.007802,
+        "ppl": 16.283789,
+        "evidenceIdentityHash": "5517dc28538642453daa110265e4b0f816d37a53bed944789ebd9a2cb102a735",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:4:0:202:202:202:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-Q4_K_M-K-BF16-O-BF16-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 2952568352,
+        "sizeGiB": 2.7497935593128204,
+        "kld": 0.002267,
+        "ppl": 16.029218,
+        "evidenceIdentityHash": "05bc82ff5dfa0c28f506c82d89d619deb17d61cf67cec5c4a45b5d849ef1ee17",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:8:0:202:202:202:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-IQ3_S-K-BF16-O-BF16-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 2952568352,
+        "sizeGiB": 2.7497935593128204,
+        "kld": 0.002267,
+        "ppl": 16.029218,
+        "evidenceIdentityHash": "c8c0d2d41d8c96f9f3c8c476ca43b4b1916da682cf5d193714d90e55dfa6d76d",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:7:0:202:202:202:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-IQ4_XS-K-BF16-O-BF16-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 2952568352,
+        "sizeGiB": 2.7497935593128204,
+        "kld": 0.002267,
+        "ppl": 16.029218,
+        "evidenceIdentityHash": "ebdf07faa532f543ac2f3c92c3e87a9c8a984f2875d37af790da63d30aa82e49",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:1:0:202:202:202:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-Q8_0-K-BF16-O-BF16-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 3016056352,
+        "sizeGiB": 2.808921366930008,
+        "kld": 0.001517,
+        "ppl": 16.017715,
+        "evidenceIdentityHash": "d3ba75b322c8b35d241abbcf2f1d51558d0e45ef4201dc03906f058455d44147",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:8:202:202:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-BF16-O-BF16-Q-IQ3_S-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 3189366304,
+        "sizeGiB": 2.970328837633133,
+        "kld": 0.010891,
+        "ppl": 16.066019,
+        "evidenceIdentityHash": "d2dc8ae4870153fe7f0c9620096c580104cb407fb8125d82b6f5ea905f05808d",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:202:8:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-BF16-O-IQ3_S-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 3189366304,
+        "sizeGiB": 2.970328837633133,
+        "kld": 0.045893,
+        "ppl": 16.46614,
+        "evidenceIdentityHash": "0ba91f8a2066074e5039e8783e0f249876a94948d60dcd90a858a48b33ad9169",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:101:202:202:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-BF16-O-BF16-Q-BARTOWSKI_IQ4_XS-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 3194052128,
+        "sizeGiB": 2.974692851305008,
+        "kld": 0.004782,
+        "ppl": 16.06281,
+        "evidenceIdentityHash": "512bf8e77ca8b7a8ef91c5c6bb1cdf94ac2b11debfaad4ad8f4bd896504c7dd5",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:7:202:202:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-BF16-O-BF16-Q-IQ4_XS-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 3194052128,
+        "sizeGiB": 2.974692851305008,
+        "kld": 0.004782,
+        "ppl": 16.06281,
+        "evidenceIdentityHash": "c93efc7baea159dafc85c887b322ef76b4ac4bef3ba8ee640c408d64c3161e91",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:202:7:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-BF16-O-IQ4_XS-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 3194052128,
+        "sizeGiB": 2.974692851305008,
+        "kld": 0.016919,
+        "ppl": 16.254091,
+        "evidenceIdentityHash": "fc49b031ede93c1b21a27dff301011a62223b5bcd43407e5c9e01f6d258707a1",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:4:202:202:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-BF16-O-BF16-Q-Q4_K_M-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 3195493920,
+        "sizeGiB": 2.976035624742508,
+        "kld": 0.003551,
+        "ppl": 16.068018,
+        "evidenceIdentityHash": "09051a6754d1eb6bd7c7c1dfb55b09dda143ed53452bcac5690ce877229cdf3d",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:202:4:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-BF16-O-Q4_K_M-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 3195493920,
+        "sizeGiB": 2.976035624742508,
+        "kld": 0.013633,
+        "ppl": 16.195155,
+        "evidenceIdentityHash": "102d324ddef281dfca7b6e08266867bba3562e19a04e9f8d2db4ea7d97ae9fc0",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:202:101:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-BF16-O-BARTOWSKI_IQ4_XS-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 3196476960,
+        "sizeGiB": 2.976951152086258,
+        "kld": 0.014978,
+        "ppl": 16.32999,
+        "evidenceIdentityHash": "f86e6586ac55bba1f499e4ad34c9c7e46bb2abf71941b2a901bb39270d8beee5",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:1:202:202:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-BF16-O-BF16-Q-Q8_0-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 3218562592,
+        "sizeGiB": 2.997519999742508,
+        "kld": 0.000727,
+        "ppl": 16.102776,
+        "evidenceIdentityHash": "42bb0d5c4312e0178ab057c13f1c35c91db8841e95016d575042f249bb5221bf",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:202:1:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-BF16-O-Q8_0-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 3218562592,
+        "sizeGiB": 2.997519999742508,
+        "kld": 0.000939,
+        "ppl": 16.101441,
+        "evidenceIdentityHash": "b690314cf9d4b51be7a1e5fa2989f84a102249e9c1860a8391af4c984dc1283f",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:8:202:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-IQ3_S-O-BF16-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 3225591328,
+        "sizeGiB": 3.0040660202503204,
+        "kld": 0.067139,
+        "ppl": 15.58123,
+        "evidenceIdentityHash": "d5c6646eb792854c0c4f3493e8d59c24d9112f6921ad5eab41c54a01a244f33d",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:7:202:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-IQ4_XS-O-BF16-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 3227934240,
+        "sizeGiB": 3.006248027086258,
+        "kld": 0.01405,
+        "ppl": 16.20836,
+        "evidenceIdentityHash": "f8cd20c2d5a1d8eff5ed9266eb0d6efb68cca9ccb71773c1c8e8968644e3ec6a",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:4:202:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-Q4_K_M-O-BF16-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 3230006816,
+        "sizeGiB": 3.008178263902664,
+        "kld": 0.006621,
+        "ppl": 16.123187,
+        "evidenceIdentityHash": "4b18a40c2f4025993754f9a409944fc8b2002b2ee315721ee27cfb930390be9b",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:101:202:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-BARTOWSKI_IQ4_XS-O-BF16-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 3236331040,
+        "sizeGiB": 3.014068156480789,
+        "kld": 0.001508,
+        "ppl": 16.131715,
+        "evidenceIdentityHash": "0075347150974926d1204a56588986f05389d60e7530cadaa8b17285626d5af5",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:1:202:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-Q8_0-O-BF16-Q-BF16-U-BF16",
+        "provider": "MagicQuant",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 3240189472,
+        "sizeGiB": 3.017661601305008,
+        "kld": 0.000812,
+        "ppl": 16.1305,
+        "evidenceIdentityHash": "f2eb325949f53af57e8d9e5bebdf4503f6ce4cd18855984948a14e5e80dd46f3",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": false,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "0:202:0:202:202:202:202:202:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-BF16-E-BF16-K-BF16-O-BF16-Q-BF16-U-BF16",
+        "provider": "llama.cpp",
+        "baselineFamily": "Q8_0",
+        "sizeBytes": 3261816352,
+        "sizeGiB": 3.037803202867508,
+        "kld": 0.000656,
+        "ppl": 16.097838,
+        "evidenceIdentityHash": "3d1c58358c9c5cc105bbf4758fc703583a66f97619156748c05bcfcc7f049ed2",
+        "bitRange": 8,
+        "quantizeBase": "Q8_0",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      },
+      {
+        "key": "250:0:0:0:0:0:0:0:0:0",
+        "displayName": "LFM3-1.7B-LiquidAI-BF16",
+        "provider": "llama.cpp",
+        "baselineFamily": "BF16",
+        "sizeBytes": 3466626400,
+        "sizeGiB": 3.2285474240779877,
+        "kld": 0,
+        "ppl": 16.1342,
+        "evidenceIdentityHash": "fe3d419aeec8ab5aa54c70c7f1ef78596cdc324a9d2782a05c287ad42532f63d",
+        "bitRange": 16,
+        "quantizeBase": "BF16",
+        "onUnspacedFrontier": true,
+        "inPreSpacingSelection": false,
+        "inCuratedSelection": false
+      }
+    ],
+    "strict_frontier": [
+      [
+        820060960,
+        0.259653
+      ],
+      [
+        830800672,
+        0.232789
+      ],
+      [
+        870302496,
+        0.231004
+      ],
+      [
+        996812320,
+        0.084586
+      ],
+      [
+        997303840,
+        0.084576
+      ],
+      [
+        1099628064,
+        0.061757
+      ],
+      [
+        1105952288,
+        0.057584
+      ],
+      [
+        1241587232,
+        0.046973
+      ],
+      [
+        1261321760,
+        0.035306
+      ],
+      [
+        1265180192,
+        0.034008
+      ],
+      [
+        1324809760,
+        0.033505
+      ],
+      [
+        1328668192,
+        0.032739
+      ],
+      [
+        1401404960,
+        0.028095
+      ],
+      [
+        1405263392,
+        0.027426
+      ],
+      [
+        1464892960,
+        0.027311
+      ],
+      [
+        1468751392,
+        0.026444
+      ],
+      [
+        1846238752,
+        0.003059
+      ],
+      [
+        2554027552,
+        0.000951
+      ],
+      [
+        3218562592,
+        0.000727
+      ],
+      [
+        3261816352,
+        0.000656
+      ],
+      [
+        3466626400,
+        0
+      ]
+    ],
+    "interactions": [
+      {
+        "groups": [
+          "embeddings",
+          "attention_kv"
+        ],
+        "base": {
+          "key": "7:0:0:0:0:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-IQ3_S",
+          "provider": "llama.cpp",
+          "baselineFamily": "IQ3_S",
+          "sizeBytes": 854876960,
+          "sizeGiB": 0.7961662113666534,
+          "kld": 0.264818,
+          "ppl": 16.495796,
+          "evidenceIdentityHash": "4c1afafd7e2a77fa7bb57416d529fb1183fef9193940335bade422b209f607c1",
+          "bitRange": 3,
+          "quantizeBase": "IQ3_S"
+        },
+        "single_a": {
+          "key": "7:101:0:0:0:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-E-BARTOWSKI_IQ4_XS",
+          "provider": "MagicQuant",
+          "baselineFamily": "IQ3_S",
+          "sizeBytes": 820060960,
+          "sizeGiB": 0.7637412846088409,
+          "kld": 0.259653,
+          "ppl": 16.822879,
+          "evidenceIdentityHash": "0199e9b501e5d8d2d6392a9e114f796f10f5e5cf3b93b83243134cb20507b22f",
+          "bitRange": 3,
+          "quantizeBase": "IQ3_S"
+        },
+        "single_b": {
+          "key": "7:0:0:0:101:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-K-BARTOWSKI_IQ4_XS",
+          "provider": "MagicQuant",
+          "baselineFamily": "IQ3_S",
+          "sizeBytes": 865616672,
+          "sizeGiB": 0.8061683475971222,
+          "kld": 0.235021,
+          "ppl": 16.921987,
+          "evidenceIdentityHash": "19f9f06b388eebd9895a43df8c2b77ff5ae41e0cb85c4eb5ce0598a0b11ac4ea",
+          "bitRange": 3,
+          "quantizeBase": "IQ3_S"
+        },
+        "pair": {
+          "key": "7:101:0:0:101:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-E-BARTOWSKI_IQ4_XS-K-BARTOWSKI_IQ4_XS",
+          "provider": "MagicQuant",
+          "baselineFamily": "IQ3_S",
+          "sizeBytes": 830800672,
+          "sizeGiB": 0.7737434208393097,
+          "kld": 0.232789,
+          "ppl": 17.305602,
+          "evidenceIdentityHash": "b20352959faeb25ab0393460935bd507837f43819c5e25a85d596f6a7b6ba01c",
+          "bitRange": 3,
+          "quantizeBase": "IQ3_S"
+        },
+        "pair_minus_additive_kld": 0.0029329999999999634
+      },
+      {
+        "groups": [
+          "attention_q",
+          "attention_kv"
+        ],
+        "base": {
+          "key": "7:0:0:0:0:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-IQ3_S",
+          "provider": "llama.cpp",
+          "baselineFamily": "IQ3_S",
+          "sizeBytes": 854876960,
+          "sizeGiB": 0.7961662113666534,
+          "kld": 0.264818,
+          "ppl": 16.495796,
+          "evidenceIdentityHash": "4c1afafd7e2a77fa7bb57416d529fb1183fef9193940335bade422b209f607c1",
+          "bitRange": 3,
+          "quantizeBase": "IQ3_S"
+        },
+        "single_a": {
+          "key": "7:0:0:101:0:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-Q-BARTOWSKI_IQ4_XS",
+          "provider": "MagicQuant",
+          "baselineFamily": "IQ3_S",
+          "sizeBytes": 859562784,
+          "sizeGiB": 0.8005302250385284,
+          "kld": 0.262037,
+          "ppl": 16.488801,
+          "evidenceIdentityHash": "85064cdc56768934c95108020236df0ad77bfefd5d64f53b6dc0b3505ff8516d",
+          "bitRange": 3,
+          "quantizeBase": "IQ3_S"
+        },
+        "single_b": {
+          "key": "7:0:0:0:101:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-K-BARTOWSKI_IQ4_XS",
+          "provider": "MagicQuant",
+          "baselineFamily": "IQ3_S",
+          "sizeBytes": 865616672,
+          "sizeGiB": 0.8061683475971222,
+          "kld": 0.235021,
+          "ppl": 16.921987,
+          "evidenceIdentityHash": "19f9f06b388eebd9895a43df8c2b77ff5ae41e0cb85c4eb5ce0598a0b11ac4ea",
+          "bitRange": 3,
+          "quantizeBase": "IQ3_S"
+        },
+        "pair": {
+          "key": "7:0:0:101:101:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-K-BARTOWSKI_IQ4_XS-Q-BARTOWSKI_IQ4_XS",
+          "provider": "MagicQuant",
+          "baselineFamily": "IQ3_S",
+          "sizeBytes": 870302496,
+          "sizeGiB": 0.8105323612689972,
+          "kld": 0.231004,
+          "ppl": 16.915108,
+          "evidenceIdentityHash": "247d757deb7a6e00f800f9642b4d2d16919c1db45d0ef9e6cac4f2d3a5e2e527",
+          "bitRange": 3,
+          "quantizeBase": "IQ3_S"
+        },
+        "pair_minus_additive_kld": -0.0012360000000000149
+      }
+    ],
+    "budget": {
+      "Limit": 6,
+      "RescueRequests": 0,
+      "RestorationRequests": 6
+    },
+    "isolation_rescue": [],
+    "before_restoration_strict_frontier": [
+      [
+        854876960,
+        0.264818
+      ],
+      [
+        996812320,
+        0.084586
+      ],
+      [
+        997303840,
+        0.084576
+      ],
+      [
+        1099628064,
+        0.061757
+      ],
+      [
+        1105952288,
+        0.057584
+      ],
+      [
+        1241587232,
+        0.046973
+      ],
+      [
+        1261321760,
+        0.035306
+      ],
+      [
+        1265180192,
+        0.034008
+      ],
+      [
+        1324809760,
+        0.033505
+      ],
+      [
+        1328668192,
+        0.032739
+      ],
+      [
+        1401404960,
+        0.028095
+      ],
+      [
+        1405263392,
+        0.027426
+      ],
+      [
+        1464892960,
+        0.027311
+      ],
+      [
+        1468751392,
+        0.026444
+      ],
+      [
+        1846238752,
+        0.003059
+      ],
+      [
+        2554027552,
+        0.000951
+      ],
+      [
+        3218562592,
+        0.000727
+      ],
+      [
+        3261816352,
+        0.000656
+      ],
+      [
+        3466626400,
+        0
+      ]
+    ],
+    "after_restoration_strict_frontier": [
+      [
+        820060960,
+        0.259653
+      ],
+      [
+        830800672,
+        0.232789
+      ],
+      [
+        870302496,
+        0.231004
+      ],
+      [
+        996812320,
+        0.084586
+      ],
+      [
+        997303840,
+        0.084576
+      ],
+      [
+        1099628064,
+        0.061757
+      ],
+      [
+        1105952288,
+        0.057584
+      ],
+      [
+        1241587232,
+        0.046973
+      ],
+      [
+        1261321760,
+        0.035306
+      ],
+      [
+        1265180192,
+        0.034008
+      ],
+      [
+        1324809760,
+        0.033505
+      ],
+      [
+        1328668192,
+        0.032739
+      ],
+      [
+        1401404960,
+        0.028095
+      ],
+      [
+        1405263392,
+        0.027426
+      ],
+      [
+        1464892960,
+        0.027311
+      ],
+      [
+        1468751392,
+        0.026444
+      ],
+      [
+        1846238752,
+        0.003059
+      ],
+      [
+        2554027552,
+        0.000951
+      ],
+      [
+        3218562592,
+        0.000727
+      ],
+      [
+        3261816352,
+        0.000656
+      ],
+      [
+        3466626400,
+        0
+      ]
+    ],
+    "cap_comparison": {
+      "800000000": {
+        "before": null,
+        "after": null
+      },
+      "900000000": {
+        "before": {
+          "key": "7:0:0:0:0:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-IQ3_S",
+          "provider": "llama.cpp",
+          "baselineFamily": "IQ3_S",
+          "sizeBytes": 854876960,
+          "sizeGiB": 0.7961662113666534,
+          "kld": 0.264818,
+          "ppl": 16.495796,
+          "evidenceIdentityHash": "4c1afafd7e2a77fa7bb57416d529fb1183fef9193940335bade422b209f607c1",
+          "bitRange": 3,
+          "quantizeBase": "IQ3_S",
+          "onUnspacedFrontier": false,
+          "inPreSpacingSelection": false,
+          "inCuratedSelection": false
+        },
+        "after": {
+          "key": "7:0:0:101:101:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-K-BARTOWSKI_IQ4_XS-Q-BARTOWSKI_IQ4_XS",
+          "provider": "MagicQuant",
+          "baselineFamily": "IQ3_S",
+          "sizeBytes": 870302496,
+          "sizeGiB": 0.8105323612689972,
+          "kld": 0.231004,
+          "ppl": 16.915108,
+          "evidenceIdentityHash": "247d757deb7a6e00f800f9642b4d2d16919c1db45d0ef9e6cac4f2d3a5e2e527",
+          "bitRange": 3,
+          "quantizeBase": "IQ3_S",
+          "onUnspacedFrontier": true,
+          "inPreSpacingSelection": true,
+          "inCuratedSelection": true
+        }
+      },
+      "1000000000": {
+        "before": {
+          "key": "100:0:0:0:0:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-BARTOWSKI_IQ4_XS",
+          "provider": "Bartowski",
+          "baselineFamily": "BARTOWSKI_IQ4_XS",
+          "sizeBytes": 997303840,
+          "sizeGiB": 0.9288115799427032,
+          "kld": 0.084576,
+          "ppl": 17.230201,
+          "evidenceIdentityHash": "87e15826124f8d7980b960ac87d1cd1ffafdc5703e8b5f11caee8fd415efa750",
+          "bitRange": 4,
+          "quantizeBase": "IQ4_XS",
+          "onUnspacedFrontier": true,
+          "inPreSpacingSelection": true,
+          "inCuratedSelection": true
+        },
+        "after": {
+          "key": "100:0:0:0:0:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-BARTOWSKI_IQ4_XS",
+          "provider": "Bartowski",
+          "baselineFamily": "BARTOWSKI_IQ4_XS",
+          "sizeBytes": 997303840,
+          "sizeGiB": 0.9288115799427032,
+          "kld": 0.084576,
+          "ppl": 17.230201,
+          "evidenceIdentityHash": "87e15826124f8d7980b960ac87d1cd1ffafdc5703e8b5f11caee8fd415efa750",
+          "bitRange": 4,
+          "quantizeBase": "IQ4_XS",
+          "onUnspacedFrontier": true,
+          "inPreSpacingSelection": true,
+          "inCuratedSelection": true
+        }
+      },
+      "1100000000": {
+        "before": {
+          "key": "3:0:0:0:0:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-Q4_K_M",
+          "provider": "llama.cpp",
+          "baselineFamily": "Q4_K_M",
+          "sizeBytes": 1099628064,
+          "sizeGiB": 1.0241084396839142,
+          "kld": 0.061757,
+          "ppl": 16.684766,
+          "evidenceIdentityHash": "176ad712f9463880a44a28163aff3442943aa52c96fa3afce70fdc13611a8be1",
+          "bitRange": 4,
+          "quantizeBase": "Q4_K_M",
+          "onUnspacedFrontier": true,
+          "inPreSpacingSelection": true,
+          "inCuratedSelection": false
+        },
+        "after": {
+          "key": "3:0:0:0:0:0:0:0:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-Q4_K_M",
+          "provider": "llama.cpp",
+          "baselineFamily": "Q4_K_M",
+          "sizeBytes": 1099628064,
+          "sizeGiB": 1.0241084396839142,
+          "kld": 0.061757,
+          "ppl": 16.684766,
+          "evidenceIdentityHash": "176ad712f9463880a44a28163aff3442943aa52c96fa3afce70fdc13611a8be1",
+          "bitRange": 4,
+          "quantizeBase": "Q4_K_M",
+          "onUnspacedFrontier": true,
+          "inPreSpacingSelection": true,
+          "inCuratedSelection": false
+        }
+      },
+      "1200000000": {
+        "before": {
+          "key": "3:4:0:4:101:4:4:4:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-Q4_K_M-D-Q4_K_M-E-Q4_K_M-K-BARTOWSKI_IQ4_XS-O-Q4_K_M-Q-Q4_K_M-U-Q4_K_M",
+          "provider": "MagicQuant",
+          "baselineFamily": "Q4_K_M",
+          "sizeBytes": 1105952288,
+          "sizeGiB": 1.0299983322620392,
+          "kld": 0.057584,
+          "ppl": 16.703004,
+          "evidenceIdentityHash": "776968e1b07f23776b83ea4c3704d577978dd7aa1c3e056b15a5c5dbfc9e7911",
+          "bitRange": 4,
+          "quantizeBase": "Q4_K_M",
+          "onUnspacedFrontier": true,
+          "inPreSpacingSelection": true,
+          "inCuratedSelection": true
+        },
+        "after": {
+          "key": "3:4:0:4:101:4:4:4:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-Q4_K_M-D-Q4_K_M-E-Q4_K_M-K-BARTOWSKI_IQ4_XS-O-Q4_K_M-Q-Q4_K_M-U-Q4_K_M",
+          "provider": "MagicQuant",
+          "baselineFamily": "Q4_K_M",
+          "sizeBytes": 1105952288,
+          "sizeGiB": 1.0299983322620392,
+          "kld": 0.057584,
+          "ppl": 16.703004,
+          "evidenceIdentityHash": "776968e1b07f23776b83ea4c3704d577978dd7aa1c3e056b15a5c5dbfc9e7911",
+          "bitRange": 4,
+          "quantizeBase": "Q4_K_M",
+          "onUnspacedFrontier": true,
+          "inPreSpacingSelection": true,
+          "inCuratedSelection": true
+        }
+      },
+      "1500000000": {
+        "before": {
+          "key": "0:1:0:1:1:1:4:1:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-Q8_0-E-Q8_0-K-Q8_0-O-Q8_0-Q-Q8_0-U-Q4_K_M",
+          "provider": "MagicQuant",
+          "baselineFamily": "Q8_0",
+          "sizeBytes": 1468751392,
+          "sizeGiB": 1.367881327867508,
+          "kld": 0.026444,
+          "ppl": 16.34375,
+          "evidenceIdentityHash": "7d40999b87da56ce818024702b7d4524090961ce42a8ae466d36d7ebd45c66e4",
+          "bitRange": 8,
+          "quantizeBase": "Q8_0",
+          "onUnspacedFrontier": true,
+          "inPreSpacingSelection": true,
+          "inCuratedSelection": true
+        },
+        "after": {
+          "key": "0:1:0:1:1:1:4:1:0:0",
+          "displayName": "LFM3-1.7B-LiquidAI-Q8_0-D-Q8_0-E-Q8_0-K-Q8_0-O-Q8_0-Q-Q8_0-U-Q4_K_M",
+          "provider": "MagicQuant",
+          "baselineFamily": "Q8_0",
+          "sizeBytes": 1468751392,
+          "sizeGiB": 1.367881327867508,
+          "kld": 0.026444,
+          "ppl": 16.34375,
+          "evidenceIdentityHash": "7d40999b87da56ce818024702b7d4524090961ce42a8ae466d36d7ebd45c66e4",
+          "bitRange": 8,
+          "quantizeBase": "Q8_0",
+          "onUnspacedFrontier": true,
+          "inPreSpacingSelection": true,
+          "inCuratedSelection": true
+        }
+      }
+    }
+  },
+  "q3_held_out": {
+    "exit": 0,
+    "matched_chunks_per_article": 4,
+    "native_sha256": "b913890738b88cc239d57e73193adb400f142494fc999246afdeba53451d3a72",
+    "candidate_identities": {
+      "stock_q3": {
+        "bytes": 914899744,
+        "sha256": "f9161e72bd50519256406633c00d3a8b2a42ba04f96ba9d6d974063c39744d2e",
+        "tensor_map_sha256": "e6f5e8f4df1b05a647c0b1fa2a75e508c3497b951406d8dc58b60965446c2b77"
+      },
+      "bartowski_q3": {
+        "bytes": 847300160,
+        "sha256": "25c1759fdccb8d9f06f645e8620899cdebc2bdc3ea7c93662613602c38da31a2",
+        "tensor_map_sha256": "08ad87ee1061f74adead027882d200b852322c579a76dcc78173052ae3c32da3"
+      },
+      "incumbent": {
+        "bytes": 847300128,
+        "sha256": "bb4e748ac23f9e7335aa6ad73cb46ff2184d0bce8620047399a2b8eec18e2095",
+        "tensor_map_sha256": "08ad87ee1061f74adead027882d200b852322c579a76dcc78173052ae3c32da3"
+      },
+      "restored": {
+        "bytes": 877086240,
+        "sha256": "141b53a4860c569e41e44a7581d58d620932838c20c4ed0fbc5d4dcd63dd40c6",
+        "tensor_map_sha256": "dee8682991f578c95837109ccb76ec227fb11a72248d82eee96f6e3de5d62db3"
+      }
+    },
+    "articles": [
+      {
+        "corpus_sha256": "e294e4d3f9a9225fd8657fdbe37e1ef040c2527c81d2300e18cc033b68ecd3f2",
+        "logit_sha256": "1750a0c85ab21b35adc8c5b52a7bfe1458007947a1f1821cc9817ec9f0cf7c74",
+        "native_reference_seconds": 4.697082392987795,
+        "measurements": {
+          "stock_q3": {
+            "kld": 0.273182,
+            "ppl": 34.812521,
+            "native_ppl": 30.4553,
+            "valid": true,
+            "seconds": 3.5605716789723374
+          },
+          "bartowski_q3": {
+            "kld": 0.267409,
+            "ppl": 28.401435,
+            "native_ppl": 30.4553,
+            "valid": true,
+            "seconds": 3.541983421018813
+          },
+          "incumbent": {
+            "kld": 0.263982,
+            "ppl": 28.855088,
+            "native_ppl": 30.4553,
+            "valid": true,
+            "seconds": 3.74378782894928
+          },
+          "restored": {
+            "kld": 0.270604,
+            "ppl": 26.584424,
+            "native_ppl": 30.4553,
+            "valid": true,
+            "seconds": 3.475714189989958
+          }
+        }
+      },
+      {
+        "corpus_sha256": "5161ac00205a9bdb4a419d41381b478a4722f75d8b71081f2fe8e94b7c1dd698",
+        "logit_sha256": "5fd908da9ab5da7207aaa0565cec6fd07337d8ed484f07b702a5d17f0365407a",
+        "native_reference_seconds": 5.781510706990957,
+        "measurements": {
+          "stock_q3": {
+            "kld": 0.185391,
+            "ppl": 22.922435,
+            "native_ppl": 20.953127,
+            "valid": true,
+            "seconds": 4.057909891998861
+          },
+          "bartowski_q3": {
+            "kld": 0.172276,
+            "ppl": 22.37026,
+            "native_ppl": 20.953127,
+            "valid": true,
+            "seconds": 3.6657379859825596
+          },
+          "incumbent": {
+            "kld": 0.174405,
+            "ppl": 21.948395,
+            "native_ppl": 20.953127,
+            "valid": true,
+            "seconds": 4.066466477001086
+          },
+          "restored": {
+            "kld": 0.156649,
+            "ppl": 21.996816,
+            "native_ppl": 20.953127,
+            "valid": true,
+            "seconds": 3.9635737200151198
+          }
+        }
+      },
+      {
+        "corpus_sha256": "097d706538153cd17e567698dd6f2912b16183de8d273511448cf469d96f1ad0",
+        "logit_sha256": "082b01261ca795c8d09c2c105e8d85564c7107d1300598313547bd6e1d49dc6b",
+        "native_reference_seconds": 5.894360717036761,
+        "measurements": {
+          "stock_q3": {
+            "kld": 0.178405,
+            "ppl": 29.013805,
+            "native_ppl": 26.306348,
+            "valid": true,
+            "seconds": 3.527048402989749
+          },
+          "bartowski_q3": {
+            "kld": 0.164565,
+            "ppl": 28.563471,
+            "native_ppl": 26.306348,
+            "valid": true,
+            "seconds": 3.509971314051654
+          },
+          "incumbent": {
+            "kld": 0.169946,
+            "ppl": 28.480196,
+            "native_ppl": 26.306348,
+            "valid": true,
+            "seconds": 3.433299167023506
+          },
+          "restored": {
+            "kld": 0.150378,
+            "ppl": 27.779028,
+            "native_ppl": 26.306348,
+            "valid": true,
+            "seconds": 3.365485995018389
+          }
+        }
+      },
+      {
+        "corpus_sha256": "ccf04b04e5ee6ea86e66edf57ab5e525959446bdd7eab6130de947ffb3148069",
+        "logit_sha256": "00d092babe2bc08281da7e2a02095bac0bfed2001b84a91f81844b076cb9e05e",
+        "native_reference_seconds": 5.26997844298603,
+        "measurements": {
+          "stock_q3": {
+            "kld": 0.19763,
+            "ppl": 24.074163,
+            "native_ppl": 24.24907,
+            "valid": true,
+            "seconds": 3.5965988599928096
+          },
+          "bartowski_q3": {
+            "kld": 0.231995,
+            "ppl": 23.121855,
+            "native_ppl": 24.24907,
+            "valid": true,
+            "seconds": 4.201240997004788
+          },
+          "incumbent": {
+            "kld": 0.238478,
+            "ppl": 23.157865,
+            "native_ppl": 24.24907,
+            "valid": true,
+            "seconds": 3.707964956993237
+          },
+          "restored": {
+            "kld": 0.214982,
+            "ppl": 22.446254,
+            "native_ppl": 24.24907,
+            "valid": true,
+            "seconds": 3.9184837249922566
+          }
+        }
+      },
+      {
+        "corpus_sha256": "33029ea50d518060713e4d9a3e893fef1fdbd038765525936a7d21105e65e286",
+        "logit_sha256": "071e9910381a548dbc91c6e6ec04616c7fdd7829b858bd2c77cb15bd1c409d7b",
+        "native_reference_seconds": 8.281527985003777,
+        "measurements": {
+          "stock_q3": {
+            "kld": 0.32081,
+            "ppl": 35.553021,
+            "native_ppl": 37.043934,
+            "valid": true,
+            "seconds": 4.1120908099692315
+          },
+          "bartowski_q3": {
+            "kld": 0.265423,
+            "ppl": 37.347743,
+            "native_ppl": 37.043934,
+            "valid": true,
+            "seconds": 4.329557155026123
+          },
+          "incumbent": {
+            "kld": 0.260374,
+            "ppl": 39.707788,
+            "native_ppl": 37.043934,
+            "valid": true,
+            "seconds": 3.6325148689793423
+          },
+          "restored": {
+            "kld": 0.24024,
+            "ppl": 37.299844,
+            "native_ppl": 37.043934,
+            "valid": true,
+            "seconds": 3.835304346983321
+          }
+        }
+      },
+      {
+        "corpus_sha256": "506e968ed72addd7aa65516ff9b1aa5d2de58d3eb3b6ac7ba1362e305cdab248",
+        "logit_sha256": "88fcb2bc23b7b4152da3a3c2f72124208c96c0b7d306add5de02392a462d0adc",
+        "native_reference_seconds": 5.949412744026631,
+        "measurements": {
+          "stock_q3": {
+            "kld": 0.235742,
+            "ppl": 25.433344,
+            "native_ppl": 22.625259,
+            "valid": true,
+            "seconds": 3.6485943860025145
+          },
+          "bartowski_q3": {
+            "kld": 0.226304,
+            "ppl": 24.686338,
+            "native_ppl": 22.625259,
+            "valid": true,
+            "seconds": 3.6688516800059006
+          },
+          "incumbent": {
+            "kld": 0.217574,
+            "ppl": 23.92471,
+            "native_ppl": 22.625259,
+            "valid": true,
+            "seconds": 3.777810931962449
+          },
+          "restored": {
+            "kld": 0.186275,
+            "ppl": 22.691803,
+            "native_ppl": 22.625259,
+            "valid": true,
+            "seconds": 3.791426629992202
+          }
+        }
+      },
+      {
+        "corpus_sha256": "a17e4ba7f3733586964231dad46d761e8b1370b8a7dde13e2c01172c0c1510a8",
+        "logit_sha256": "8cccd933c819fd143f9c12a5eedc55ee45f6e276adfe82f4151ff096f72217a5",
+        "native_reference_seconds": 5.682849486009218,
+        "measurements": {
+          "stock_q3": {
+            "kld": 0.16866,
+            "ppl": 19.468894,
+            "native_ppl": 18.737274,
+            "valid": true,
+            "seconds": 3.5039313600282185
+          },
+          "bartowski_q3": {
+            "kld": 0.147429,
+            "ppl": 19.658423,
+            "native_ppl": 18.737274,
+            "valid": true,
+            "seconds": 3.7110470660263672
+          },
+          "incumbent": {
+            "kld": 0.146804,
+            "ppl": 19.675809,
+            "native_ppl": 18.737274,
+            "valid": true,
+            "seconds": 3.523193926026579
+          },
+          "restored": {
+            "kld": 0.130616,
+            "ppl": 19.429871,
+            "native_ppl": 18.737274,
+            "valid": true,
+            "seconds": 4.126347645011265
+          }
+        }
+      },
+      {
+        "corpus_sha256": "56bd4996587a4baba1d220965dd9550e638797c9298824cb32c7e32e7aa5e447",
+        "logit_sha256": "b66538a141d0ef4fcf10462042537d011849154b81715cc773ff1d05e02ede8b",
+        "native_reference_seconds": 5.192026358970907,
+        "measurements": {
+          "stock_q3": {
+            "kld": 0.141964,
+            "ppl": 21.58413,
+            "native_ppl": 20.534742,
+            "valid": true,
+            "seconds": 3.5535616500419565
+          },
+          "bartowski_q3": {
+            "kld": 0.129927,
+            "ppl": 21.659546,
+            "native_ppl": 20.534742,
+            "valid": true,
+            "seconds": 3.6773232899722643
+          },
+          "incumbent": {
+            "kld": 0.130657,
+            "ppl": 21.056084,
+            "native_ppl": 20.534742,
+            "valid": true,
+            "seconds": 3.4668136819964275
+          },
+          "restored": {
+            "kld": 0.118897,
+            "ppl": 20.633594,
+            "native_ppl": 20.534742,
+            "valid": true,
+            "seconds": 3.896092184993904
+          }
+        }
+      }
+    ],
+    "articles_complete": 8,
+    "mean_kld": {
+      "stock_q3": 0.212723,
+      "bartowski_q3": 0.200666,
+      "incumbent": 0.2002775,
+      "restored": 0.183580125
+    },
+    "restored_wins_vs_incumbent": 7
+  },
+  "qwen_held_out": {
+    "matched_chunks_per_article": 4,
+    "native_sha256": "6f9cea77b7f7e8ee0e401f6fea382fde68abdbcf70c76439890a0c79b24a0513",
+    "candidate_identities": {
+      "base": {
+        "bytes": 1240274176,
+        "sha256": "1c21b6352befd87cc505fbb83846a283464f5bef7bb71e317662aa440a568730",
+        "tensor_map_sha256": "65e78e467f038d9e4df79735358017fae36356f04b774ef74f47ef763caac972"
+      },
+      "attention": {
+        "bytes": 1248761088,
+        "sha256": "87401e4621be85348fa8b22c3da2676c482ced1678920c5cdcd4e2fa1e8fb792",
+        "tensor_map_sha256": "7f4207bcdcedd5d20c888e859e0ce476328fc9f5e8857ae97659211f1a5c011a"
+      },
+      "joint": {
+        "bytes": 1339692288,
+        "sha256": "28c8330f2dbc92bcc8644296be3021a812513e4b2d16b409b7e5e88fed0b5795",
+        "tensor_map_sha256": "4acc7ba18eb0d8b0758ce4060e54ab51093e7920834caeb51bfe2d71ad063f38"
+      }
+    },
+    "articles": [
+      {
+        "corpus_sha256": "e294e4d3f9a9225fd8657fdbe37e1ef040c2527c81d2300e18cc033b68ecd3f2",
+        "logit_sha256": "b679ba0e5a3cd45f4ad72fe6071150c53a5a666fbcca5d3263af6c79b957720a",
+        "native_reference_seconds": 10.278877410048153,
+        "measurements": {
+          "base": {
+            "kld": 0.03152,
+            "ppl": 16.046814,
+            "native_ppl": 15.391952,
+            "valid": true,
+            "seconds": 5.122489050962031
+          },
+          "attention": {
+            "kld": 0.029202,
+            "ppl": 15.963947,
+            "native_ppl": 15.391952,
+            "valid": true,
+            "seconds": 4.1222693949821405
+          },
+          "joint": {
+            "kld": 0.022532,
+            "ppl": 15.732358,
+            "native_ppl": 15.391952,
+            "valid": true,
+            "seconds": 3.9087875109980814
+          }
+        }
+      },
+      {
+        "corpus_sha256": "5161ac00205a9bdb4a419d41381b478a4722f75d8b71081f2fe8e94b7c1dd698",
+        "logit_sha256": "aecfb1c93acb321373325b68d4559726368e5b2dcbefd347aa6e3a378ded6b1d",
+        "native_reference_seconds": 5.39192569203442,
+        "measurements": {
+          "base": {
+            "kld": 0.03307,
+            "ppl": 16.341438,
+            "native_ppl": 16.027913,
+            "valid": true,
+            "seconds": 4.091138763003983
+          },
+          "attention": {
+            "kld": 0.0307,
+            "ppl": 16.30742,
+            "native_ppl": 16.027913,
+            "valid": true,
+            "seconds": 3.814791795972269
+          },
+          "joint": {
+            "kld": 0.022438,
+            "ppl": 16.256426,
+            "native_ppl": 16.027913,
+            "valid": true,
+            "seconds": 3.8543599900440313
+          }
+        }
+      },
+      {
+        "corpus_sha256": "097d706538153cd17e567698dd6f2912b16183de8d273511448cf469d96f1ad0",
+        "logit_sha256": "3392180c69e6cc43bfbb47b7cc07c6930faefb7df07c1d2e0ad2a1eaa6d3c224",
+        "native_reference_seconds": 5.22343064902816,
+        "measurements": {
+          "base": {
+            "kld": 0.037237,
+            "ppl": 20.468087,
+            "native_ppl": 19.342845,
+            "valid": true,
+            "seconds": 3.197969981993083
+          },
+          "attention": {
+            "kld": 0.033682,
+            "ppl": 20.42311,
+            "native_ppl": 19.342845,
+            "valid": true,
+            "seconds": 3.134487571020145
+          },
+          "joint": {
+            "kld": 0.025,
+            "ppl": 20.325825,
+            "native_ppl": 19.342845,
+            "valid": true,
+            "seconds": 3.060654439032078
+          }
+        }
+      },
+      {
+        "corpus_sha256": "ccf04b04e5ee6ea86e66edf57ab5e525959446bdd7eab6130de947ffb3148069",
+        "logit_sha256": "2f6fd701a0447adce0fa704bab722c15834a3c899653318ca82e56f53c2b6575",
+        "native_reference_seconds": 5.402670388983097,
+        "measurements": {
+          "base": {
+            "kld": 0.031337,
+            "ppl": 14.975694,
+            "native_ppl": 14.50995,
+            "valid": true,
+            "seconds": 3.7553449539700523
+          },
+          "attention": {
+            "kld": 0.028443,
+            "ppl": 14.933259,
+            "native_ppl": 14.50995,
+            "valid": true,
+            "seconds": 3.2482236059731804
+          },
+          "joint": {
+            "kld": 0.021713,
+            "ppl": 14.776712,
+            "native_ppl": 14.50995,
+            "valid": true,
+            "seconds": 3.438224967045244
+          }
+        }
+      }
+    ],
+    "mean_kld": {
+      "base": 0.033291,
+      "attention": 0.03050675,
+      "joint": 0.02292075
+    }
+  },
+  "new_candidate_holdout_decision": {
+    "status": "selected",
+    "cap": 900000000,
+    "before": {
+      "key": "7:8:0:8:8:8:8:8:0:0",
+      "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-D-IQ3_S-E-IQ3_S-K-IQ3_S-O-IQ3_S-Q-IQ3_S-U-IQ3_S",
+      "provider": "MagicQuant",
+      "baselineFamily": "IQ3_S",
+      "sizeBytes": 854876960,
+      "sizeGiB": 0.7961662113666534,
+      "kld": 0.264818,
+      "ppl": 16.495796,
+      "evidenceIdentityHash": "4131076662f9d4aae78d4c0138958c416dd1ebd13dbf8f661dc08ba2252836bc",
+      "bitRange": 3,
+      "quantizeBase": "IQ3_S"
+    },
+    "after": {
+      "key": "7:0:0:101:101:0:0:0:0:0",
+      "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-K-BARTOWSKI_IQ4_XS-Q-BARTOWSKI_IQ4_XS",
+      "provider": "MagicQuant",
+      "baselineFamily": "IQ3_S",
+      "sizeBytes": 870302496,
+      "sizeGiB": 0.8105323612689972,
+      "kld": 0.231004,
+      "ppl": 16.915108,
+      "evidenceIdentityHash": "247d757deb7a6e00f800f9642b4d2d16919c1db45d0ef9e6cac4f2d3a5e2e527",
+      "bitRange": 3,
+      "quantizeBase": "IQ3_S"
+    },
+    "compact": {
+      "key": "7:101:0:0:101:0:0:0:0:0",
+      "displayName": "LFM3-1.7B-LiquidAI-IQ3_S-E-BARTOWSKI_IQ4_XS-K-BARTOWSKI_IQ4_XS",
+      "provider": "MagicQuant",
+      "baselineFamily": "IQ3_S",
+      "sizeBytes": 830800672,
+      "sizeGiB": 0.7737434208393097,
+      "kld": 0.232789,
+      "ppl": 17.305602,
+      "evidenceIdentityHash": "b20352959faeb25ab0393460935bd507837f43819c5e25a85d596f6a7b6ba01c",
+      "bitRange": 3,
+      "quantizeBase": "IQ3_S"
+    },
+    "verified_roles": [
+      "incumbent",
+      "restored",
+      "compact_restored"
+    ]
+  },
+  "new_candidate_holdout": {
+    "matched_chunks_per_article": 4,
+    "native_sha256": "b913890738b88cc239d57e73193adb400f142494fc999246afdeba53451d3a72",
+    "candidate_identities": {
+      "incumbent": {
+        "bytes": 854876960,
+        "sha256": "560ed7aec7cd6699cdc3ac9b4a728fc3b33af673dffbb9fc6f120524566b7cd7",
+        "tensor_map_sha256": "08a48129a079d8258325411228e3ebc777e3ce4293e7d5606e4f353982d68ca7"
+      },
+      "restored": {
+        "bytes": 870302496,
+        "sha256": "0b7e9d99d4f9e835714bafa9bb01002d02ab102d3ce44f3b191ac877a9162a35",
+        "tensor_map_sha256": "95ef5bf845919da5870eebd7b0fc880ca44cf0deb5dde2af4722c6f5d832fbe3"
+      },
+      "compact_restored": {
+        "bytes": 830800672,
+        "sha256": "7be44087cef416b300c8561cca5dfee80bf29460b7a934c52c7d878688540160",
+        "tensor_map_sha256": "31873053b011b9d87505341ca187d99e455fb5bd4a586463cc4b0ec59eb14177"
+      }
+    },
+    "articles": [
+      {
+        "corpus_sha256": "e294e4d3f9a9225fd8657fdbe37e1ef040c2527c81d2300e18cc033b68ecd3f2",
+        "logit_sha256": "1750a0c85ab21b35adc8c5b52a7bfe1458007947a1f1821cc9817ec9f0cf7c74",
+        "native_reference_seconds": 4.719621017982718,
+        "measurements": {
+          "incumbent": {
+            "kld": 0.307181,
+            "ppl": 33.060672,
+            "native_ppl": 30.4553,
+            "valid": true,
+            "seconds": 3.6464993080007844
+          },
+          "restored": {
+            "kld": 0.26836,
+            "ppl": 33.103819,
+            "native_ppl": 30.4553,
+            "valid": true,
+            "seconds": 3.6369920240249485
+          },
+          "compact_restored": {
+            "kld": 0.277783,
+            "ppl": 33.690016,
+            "native_ppl": 30.4553,
+            "valid": true,
+            "seconds": 3.821263349032961
+          }
+        }
+      },
+      {
+        "corpus_sha256": "5161ac00205a9bdb4a419d41381b478a4722f75d8b71081f2fe8e94b7c1dd698",
+        "logit_sha256": "5fd908da9ab5da7207aaa0565cec6fd07337d8ed484f07b702a5d17f0365407a",
+        "native_reference_seconds": 4.698649702011608,
+        "measurements": {
+          "incumbent": {
+            "kld": 0.199651,
+            "ppl": 23.390961,
+            "native_ppl": 20.953127,
+            "valid": true,
+            "seconds": 4.0329745869967155
+          },
+          "restored": {
+            "kld": 0.18553,
+            "ppl": 23.646279,
+            "native_ppl": 20.953127,
+            "valid": true,
+            "seconds": 3.7953370069735684
+          },
+          "compact_restored": {
+            "kld": 0.190306,
+            "ppl": 23.431129,
+            "native_ppl": 20.953127,
+            "valid": true,
+            "seconds": 3.493596454965882
+          }
+        }
+      },
+      {
+        "corpus_sha256": "097d706538153cd17e567698dd6f2912b16183de8d273511448cf469d96f1ad0",
+        "logit_sha256": "082b01261ca795c8d09c2c105e8d85564c7107d1300598313547bd6e1d49dc6b",
+        "native_reference_seconds": 5.695915594988037,
+        "measurements": {
+          "incumbent": {
+            "kld": 0.231959,
+            "ppl": 29.027494,
+            "native_ppl": 26.306348,
+            "valid": true,
+            "seconds": 4.2916741609806195
+          },
+          "restored": {
+            "kld": 0.20729,
+            "ppl": 28.818727,
+            "native_ppl": 26.306348,
+            "valid": true,
+            "seconds": 3.8591058970196173
+          },
+          "compact_restored": {
+            "kld": 0.219317,
+            "ppl": 29.259317,
+            "native_ppl": 26.306348,
+            "valid": true,
+            "seconds": 3.8221887730178423
+          }
+        }
+      },
+      {
+        "corpus_sha256": "ccf04b04e5ee6ea86e66edf57ab5e525959446bdd7eab6130de947ffb3148069",
+        "logit_sha256": "00d092babe2bc08281da7e2a02095bac0bfed2001b84a91f81844b076cb9e05e",
+        "native_reference_seconds": 5.861901254975237,
+        "measurements": {
+          "incumbent": {
+            "kld": 0.205729,
+            "ppl": 25.697859,
+            "native_ppl": 24.24907,
+            "valid": true,
+            "seconds": 3.664265933970455
+          },
+          "restored": {
+            "kld": 0.184615,
+            "ppl": 26.355336,
+            "native_ppl": 24.24907,
+            "valid": true,
+            "seconds": 4.382881107041612
+          },
+          "compact_restored": {
+            "kld": 0.190479,
+            "ppl": 26.793006,
+            "native_ppl": 24.24907,
+            "valid": true,
+            "seconds": 4.080323949980084
+          }
+        }
+      }
+    ]
+  },
+  "warm_replay": {
+    "current_benchmarks_before": 27,
+    "unchanged_current_benchmarks": 27,
+    "export_count_before": 6,
+    "exports_preserved": 6,
+    "exit": 0,
+    "seconds": 110.33,
+    "before_benchmarks": 28,
+    "unchanged_benchmarks": 28,
+    "new_or_changed_process_sidecars": 0
+  },
+  "model_smoke_exit": 0,
+  "overlap_micro": {
+    "exit": 0,
+    "inputs": {
+      "native-bf16.gguf": "b913890738b88cc239d57e73193adb400f142494fc999246afdeba53451d3a72",
+      "imatrix.dat": "47f1201a4690fa377254cd50badcd748a4517597a25b5d68b8969e59c27b4d93",
+      "LFM3-1.7B-MQ-Q4_K_M_1.gguf": "9f984753504411d90c33f24cc25ceb242ee11d594010bf2f98919559ae73d964",
+      "discovery-reference.kld": "feed8e2adea50f6da074f75889dbb007fff5abc9c8b0524c5aa8d9bff4b35be3",
+      "discovery.txt": "101132120cc5460d2cb00672aca39d2ba21310f06b7ddac1ca810da36b483bac"
+    },
+    "runs": [
+      {
+        "label": "01-overlap",
+        "overlap": true,
+        "wall_seconds": 13.543978742032778,
+        "stages": {
+          "quantization": {
+            "seconds": 13.54329812101787,
+            "start_s": 0.00043109600665047765,
+            "resources": "13.54 106% 1951060 2137392 3622184"
+          },
+          "evaluation": {
+            "seconds": 12.560796852980275,
+            "start_s": 0.0007742810412310064,
+            "resources": "12.55 120% 1429352 732808 632"
+          }
+        },
+        "gguf_bytes": 1846238752,
+        "gguf_sha256": "3350a7a25220b33966af8df1d6ed0eebf6b0d2dd3866ef19876ae93e878b6e12",
+        "kld": 0.057108
+      },
+      {
+        "label": "02-serial",
+        "overlap": false,
+        "wall_seconds": 26.262953044031747,
+        "stages": {
+          "quantization": {
+            "seconds": 12.33159216097556,
+            "start_s": 0.00011192203965038061,
+            "resources": "12.33 91% 1958664 4633200 3622168"
+          },
+          "evaluation": {
+            "seconds": 13.931050277955364,
+            "start_s": 12.3318095850409,
+            "resources": "13.92 92% 1436168 2194664 616"
+          }
+        },
+        "gguf_bytes": 1846238752,
+        "gguf_sha256": "3350a7a25220b33966af8df1d6ed0eebf6b0d2dd3866ef19876ae93e878b6e12",
+        "kld": 0.057108
+      },
+      {
+        "label": "03-serial",
+        "overlap": false,
+        "wall_seconds": 19.13234230899252,
+        "stages": {
+          "quantization": {
+            "seconds": 4.530128038022667,
+            "start_s": 0.00016811199020594358,
+            "resources": "4.52 250% 1956776 51472 3622152"
+          },
+          "evaluation": {
+            "seconds": 14.60173961397959,
+            "start_s": 4.5304909640108235,
+            "resources": "14.59 84% 1434460 2212624 616"
+          }
+        },
+        "gguf_bytes": 1846238752,
+        "gguf_sha256": "3350a7a25220b33966af8df1d6ed0eebf6b0d2dd3866ef19876ae93e878b6e12",
+        "kld": 0.057108
+      },
+      {
+        "label": "04-overlap",
+        "overlap": true,
+        "wall_seconds": 18.839328501024283,
+        "stages": {
+          "quantization": {
+            "seconds": 18.835592335031833,
+            "start_s": 0.003482642991002649,
+            "resources": "18.83 65% 1957996 3610088 3622160"
+          },
+          "evaluation": {
+            "seconds": 13.94011527398834,
+            "start_s": 0.005837968026753515,
+            "resources": "13.93 102% 1434012 841928 624"
+          }
+        },
+        "gguf_bytes": 1846238752,
+        "gguf_sha256": "3350a7a25220b33966af8df1d6ed0eebf6b0d2dd3866ef19876ae93e878b6e12",
+        "kld": 0.057108
+      }
+    ]
+  }
+}

@@ -1,4 +1,5 @@
 using MagicQuant.Configuration;
+using MQ.DB.Models;
 
 namespace MagicQuant;
 
@@ -12,7 +13,13 @@ public static class Config
 
     public static void Load(MagicQuantYamlConfig config)
     {
-        Current = config ?? throw new ArgumentNullException(nameof(config));
+        ArgumentNullException.ThrowIfNull(config);
+        BaselineQuants.ConfigureDiscoveryAnchor(config.Discovery.AnchorBitRange, config.Discovery.AnchorBaseline, config.Flags.UseImatrix,
+            config.Discovery.CandidateMaxBitRange);
+        OneBitSearch.Configure(config.Discovery.DisableOneBitSearch);
+        if (OneBitSearch.Blocks(BaselineQuants.DiscoveryAnchor.UniqueId))
+            throw new InvalidOperationException("A one-bit anchor conflicts with discovery.disable_one_bit_search.");
+        Current = config;
     }
 
     public static void SetResolvedCustomBaselines(IEnumerable<ResolvedCustomBaselineSpec> baselines)
@@ -25,6 +32,24 @@ public static class Config
         return Current.Baselines.ResolvedCustomBaselines.FirstOrDefault(x =>
             string.Equals(x.CanonicalKey, canonicalKey, StringComparison.Ordinal));
     }
+
+    public static string[] FreezeFormats => (Current.Source.FreezeFormats ?? [])
+        .Select(format => format.Trim().ToUpperInvariant())
+        .Distinct(StringComparer.Ordinal)
+        .OrderBy(format => format, StringComparer.Ordinal)
+        .ToArray();
+
+    public static string[] FreezeTensorNames => (Current.Source.FreezeTensorNames ?? [])
+        .Distinct(StringComparer.Ordinal)
+        .OrderBy(name => name, StringComparer.Ordinal)
+        .ToArray();
+
+    internal static string[] ExactSourceComponentTensorNames =>
+        Current.Discovery.ExactSourceComponentTensorNames is { } names
+            ? names.OrderBy(name => name, StringComparer.Ordinal).ToArray()
+            : FreezeTensorNames;
+
+    public static bool HasSourcePreservation => FreezeFormats.Length > 0 || FreezeTensorNames.Length > 0;
 
     public static ulong ManualMaxPredictedSizeBytes => Current.Prediction.ManualMaxPredictedSizeBytes;
 
@@ -47,6 +72,8 @@ public static class Config
 
     public static int SelectionMaxCandidatesPerInteriorWindow =>
         Math.Max(1, Current.CandidateSelection.MaxCandidatesPerInteriorWindow);
+
+    public static bool SelectionCompleteInteriorCoverage => Current.CandidateSelection.CompleteInteriorCoverage;
 
     public static int SelectionMaxFallbackAttemptsPerAnchor =>
         Math.Max(1, Current.CandidateSelection.MaxFallbackAttemptsPerAnchor);

@@ -51,8 +51,41 @@ public class BenchmarkService
     private static readonly object SlotSync = new();
 
     private static BenchmarkExecutionPlan? _currentPlan;
+    private static string? _currentPlanLazyMode;
+    private static int? _currentPlanOffloadCap;
+    private static string _currentPlanLoadIdentity = string.Empty;
+    private static string LoadIdentity => BenchmarkCommands.WithLoadIdentity(string.Empty, Config.Current.Hardware);
+    private static string PlanLoadIdentity => BenchmarkCommands.WithInheritedRocmBlasIdentity(LoadIdentity);
     private static string _currentPlanQuantizationKey = "Q8_0";
     private static GpuResourceScheduler _resourceScheduler = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Class, bool WitnessRecipe), byte> _verifiedClassSamples = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _suspendedCompositionClasses = new();
+    private SameDeviceGpuAdmission? _selectedPreparationAdmission;
+
+
+    internal static string CurrentExecutionPlanFingerprint()
+    {
+        lock (SlotSync)
+        {
+            string? mode = Config.Current.Hardware.BenchmarkLazyMode;
+            string plan = _currentPlan == null || _currentPlanLazyMode != mode ||
+                          _currentPlanOffloadCap != Config.Current.Hardware.BenchmarkMaxOffloadLayers ||
+                          _currentPlanLoadIdentity != PlanLoadIdentity
+                ? "undiscovered" : _currentPlan.MeasurementFingerprint();
+            plan += RocmPlacementIdentity();
+            if (Config.Current.Hardware.RequireLazyComponentPlacement)
+            {
+                plan += "|require-lazy-component-v1";
+                if (Config.Current.Discovery.ExactSourceComponentTensorNames != null)
+                    plan += $"|lazy-component-names:{BenchmarkEvidenceService.HashJson(Config.ExactSourceComponentTensorNames)}";
+            }
+            if (UsesMeasuredComponentOffloadLimit())
+                plan += "|measured-component-offload-v1";
+            return WithOffloadCapIdentity(BenchmarkCommands.WithPlacementIdentity(
+                    BenchmarkCommands.WithInheritedRocmBlasIdentity(plan + LoadIdentity), mode),
+                Config.Current.Hardware.BenchmarkMaxOffloadLayers);
+        }
+    }
 
     public int CurrentParallelSlotCount
     {
@@ -70,6 +103,25 @@ public class BenchmarkService
         }
     }
 
+    internal int CurrentPreparationLookahead
+    {
+        get
+        {
+            int ordinarySlots = CurrentParallelSlotCount;
+            var qualified = Volatile.Read(ref _selectedPreparationAdmission);
+            if (qualified == null || _suspendedCompositionClasses.ContainsKey(qualified.Cohort) ||
+                qualified.ReadAvailableBytes() is not ulong available)
+                return ordinarySlots;
+
+            // Preparation is bounded independently of actual evaluator admission.
+            // The scheduler rechecks live fit and every outstanding reservation.
+            ulong slots = Math.Min((ulong)qualified.MaximumSlots, available / qualified.ReservedBytes);
+            if (qualified.ReservedHostBytes > 0)
+                slots = Math.Min(slots, (qualified.ReadAvailableHostBytes?.Invoke() ?? 0) / qualified.ReservedHostBytes);
+            return Math.Max(ordinarySlots, (int)slots);
+        }
+    }
+
     // ----------------------------------------------------------------
     // Construction
     // ----------------------------------------------------------------
@@ -77,7 +129,7 @@ public class BenchmarkService
     public BenchmarkService(PythonManager pyManager)
     {
         _bins = new LlamaBinaries(Cache.LlamaRoot);
-        _bins.Validate();
+        _bins.ValidateBenchmarkTools();
         _pyManager = pyManager;
         _ggufMetadataReader = new GgufMetadataReader(pyManager);
     }
@@ -132,6 +184,9 @@ public class BenchmarkService
 
         if (!forceRediscovery &&
             _currentPlan != null &&
+            _currentPlanLazyMode == Config.Current.Hardware.BenchmarkLazyMode &&
+            _currentPlanOffloadCap == Config.Current.Hardware.BenchmarkMaxOffloadLayers &&
+            _currentPlanLoadIdentity == PlanLoadIdentity &&
             string.Equals(_currentPlanQuantizationKey, normalizedQuantizationKey, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(_currentPlan.PlanModelPath, normalizedPath, StringComparison.OrdinalIgnoreCase))
         {
@@ -143,6 +198,9 @@ public class BenchmarkService
         {
             if (!forceRediscovery &&
                 _currentPlan != null &&
+                _currentPlanLazyMode == Config.Current.Hardware.BenchmarkLazyMode &&
+                _currentPlanOffloadCap == Config.Current.Hardware.BenchmarkMaxOffloadLayers &&
+                _currentPlanLoadIdentity == PlanLoadIdentity &&
                 string.Equals(_currentPlanQuantizationKey, normalizedQuantizationKey, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(_currentPlan.PlanModelPath, normalizedPath, StringComparison.OrdinalIgnoreCase))
             {
@@ -178,13 +236,16 @@ public class BenchmarkService
             lock (SlotSync)
             {
                 _currentPlan = plan;
+                _currentPlanLazyMode = Config.Current.Hardware.BenchmarkLazyMode;
+                _currentPlanOffloadCap = Config.Current.Hardware.BenchmarkMaxOffloadLayers;
+                _currentPlanLoadIdentity = PlanLoadIdentity;
                 _currentPlanQuantizationKey = normalizedQuantizationKey;
                 _resourceScheduler = new GpuResourceScheduler();
             }
 
             AnsiConsole.Write(new Rule("[yellow]Benchmark Execution Plan[/]") { Justification = Justify.Left });
             AnsiConsole.MarkupLine($"[green]Static ngl:[/] [cyan]{plan.StaticNgl}[/]");
-            AnsiConsole.MarkupLine($"[green]Q8 anchor:[/] [cyan]{(plan.Q8ModelSizeBytes / 1024d / 1024d / 1024d):F2} GB @ ngl={plan.Q8StableNgl}[/]");
+            AnsiConsole.MarkupLine($"[green]{Markup.Escape(normalizedQuantizationKey)} probe:[/] [cyan]{(plan.Q8ModelSizeBytes / 1024d / 1024d / 1024d):F2} GB @ ngl={plan.Q8StableNgl}[/]");
             AnsiConsole.MarkupLine($"[green]Native anchor:[/] [cyan]{(plan.NativeModelSizeBytes / 1024d / 1024d / 1024d):F2} GB @ ngl={plan.NativeStableNgl}[/]");
             AnsiConsole.MarkupLine($"[green]Uses GPU:[/] [cyan]{plan.UsesGpu}[/]");
             AnsiConsole.MarkupLine($"[green]GPU group size:[/] [cyan]{plan.GroupSize}[/]");
@@ -208,7 +269,7 @@ public class BenchmarkService
             foreach (var slot in plan.SharedProfile.Slots.Concat(plan.IndependentProfile.Slots))
             {
                 AnsiConsole.MarkupLine(
-                    $"  [grey]Slot {slot.SlotId}:[/] {Markup.Escape(slot.DisplayName)} @ Q8 ngl={slot.Q8StableNgl}");
+                    $"  [grey]Slot {slot.SlotId}:[/] {Markup.Escape(slot.DisplayName)} @ probe ngl={slot.Q8StableNgl}");
                 string tensorSplit = BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli);
                 if (!string.IsNullOrWhiteSpace(tensorSplit))
                 {
@@ -267,18 +328,21 @@ public class BenchmarkService
             ct: ct);
         if (plan == null)
         {
-            AnsiConsole.MarkupLine("[yellow]Execution-plan cache miss:[/] full Q8 probe will run.");
+            AnsiConsole.MarkupLine($"[yellow]Execution-plan cache miss:[/] full {Markup.Escape(normalizedQuantizationKey)} probe will run.");
             return false;
         }
 
         lock (SlotSync)
         {
             _currentPlan = plan;
+            _currentPlanLazyMode = Config.Current.Hardware.BenchmarkLazyMode;
+            _currentPlanOffloadCap = Config.Current.Hardware.BenchmarkMaxOffloadLayers;
+            _currentPlanLoadIdentity = PlanLoadIdentity;
             _currentPlanQuantizationKey = normalizedQuantizationKey;
             _resourceScheduler = new GpuResourceScheduler();
         }
 
-        AnsiConsole.MarkupLine("[green]Loaded benchmark execution plan from SQLite cache (no Q8 rebuild needed).[/]");
+        AnsiConsole.MarkupLine("[green]Loaded benchmark execution plan from SQLite cache (probe rebuild skipped).[/]");
         return true;
     }
 
@@ -416,6 +480,15 @@ public class BenchmarkService
         CancellationToken ct)
     {
         var plan = await BuildExecutionPlanAsync(q8ModelPath, discoveryTokenTarget, ct);
+        return await MeasureNativeExecutionPlanAsync(plan, nativeModelPath, nativeQuantizationKey,
+            discoveryTokenTarget, ct);
+    }
+
+    private async Task<BenchmarkExecutionPlan> MeasureNativeExecutionPlanAsync(
+        BenchmarkExecutionPlan plan, string nativeModelPath, string nativeQuantizationKey,
+        int discoveryTokenTarget, CancellationToken ct)
+    {
+        string q8ModelPath = plan.PlanModelPath;
         if (!plan.UsesGpu)
         {
             return plan with
@@ -480,6 +553,40 @@ public class BenchmarkService
         };
     }
 
+    // Used by the bounded qualification harness to release the worker between anchors.
+    internal async Task<string> MeasureCarrierPlanCheckpointAsync(
+        string path, string quantizationKey, int tokenTarget, string inputIdentity, CancellationToken ct)
+    {
+        var key = BuildExecutionPlanCacheKey(path, tokenTarget, quantizationKey);
+        var plan = await BuildExecutionPlanAsync(path, tokenTarget, ct);
+        if (!plan.UsesGpu || plan.StaticNgl <= 0)
+            throw new InvalidOperationException("Carrier GPU qualification did not finish successfully.");
+        return JsonSerializer.Serialize(new CarrierPlanCheckpoint(key, inputIdentity, plan));
+    }
+
+    internal async Task CompleteExecutionPlanCheckpointAsync(
+        string payload, string path, string quantizationKey, string nativePath,
+        string nativeQuantizationKey, int tokenTarget, string inputIdentity,
+        Func<Task> verifyLiveInputs, CancellationToken ct)
+    {
+        var key = BuildExecutionPlanCacheKey(path, tokenTarget, quantizationKey);
+        var checkpoint = JsonSerializer.Deserialize<CarrierPlanCheckpoint>(payload);
+        if (checkpoint == null || checkpoint.Key != key || checkpoint.InputIdentity != inputIdentity ||
+            checkpoint.Plan.PlanModelPath != path || !checkpoint.Plan.UsesGpu ||
+            checkpoint.Plan.StaticNgl <= 0)
+            throw new InvalidDataException("Carrier plan checkpoint does not match the live probe inputs.");
+
+        var plan = await MeasureNativeExecutionPlanAsync(checkpoint.Plan, nativePath, nativeQuantizationKey,
+            tokenTarget, ct);
+        if (plan.NativeStableNgl <= 0)
+            throw new InvalidOperationException("Native GPU qualification did not finish successfully.");
+        await verifyLiveInputs();
+        await UpsertCachedExecutionPlanAsync(key, plan, ct);
+    }
+
+    private sealed record CarrierPlanCheckpoint(
+        ExecutionPlanCacheKey Key, string InputIdentity, BenchmarkExecutionPlan Plan);
+
     private async Task<BenchmarkExecutionPlan> BuildExecutionPlanAsync(
         string q8ModelPath,
         int discoveryTokenTarget,
@@ -487,8 +594,13 @@ public class BenchmarkService
     {
         int gpuCount = Cache.SysInfo?.GpuInfo?
             .Count(x => x.GpuVendor != GpuVendor.Cpu && x.GpuVendor != GpuVendor.Unknown) ?? 0;
+        int[] allGpuIndices = Config.Current.Hardware.BenchmarkGpuIndex is int selectedIndex
+            ? [selectedIndex]
+            : SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(Config.Current.Hardware) != null
+                ? [0]
+                : Enumerable.Range(0, gpuCount).ToArray();
 
-        if (gpuCount <= 0)
+        if (allGpuIndices.Length == 0)
         {
             return BenchmarkExecutionPlan.CreateCpuPlan(q8ModelPath);
         }
@@ -502,13 +614,13 @@ public class BenchmarkService
             : throw new InvalidOperationException(
                 "Q8 GGUF metadata did not expose a positive architecture block_count; " +
                 "an exact full-offload ceiling cannot be planned safely.");
+        maxOffloadNgl = ApplyOffloadCap(maxOffloadNgl, Config.Current.Hardware.BenchmarkMaxOffloadLayers);
 
         string probeCorpusDir = Path.Combine(probeRoot, "_ppl_corpora");
         Directory.CreateDirectory(probeCorpusDir);
         string corpusPath = Path.Combine(probeCorpusDir, "ppl_corpus_general.txt");
         await PreparePplCorpusAsync("general", corpusPath, discoveryTokenTarget);
 
-        var allGpuIndices = Enumerable.Range(0, gpuCount).ToArray();
         var sharedSeed = new BenchmarkSlot(0, "shared", allGpuIndices, 0, []);
         _ = BuildTensorSplitArgs(sharedSeed, LlamaGpuTool.CommonCli);
 
@@ -528,9 +640,9 @@ public class BenchmarkService
         }
 
         var independentSlots = new List<BenchmarkSlot>();
-        if (gpuCount > 1)
+        if (allGpuIndices.Length > 1)
         {
-            for (int gpuIndex = 0; gpuIndex < gpuCount; gpuIndex++)
+            foreach (int gpuIndex in allGpuIndices)
             {
                 var seed = new BenchmarkSlot(gpuIndex, "independent", [gpuIndex], 0, []);
                 BenchmarkSlot? discovered = await ProbeSlotCapacityAsync(
@@ -588,7 +700,7 @@ public class BenchmarkService
             PlanModelPath: q8ModelPath,
             StaticNgl: sharedSlot.Q8StableNgl,
             UsesGpu: true,
-            GroupSize: gpuCount,
+            GroupSize: allGpuIndices.Length,
             Slots: sharedProfile.Slots,
             MaxCandidateNgl: maxOffloadNgl,
             IndependentSlots: independentProfile.Slots,
@@ -618,7 +730,7 @@ public class BenchmarkService
         }
 
         AnsiConsole.MarkupLine(
-            $"[grey]Capacity probe:[/] {Markup.Escape(seed.DisplayName)} full-offload ngl={maxOffloadNgl}");
+            $"[grey]Capacity probe:[/] {Markup.Escape(seed.DisplayName)} probe ceiling ngl={maxOffloadNgl}");
 
         var full = await Probe(maxOffloadNgl);
         int stableNgl;
@@ -722,6 +834,9 @@ public class BenchmarkService
     {
         ct.ThrowIfCancellationRequested();
 
+        if (slot.UsesGpu)
+            EnsureOffloadRequestWithinCap(fixedNgl, Config.Current.Hardware.BenchmarkMaxOffloadLayers);
+
         string devices = slot.DeviceIndices.Length == 0
             ? "cpu"
             : string.Join("-", slot.DeviceIndices);
@@ -729,14 +844,22 @@ public class BenchmarkService
             probeRoot,
             $"probe_ppl_{phase}_{slot.ProfileName}_gpu{devices}_ngl{fixedNgl}.log");
 
+        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 &&
+            (Config.Current.Hardware.BenchmarkMaxOffloadLayers != null || UsesMeasuredComponentOffloadLimit());
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
-            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli));
+            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli),
+            lazyMode: Config.Current.Hardware.BenchmarkLazyMode,
+            reportPlacement: confirmOffload || Config.Current.Hardware.RequireLazyComponentPlacement);
 
         var stopwatch = Stopwatch.StartNew();
         var result = await RunNativeCommandAsync(cmd, logFile, slot.BuildProcessEnv());
         stopwatch.Stop();
 
         if (!result.Success)
+            return new GpuProbeSample(fixedNgl, false, 0, stopwatch.Elapsed.TotalSeconds);
+
+        if ((confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl) ||
+            (Config.Current.Hardware.RequireLazyComponentPlacement && !ConfirmsLazyComponentPlacement(logFile)))
             return new GpuProbeSample(fixedNgl, false, 0, stopwatch.Elapsed.TotalSeconds);
 
         try
@@ -763,6 +886,24 @@ public class BenchmarkService
         }
     }
 
+    internal static string? ReferencePolicyHint => _currentPlan?.ReferencePolicy;
+    internal static double? PinnedPlanRam => _currentPlan?.RecordedRam;
+
+    internal static double? CompatiblePlanRam(string saved, string live)
+    {
+        // MemTotal includes boot-dependent kernel reservations. Only an explicit opt-in or pinned replay
+        // can reuse a route across this difference. Keep every other field exact.
+        var a = saved.Split('|');
+        var b = live.Split('|');
+        if (a.Length < 4 || a.Length != b.Length || !a[1].StartsWith("ram:", StringComparison.Ordinal) ||
+            !b[1].StartsWith("ram:", StringComparison.Ordinal) ||
+            !double.TryParse(a[1].AsSpan(4), NumberStyles.AllowDecimalPoint, CultureInfo.CurrentCulture, out double prior) ||
+            !double.TryParse(b[1].AsSpan(4), NumberStyles.AllowDecimalPoint, CultureInfo.CurrentCulture, out double current) ||
+            prior <= 0 || current <= 0 || Math.Abs(prior - current) > Math.Min(1, current * .01)) return null;
+        a[1] = b[1];
+        return a.SequenceEqual(b) ? prior : null;
+    }
+
     private async Task<BenchmarkExecutionPlan?> TryLoadCachedExecutionPlanAsync(
         ExecutionPlanCacheKey key,
         string? nativeModelPath,
@@ -781,13 +922,15 @@ public class BenchmarkService
         // exact model hash, imatrix identity, quantized artifact fingerprint, hardware, and token
         // target. Prefer a current-profile row when present, then fall back to the newest
         // compatible row from any prior TensorGroupProfile.
+        bool pinned = OperatingSystem.IsLinux() && (Config.Current.Discovery.ResumeMeasuredFrontierSha256 != null ||
+            Config.Current.Discovery.ReuseCompatibleGpuPlan);
         var compatibleRows = await db.ExecutionPlanProbeCaches
             .AsNoTracking()
             .Where(x =>
                 x.ArchitectureFamilyId == architectureFamilyId &&
                 x.AiModelHashId == aiModelHashId &&
                 x.ImatrixDefinitionId == imatrixDefinitionId &&
-                x.HardwareFingerprint == key.HardwareFingerprint &&
+                (pinned || x.HardwareFingerprint == key.HardwareFingerprint) &&
                 x.QuantizedModelFingerprint == key.QuantizedModelFingerprint &&
                 x.QuantizationKey == key.QuantizationKey &&
                 x.DiscoveryTokenTarget == key.DiscoveryTokenTarget)
@@ -796,7 +939,10 @@ public class BenchmarkService
             .ThenByDescending(x => x.CreatedUtc)
             .ToListAsync(ct);
 
-        var row = compatibleRows.FirstOrDefault();
+        var row = compatibleRows.FirstOrDefault(x => x.HardwareFingerprint == key.HardwareFingerprint);
+        if (row == null && pinned)
+            row = compatibleRows.FirstOrDefault(x => x.UsesGpu &&
+                CompatiblePlanRam(x.HardwareFingerprint, key.HardwareFingerprint) != null);
 
         if (row == null)
             return null;
@@ -861,6 +1007,14 @@ public class BenchmarkService
             return null;
         }
 
+        if (Config.Current.Hardware.BenchmarkMaxOffloadLayers is int cap &&
+            (new[] { maxOffloadNgl, row.StaticNgl, row.Q8StableNgl, row.NativeStableNgl }.Any(layers => layers > cap) ||
+             sharedProfile.Slots.Concat(independentProfile.Slots).Any(slot => slot.Q8StableNgl > cap)))
+        {
+            AnsiConsole.MarkupLine("[yellow]Execution-plan cache exceeds the configured offload ceiling.[/]");
+            return null;
+        }
+
         foreach (var slot in sharedProfile.Slots.Concat(independentProfile.Slots))
         {
             _ = BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli);
@@ -875,8 +1029,23 @@ public class BenchmarkService
             return null;
         }
 
+        // A fresh discovery also needs to resolve the same reference definition
+        // as its cached measurements. This hint must be reconstructed from live inputs.
+        string? referencePolicy = null;
+        if (pinned && Config.Current.Discovery.ReuseCompatibleGpuPlan && row.UsesGpu)
+        {
+            string path = Path.Combine(new ModelArtifactPathService().BenchDir,
+                (Cache.TorchType ?? Cache.MainTorchType.BF16).ToString(), "bench_metrics.json");
+            if (File.Exists(path))
+            {
+                try { referencePolicy = JsonSerializer.Deserialize<BenchmarkResult>(await File.ReadAllTextAsync(path, ct))?.Evidence?.ExecutionPolicyHash; }
+                catch (JsonException) { /* Invalid evidence supplies no hint. */ }
+            }
+        }
         return new BenchmarkExecutionPlan(
             PlanModelPath: key.PlanModelPath,
+            ReferencePolicy: referencePolicy,
+            RecordedRam: pinned ? CompatiblePlanRam(row.HardwareFingerprint, key.HardwareFingerprint) : null,
             StaticNgl: row.StaticNgl,
             UsesGpu: row.UsesGpu,
             GroupSize: row.GroupSize,
@@ -965,6 +1134,16 @@ public class BenchmarkService
         await db.SaveChangesAsync(ct);
     }
 
+    private static string RocmPlacementIdentity()
+    {
+        var hardware = Config.Current.Hardware;
+        if (hardware.BenchmarkRocmDeviceUuid is { } explicitUuid)
+            return $"|rocm-device:{explicitUuid}";
+        return SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(hardware) is { } discovered
+            ? $"|rocm-auto-pin-v1:{discovered}"
+            : string.Empty;
+    }
+
     private static ExecutionPlanCacheKey BuildExecutionPlanCacheKey(
         string planModelPath,
         int discoveryTokenTarget,
@@ -982,6 +1161,18 @@ public class BenchmarkService
                 $"gpu:{string.Join(";", sys.GpuInfo.Select(g => $"{g.GpuVendor}:{g.GpuName}:{g.VramGb:F2}:{g.UniqueId ?? "none"}"))}",
                 $"llama:{BuildLlamaRuntimeFingerprint()}"
             });
+
+        if (Config.Current.Hardware.BenchmarkGpuIndex is int selectedIndex)
+            hardwareFingerprint += $"|benchmark-gpu:{selectedIndex}";
+        hardwareFingerprint += RocmPlacementIdentity();
+        hardwareFingerprint = WithOffloadCapIdentity(
+            BenchmarkCommands.WithPlacementIdentity(BenchmarkCommands.WithInheritedRocmBlasIdentity(hardwareFingerprint + LoadIdentity),
+                Config.Current.Hardware.BenchmarkLazyMode),
+            Config.Current.Hardware.BenchmarkMaxOffloadLayers);
+        if (Config.Current.Hardware.BenchmarkMaxOffloadLayers != null)
+            hardwareFingerprint += "|capped-placement-report-v1";
+        if (Config.Current.Hardware.RequireLazyComponentPlacement)
+            hardwareFingerprint += "|measured-lazy-probe-v1:" + BenchmarkEvidenceService.HashJson(Config.ExactSourceComponentTensorNames);
 
         return new ExecutionPlanCacheKey(
             hardwareFingerprint,
@@ -1075,12 +1266,15 @@ public class BenchmarkService
         int fixedNgl,
         string probeRoot)
     {
+        if (slot.UsesGpu)
+            EnsureOffloadRequestWithinCap(fixedNgl, Config.Current.Hardware.BenchmarkMaxOffloadLayers);
+
         string logFile = Path.Combine(
             probeRoot,
             $"probe_llamabench_slot{slot.SlotId}_g{slot.DeviceCount}_ngl{fixedNgl}.md");
 
         var cmd = BenchmarkCommands.Bench(_bins.Bench, modelPath, slot.UsesGpu,
-            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.LlamaBench));
+            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.LlamaBench), lazyMode: Config.Current.Hardware.BenchmarkLazyMode);
 
         var result = await RunNativeCommandAsync(cmd, logFile, slot.BuildProcessEnv());
 
@@ -1105,16 +1299,27 @@ public class BenchmarkService
         string corpusPath,
         string probeRoot)
     {
+        if (slot.UsesGpu)
+            EnsureOffloadRequestWithinCap(fixedNgl, Config.Current.Hardware.BenchmarkMaxOffloadLayers);
+
         string logFile = Path.Combine(
             probeRoot,
             $"probe_ppl_general_slot{slot.SlotId}_g{slot.DeviceCount}_ngl{fixedNgl}.log");
 
+        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 &&
+            (Config.Current.Hardware.BenchmarkMaxOffloadLayers != null || UsesMeasuredComponentOffloadLimit());
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
-            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli));
+            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli),
+            lazyMode: Config.Current.Hardware.BenchmarkLazyMode,
+            reportPlacement: confirmOffload || Config.Current.Hardware.RequireLazyComponentPlacement);
 
         var result = await RunNativeCommandAsync(cmd, logFile, slot.BuildProcessEnv());
 
         if (!result.Success)
+            return false;
+
+        if ((confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl) ||
+            (Config.Current.Hardware.RequireLazyComponentPlacement && !ConfirmsLazyComponentPlacement(logFile)))
             return false;
 
         try
@@ -1136,29 +1341,30 @@ public class BenchmarkService
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, MagicQuant.Runtime.RunCancellation.Token);
         ct = runCancellation.Token;
         ct.ThrowIfCancellationRequested();
-        if (_currentPlan == null)
-            throw new InvalidOperationException(
-                "Benchmark execution plan has not been initialized. Call EnsureExecutionPlanAsync() first.");
+        var slots = ResolveBenchmarkSlots(modelSizeBytes, allowIndependentTopology);
+        var hardware = Config.Current.Hardware;
+        SameDeviceGpuAdmission? admission = null;
+        if (hardware.BenchmarkConcurrentEvaluators && slots.Count == 1 &&
+            slots[0].DeviceIndices is [int device] && device == (hardware.BenchmarkGpuIndex ?? 0) &&
+            SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(hardware) is { } uuid &&
+            SelectedTensorGraphBenchmark.ResolveRocmPlacement(uuid) is { } placement)
+            admission = LiveEvaluatorAdmission.TryCreate(placement, uuid, modelSizeBytes,
+                hardware.SelectedHostPressureTargetPercent ?? 90);
 
+        return await _resourceScheduler.AcquireAsync(slots, ct, admission);
+    }
+
+    private static IReadOnlyList<BenchmarkSlot> ResolveBenchmarkSlots(ulong modelSizeBytes, bool allowIndependentTopology)
+    {
+        var plan = _currentPlan ?? throw new InvalidOperationException(
+            "Benchmark execution plan has not been initialized. Call EnsureExecutionPlanAsync() first.");
         bool useIndependentTopology = BenchmarkGpuPlanner.ShouldUseIndependentTopology(
-                modelSizeBytes,
-                _currentPlan.IndependentMaxModelSizeBytes,
-                _currentPlan.IndependentProfile.Slots.Count,
-                allowIndependentTopology);
-
-        BenchmarkTopologyProfile profile = useIndependentTopology
-            ? _currentPlan.IndependentProfile
-            : _currentPlan.SharedProfile;
-
-        IReadOnlyList<BenchmarkSlot> candidates = useIndependentTopology
-            ? BenchmarkGpuPlanner.RankIndependentSlotsForModel(
-                profile.Slots,
-                _currentPlan.Q8ModelSizeBytes,
-                _currentPlan.MaxCandidateNgl,
-                modelSizeBytes)
-            : profile.Slots;
-
-        return await _resourceScheduler.AcquireAsync(candidates, ct);
+            modelSizeBytes, plan.IndependentMaxModelSizeBytes, plan.IndependentProfile.Slots.Count,
+            allowIndependentTopology);
+        return useIndependentTopology
+            ? BenchmarkGpuPlanner.RankIndependentSlotsForModel(plan.IndependentProfile.Slots,
+                plan.Q8ModelSizeBytes, plan.MaxCandidateNgl, modelSizeBytes)
+            : plan.SharedProfile.Slots;
     }
 
     // ----------------------------------------------------------------
@@ -1167,7 +1373,7 @@ public class BenchmarkService
 
     private static bool IsNativeBaseModel(HybridQuant quantConfig)
     {
-        return quantConfig.BaseQuant.UniqueId == BaselineQuants.NativeSourceUniqueId;
+        return quantConfig.BaseQuant.UniqueId == BaselineQuants.NativeSourceUniqueId && quantConfig.Tensors.Count == 0;
     }
 
     private static IReadOnlyCollection<string> ResolveRequestedDomains(
@@ -1186,11 +1392,6 @@ public class BenchmarkService
         return IsNativeBaseModel(quantConfig) ? BaseDomains : SampleDomains;
     }
 
-    private static bool RequiresKld(HybridQuant quantConfig)
-    {
-        return !IsNativeBaseModel(quantConfig);
-    }
-
     private static ulong TryGetModelSize(string modelPath)
     {
         return File.Exists(modelPath) ? (ulong)new FileInfo(modelPath).Length : 0UL;
@@ -1201,13 +1402,16 @@ public class BenchmarkService
         if (_currentPlan == null || !_currentPlan.UsesGpu || !slot.UsesGpu)
             return 0;
 
-        if (modelSizeBytes == 0)
-            return Math.Max(0, _currentPlan.StaticNgl);
+        int? cap = Config.Current.Hardware.BenchmarkMaxOffloadLayers;
+        if (UsesMeasuredComponentOffloadLimit())
+            return ResolveMeasuredComponentOffloadLimit(_currentPlan.NativeStableNgl,
+                slot.Q8StableNgl > 0 ? slot.Q8StableNgl : _currentPlan.Q8StableNgl, cap);
 
-        if (_currentPlan.Q8ModelSizeBytes == 0 || _currentPlan.Q8StableNgl <= 0)
-            return Math.Max(0, _currentPlan.StaticNgl);
+        if (modelSizeBytes == 0 || _currentPlan.Q8ModelSizeBytes == 0 || _currentPlan.Q8StableNgl <= 0)
+            return ApplyOffloadCap(_currentPlan.StaticNgl, cap);
 
-        int maxNgl = _currentPlan.MaxCandidateNgl > 0 ? _currentPlan.MaxCandidateNgl : _currentPlan.StaticNgl;
+        int maxNgl = ApplyOffloadCap(
+            _currentPlan.MaxCandidateNgl > 0 ? _currentPlan.MaxCandidateNgl : _currentPlan.StaticNgl, cap);
         int slotQ8StableNgl = slot.Q8StableNgl > 0
             ? slot.Q8StableNgl
             : _currentPlan.Q8StableNgl;
@@ -1241,6 +1445,38 @@ public class BenchmarkService
         return Math.Max(0, Math.Min(estimate, maxNgl));
     }
 
+    internal static int ApplyOffloadCap(int proposedLayers, int? cap) =>
+        Math.Max(0, Math.Min(proposedLayers, cap ?? int.MaxValue));
+
+    internal static bool ConfirmsLazyComponentPlacement(string logPath) =>
+        ConfirmsLazyComponentPlacement(File.ReadLines(logPath), Config.ExactSourceComponentTensorNames);
+
+    internal static bool ConfirmsLazyComponentPlacement(IEnumerable<string> log, IReadOnlyCollection<string> names)
+    {
+        var placement = BenchmarkLogParser.ParseLoaderPlacement(log, names);
+        return names.Count > 0 && names.All(name =>
+            placement.Components.TryGetValue(name, out var value) && value == "lazy-read-reported");
+    }
+
+    private static bool UsesMeasuredComponentOffloadLimit() =>
+        Config.Current.Discovery.ExcludeExactSourceComponent && Config.Current.Hardware.RequireLazyComponentPlacement;
+
+    internal static int ResolveMeasuredComponentOffloadLimit(int nativeStableLayers, int carrierStableLayers, int? cap)
+    {
+        if (nativeStableLayers <= 0 || carrierStableLayers <= 0)
+            throw new InvalidOperationException("Component-aware GPU scheduling requires successful native and carrier offload probes.");
+        return ApplyOffloadCap(Math.Min(nativeStableLayers, carrierStableLayers), cap);
+    }
+
+    internal static void EnsureOffloadRequestWithinCap(int requestedLayers, int? cap)
+    {
+        if (cap is int ceiling && requestedLayers > ceiling)
+            throw new InvalidOperationException($"Requested {requestedLayers} GPU layers exceeds the configured {ceiling}-layer ceiling.");
+    }
+
+    internal static string WithOffloadCapIdentity(string identity, int? cap) =>
+        cap is int value ? $"{identity}|offload-cap:{value.ToString(CultureInfo.InvariantCulture)}" : identity;
+
     private static List<int> BuildNglFallbackList(int startNgl)
     {
         var result = new List<int> { Math.Max(0, startNgl) };
@@ -1253,14 +1489,11 @@ public class BenchmarkService
         return result.Distinct().ToList();
     }
 
-    private const double KldEpsilon = 1e-8;
-
     private static bool HasMeaningfulKld(double? kld)
     {
         return kld.HasValue &&
-               !double.IsNaN(kld.Value) &&
-               !double.IsInfinity(kld.Value) &&
-               Math.Abs(kld.Value) > KldEpsilon;
+               double.IsFinite(kld.Value) &&
+               kld.Value >= 0;
     }
 
     public async Task<bool> TryReuseExistingBenchmarksAsync(
@@ -1268,19 +1501,32 @@ public class BenchmarkService
         string modelPath,
         string benchDir,
         string? klLogitsDir,
-        IReadOnlyCollection<string>? domainsOverride = null)
+        IReadOnlyCollection<string>? domainsOverride = null,
+        bool allowIndependentGpuTopology = true)
     {
-        var requestedDomains = ResolveRequestedDomains(quantConfig, domainsOverride);
-        bool requireKld = RequiresKld(quantConfig);
+        if (Config.Current.Discovery.ForceFreshCandidateScores && quantConfig.BaseQuant.UniqueId != BaselineQuants.NativeSourceUniqueId)
+            return false;
 
-        if (!TryReadExistingBenchmarkArtifacts(
-                benchDir: benchDir,
-                requestedDomains: requestedDomains,
-                requireKld: requireKld,
-                result: out var reused))
+        var requestedDomains = ResolveRequestedDomains(quantConfig, domainsOverride);
+        bool requireKld = BenchmarkEvidenceService.RequiresComparison(quantConfig, klLogitsDir, saveLogits: false);
+
+        BenchmarkResult? reused = (Config.Current.Hardware.BenchmarkPacedReadLibrary == null ||
+            Config.Current.Hardware.BenchmarkSelectedPacedReadLibrary != null) && string.IsNullOrEmpty(modelPath)
+            ? await BenchmarkEvidenceService.TryReadCompatibleSelectedResultAsync(quantConfig, benchDir, requestedDomains,
+                allowIndependentGpuTopology, MagicQuant.Runtime.RunCancellation.Token)
+            : null;
+        reused ??= await BenchmarkEvidenceService.TryReadCompatibleResultAsync(
+            quantConfig, modelPath, benchDir, klLogitsDir, requestedDomains,
+            saveLogits: false, allowIndependentGpuTopology: allowIndependentGpuTopology,
+            ct: MagicQuant.Runtime.RunCancellation.Token);
+        if (reused == null)
         {
             return false;
         }
+
+        if (SourcePreservationResourceReceipt.RequiredForDiscovery &&
+            await SourcePreservationResourceReceipt.TryReadAsync(benchDir, reused, MagicQuant.Runtime.RunCancellation.Token) == null)
+            return false;
 
         if (!reused.ModelSizeBytes.HasValue || reused.ModelSizeBytes.Value == 0)
         {
@@ -1308,8 +1554,52 @@ public class BenchmarkService
             modelPath: modelPath,
             executedRunTimings: new List<PendingBenchmarkRunTiming>());
 
-        await WriteMetricsJsonAsync(benchDir, reused);
+        // Both hit paths loaded this exact metrics file. Preserve its stamp and provenance.
 
+        return true;
+    }
+
+    internal async Task<bool> TryReuseEquivalentMeasurementAsync(HybridQuant sourceQuant, string sourceEvidenceIdentity,
+        HybridQuant targetQuant, string targetDirectory, string logitsDirectory, bool allowIndependentGpuTopology,
+        CancellationToken ct)
+    {
+        if (Config.Current.Discovery.ForceFreshCandidateScores || Cache.SuppressBenchmarkPersistence ||
+            CurrentExecutionPlanFingerprint().StartsWith("undiscovered", StringComparison.Ordinal))
+            return false;
+
+        var source = await BenchmarkEvidenceService.ReadCurrentAsync(sourceQuant, sourceEvidenceIdentity, ct, SampleDomains);
+        if (source is not { } measured || measured.Result.Evidence is not { } evidence ||
+            evidence.AllowIndependentGpuTopology != allowIndependentGpuTopology)
+            return false;
+
+        var target = await BenchmarkEvidenceService.CreateAsync(targetQuant, string.Empty, targetDirectory,
+            logitsDirectory, SampleDomains, evidence.TokenTarget, saveLogits: false, allowIndependentGpuTopology, ct);
+        if (!await BenchmarkEvidenceService.BindEquivalentMeasurementAsync(evidence, target, measured.BenchmarkDirectory, targetDirectory, ct))
+            return false;
+
+        var equivalent = new BenchmarkResult
+        {
+            Evidence = target,
+            ModelSizeBytes = measured.Result.ModelSizeBytes,
+            Perplexity = measured.Result.Perplexity,
+            LlamaBench = measured.Result.LlamaBench,
+        };
+        var sourceResource = await SourcePreservationResourceReceipt.TryReadAsync(
+            measured.BenchmarkDirectory, measured.Result, ct);
+        if (SourcePreservationResourceReceipt.RequiredForDiscovery && sourceResource == null)
+            return false;
+
+        await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(targetDirectory, ct);
+        if (sourceResource != null)
+            await BenchmarkEvidenceService.AtomicWriteAsync(
+                Path.Combine(targetDirectory, SourcePreservationResourceReceipt.FileName),
+                sourceResource.ForEquivalentMeasurement(measured.Result, equivalent), ct);
+        await WriteMetricsJsonAsync(targetDirectory, equivalent);
+
+        await using var db = new MagicQuantContext();
+        var identity = await GetOrCreateBenchmarkIdentityAsync(db, targetQuant, ct);
+        await SaveBenchmarkToDbAsync(db, identity.AiModelHash, identity.TensorCombo, identity.ImatrixDefinitionId,
+            equivalent, string.Empty, []);
         return true;
     }
 
@@ -1322,12 +1612,18 @@ public class BenchmarkService
         string? klLogitsDir = null,
         bool saveLogits = false,
         IReadOnlyCollection<string>? domainsOverride = null,
-        bool allowIndependentGpuTopology = true)
+        bool allowIndependentGpuTopology = true,
+        bool forceRebenchmark = false,
+        IReadOnlyDictionary<string, string>? corpusOverrides = null)
     {
+        forceRebenchmark |= !saveLogits && quantConfig.BaseQuant.UniqueId != BaselineQuants.NativeSourceUniqueId &&
+            Config.Current.Discovery.ForceFreshCandidateScores;
         Directory.CreateDirectory(benchDir);
 
         var requestedDomains = ResolveRequestedDomains(quantConfig, domainsOverride);
-        bool requireKld = RequiresKld(quantConfig);
+        bool requireKld = BenchmarkEvidenceService.RequiresComparison(quantConfig, klLogitsDir, saveLogits);
+        var evidence = await PrepareBenchmarkEvidenceAsync(quantConfig, modelPath, benchDir,
+            klLogitsDir, requestedDomains, tokenTarget, saveLogits, allowIndependentGpuTopology, corpusOverrides);
 
         if (Cache.SuppressBenchmarkPersistence)
         {
@@ -1340,7 +1636,10 @@ public class BenchmarkService
                 saveLogits: saveLogits,
                 requestedDomains: requestedDomains,
                 requireKld: requireKld,
-                allowIndependentGpuTopology: allowIndependentGpuTopology);
+                allowIndependentGpuTopology: allowIndependentGpuTopology,
+                evidence: evidence,
+                forceRebenchmark: forceRebenchmark,
+                corpusOverrides: corpusOverrides);
         }
 
         using var db = new MagicQuantContext();
@@ -1349,60 +1648,19 @@ public class BenchmarkService
         var aiModelHash = identity.AiModelHash;
         var tensorCombo = identity.TensorCombo;
 
-        var existingBench = await db.AiBenchmarks
-            .Include(x => x.CategorBenchmarks)
-            .AsNoTracking()
-            .FirstOrDefaultAsync(b => b.ArchitectureFamilyId == TensorGroupProfileService.RequireCurrentArchitectureFamilyId() && b.TensorGroupProfileId == TensorGroupProfileService.RequireCurrentProfileId() && b.AiModelHashId == aiModelHash.Id && b.ImatrixDefinitionId == identity.ImatrixDefinitionId && b.TensorComboId == tensorCombo.Id);
-
-        // 1. DB truth first
-        if (existingBench != null && HasRequiredCategories(existingBench, requestedDomains, requireKld))
+        // A DB row alone does not identify a corpus, evaluator or artifact. Only a
+        // compatible content envelope may hydrate the current DB identity.
+        var reused = forceRebenchmark ? null : await BenchmarkEvidenceService.TryReadCompatibleResultAsync(
+            quantConfig, modelPath, benchDir, klLogitsDir, requestedDomains, tokenTarget,
+            saveLogits, allowIndependentGpuTopology, MagicQuant.Runtime.RunCancellation.Token, corpusOverrides);
+        if (reused != null)
         {
-            if (existingBench.SizeBytes == 0)
-            {
-                var repairedSize = TryGetModelSize(modelPath);
-                if (repairedSize > 0)
-                {
-                    var trackedRepair = await db.AiBenchmarks
-                        .FirstOrDefaultAsync(x => x.Id == existingBench.Id);
-
-                    if (trackedRepair != null)
-                    {
-                        trackedRepair.SizeBytes = repairedSize;
-                        await db.SaveChangesAsync();
-                        existingBench.SizeBytes = repairedSize;
-                    }
-                }
-            }
-
-            if (TryReadExistingBenchmarkArtifacts(benchDir, requestedDomains, requireKld, out var diskResult))
-            {
-                if (!diskResult.ModelSizeBytes.HasValue || diskResult.ModelSizeBytes.Value == 0)
-                    diskResult.ModelSizeBytes = existingBench.SizeBytes > 0
-                        ? existingBench.SizeBytes
-                        : TryGetModelSize(modelPath);
-
-                return diskResult;
-            }
-
-            return BuildResultFromDb(existingBench, requestedDomains);
-        }
-
-        // 2. Disk truth second
-        if (TryReadExistingBenchmarkArtifacts(benchDir, requestedDomains, requireKld, out var reused))
-        {
-            reused.ModelSizeBytes ??= TryGetModelSize(modelPath);
-            await SaveBenchmarkToDbAsync(
-                db: db,
-                model: aiModelHash,
-                combo: tensorCombo,
-                imatrixDefinitionId: identity.ImatrixDefinitionId,
-                res: reused,
-                modelPath: modelPath,
-                executedRunTimings: new List<PendingBenchmarkRunTiming>());
-
-            await WriteMetricsJsonAsync(benchDir, reused);
+            await SaveBenchmarkToDbAsync(db, aiModelHash, tensorCombo, identity.ImatrixDefinitionId,
+                reused, modelPath, new List<PendingBenchmarkRunTiming>());
             return reused;
         }
+
+        await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(benchDir, MagicQuant.Runtime.RunCancellation.Token);
 
         // 3. Real execution: fixed slot + fixed ngl
         if (_currentPlan == null)
@@ -1412,32 +1670,16 @@ public class BenchmarkService
                 "You must call EnsureExecutionPlanAsync() with the pure Q8 model first.");
         }
 
-        var trackedBench = await db.AiBenchmarks
-            .Include(x => x.CategorBenchmarks)
-            .FirstOrDefaultAsync(x => x.ArchitectureFamilyId == TensorGroupProfileService.RequireCurrentArchitectureFamilyId() && x.TensorGroupProfileId == TensorGroupProfileService.RequireCurrentProfileId() && x.AiModelHashId == aiModelHash.Id && x.ImatrixDefinitionId == identity.ImatrixDefinitionId && x.TensorComboId == tensorCombo.Id);
-
-        if (trackedBench == null)
-        {
-            trackedBench = new AiBenchmark
-            {
-                ArchitectureFamilyId = TensorGroupProfileService.RequireCurrentArchitectureFamilyId(),
-                TensorGroupProfileId = TensorGroupProfileService.RequireCurrentProfileId(),
-                AiModelHashId = aiModelHash.Id,
-                ImatrixDefinitionId = identity.ImatrixDefinitionId,
-                TensorComboId = tensorCombo.Id,
-                Ngl = 0,
-                SizeBytes = 0,
-                TokensPerSecond = 0
-            };
-
-            db.AiBenchmarks.Add(trackedBench);
-            await db.SaveChangesAsync();
-        }
+        Guid benchmarkId = await EnsureBenchmarkPlaceholderAsync(db,
+            TensorGroupProfileService.RequireCurrentArchitectureFamilyId(), TensorGroupProfileService.RequireCurrentProfileId(),
+            aiModelHash.Id, identity.ImatrixDefinitionId, tensorCombo.Id, RunCancellation.Token);
 
         ulong modelSizeBytes = TryGetModelSize(modelPath);
+        var gpuQueueClock = Stopwatch.StartNew();
         await using var slotLease = await AcquireBenchmarkSlotAsync(
             modelSizeBytes,
             allowIndependentGpuTopology);
+        gpuQueueClock.Stop();
         var slot = slotLease.Slot;
 
         int initialNgl = ResolveDynamicNglForModel(modelSizeBytes, slot);
@@ -1447,10 +1689,12 @@ public class BenchmarkService
             LastSuccessfulNgl = initialNgl
         };
         AnsiConsole.MarkupLine(
-            $"[grey]Dynamic NGL:[/] model={Markup.Escape(Path.GetFileName(modelPath))}, size={(modelSizeBytes / 1024d / 1024d / 1024d):F2} GB, q8={(_currentPlan.Q8ModelSizeBytes / 1024d / 1024d / 1024d):F2} GB/{_currentPlan.Q8StableNgl}, native={(_currentPlan.NativeModelSizeBytes / 1024d / 1024d / 1024d):F2} GB/{_currentPlan.NativeStableNgl}, slot={Markup.Escape(slot.DisplayName)}, chosen={initialNgl}");
+            $"[grey]Dynamic NGL:[/] model={Markup.Escape(Path.GetFileName(modelPath))}, size={(modelSizeBytes / 1024d / 1024d / 1024d):F2} GB, probe={Markup.Escape(_currentPlanQuantizationKey)} {(_currentPlan.Q8ModelSizeBytes / 1024d / 1024d / 1024d):F2} GB/{_currentPlan.Q8StableNgl}, native={(_currentPlan.NativeModelSizeBytes / 1024d / 1024d / 1024d):F2} GB/{_currentPlan.NativeStableNgl}, slot={Markup.Escape(slot.DisplayName)}, chosen={initialNgl}");
 
         var result = new BenchmarkResult
         {
+            Evidence = evidence,
+            StageMilliseconds = new Dictionary<string, double> { ["gpu_queue_wait"] = gpuQueueClock.Elapsed.TotalMilliseconds },
             ModelSizeBytes = modelSizeBytes
         };
 
@@ -1474,19 +1718,20 @@ public class BenchmarkService
 
         foreach (var domain in requestedDomains)
         {
-            if (TryReadExistingPplLog(
-                    benchDir: benchDir,
-                    domain: domain,
-                    allowMissingKld: !requireKld,
-                    requirePositiveKld: requireKld,
-                    metrics: out var existingPpl))
+            string corpusPath = BenchmarkEvidenceService.ResolveCorpusPath(benchDir, domain, corpusOverrides);
+
+            bool resumableReference = saveLogits && !forceRebenchmark && klLogitsDir != null &&
+                Config.Current.Hardware.BenchmarkPacedReadLibrary != null;
+            string referenceLog = Path.Combine(benchDir, $"perplexity_{domain}.log");
+            var cancellation = RunCancellation.Token;
+            if (resumableReference && await BenchmarkEvidenceService.CanResumeReferenceDomainAsync(
+                    evidence.Domains[domain], klLogitsDir!, domain, referenceLog, runtimeNgl.CurrentNgl,
+                    slot.DeviceIndices, cancellation))
             {
-                result.Perplexity[domain] = existingPpl;
+                result.Perplexity[domain] = BenchmarkLogParser.ParsePerplexity(referenceLog, allowMissingKld: true);
+                AnsiConsole.MarkupLine($"[green]Reused verified native reference ({Markup.Escape(domain)}).[/]");
                 continue;
             }
-
-            string corpusPath = Path.Combine(corporaRoot, $"ppl_corpus_{domain}.txt");
-            await PreparePplCorpusAsync(domain, corpusPath, tokenTarget);
 
             DateTime startedUtc = DateTime.UtcNow;
             var sw = Stopwatch.StartNew();
@@ -1510,11 +1755,21 @@ public class BenchmarkService
                 {
                     throw new InvalidOperationException(
                         $"Non-base benchmark produced invalid KLD for domain '{domain}'. " +
-                        $"KLD must exist and be > 0. Parsed value: {(metrics.Kld.HasValue ? metrics.Kld.Value.ToString(CultureInfo.InvariantCulture) : "null")}");
+                        $"KLD must be finite and nonnegative. Parsed value: {(metrics.Kld.HasValue ? metrics.Kld.Value.ToString(CultureInfo.InvariantCulture) : "null")}");
                 }
 
                 sw.Stop();
+                result.StageMilliseconds[$"perplexity_{domain}_process_total"] = sw.Elapsed.TotalMilliseconds;
 
+                if (saveLogits && !string.IsNullOrWhiteSpace(klLogitsDir))
+                {
+                    if (resumableReference)
+                        await BenchmarkEvidenceService.ValidateExecutionInputsAsync(evidence, quantConfig, modelPath,
+                            benchDir, klLogitsDir, requestedDomains, corpusOverrides, cancellation);
+                    await BenchmarkEvidenceService.WriteReferenceEvidenceAsync(evidence, klLogitsDir, domain,
+                        cancellation, ReadActualPerplexityOffload(benchDir, domain), slot.DeviceIndices,
+                        completedLog: resumableReference ? referenceLog : null);
+                }
                 result.Perplexity[domain] = metrics;
                 result.LlamaBench.Ngl = runtimeNgl.LastSuccessfulNgl;
 
@@ -1538,7 +1793,7 @@ public class BenchmarkService
                         db: db,
                         aiModelHashId: aiModelHash.Id,
                         tensorComboId: tensorCombo.Id,
-                        aiBenchmarkId: trackedBench.Id,
+                        aiBenchmarkId: benchmarkId,
                         imatrixDefinitionId: identity.ImatrixDefinitionId,
                         category: DomainToCategory(domain),
                         startedUtc: startedUtc,
@@ -1550,6 +1805,8 @@ public class BenchmarkService
             }
         }
 
+        await BenchmarkEvidenceService.ValidateExecutionInputsAsync(evidence, quantConfig, modelPath,
+            benchDir, klLogitsDir, requestedDomains, corpusOverrides, MagicQuant.Runtime.RunCancellation.Token);
         await WriteMetricsJsonAsync(benchDir, result);
 
         await SaveBenchmarkToDbAsync(
@@ -1565,6 +1822,525 @@ public class BenchmarkService
     }
 
 
+    internal static void ConfigureFixedRehearsalRoute(string nativePath)
+    {
+        var config = Config.Current;
+        if (config.QualifiedRehearsal?.UseFixedSingleGpuRoute != true ||
+            config.Hardware.BenchmarkGpuIndex is not int device ||
+            config.Hardware.BenchmarkMaxOffloadLayers is not int layers)
+            throw new InvalidOperationException("Fixed rehearsal routing requires an explicit GPU and layer count.");
+
+        ConfigureFixedSingleGpuPlan(nativePath, device, layers, "fixed-rehearsal");
+    }
+
+    internal static void ConfigureFixedProductionRoute(string nativePath)
+    {
+        var hardware = Config.Current.Hardware;
+        if (hardware.BenchmarkGpuIndex is not int device || hardware.BenchmarkFixedOffloadLayers is not int layers)
+            throw new InvalidOperationException("Fixed production routing requires an explicit GPU and layer count.");
+        ConfigureFixedSingleGpuPlan(nativePath, device, layers, "fixed-production");
+    }
+
+    private static void ConfigureFixedSingleGpuPlan(string nativePath, int device, int layers, string mode)
+    {
+        var hardware = Config.Current.Hardware;
+        var slot = new BenchmarkSlot(0, mode, [device], layers, []);
+        _ = BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli);
+        lock (SlotSync)
+        {
+            _currentPlan = new BenchmarkExecutionPlan(nativePath, layers, true, 1, [slot], MaxCandidateNgl: layers);
+            _currentPlanLazyMode = hardware.BenchmarkLazyMode;
+            _currentPlanOffloadCap = hardware.BenchmarkMaxOffloadLayers;
+            _currentPlanLoadIdentity = PlanLoadIdentity;
+            _currentPlanQuantizationKey = mode;
+            _resourceScheduler = new GpuResourceScheduler();
+        }
+    }
+
+    internal async Task PrepareFixedRehearsalReferenceAsync(
+        string nativePath, string benchDirectory, string referenceDirectory, string corpus, int tokenTarget, CancellationToken ct)
+    {
+        var config = Config.Current;
+        if (config.QualifiedRehearsal?.PrepareReferenceOnly != true)
+            throw new InvalidOperationException("Rehearsal reference preparation is disabled.");
+        EnsureQualifiedCandidateBenchmarkRoute();
+        int layers = config.Hardware.BenchmarkMaxOffloadLayers!.Value;
+        var quant = HybridQuant.CreatePureBaseline(BaselineQuants.GetBF16Quant());
+        var domains = new[] { "general" };
+        var corpora = new Dictionary<string, string> { ["general"] = corpus };
+        Directory.CreateDirectory(benchDirectory);
+        referenceDirectory = Path.GetFullPath(referenceDirectory);
+        string staging = Path.Combine(Path.GetDirectoryName(referenceDirectory)!, $".reference-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(staging);
+        try
+        {
+            var evidence = await BenchmarkEvidenceService.CreateAsync(quant, nativePath, benchDirectory,
+                staging, domains, tokenTarget, saveLogits: true, allowIndependentGpuTopology: false,
+                ct: ct, corpusOverrides: corpora);
+            await RunAllBenchmarksTransientAsync(quant, nativePath, benchDirectory, tokenTarget, staging,
+                saveLogits: true, domains, requireKld: false, allowIndependentGpuTopology: false, evidence,
+                forceRebenchmark: true, corpora, fixedNgl: layers);
+            Directory.Move(staging, referenceDirectory);
+        }
+        finally
+        {
+            if (Directory.Exists(staging))
+                Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    internal static void EnsureQualifiedCandidateBenchmarkRoute()
+    {
+        int device = Config.Current.Hardware.BenchmarkGpuIndex
+            ?? throw new InvalidOperationException("A qualified candidate sample requires an explicit benchmark GPU selection.");
+        lock (SlotSync)
+        {
+            if (_currentPlan == null || _currentPlanLazyMode != Config.Current.Hardware.BenchmarkLazyMode ||
+                _currentPlanOffloadCap != Config.Current.Hardware.BenchmarkMaxOffloadLayers ||
+                _currentPlanLoadIdentity != PlanLoadIdentity ||
+                _currentPlan.SharedProfile.Slots.Count == 0 ||
+                _currentPlan.SharedProfile.Slots.Any(slot =>
+                    slot.DeviceIndices.Length != 1 || slot.DeviceIndices[0] != device))
+                throw new InvalidOperationException("A qualified candidate sample requires a compatible single-device execution plan.");
+        }
+    }
+
+    internal static async Task<int> ResolveQualifiedReferenceOffloadAsync(
+        BenchmarkEvidenceManifest evidence, string referenceLogitsDirectory, CancellationToken ct)
+    {
+        EnsureQualifiedCandidateBenchmarkRoute();
+        int device = Config.Current.Hardware.BenchmarkGpuIndex!.Value;
+        int layers = await BenchmarkEvidenceService.ReadQualifiedReferenceOffloadAsync(
+            evidence, referenceLogitsDirectory, "general", device, ct);
+        lock (SlotSync)
+        {
+            int maximum = _currentPlan!.MaxCandidateNgl > 0 ? _currentPlan.MaxCandidateNgl : _currentPlan.StaticNgl;
+            if (layers > ApplyOffloadCap(maximum, Config.Current.Hardware.BenchmarkMaxOffloadLayers))
+                throw new InvalidDataException("The qualified reference offload exceeds the validated execution plan.");
+        }
+        return layers;
+    }
+
+    internal async Task<BenchmarkResult> RunQualifiedCandidateBenchmarkAsync(
+        HybridQuant quant, string modelPath, string benchDir, string referenceLogitsDirectory,
+        string corpusPath, int tokenTarget, string? qualifiedPayloadIdentity, string? normalizedRecipeIdentity = null)
+    {
+        EnsureQualifiedCandidateBenchmarkRoute();
+        Directory.CreateDirectory(benchDir);
+        var domains = new[] { "general" };
+        var corpus = new Dictionary<string, string> { ["general"] = corpusPath };
+        if (!BenchmarkEvidenceService.RequiresComparison(quant, referenceLogitsDirectory, saveLogits: false))
+            throw new InvalidOperationException("A qualified candidate comparison needs a matched numerical reference.");
+
+        var evidence = await PrepareBenchmarkEvidenceAsync(quant, modelPath, benchDir, referenceLogitsDirectory,
+            domains, tokenTarget, saveLogits: false, allowIndependentGpuTopology: false, corpus, qualifiedPayloadIdentity, normalizedRecipeIdentity);
+        int fixedNgl = await ResolveQualifiedReferenceOffloadAsync(evidence, referenceLogitsDirectory, MagicQuant.Runtime.RunCancellation.Token);
+        return await RunAllBenchmarksTransientAsync(quant, modelPath, benchDir, tokenTarget, referenceLogitsDirectory,
+            saveLogits: false, domains, requireKld: true, allowIndependentGpuTopology: false, evidence,
+            forceRebenchmark: true, corpus, normalizedRecipeIdentity, fixedNgl);
+    }
+
+    internal async Task<BenchmarkResult?> TryRunSelectedGraphAsync(HybridQuant quant, TensorInventoryStore store,
+        SelectedTensorGraphLoad load, TensorRecipeLayout layout, string benchDir, string logitsDir,
+        bool allowIndependentGpuTopology, CancellationToken ct, ModelResourceFootprint? footprint = null,
+        SelectedGraphClassCandidate? composition = null,
+        Func<BenchmarkEvidenceManifest, (TensorGraphEvaluationContract Route, GraphPositionTrace Trace)?, CancellationToken,
+            Task<BenchmarkResult>>? measureOrdinaryControl = null, ProductionGraphConstruction? production = null, string? localMapSource = null, Func<bool>? admitLocal = null)
+    {
+        if (Config.Current.Hardware.BenchmarkPacedReadLibrary != null &&
+            Config.Current.Hardware.BenchmarkSelectedPacedReadLibrary == null)
+            return null;
+
+        string? qualificationPath = Config.Current.Source.SelectedGraphQualificationPath;
+        string? classPath = Config.Current.Source.SelectedGraphClassQualificationPath;
+        bool localMap = localMapSource != null;
+        if (localMap && (production != null || composition != null || InactiveMtp.Local?.Source != localMapSource))
+            throw new InvalidOperationException("Invalid adaptive graph context.");
+        if ((!localMap && production == null && (composition == null ? qualificationPath == null : classPath == null)) ||
+            Config.Current.Source.TensorInventoryDirectory is not string inventoryDirectory ||
+            (Config.Current.RequiresVerifiedComponentFootprints && footprint == null) || Cache.SuppressBenchmarkPersistence)
+            return null;
+
+        using var trace = PipelineTrace.Begin("benchmark.selected");
+        string attempts = Path.Combine(inventoryDirectory, "selected-evaluations");
+        // Until both ordinary controls pass, keep the class serialized so a
+        // fresh score cannot race a suspension. Completed controls are
+        // monotonic for this invocation and no longer need the class gate.
+        System.Net.Sockets.Socket? classControlClaim = null;
+        if (composition != null &&
+            (!_verifiedClassSamples.ContainsKey((composition.ClassSha256, true)) ||
+             !_verifiedClassSamples.ContainsKey((composition.ClassSha256, false))))
+        {
+            using var controlQueue = PipelineTrace.Begin("queue.selected-class-control");
+            classControlClaim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync(
+                $"selected-class-control:{Path.GetFullPath(attempts)}:{composition.ClassSha256}", ct);
+        }
+        using var classClaim = classControlClaim;
+        if (composition != null && _suspendedCompositionClasses.ContainsKey(composition.ClassSha256))
+        {
+            trace?.SetOutcome(new { reason = "class-suspended-by-ordinary-control" });
+            return null;
+        }
+        System.Net.Sockets.Socket? recipeClaim;
+        using (PipelineTrace.Begin("queue.selected-recipe"))
+            recipeClaim = await ScratchDeviceWriterLease.AcquireScopedKeyAsync(
+                $"selected-scoring:{Path.GetFullPath(attempts)}:{load.RecipeSha256}", ct);
+        using var claim = recipeClaim;
+        var clock = Stopwatch.StartNew();
+        TensorGraphObservation observation;
+        GraphBenchmarkReceipt receipt;
+        BenchmarkEvidenceManifest evidence;
+        PplMetrics metrics;
+        bool reused;
+        bool resumedControl;
+        double? selectedWallMs = null;
+        (string Class, bool WitnessRecipe)? controlKey = null;
+        bool requireExactPositions = false;
+        try
+        {
+            IReadOnlyList<SelectedGraphQualification> qualifications = [];
+            using (PipelineTrace.Begin("benchmark.selected-qualification-read"))
+                if (!localMap && production == null && composition == null)
+                    qualifications = await SelectedGraphQualification.ReadSetAsync(qualificationPath!, ct);
+            if (!localMap && production == null && composition == null && !qualifications.Any(item => item.Selected.RecipeSha256 == load.RecipeSha256))
+            {
+                trace?.SetOutcome(new { reason = "no-paired-recipe" });
+                return null;
+            }
+
+            const string domain = "general";
+            string[] domains = [domain];
+            const int tokens = BenchmarkEvidenceService.DefaultTokenTarget;
+            using (PipelineTrace.Begin("benchmark.selected-evidence-inputs"))
+                evidence = await PrepareBenchmarkEvidenceAsync(quant, string.Empty, benchDir, logitsDir, domains,
+                    tokens, saveLogits: false, allowIndependentGpuTopology, corpusOverrides: null);
+            // Complete file-backed evidence preparation before claiming the GPU.
+            string corpus = BenchmarkEvidenceService.ResolveCorpusPath(benchDir, domain);
+            string reference = Path.Combine(logitsDir, "kld_logits_general.bin");
+            string corpusSha = await BenchmarkEvidenceService.HashGraphInputAsync(corpus, ct);
+            string referenceSha = await BenchmarkEvidenceService.HashReferenceLogitsAsync(reference, ct);
+            string coordinatesSha;
+            using (PipelineTrace.Begin("benchmark.selected-reference-coordinates"))
+                coordinatesSha = await GraphReferenceCoordinates.ReadAsync(reference, null, ct);
+            string runtimeSha = await BenchmarkEvidenceService.HashGraphInputAsync(_bins.Ppl, ct);
+            string toolchainSha = await BenchmarkEvidenceService.ToolchainHashAtPathAsync(_bins.Ppl, ct, exactFileIdentity: true);
+            if (referenceSha != evidence.Domains[domain].ReferenceLogitsSha256 ||
+                corpusSha != evidence.Domains[domain].CorpusSha256 || toolchainSha != evidence.EvaluatorHash)
+                return null;
+
+            ulong modelBytes = checked((ulong)layout.SerializedBytes);
+            var slot = ResolveBenchmarkSlots(modelBytes, allowIndependentGpuTopology).FirstOrDefault(candidate =>
+                candidate.DeviceIndices is [int device] && device == (Config.Current.Hardware.BenchmarkGpuIndex ?? 0));
+            if (slot == null || SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(Config.Current.Hardware) is not string deviceUuid)
+                return null;
+            int ngl = ResolveDynamicNglForModel(modelBytes, slot);
+            var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, load.Primary, corpus, gpu: true, ngl,
+                BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), reference, compareLogits: true,
+                lazyMode: Config.Current.Hardware.BenchmarkLazyMode, reportPlacement: true);
+            var environment = new Dictionary<string, string>
+            {
+                ["ROCR_VISIBLE_DEVICES"] = deviceUuid,
+            };
+            string? pacedOrdinarySettings = Config.Current.Hardware.BenchmarkSelectedPacedReadLibrary != null
+                ? BenchmarkCommands.IdentifyOrdinaryRoute(cmd, environment, Config.Current.Hardware)
+                : null;
+            cmd = await BenchmarkCommands.ApplySelectedPacedLoadAsync(cmd, environment, Config.Current.Hardware, ct);
+            var contract = new TensorGraphEvaluationContract(load.RecipeSha256, TensorGraphEvaluationRoute.FreshSelected,
+                referenceSha, corpusSha, coordinatesSha, runtimeSha,
+                SelectedTensorGraphBenchmark.IdentifySettings(cmd, environment),
+                string.Empty, ngl, toolchainSha);
+            var portableContract = contract with
+            {
+                SettingsSha256 = SelectedTensorGraphBenchmark.IdentifyPortableSettings(cmd, environment)
+            };
+            var qualification = qualifications.SingleOrDefault(item =>
+                SelectedGraphQualification.WithoutPlacement(item.Selected) == contract)
+                ?? qualifications.SingleOrDefault(item =>
+                    SelectedGraphQualification.WithoutPlacement(item.Selected) == portableContract);
+            if (localMap)
+            {
+                string? placement = SelectedTensorGraphBenchmark.ResolveRocmPlacement(deviceUuid);
+                if (placement == null || evidence.NativeSourceSha256 != localMapSource ||
+                    store.ReadRecipe(load.RecipeSha256)?.PrimarySourceSha256 != localMapSource)
+                    return null;
+                contract = portableContract with { ExecutionPlacement = placement };
+                qualification = null;
+            }
+            else if (production != null)
+            {
+                string? placement = SelectedTensorGraphBenchmark.ResolveRocmPlacement(deviceUuid);
+                if (placement == null || production.NativeSourceSha256 != evidence.NativeSourceSha256 ||
+                    production.NativeMetadataSha256 != layout.ProjectedMetadataSha256 ||
+                    store.ReadRecipe(load.RecipeSha256) is not { } recipe ||
+                    recipe.PrimarySourceSha256 != production.NativeSourceSha256)
+                {
+                    trace?.SetOutcome(new { reason = "native-construction-or-live-device-identity-unavailable" });
+                    return null;
+                }
+                contract = portableContract with { ExecutionPlacement = placement };
+            }
+            else if (composition != null)
+            {
+                using var check = PipelineTrace.Begin("benchmark.selected-verify-class");
+                var manifest = await SelectedGraphClassManifest.ReadAsync(classPath!, ct);
+                requireExactPositions = manifest.Architecture == "qwen4exp";
+                if (manifest.Identify() != composition.ClassSha256 || !manifest.MatchesEncoder(composition.Invocation) ||
+                    (pacedOrdinarySettings != null &&
+                     manifest.Witnesses.Any(item => item.Pair.Ordinary.SettingsSha256 != pacedOrdinarySettings)) ||
+                    composition.NativeSourceSha256 != evidence.NativeSourceSha256 || !evidence.ImatrixApplied ||
+                    store.ReadRecipe(load.RecipeSha256) is not { } recipe)
+                    return null;
+                var executionClass = manifest.Qualify(store);
+                var admitted = executionClass.BindLiveRoute(recipe, contract) ?? executionClass.BindLiveRoute(recipe, portableContract);
+                if (admitted == null)
+                {
+                    trace?.SetOutcome(new { reason = "class-live-route-mismatch" });
+                    return null;
+                }
+                contract = admitted;
+                controlKey = (composition.ClassSha256,
+                    manifest.Witnesses.Any(item => item.Pair.Selected.RecipeSha256 == load.RecipeSha256));
+            }
+            else if (qualification == null ||
+                     (pacedOrdinarySettings != null && qualification.Ordinary.SettingsSha256 != pacedOrdinarySettings))
+            {
+                trace?.SetOutcome(new { reason = "no-paired-live-route" });
+                AnsiConsole.WriteLine("Selected scoring has no qualification for the current evaluation contract. Using ordinary construction.");
+                return null;
+            }
+            else
+            {
+                contract = qualification.Selected;
+                using (PipelineTrace.Begin("benchmark.selected-verify-pair"))
+                    qualification.Verify(store, contract);
+            }
+
+            string attemptDirectory = Path.Combine(attempts, contract.Identify().Sha256);
+            bool forceFresh = Config.Current.Discovery.ForceFreshCandidateScores;
+            TensorGraphObservation? cached;
+            using (PipelineTrace.Begin("benchmark.selected-cache-lookup"))
+                cached = forceFresh ? null :
+                    await SelectedTensorGraphBenchmark.FindReusableObservationAsync(store, contract, attemptDirectory, ct);
+            if (localMap && !forceFresh && CarrierReceipts.TryGet(contract, out var imported))
+            {
+                if (cached == null)
+                {
+                    cached = imported.Observation;
+                    attemptDirectory = imported.Directory;
+                }
+            }
+            reused = cached != null;
+            string? pendingIdentity = !forceFresh && !reused && controlKey is { } pendingKey &&
+                !_verifiedClassSamples.ContainsKey(pendingKey)
+                ? BenchmarkEvidenceService.HashJson(new { Contract = contract, Layout = layout, Composition = composition,
+                    Evidence = evidence.IdentityHash })
+                : null;
+            var pending = pendingIdentity == null ? null :
+                await SelectedTensorGraphBenchmark.TryReadPendingControlAsync(attemptDirectory, pendingIdentity, contract, ct);
+            resumedControl = pending != null;
+            if (reused || pending != null)
+            {
+                await load.VerifyBackingAsync(ct);
+                if (await BenchmarkEvidenceService.HashGraphInputAsync(corpus, ct) != contract.CorpusSha256 ||
+                    await BenchmarkEvidenceService.HashReferenceLogitsAsync(reference, ct) != contract.ReferenceSha256 ||
+                    await BenchmarkEvidenceService.ToolchainHashAtPathAsync(_bins.Ppl, ct, exactFileIdentity: true)
+                        != contract.RuntimeToolchainSha256)
+                    return null;
+            }
+            if ((cached ?? pending) is { } retained)
+            {
+                observation = retained;
+            }
+            else
+            {
+                if (localMap && admitLocal?.Invoke() != true) return null;
+                bool concurrent = Config.Current.Hardware.BenchmarkConcurrentEvaluators;
+                SameDeviceGpuAdmission? admission = (!localMap && production == null) || !concurrent ? null :
+                    LiveEvaluatorAdmission.TryCreate(contract.ExecutionPlacement, deviceUuid, modelBytes,
+                        Config.Current.Hardware.SelectedHostPressureTargetPercent ?? 90);
+                if (admission != null)
+                    Volatile.Write(ref _selectedPreparationAdmission, admission);
+                if (concurrent && composition != null &&
+                    _verifiedClassSamples.ContainsKey((composition.ClassSha256, true)) &&
+                    _verifiedClassSamples.ContainsKey((composition.ClassSha256, false)))
+                {
+                    admission = SelectedGpuConcurrencyReceipt.TryCreateAdmission(
+                        Config.Current.Hardware.SelectedGpuConcurrencyReceiptPath, composition.ClassSha256,
+                        environment["ROCR_VISIBLE_DEVICES"], ngl, modelBytes,
+                        Config.Current.Hardware.SelectedHostPressureTargetPercent);
+                    if (admission != null)
+                        Volatile.Write(ref _selectedPreparationAdmission, admission);
+                }
+                long prefetchBytes = Config.Current.Hardware.SelectedDonorPrefetchMib * 1024L * 1024L;
+                if (admission is not { ReservedHostBytes: > 0 })
+                    load.AdviseDonorPrefetch(prefetchBytes, ct);
+                GpuResourceScheduler.GpuResourceLease lease;
+                using (PipelineTrace.Begin("queue.selected-gpu"))
+                    lease = await _resourceScheduler.AcquireAsync([slot], ct, admission);
+                await using (lease)
+                {
+                    // A queued, host-budgeted request must not issue speculative
+                    // donor I/O before its slot is admitted. Leave the reserved
+                    // evaluator headroom intact when pressure changes.
+                    if (prefetchBytes > 0 && admission is { ReservedHostBytes: > 0 })
+                    {
+                        long admittedPrefetch = HostEvaluatorBudget.LimitPrefetchBytes(prefetchBytes,
+                            admission.ReservedHostBytes, admission.ReadAvailableHostBytes?.Invoke());
+                        load.AdviseDonorPrefetch(admittedPrefetch, ct);
+                    }
+                    long measureStart = Stopwatch.GetTimestamp();
+                    observation = await new SelectedTensorGraphBenchmark(new ProcessRunner()).MeasureAsync(
+                        load, cmd, contract, attemptDirectory, environment, intentionalRepeat: forceFresh, ct);
+                    selectedWallMs = Stopwatch.GetElapsedTime(measureStart).TotalMilliseconds;
+                }
+            }
+
+            string logPath = Path.Combine(attemptDirectory, observation.ObservationId.ToString("N") + ".log");
+            metrics = SelectedTensorGraphBenchmark.ReadOrdinaryPrecisionMetrics(logPath, observation.Trace);
+            if (Config.Current.Hardware.RequireLazyComponentPlacement && !ConfirmsLazyComponentPlacement(logPath))
+                throw new InvalidDataException("The selected loader did not confirm lazy placement for the configured component tensors.");
+            var completed = await PrepareBenchmarkEvidenceAsync(quant, string.Empty, benchDir, logitsDir, domains,
+                tokens, saveLogits: false, allowIndependentGpuTopology, corpusOverrides: null);
+            if (evidence.IdentityHash != completed.IdentityHash)
+                throw new InvalidDataException("Selected benchmark inputs changed during the measurement.");
+            receipt = new GraphBenchmarkReceipt(contract, observation.ObservationId, layout, qualification?.Construction, composition, production);
+            evidence.SelectedGraph = receipt.Bind(evidence, domain);
+            evidence.IdentityHash = BenchmarkEvidenceService.ComputeIdentityHash(evidence);
+            if (!reused && controlKey is { } key && !_verifiedClassSamples.ContainsKey(key))
+            {
+                using var controlTrace = PipelineTrace.Begin("benchmark.selected-paired-control");
+                if (pendingIdentity != null && pending == null)
+                    await SelectedTensorGraphBenchmark.SavePendingControlAsync(attemptDirectory, pendingIdentity, observation, ct);
+                if (pending != null)
+                    AnsiConsole.WriteLine("Resuming the fresh ordinary control for a verified pending selected score.");
+                BenchmarkResult? control = null;
+                string? failure = null;
+                try
+                {
+                    control = measureOrdinaryControl == null ? null : await measureOrdinaryControl(evidence,
+                        requireExactPositions ? (contract, observation.Trace) : null, ct);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or
+                    System.ComponentModel.Win32Exception or UnauthorizedAccessException or System.Text.Json.JsonException)
+                {
+                    failure = ex.GetType().Name;
+                }
+                PplMetrics? ordinary = control?.Perplexity.GetValueOrDefault(domain);
+                bool passed = ordinary != null && control!.ModelSizeBytes == modelBytes && PairedMetricsAgree(metrics, ordinary);
+                await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(attemptDirectory,
+                    observation.ObservationId.ToString("N") + ".paired-control.json"), new
+                {
+                    Passed = passed,
+                    Failure = failure,
+                    RequireExactPositions = requireExactPositions,
+                    WitnessRecipe = key.WitnessRecipe,
+                    Evidence = evidence.IdentityHash,
+                    Selected = metrics,
+                    Ordinary = ordinary,
+                    OrdinaryEvidence = control?.Evidence?.IdentityHash,
+                }, ct);
+                controlTrace?.SetOutcome(new { passed, key.WitnessRecipe });
+                if (!passed)
+                {
+                    _suspendedCompositionClasses.TryAdd(key.Class, 0);
+                    trace?.SetOutcome(new { reason = ordinary == null ? "ordinary-control-unavailable" : "ordinary-control-drift" });
+                    return null;
+                }
+                _verifiedClassSamples.TryAdd(key, 0);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or
+            System.ComponentModel.Win32Exception or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            trace?.SetOutcome(new { reason = ex.GetType().Name });
+            if (localMap) throw;
+            AnsiConsole.WriteLine($"Selected scoring unavailable ({ex.GetType().Name}). Using ordinary construction.");
+            return null;
+        }
+
+        var result = new BenchmarkResult
+        {
+            Evidence = evidence,
+            ModelSizeBytes = checked((ulong)layout.SerializedBytes),
+            Perplexity = new Dictionary<string, PplMetrics>(StringComparer.OrdinalIgnoreCase) { ["general"] = metrics },
+            LlamaBench = new LlamaBenchMetrics { Ngl = observation.ActualOffloadLayers, Backend = "selected" },
+            StageMilliseconds = new()
+            {
+                [reused ? "selected_graph_evidence_reuse" : resumedControl ? "selected_graph_resumed_control" :
+                    "selected_graph_benchmark"] = clock.Elapsed.TotalMilliseconds
+            },
+        };
+        using var publish = PipelineTrace.Begin("benchmark.selected-publish");
+        store.RecordEvaluation(receipt.Contract, observation);
+        if (localMap)
+        {
+            if (selectedWallMs.HasValue) result.StageMilliseconds!["selected_process_wall"] = selectedWallMs.Value;
+            // Individual layer maps have no ordinary TensorCombo key. Keep the
+            // sealed graph observation and its exact map outside the parent DB row.
+            await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(benchDir, "map-observation.json"),
+                new { source = localMapSource, receipt, result }, ct);
+            return result;
+        }
+        await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(benchDir, ct);
+        await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(benchDir, GraphBenchmarkReceipt.FileName), receipt, ct);
+        if (footprint != null)
+            await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(benchDir, SourcePreservationResourceReceipt.FileName),
+                SourcePreservationResourceReceipt.FromMeasurement(result, footprint), ct);
+        await WriteMetricsJsonAsync(benchDir, result);
+        await using var db = new MagicQuantContext();
+        var identity = await GetOrCreateBenchmarkIdentityAsync(db, quant);
+        await SaveBenchmarkToDbAsync(db, identity.AiModelHash, identity.TensorCombo, identity.ImatrixDefinitionId,
+            result, string.Empty, reused || resumedControl ? [] : [new PendingBenchmarkRunTiming
+            {
+                Category = DomainToCategory("general"), Domain = "general",
+                StartedUtc = DateTime.UtcNow - clock.Elapsed, CompletedUtc = DateTime.UtcNow, Succeeded = true,
+            }]);
+        trace?.SetOutcome(new { route = reused ? "selected-reuse" : resumedControl ? "selected-resumed-control" : "selected-fresh", recipe = load.RecipeSha256,
+            serializedBytes = layout.SerializedBytes });
+        return result;
+    }
+
+    internal static bool PairedMetricsAgree(PplMetrics selected, PplMetrics ordinary) =>
+        selected.Kld is double selectedKld && double.IsFinite(selectedKld) && selectedKld >= 0 &&
+        ordinary.Kld is double ordinaryKld && double.IsFinite(ordinaryKld) && ordinaryKld >= 0 &&
+        Math.Abs(selectedKld - ordinaryKld) <= 0.000001 &&
+        double.IsFinite(selected.Ppl) && selected.Ppl > 0 && double.IsFinite(ordinary.Ppl) && ordinary.Ppl > 0 &&
+        Math.Abs(selected.Ppl - ordinary.Ppl) <= 0.00001;
+
+    internal async Task<BenchmarkResult> VerifyStandaloneFinalistAsync(HybridQuant quant,
+        string modelPath, string originalBenchDir, string logitsDir, BenchmarkEvidenceManifest original,
+        CancellationToken ct, (StandaloneTensorIdentity Original, StandaloneTensorIdentity Rebuilt)? equivalentArtifacts = null,
+        string? verifiedGraphRecipe = null, bool discoveryControl = false,
+        (TensorGraphEvaluationContract Route, GraphPositionTrace Trace)? exactControl = null)
+    {
+        ct.ThrowIfCancellationRequested();
+        string directory = Path.Combine(originalBenchDir,
+            discoveryControl ? "discovery-paired-control" : "standalone-verification", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var domains = original.Domains.Keys.ToArray();
+        var corpora = domains.ToDictionary(domain => domain,
+            domain => BenchmarkEvidenceService.ResolveCorpusPath(originalBenchDir, domain), StringComparer.Ordinal);
+        var evidence = await PrepareBenchmarkEvidenceAsync(quant, modelPath, directory, logitsDir, domains,
+            original.TokenTarget, saveLogits: false, original.AllowIndependentGpuTopology, corpora);
+        if (!BenchmarkEvidenceService.IsCompatible(original, evidence, equivalentArtifacts, verifiedGraphRecipe))
+            throw new InvalidDataException("The standalone finalist does not match its measured artifact and benchmark inputs.");
+
+        var result = await RunAllBenchmarksTransientAsync(quant, modelPath, directory, original.TokenTarget,
+            logitsDir, saveLogits: false, domains, requireKld: true, original.AllowIndependentGpuTopology,
+            evidence, forceRebenchmark: true, corpora, exactControl: exactControl);
+        ct.ThrowIfCancellationRequested();
+        await BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(directory, "standalone-verification.json"),
+            new
+            {
+                OriginalEvidence = original.IdentityHash,
+                StandaloneEvidence = evidence.IdentityHash,
+                Route = "fresh-ordinary",
+                TensorEquivalence = equivalentArtifacts is { } pair ? pair.Rebuilt : null,
+                VerifiedGraphRecipe = verifiedGraphRecipe,
+            }, ct);
+        return result;
+    }
+
     private async Task<BenchmarkResult> RunAllBenchmarksTransientAsync(
         HybridQuant quantConfig,
         string modelPath,
@@ -1574,14 +2350,18 @@ public class BenchmarkService
         bool saveLogits,
         IReadOnlyCollection<string> requestedDomains,
         bool requireKld,
-        bool allowIndependentGpuTopology)
+        bool allowIndependentGpuTopology,
+        BenchmarkEvidenceManifest evidence,
+        bool forceRebenchmark,
+        IReadOnlyDictionary<string, string>? corpusOverrides,
+        string? normalizedRecipeIdentity = null, int? fixedNgl = null,
+        (TensorGraphEvaluationContract Route, GraphPositionTrace Trace)? exactControl = null)
     {
-        if (TryReadExistingBenchmarkArtifacts(benchDir, requestedDomains, requireKld, out var reused))
-        {
-            reused.ModelSizeBytes ??= TryGetModelSize(modelPath);
-            await WriteMetricsJsonAsync(benchDir, reused);
-            return reused;
-        }
+        var reused = forceRebenchmark ? null : await BenchmarkEvidenceService.TryReadCompatibleResultAsync(
+            quantConfig, modelPath, benchDir, klLogitsDir, requestedDomains, tokenTarget,
+            saveLogits, allowIndependentGpuTopology, MagicQuant.Runtime.RunCancellation.Token, corpusOverrides);
+        if (reused != null) return reused;
+        await BenchmarkEvidenceService.ArchiveExistingMetricsAsync(benchDir, MagicQuant.Runtime.RunCancellation.Token);
 
         if (_currentPlan == null)
         {
@@ -1591,22 +2371,26 @@ public class BenchmarkService
         }
 
         ulong modelSizeBytes = TryGetModelSize(modelPath);
+        var gpuQueueClock = Stopwatch.StartNew();
         await using var slotLease = await AcquireBenchmarkSlotAsync(
             modelSizeBytes,
             allowIndependentGpuTopology);
+        gpuQueueClock.Stop();
         var slot = slotLease.Slot;
 
-        int initialNgl = ResolveDynamicNglForModel(modelSizeBytes, slot);
+        int initialNgl = fixedNgl ?? ResolveDynamicNglForModel(modelSizeBytes, slot);
         var runtimeNgl = new RuntimeNglState
         {
             CurrentNgl = initialNgl,
             LastSuccessfulNgl = initialNgl
         };
         AnsiConsole.MarkupLine(
-            $"[grey]Dynamic NGL:[/] model={Markup.Escape(Path.GetFileName(modelPath))}, size={(modelSizeBytes / 1024d / 1024d / 1024d):F2} GB, q8={(_currentPlan.Q8ModelSizeBytes / 1024d / 1024d / 1024d):F2} GB/{_currentPlan.Q8StableNgl}, native={(_currentPlan.NativeModelSizeBytes / 1024d / 1024d / 1024d):F2} GB/{_currentPlan.NativeStableNgl}, slot={Markup.Escape(slot.DisplayName)}, chosen={initialNgl}");
+            $"[grey]Dynamic NGL:[/] model={Markup.Escape(Path.GetFileName(modelPath))}, size={(modelSizeBytes / 1024d / 1024d / 1024d):F2} GB, probe={Markup.Escape(_currentPlanQuantizationKey)} {(_currentPlan.Q8ModelSizeBytes / 1024d / 1024d / 1024d):F2} GB/{_currentPlan.Q8StableNgl}, native={(_currentPlan.NativeModelSizeBytes / 1024d / 1024d / 1024d):F2} GB/{_currentPlan.NativeStableNgl}, slot={Markup.Escape(slot.DisplayName)}, chosen={initialNgl}");
 
         var result = new BenchmarkResult
         {
+            Evidence = evidence,
+            StageMilliseconds = new Dictionary<string, double> { ["gpu_queue_wait"] = gpuQueueClock.Elapsed.TotalMilliseconds },
             ModelSizeBytes = modelSizeBytes,
             LlamaBench = new LlamaBenchMetrics
             {
@@ -1626,44 +2410,78 @@ public class BenchmarkService
 
         foreach (var domain in requestedDomains)
         {
-            if (TryReadExistingPplLog(
-                    benchDir: benchDir,
-                    domain: domain,
-                    allowMissingKld: !requireKld,
-                    requirePositiveKld: requireKld,
-                    metrics: out var existingPpl))
-            {
-                result.Perplexity[domain] = existingPpl;
-                continue;
-            }
-
-            string corpusPath = Path.Combine(corporaRoot, $"ppl_corpus_{domain}.txt");
-            await PreparePplCorpusAsync(domain, corpusPath, tokenTarget);
+            string corpusPath = BenchmarkEvidenceService.ResolveCorpusPath(benchDir, domain, corpusOverrides);
 
             AnsiConsole.MarkupLine(
                 $"[yellow]Running transient Perplexity ({Markup.Escape(domain)})[/] [grey]({Markup.Escape(slot.DisplayName)}, ngl={runtimeNgl.CurrentNgl})[/]");
 
-            var metrics = await RunPplBenchmarkWithNglFallbackAsync(
-                modelPath: modelPath,
-                benchDir: benchDir,
-                domain: domain,
-                corpusPath: corpusPath,
-                slot: slot,
-                runtimeNgl: runtimeNgl,
-                klLogitsDir: klLogitsDir,
-                saveLogits: saveLogits);
+            var cancellation = RunCancellation.Token;
+            string logFile = Path.Combine(benchDir, $"perplexity_{domain}.log");
+            bool resumableReference = saveLogits && !forceRebenchmark && klLogitsDir != null &&
+                Config.Current.Hardware.BenchmarkPacedReadLibrary != null;
+            int referenceLayers = fixedNgl ?? runtimeNgl.CurrentNgl;
+            if (resumableReference && await BenchmarkEvidenceService.CanResumeReferenceDomainAsync(
+                    evidence.Domains[domain], klLogitsDir!, domain, logFile, referenceLayers, slot.DeviceIndices, cancellation))
+            {
+                result.Perplexity[domain] = BenchmarkLogParser.ParsePerplexity(logFile, allowMissingKld: true);
+                AnsiConsole.MarkupLine($"[green]Reused verified native reference ({Markup.Escape(domain)}).[/]");
+                continue;
+            }
+
+            var processClock = Stopwatch.StartNew();
+            string? positionPrefix = exactControl != null ? Path.Combine(benchDir, $"paired-positions-{domain}") : null;
+            var metrics = (exactControl?.Route.ActualOffloadLayers ?? fixedNgl) is int pinned
+                ? await RunPplBenchmarkAsync(modelPath, benchDir, domain, corpusPath, pinned, slot, klLogitsDir,
+                    saveLogits, positionPrefix)
+                : await RunPplBenchmarkWithNglFallbackAsync(
+                    modelPath: modelPath,
+                    benchDir: benchDir,
+                    domain: domain,
+                    corpusPath: corpusPath,
+                    slot: slot,
+                    runtimeNgl: runtimeNgl,
+                    klLogitsDir: klLogitsDir,
+                    saveLogits: saveLogits);
+
+            if (exactControl is { } paired)
+            {
+                var ct = MagicQuant.Runtime.RunCancellation.Token;
+                string log = await File.ReadAllTextAsync(Path.Combine(benchDir, $"perplexity_{domain}.log"), ct);
+                SelectedTensorGraphBenchmark.VerifyPlacement(log, paired.Route);
+                var actualTrace = GraphPositionTrace.Read(await File.ReadAllBytesAsync(positionPrefix + ".0", ct));
+                if (actualTrace != paired.Trace)
+                    throw new InvalidDataException("The ordinary control differs from the selected positional record.");
+            }
+
+            if (fixedNgl is int expectedLayers && ReadActualPerplexityOffload(benchDir, domain) != expectedLayers)
+                throw new InvalidOperationException("Qualified candidate log did not confirm the reference GPU layer count.");
 
             if (requireKld && !HasMeaningfulKld(metrics.Kld))
             {
                 throw new InvalidOperationException(
                     $"Non-base transient benchmark produced invalid KLD for domain '{domain}'. " +
-                    $"KLD must exist and be > 0. Parsed value: {(metrics.Kld.HasValue ? metrics.Kld.Value.ToString(CultureInfo.InvariantCulture) : "null")}");
+                    $"KLD must be finite and nonnegative. Parsed value: {(metrics.Kld.HasValue ? metrics.Kld.Value.ToString(CultureInfo.InvariantCulture) : "null")}");
             }
 
+            result.StageMilliseconds[$"perplexity_{domain}_process_total"] = processClock.Elapsed.TotalMilliseconds;
+            if (saveLogits && !string.IsNullOrWhiteSpace(klLogitsDir))
+            {
+                if (resumableReference)
+                    await BenchmarkEvidenceService.ValidateExecutionInputsAsync(evidence, quantConfig, modelPath,
+                        benchDir, klLogitsDir, requestedDomains, corpusOverrides, cancellation, normalizedRecipeIdentity);
+                await BenchmarkEvidenceService.WriteReferenceEvidenceAsync(evidence, klLogitsDir, domain,
+                    cancellation, ReadActualPerplexityOffload(benchDir, domain), slot.DeviceIndices,
+                    completedLog: resumableReference ? logFile : null);
+            }
             result.Perplexity[domain] = metrics;
             result.LlamaBench.Ngl = runtimeNgl.LastSuccessfulNgl;
         }
 
+        await BenchmarkEvidenceService.ValidateExecutionInputsAsync(evidence, quantConfig, modelPath,
+            benchDir, klLogitsDir, requestedDomains, corpusOverrides, MagicQuant.Runtime.RunCancellation.Token, normalizedRecipeIdentity);
+        if (!saveLogits && fixedNgl is int expectedNgl && await ResolveQualifiedReferenceOffloadAsync(
+                evidence, klLogitsDir!, MagicQuant.Runtime.RunCancellation.Token) != expectedNgl)
+            throw new InvalidOperationException("Qualified reference routing changed during measurement.");
         await WriteMetricsJsonAsync(benchDir, result);
         return result;
     }
@@ -1671,6 +2489,18 @@ public class BenchmarkService
     // ----------------------------------------------------------------
     // Database helpers
     // ----------------------------------------------------------------
+
+    /// <summary>Prepared tensor-map learning needs an FK before measurement. This row carries
+    /// no evidence or categories and therefore cannot be consumed as measured truth.</summary>
+    internal async Task EnsureUnmeasuredBenchmarkIdentityAsync(HybridQuant quant, CancellationToken ct)
+    {
+        await using var db = new MagicQuantContext();
+        var identity = await GetOrCreateBenchmarkIdentityAsync(db, quant, ct);
+        await EnsureBenchmarkPlaceholderAsync(db,
+            TensorGroupProfileService.RequireCurrentArchitectureFamilyId(), TensorGroupProfileService.RequireCurrentProfileId(),
+            identity.AiModelHash.Id, identity.ImatrixDefinitionId, identity.TensorCombo.Id, ct);
+    }
+
 
     private async Task<(AiModelHash AiModelHash, TensorCombo TensorCombo, int? ImatrixDefinitionId)> GetOrCreateBenchmarkIdentityAsync(
         MagicQuantContext db,
@@ -1737,6 +2567,43 @@ public class BenchmarkService
         return newCombo;
     }
 
+    internal static async Task<Guid> EnsureBenchmarkPlaceholderAsync(MagicQuantContext db,
+        int architectureFamilyId, int tensorGroupProfileId, uint aiModelHashId, int? imatrixDefinitionId,
+        Guid tensorComboId, CancellationToken ct)
+    {
+        using var trace = PipelineTrace.Begin("sqlite.benchmark-placeholder");
+        // SQLite reserves the writer when this transaction begins. The lookup and
+        // insert must be serialized with ordinary result persistence, then release
+        // the writer before waiting for the GPU or running a benchmark.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var existing = await db.AiBenchmarks
+            .Where(x => x.ArchitectureFamilyId == architectureFamilyId && x.TensorGroupProfileId == tensorGroupProfileId &&
+                x.AiModelHashId == aiModelHashId && x.ImatrixDefinitionId == imatrixDefinitionId && x.TensorComboId == tensorComboId)
+            .Select(x => (Guid?)x.Id)
+            .FirstOrDefaultAsync(ct);
+        if (existing.HasValue)
+        {
+            await transaction.CommitAsync(ct);
+            trace?.SetOutcome(new { cacheHit = true });
+            return existing.Value;
+        }
+
+        var placeholder = new AiBenchmark
+        {
+            ArchitectureFamilyId = architectureFamilyId,
+            TensorGroupProfileId = tensorGroupProfileId,
+            AiModelHashId = aiModelHashId,
+            ImatrixDefinitionId = imatrixDefinitionId,
+            TensorComboId = tensorComboId
+        };
+        db.AiBenchmarks.Add(placeholder);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        db.Entry(placeholder).State = EntityState.Detached;
+        trace?.SetOutcome(new { cacheHit = false });
+        return placeholder.Id;
+    }
+
     private async Task SaveBenchmarkToDbAsync(
         MagicQuantContext db,
         AiModelHash model,
@@ -1746,6 +2613,9 @@ public class BenchmarkService
         string modelPath,
         IReadOnlyCollection<PendingBenchmarkRunTiming> executedRunTimings)
     {
+        if (res.Evidence == null || !BenchmarkEvidenceService.HasValidArtifactIdentity(res.Evidence) ||
+            res.Evidence.IdentityHash != BenchmarkEvidenceService.ComputeIdentityHash(res.Evidence))
+            throw new InvalidOperationException("Refusing to persist benchmark metrics without a complete evidence identity.");
         using var transaction = await db.Database.BeginTransactionAsync();
 
         try
@@ -1794,8 +2664,28 @@ public class BenchmarkService
                 await db.SaveChangesAsync();
             }
 
+            if (bench.CategorBenchmarks.Count > 0 && bench.EvidenceIdentityHash != res.Evidence.IdentityHash)
+                await BenchmarkEvidenceService.ArchiveDbEvidenceAsync(bench, MagicQuant.Runtime.RunCancellation.Token);
+
+            if (!BenchmarkEvidenceService.HasValidMetrics(res, res.Perplexity.Keys, requireKld: res.Evidence.CompareLogits))
+                throw new InvalidOperationException("Refusing to persist nonfinite, negative or incomplete benchmark metrics.");
+
+            if (executedRunTimings.Count == 0 && bench.EvidenceIdentityHash == res.Evidence.IdentityHash &&
+                bench.SizeBytes == sizeBytes && bench.TokensPerSecond == (res.LlamaBench?.Tps ?? 0) &&
+                bench.Ngl == (byte)(res.LlamaBench?.Ngl ?? 0) &&
+                bench.CategorBenchmarks.Count == res.Perplexity.Count &&
+                res.Perplexity.All(pair => bench.CategorBenchmarks.Any(row =>
+                    row.Category == DomainToCategory(pair.Key.ToLowerInvariant()) &&
+                    row.Ppl == pair.Value.Ppl && row.PplError == pair.Value.PplError &&
+                    row.Kld == (isBaseModel && !res.Evidence.CompareLogits ? 0d : pair.Value.Kld))))
+            {
+                await transaction.CommitAsync();
+                return;
+            }
+
             bench.TokensPerSecond = res.LlamaBench?.Tps ?? 0;
             bench.Ngl = (byte)(res.LlamaBench?.Ngl ?? 0);
+            bench.EvidenceIdentityHash = res.Evidence.IdentityHash;
 
             if (sizeBytes > 0)
             {
@@ -1824,7 +2714,7 @@ public class BenchmarkService
                 byte category = DomainToCategory(domain);
 
                 double kld;
-                if (isBaseModel)
+                if (isBaseModel && !res.Evidence.CompareLogits)
                 {
                     kld = 0d;
                 }
@@ -1891,7 +2781,16 @@ public class BenchmarkService
 
             await ReplaceBenchmarkLearnedSourcesAsync(db, bench, combo, architectureFamilyId, tensorGroupProfileId);
 
+            bool fresh = executedRunTimings.Any(timing => timing.Succeeded);
+            if (res.Evidence.CompareLogits)
+                await CampaignBenchmarkCommits.RecordAsync(db, res.Evidence.IdentityHash, fresh, RunCancellation.Token);
             await transaction.CommitAsync();
+            PipelineTrace.Event("benchmark.committed", new
+            {
+                identity = res.Evidence.IdentityHash, benchmarkId = bench.Id,
+                selected = res.Evidence.SelectedGraph != null, candidate = res.Evidence.CompareLogits,
+                fresh,
+            });
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -2033,91 +2932,28 @@ public class BenchmarkService
     // Artifact reuse helpers
     // ----------------------------------------------------------------
 
-    private async Task WriteMetricsJsonAsync(string benchDir, BenchmarkResult result)
+    private Task WriteMetricsJsonAsync(string benchDir, BenchmarkResult result)
+        => BenchmarkEvidenceService.AtomicWriteAsync(Path.Combine(benchDir, "bench_metrics.json"), result,
+            MagicQuant.Runtime.RunCancellation.Token);
+
+    private async Task<BenchmarkEvidenceManifest> PrepareBenchmarkEvidenceAsync(
+        HybridQuant quant, string modelPath, string benchDir, string? logitsDir,
+        IReadOnlyCollection<string> domains, int tokenTarget, bool saveLogits, bool allowIndependentGpuTopology,
+        IReadOnlyDictionary<string, string>? corpusOverrides, string? qualifiedPayloadIdentity = null,
+        string? normalizedRecipeIdentity = null)
     {
-        Directory.CreateDirectory(benchDir);
-
-        string jsonPath = Path.Combine(benchDir, "bench_metrics.json");
-        await File.WriteAllTextAsync(
-            jsonPath,
-            JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true }));
-    }
-
-    private bool TryReadExistingBenchmarkArtifacts(
-        string benchDir,
-        IReadOnlyCollection<string> requestedDomains,
-        bool requireKld,
-        out BenchmarkResult result)
-    {
-        result = new BenchmarkResult();
-
-        string jsonPath = Path.Combine(benchDir, "bench_metrics.json");
-        if (File.Exists(jsonPath))
+        string corpusRoot = Path.Combine(Path.GetDirectoryName(benchDir)!, "_ppl_corpora");
+        Directory.CreateDirectory(corpusRoot);
+        foreach (string domain in domains)
         {
-            try
-            {
-                var parsed = JsonSerializer.Deserialize<BenchmarkResult>(File.ReadAllText(jsonPath));
-                if (parsed != null && IsReusableBenchmarkResult(parsed, requestedDomains, requireKld))
-                {
-                    result = parsed;
-                    return true;
-                }
-            }
-            catch
-            {
-                // fall through
-            }
+            string corpus = BenchmarkEvidenceService.ResolveCorpusPath(benchDir, domain, corpusOverrides);
+            if (corpusOverrides?.ContainsKey(domain) == true)
+                await BenchmarkEvidenceService.HashFileAsync(corpus, MagicQuant.Runtime.RunCancellation.Token);
+            else
+                await PreparePplCorpusAsync(domain, corpus, tokenTarget);
         }
-
-        var rebuilt = new BenchmarkResult
-        {
-            LlamaBench = new LlamaBenchMetrics
-            {
-                LogPath = null,
-                Backend = "disabled",
-                Ngl = 0,
-                Test = "disabled",
-                Tps = 0
-            }
-        };
-
-        foreach (var domain in requestedDomains)
-        {
-            if (!TryReadExistingPplLog(
-                    benchDir: benchDir,
-                    domain: domain,
-                    allowMissingKld: !requireKld,
-                    requirePositiveKld: requireKld,
-                    metrics: out var ppl))
-            {
-                return false;
-            }
-
-            rebuilt.Perplexity[domain] = ppl;
-        }
-
-        result = rebuilt;
-        return true;
-    }
-
-    private bool IsReusableBenchmarkResult(
-        BenchmarkResult result,
-        IReadOnlyCollection<string> requestedDomains,
-        bool requireKld)
-    {
-        foreach (var domain in requestedDomains)
-        {
-            if (!result.Perplexity.TryGetValue(domain, out var ppl))
-                return false;
-
-            if (ppl.Ppl <= 0 || ppl.PplError < 0)
-                return false;
-
-            if (requireKld && !HasMeaningfulKld(ppl.Kld))
-                return false;
-        }
-
-        return true;
+        return await BenchmarkEvidenceService.CreateAsync(quant, modelPath, benchDir, logitsDir, domains,
+            tokenTarget, saveLogits, allowIndependentGpuTopology, MagicQuant.Runtime.RunCancellation.Token, corpusOverrides, qualifiedPayloadIdentity, normalizedRecipeIdentity);
     }
 
     private bool TryReadExistingLlamaBenchLog(string logPath, out LlamaBenchMetrics metrics)
@@ -2144,121 +2980,19 @@ public class BenchmarkService
         return false;
     }
 
-    private bool TryReadExistingPplLog(
-        string benchDir,
-        string domain,
-        bool allowMissingKld,
-        bool requirePositiveKld,
-        out PplMetrics metrics)
-    {
-        metrics = null!;
-
-        string logPath = Path.Combine(benchDir, $"perplexity_{domain}.log");
-        if (!File.Exists(logPath) || new FileInfo(logPath).Length == 0)
-            return false;
-
-        try
-        {
-            var parsed = BenchmarkLogParser.ParsePerplexity(logPath, allowMissingKld);
-
-            if (parsed.Ppl <= 0)
-                return false;
-
-            if (requirePositiveKld && !HasMeaningfulKld(parsed.Kld))
-                return false;
-
-            metrics = parsed;
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static bool HasRequiredCategories(
-        AiBenchmark bench,
-        IReadOnlyCollection<string> requestedDomains,
-        bool requireKld)
-    {
-        if (bench.CategorBenchmarks == null || bench.CategorBenchmarks.Count == 0)
-            return false;
-
-        foreach (var domain in requestedDomains)
-        {
-            byte category = domain switch
-            {
-                "general" => (byte)BenchmarkCategory.General,
-                "math" => (byte)BenchmarkCategory.Math,
-                "code" => (byte)BenchmarkCategory.Code,
-                _ => throw new InvalidOperationException($"Unknown benchmark domain '{domain}'.")
-            };
-
-            var existing = bench.CategorBenchmarks.FirstOrDefault(x => x.Category == category);
-            if (existing == null)
-                return false;
-
-            if (existing.Ppl <= 0)
-                return false;
-
-            if (requireKld && existing.Kld <= 0)
-                return false;
-        }
-
-        return bench.SizeBytes > 0;
-    }
-
-    private BenchmarkResult BuildResultFromDb(
-        AiBenchmark bench,
-        IReadOnlyCollection<string> requestedDomains)
-    {
-        var result = new BenchmarkResult
-        {
-            ModelSizeBytes = bench.SizeBytes,
-            LlamaBench = new LlamaBenchMetrics
-            {
-                Ngl = bench.Ngl,
-                Tps = bench.TokensPerSecond
-            }
-        };
-
-        foreach (var domain in requestedDomains)
-        {
-            byte category = domain switch
-            {
-                "general" => (byte)BenchmarkCategory.General,
-                "math" => (byte)BenchmarkCategory.Math,
-                "code" => (byte)BenchmarkCategory.Code,
-                _ => throw new InvalidOperationException($"Unknown benchmark domain '{domain}'.")
-            };
-
-            var existing = bench.CategorBenchmarks.First(x => x.Category == category);
-
-            result.Perplexity[domain] = new PplMetrics
-            {
-                Ppl = existing.Ppl,
-                PplError = existing.PplError,
-                Kld = existing.Kld
-            };
-        }
-
-        return result;
-    }
-
-    // ----------------------------------------------------------------
-    // Real benchmark execution (fixed slot + fixed ngl)
-    // ----------------------------------------------------------------
-
     private async Task<LlamaBenchMetrics> RunLlamaBenchAsync(
         string modelPath,
         string benchDir,
         int fixedNgl,
         BenchmarkSlot slot)
     {
+        if (slot.UsesGpu)
+            EnsureOffloadRequestWithinCap(fixedNgl, Config.Current.Hardware.BenchmarkMaxOffloadLayers);
+
         string logFile = Path.Combine(benchDir, "llamabench.md");
 
         var cmd = BenchmarkCommands.Bench(_bins.Bench, modelPath, slot.UsesGpu,
-            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.LlamaBench));
+            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.LlamaBench), lazyMode: Config.Current.Hardware.BenchmarkLazyMode);
 
         await RunFixedCommandWithRetryAsync(
             label: "llama-bench",
@@ -2278,6 +3012,9 @@ public class BenchmarkService
         return parsed;
     }
 
+    private static int? ReadActualPerplexityOffload(string benchDir, string domain) =>
+        BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(Path.Combine(benchDir, $"perplexity_{domain}.log")));
+
     private async Task<PplMetrics> RunPplBenchmarkAsync(
         string modelPath,
         string benchDir,
@@ -2286,11 +3023,17 @@ public class BenchmarkService
         int fixedNgl,
         BenchmarkSlot slot,
         string? klLogitsDir,
-        bool saveLogits)
+        bool saveLogits,
+        string? positionPrefix = null)
     {
+        int? cap = Config.Current.Hardware.BenchmarkMaxOffloadLayers;
+        if (slot.UsesGpu)
+            EnsureOffloadRequestWithinCap(fixedNgl, cap);
+
         string logFile = Path.Combine(benchDir, $"perplexity_{domain}.log");
 
         string? logitsPath = null;
+        string? publishedLogitsPath = null;
         bool expectKld = false;
 
         if (!string.IsNullOrEmpty(klLogitsDir))
@@ -2299,7 +3042,8 @@ public class BenchmarkService
 
             if (saveLogits)
             {
-                logitsPath = logitsFile;
+                publishedLogitsPath = logitsFile;
+                logitsPath = Path.Combine(klLogitsDir, $".kld_logits_{domain}.{Guid.NewGuid():N}.partial");
                 expectKld = false;
             }
             else if (File.Exists(logitsFile))
@@ -2309,27 +3053,58 @@ public class BenchmarkService
             }
         }
 
+        var fixedRehearsal = Config.Current.QualifiedRehearsal is { UseFixedSingleGpuRoute: true } settings ? settings : null;
+        int contextLength = fixedRehearsal?.FixedContextLength ?? 2048;
+        bool requireLazyComponent = Config.Current.Hardware.RequireLazyComponentPlacement;
+        bool confirmOffload = slot.UsesGpu && fixedNgl > 0 &&
+            (cap != null || Config.Current.Hardware.BenchmarkFixedOffloadLayers != null || UsesMeasuredComponentOffloadLimit());
         var cmd = BenchmarkCommands.Perplexity(_bins.Ppl, modelPath, corpusPath, slot.UsesGpu,
-            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), logitsPath, expectKld);
+            fixedNgl, BuildTensorSplitArgs(slot, LlamaGpuTool.CommonCli), logitsPath, expectKld, Config.Current.Hardware.BenchmarkLazyMode,
+            maximumChunks: fixedRehearsal?.TokenTarget / contextLength,
+            contextLength: contextLength, fixedRoute: fixedRehearsal != null,
+            reportPlacement: requireLazyComponent || confirmOffload || positionPrefix != null);
 
-        await RunFixedCommandWithRetryAsync(
-            label: $"perplexity-{domain}",
-            cmd: cmd,
-            logFile: logFile,
-            slot: slot,
-            attempts: 2,
-            requirePplMarker: true);
-
-        bool allowMissingKld = !expectKld;
-        var parsed = BenchmarkLogParser.ParsePerplexity(logFile, allowMissingKld);
-
-        if (expectKld && !HasMeaningfulKld(parsed.Kld))
+        try
         {
-            throw new InvalidOperationException(
-                $"Expected a real KLD for domain '{domain}', but parsed '{parsed.Kld?.ToString(CultureInfo.InvariantCulture) ?? "null"}' from {logFile}");
-        }
+            await RunFixedCommandWithRetryAsync(
+                label: $"perplexity-{domain}",
+                cmd: cmd,
+                logFile: logFile,
+                slot: slot,
+                attempts: fixedRehearsal == null && positionPrefix == null ? 2 : 1,
+                requirePplMarker: true, positionPrefix: positionPrefix);
 
-        return parsed;
+            if (confirmOffload && BenchmarkLogParser.ReadActualOffloadLayers(File.ReadLines(logFile)) != fixedNgl)
+                throw new InvalidDataException("The loader did not confirm the requested capped GPU offload route.");
+
+            if (requireLazyComponent && !ConfirmsLazyComponentPlacement(logFile))
+                throw new InvalidDataException("The loader did not confirm lazy reads for all configured component tensors.");
+
+            bool allowMissingKld = !expectKld;
+            var parsed = BenchmarkLogParser.ParsePerplexity(logFile, allowMissingKld);
+
+            if (expectKld && !HasMeaningfulKld(parsed.Kld))
+            {
+                throw new InvalidOperationException(
+                    $"Expected a real KLD for domain '{domain}', but parsed '{parsed.Kld?.ToString(CultureInfo.InvariantCulture) ?? "null"}' from {logFile}");
+            }
+
+            if (publishedLogitsPath != null)
+            {
+                var staged = new FileInfo(logitsPath!);
+                if (!staged.Exists || staged.Length == 0)
+                    throw new InvalidDataException("Native reference generation produced no logits.");
+                // Rename the staged file over the local entry. In a rehearsal this
+                // entry can be a link to a retained reference owned by another run.
+                File.Move(staged.FullName, publishedLogitsPath, overwrite: true);
+            }
+            return parsed;
+        }
+        finally
+        {
+            if (publishedLogitsPath != null)
+                File.Delete(logitsPath!);
+        }
     }
 
     private async Task<PplMetrics> RunPplBenchmarkWithNglFallbackAsync(
@@ -2387,13 +3162,20 @@ public class BenchmarkService
         string logFile,
         BenchmarkSlot slot,
         int attempts,
-        bool requirePplMarker)
+        bool requirePplMarker, string? positionPrefix = null)
     {
+        var environment = slot.BuildProcessEnv();
+        if (positionPrefix != null)
+            environment = new Dictionary<string, string>(environment ?? new Dictionary<string, string>())
+            {
+                ["MQ_EVAL_POSITION_RECORD"] = positionPrefix,
+            };
+
         CommandRunResult? last = null;
 
         for (int attempt = 1; attempt <= attempts; attempt++)
         {
-            last = await RunNativeCommandAsync(cmd, logFile, slot.BuildProcessEnv());
+            last = await RunNativeCommandAsync(cmd, logFile, environment);
 
             string logContent = !string.IsNullOrWhiteSpace(last.LogOutput)
                 ? last.LogOutput
@@ -2606,11 +3388,16 @@ with open(out_path, 'w', encoding='utf-8') as f:
         string? logPath,
         IReadOnlyDictionary<string, string>? extraEnv = null)
     {
-        var startInfo = cmd.CreateStartInfo(extraEnv);
+        var startInfo = BenchmarkCommands.CreateOrdinaryStartInfo(cmd, extraEnv);
+        BenchmarkCommands.PinRocmDevice(startInfo, SelectedTensorGraphBenchmark.ResolveRocmDeviceUuid(Config.Current.Hardware));
+        bool paced = BenchmarkCommands.ApplyPacedLoad(startInfo, Config.Current.Hardware);
         var result = await new MagicQuant.Runtime.ProcessRunner().RunAsync(startInfo, logPath);
+        bool verified = !paced || result.CombinedOutput.Contains("paced-read: verified O_DIRECT", StringComparison.Ordinal);
+        if (paced && result.Success && !verified)
+            AnsiConsole.MarkupLine("[yellow]Benchmark did not verify paced O_DIRECT.[/]");
         return new CommandRunResult
         {
-            Success = result.Success,
+            Success = result.Success && verified,
             ExitCode = result.ExitCode,
             LogOutput = result.CombinedOutput
         };
@@ -2645,7 +3432,8 @@ with open(out_path, 'w', encoding='utf-8') as f:
         double SharedMeasuredJobsPerSecond = 0,
         double SharedMeasuredSecondsPerPass = 0,
         double IndependentMeasuredJobsPerSecond = 0,
-        double IndependentMeasuredSecondsPerPass = 0)
+        double IndependentMeasuredSecondsPerPass = 0,
+        double? RecordedRam = null, string? ReferencePolicy = null)
     {
         public BenchmarkTopologyProfile SharedProfile => new(
             "shared",
@@ -2658,6 +3446,16 @@ with open(out_path, 'w', encoding='utf-8') as f:
             IndependentSlots ?? [],
             IndependentMeasuredJobsPerSecond,
             IndependentMeasuredSecondsPerPass);
+
+        public string MeasurementFingerprint() => BenchmarkEvidenceService.HashJson(new
+        {
+            Version = 2,
+            StaticNgl, UsesGpu, GroupSize, ProbeSchemaVersion, Q8ModelSizeBytes, Q8StableNgl,
+            NativeModelSizeBytes, NativeStableNgl, NativeQuantizationKey, MaxCandidateNgl,
+            GpuMemoryLimitsJson, TensorSplitJson, IndependentMaxModelSizeBytes,
+            Shared = BenchmarkMeasurementTopology.Describe(SharedProfile),
+            Independent = BenchmarkMeasurementTopology.Describe(IndependentProfile)
+        });
 
         public static BenchmarkExecutionPlan CreateCpuPlan(string q8ModelPath)
             => new(

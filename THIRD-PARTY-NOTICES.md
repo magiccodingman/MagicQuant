@@ -10,7 +10,11 @@ LibGit2Sharp is MIT; its native libgit2 component is GPL version 2 with an expli
 | DuckDB.NET.Data.Full | 1.4.3 | MIT |
 | LibGit2Sharp | 0.31.0 | MIT |
 | Spectre.Console | 0.54.0 | MIT |
+| [StbTrueTypeSharp](https://github.com/StbSharp/StbTrueTypeSharp) | 1.26.13 | Unlicense OR MIT |
+| [StbImageWriteSharp](https://github.com/StbSharp/StbImageWriteSharp) | 1.16.7 | Public domain per upstream |
+| Embedded Lato Regular by Łukasz Dziedzic | unmodified | [SIL OFL 1.1](licenses/Lato-OFL.txt) |
 | System.Management | 10.0.11 | MIT |
+| Tomlyn | 0.19.0 | BSD-2-Clause |
 | YamlDotNet | 17.0.1 | MIT |
 | DuckDB.NET.Bindings.Full | 1.4.3 | MIT |
 | LibGit2Sharp.NativeBinaries | 2.0.323 | GPL-2.0 with linking exception |

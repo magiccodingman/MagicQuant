@@ -45,8 +45,8 @@ public static class TensorConfigGenerator
         foreach (var baseline in BaselineQuants.GetLearningBaselines(RuntimeSearchSpace.HasUsableImatrix()))
             AddPureBaselinePlan(baseline);
 
-        // Q8 remains a required system anchor even when the user disables standard baselines.
-        AddPureBaselinePlan(BaselineQuants.Q8_0);
+        // The discovery anchor remains required even when the user disables standard baselines.
+        AddPureBaselinePlan(BaselineQuants.DiscoveryAnchor);
 
         foreach (var baseline in RuntimeSearchSpace.GetActiveCombinationBaselines())
         {
@@ -67,7 +67,7 @@ public static class TensorConfigGenerator
             result.BaseOnlyIsolationCount++;
         }
 
-        var carrier = BaselineQuants.Q8_0;
+        var carrier = BaselineQuants.DiscoveryAnchor;
 
         result.Plans.Add(new RequiredSamplePlan
         {
@@ -204,7 +204,7 @@ public static class TensorConfigGenerator
         if (activeGroups.Count == 0)
             return result;
 
-        var carrier = BaselineQuants.Q8_0;
+        var carrier = BaselineQuants.DiscoveryAnchor;
         var nativeExactScheme = TensorWeightScheme.GetCurrentNativePrecisionScheme();
 
         var blanketGroups = TReg.All

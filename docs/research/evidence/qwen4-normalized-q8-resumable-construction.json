@@ -1,0 +1,38 @@
+{
+  "recipe": "Unsloth UD-Q8_K_XL retained tensor map",
+  "recipe_types_sha256": "5937f180a7d3a675f5254bf7903d96ba6312c33fd6678d6fa944f218150a97f4",
+  "final_carrier_bytes": 40530169888,
+  "complete": true,
+  "verified": false,
+  "gpu_requests": 0,
+  "windows": [
+    {
+      "window": 1,
+      "exit_code": 124,
+      "after_bytes": 19667928864,
+      "scope_swap_bytes": 0,
+      "reused_tensor_count": 0
+    },
+    {
+      "window": 2,
+      "exit_code": 75,
+      "after_bytes": 35094777632,
+      "scope_swap_bytes": 0,
+      "reused_tensor_count": 431
+    },
+    {
+      "window": 3,
+      "exit_code": 75,
+      "after_bytes": 37556090144,
+      "scope_swap_bytes": 0,
+      "reused_tensor_count": 795
+    },
+    {
+      "window": 4,
+      "exit_code": 0,
+      "after_bytes": 40530169888,
+      "scope_swap_bytes": 0,
+      "reused_tensor_count": 840
+    }
+  ]
+}

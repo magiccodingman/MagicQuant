@@ -19,6 +19,9 @@ public sealed class FinalArtifactNamingService
         return new FinalArtifactNamingContext(ranges);
     }
 
+    internal static bool MixedNative(BenchmarkSnapshotRecord snapshot, bool reviewedNvfp4) =>
+        reviewedNvfp4 && !snapshot.IsHybrid && snapshot.Quant.BaseQuant.UniqueId == BaselineQuants.NativeSourceUniqueId;
+
     public FinalArtifactName BuildName(
         BenchmarkSnapshotRecord snapshot,
         FinalArtifactNamingContext context,
@@ -30,25 +33,31 @@ public sealed class FinalArtifactNamingService
         string providerToken;
         string quantFamily;
 
-        if (snapshot.IsHybrid)
+        if (MixedNative(snapshot, InactiveMtp.Current != null))
+        {
+            providerToken = "Native";
+            quantFamily = "NVFP4";
+            tag = "Native-NVFP4";
+        }
+        else if (snapshot.IsHybrid)
         {
             providerToken = "MQ";
             quantFamily = ResolveHybridRangeFamily(snapshot, context);
             int ordinal = context.NextHybridOrdinal(quantFamily);
-            tag = $"{providerToken}-{SanitizeToken(quantFamily)}_{ordinal}";
+            tag = $"{providerToken}-{ReleaseNames.Letters(ordinal)}-{SanitizeToken(quantFamily)}";
         }
         else if (HybridBenchmarkRepository.ResolveSourceBaselineForProvider(snapshot.Quant).IsExternalRepositoryBaseline)
         {
             var sourceBaseline = HybridBenchmarkRepository.ResolveSourceBaselineForProvider(snapshot.Quant);
             string externalProviderToken = ResolveExternalProviderToken(sourceBaseline);
-            string externalFamily = NormalizeExternalDisplayName(sourceBaseline.Names[0], externalProviderToken);
+            var external = ResolveExternalName(sourceBaseline, externalProviderToken, prefix);
 
             providerToken = externalProviderToken;
             // Rebuilt/materialized external baselines are still external baselines.
             // MagicQuant may rebuild/benchmark/export the file, but the public name must
             // not imply MagicQuant invented the quant recipe (no MQ-UD-* labels).
-            quantFamily = SanitizeToken(externalFamily);
-            tag = quantFamily;
+            quantFamily = external.Family;
+            tag = external.Tag;
         }
         else
         {
@@ -76,6 +85,8 @@ public sealed class FinalArtifactNamingService
     {
         string prefix = ResolveModelPrefix();
 
+        if (MixedNative(snapshot, InactiveMtp.Current != null)) return $"{prefix}-Native-NVFP4";
+        if (snapshot.LocalMap is { } local) return $"{prefix}-MQ-local-{local.Recipe[..12]}";
         if (snapshot.IsHybrid)
             return $"{prefix}-MQ-{SanitizeToken(ResolveHybridRangeFamily(snapshot, context))}";
 
@@ -83,7 +94,7 @@ public sealed class FinalArtifactNamingService
         if (sourceBaseline.IsExternalRepositoryBaseline)
         {
             string providerToken = ResolveExternalProviderToken(sourceBaseline);
-            string family = SanitizeToken(NormalizeExternalDisplayName(sourceBaseline.Names[0], providerToken));
+            string family = SanitizeToken(BuildExternalTag(sourceBaseline, providerToken, prefix));
             return $"{prefix}-{family}";
         }
 
@@ -128,11 +139,7 @@ public sealed class FinalArtifactNamingService
 
         if (!string.IsNullOrWhiteSpace(preferred))
         {
-            string candidate = Path.GetFileNameWithoutExtension(preferred.Trim());
-            string fullPrefix = prefix + "-";
-
-            if (candidate.StartsWith(fullPrefix, StringComparison.OrdinalIgnoreCase))
-                candidate = candidate[fullPrefix.Length..];
+            string candidate = ToShortDisplayName(preferred);
 
             if (!LooksLikeModelOnlyLabel(candidate, prefix))
                 return candidate;
@@ -307,6 +314,51 @@ public sealed class FinalArtifactNamingService
         return "EXT";
     }
 
+    internal static string BuildExternalTag(BaselineQuants baseline, string providerToken, string modelPrefix) =>
+        ResolveExternalName(baseline, providerToken, modelPrefix).Tag;
+
+    private static (string Tag, string Family) ResolveExternalName(
+        BaselineQuants baseline, string providerToken, string modelPrefix)
+    {
+        string name = NormalizeExternalDisplayName(baseline.Names[0], providerToken);
+        string? policy = baseline.CanonicalKey.EndsWith(QuantizationService.CompetitiveExternalRecipeSuffix, StringComparison.OrdinalIgnoreCase)
+            ? "C" : baseline.CanonicalKey.EndsWith("|preserved-source-relative-v1", StringComparison.OrdinalIgnoreCase)
+                ? "P" : null;
+        if (policy == null)
+            return (name, name);
+
+        string suffix = policy == "C" ? "-competitive" : "-preserved";
+        if (name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            name = name[..^suffix.Length];
+
+        // The public model prefix and provider are already supplied by the naming service.
+        // Also recognize the donor repository's model prefix when the output model is a variant.
+        string donorModel = baseline.SourceRepository?.Split('/').LastOrDefault() ?? "";
+        if (donorModel.EndsWith("-GGUF", StringComparison.OrdinalIgnoreCase))
+            donorModel = donorModel[..^"-GGUF".Length];
+        string[] prefixes = [providerToken, SanitizeToken(modelPrefix), SanitizeToken(donorModel)];
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach (string prefix in prefixes.Where(p => !string.IsNullOrEmpty(p)))
+            {
+                if (name.StartsWith(prefix + "-", StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith(prefix + "_", StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith(prefix + ".", StringComparison.OrdinalIgnoreCase))
+                {
+                    name = name[(prefix.Length + 1)..];
+                    changed = true;
+                    break;
+                }
+            }
+        } while (changed);
+
+        if (string.IsNullOrWhiteSpace(name))
+            name = SanitizeToken(baseline.QuantizeBaseArgumentName);
+        return ($"{providerToken}-{policy}-{name}", name);
+    }
+
     private static string NormalizeExternalDisplayName(string displayName, string providerToken)
     {
         if (string.IsNullOrWhiteSpace(displayName))
@@ -343,13 +395,14 @@ public sealed class FinalArtifactNamingService
         while (!reservedFileNames.Add(candidate))
         {
             i++;
-            candidate = $"{stem}_{i}{ext}";
+            int cut = stem.LastIndexOf('-');
+            candidate = stem.Insert(cut < 0 ? 0 : cut, "-" + ReleaseNames.Letters(i)) + ext;
         }
 
         return candidate;
     }
 
-    private static string ResolveModelPrefix()
+    internal static string ResolveModelPrefix()
     {
         string prefix = SanitizeToken(Config.OutputNamePrefix);
         return string.IsNullOrWhiteSpace(prefix) ? "Model" : prefix;

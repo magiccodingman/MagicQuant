@@ -25,17 +25,28 @@ public record BaselineQuants(
     string? ShortSourceName = null,
     int ExplicitCandidateSortOrder = int.MaxValue)
 {
+    // Group-only sentinel. 250 already names the reference model and encodes F32 exact slots.
+    public const byte OriginalGroupId = 203;
+    public static BaselineQuants OriginalGroup => GetNativeQuant() with
+    {
+        UniqueId = OriginalGroupId, Names = ["ORG"], CanonicalKey = "group:original:v1",
+        PrimaryTensorWeightScheme = TensorWeightScheme.Original, LearnedMatchTensorWeightSchemes = []
+    };
     public const byte NativeSourceUniqueId = 250;
-    private const byte FirstDynamicCustomBaselineId = 100;
+    public const byte FirstDynamicCustomBaselineId = 100;
 
     private static readonly object DynamicLock = new();
     private static readonly List<BaselineQuants> DynamicCustomBaselines = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<byte, byte> DuplicateDynamicBaselineIds = new();
     private static HashSet<byte>? EnabledStandardLearningBaselineIds;
     private static HashSet<byte>? EnabledStandardCombinationCarrierIds;
     private static HashSet<byte>? EnabledStandardExplicitCandidateIds;
 
     public TensorWeightScheme? DefaultTensorScheme => PrimaryTensorWeightScheme;
     public ImmutableArray<TensorWeightScheme> TensorWeightSchemes => LearnedMatchTensorWeightSchemes;
+    public bool IsComparisonOnlyExternal =>
+        IsExternalRepositoryBaseline && !IsCombinationCarrierCandidate && !IsExplicitGroupCombinationCandidate;
+
     public bool IsPureBaselineCandidate => IsLearningBaseline;
     public bool IsHighPrecisionExplicitCandidate => IsHighPrecisionExactAlias;
 
@@ -179,6 +190,71 @@ public record BaselineQuants(
         Create(202, false, "F16", "F16", TensorWeightScheme.F16, [TensorWeightScheme.F16], [], false, false, false,
             true, 16, int.MaxValue, false, "alias:f16", "exact_alias", null, null, null, null);
 
+    public static readonly BaselineQuants Q4_0 =
+        Create(20, false, "Q4_0", "Q4_0", TensorWeightScheme.Q4_0, [TensorWeightScheme.Q4_0], [],
+            false, false, false, false, 4);
+
+    public static BaselineQuants DiscoveryAnchor { get; private set; } = Q8_0;
+    public static bool HasConfiguredDiscoveryAnchor { get; private set; }
+
+    public static int? CandidateMaxBitRange { get; private set; }
+
+    public static void ConfigureDiscoveryAnchor(int? family, string? baseline, bool imatrixRequested,
+        int? candidateMaxBitRange = null)
+    {
+        ValidateCandidateMaxBitRange(candidateMaxBitRange);
+        DiscoveryAnchor = ResolveDiscoveryAnchor(family, baseline, imatrixRequested);
+        CandidateMaxBitRange = candidateMaxBitRange;
+        HasConfiguredDiscoveryAnchor = family.HasValue || !string.IsNullOrWhiteSpace(baseline);
+    }
+
+    public static BaselineQuants ResolveDiscoveryAnchor(int? family, string? baseline, bool imatrixRequested)
+    {
+        var selected = Q8_0;
+        if (!string.IsNullOrWhiteSpace(baseline))
+        {
+            selected = StandardBaselines.FirstOrDefault(x =>
+                (x.IsLearningBaseline || x == Q4_0) &&
+                x.Names.Contains(baseline.Trim(), StringComparer.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException($"Unsupported discovery anchor '{baseline}'.");
+            if (family.HasValue && selected.BitRange != family.Value)
+                throw new InvalidOperationException($"Discovery anchor {selected.Names[0]} is outside bit family {family}.");
+        }
+        else if (family.HasValue)
+        {
+            selected = StandardBaselines
+                .Where(x => x.IsLearningBaseline && x.BitRange == family.Value)
+                .Where(x => imatrixRequested || !x.RequiresImatrix)
+                .OrderByDescending(x => x.ExplicitCandidateSortOrder)
+                .FirstOrDefault()
+                ?? throw new InvalidOperationException($"No discovery anchor is available for bit family {family} with the configured imatrix policy.");
+        }
+
+        if (selected.RequiresImatrix && !imatrixRequested)
+            throw new InvalidOperationException($"Discovery anchor {selected.Names[0]} requires imatrix.");
+
+        return selected;
+    }
+
+    public static void ValidateCandidateMaxBitRange(int? ceiling)
+    {
+        if (ceiling.HasValue && !StandardBaselines.Any(x => x.IsLearningBaseline && x.BitRange == ceiling.Value))
+            throw new InvalidOperationException($"Unsupported candidate bit family {ceiling}.");
+    }
+
+    private static IEnumerable<BaselineQuants> ApplyDiscoveryFamily(IEnumerable<BaselineQuants> candidates)
+    {
+        candidates = candidates.Where(x => !OneBitSearch.Blocks(x.UniqueId));
+        int? ceiling = CandidateMaxBitRange ?? (HasConfiguredDiscoveryAnchor ? DiscoveryAnchor.BitRange : null);
+        if (ceiling is null)
+            return candidates;
+
+        // The carrier itself is needed to represent inherited states and to learn its isolation snapshots.
+        return candidates.Where(x => x.BitRange <= ceiling.Value)
+            .Append(DiscoveryAnchor)
+            .DistinctBy(x => x.UniqueId);
+    }
+
     private static readonly ImmutableArray<BaselineQuants> StandardBaselines =
     [
         Q8_0,
@@ -199,7 +275,8 @@ public record BaselineQuants(
         IQ2_XS,
         IQ2_XXS,
         IQ1_S,
-        IQ1_M
+        IQ1_M,
+        Q4_0
     ];
 
     private static readonly ImmutableArray<BaselineQuants> ExactAliases =
@@ -258,8 +335,17 @@ public record BaselineQuants(
         lock (DynamicLock)
         {
             DynamicCustomBaselines.Clear();
+            DuplicateDynamicBaselineIds.Clear();
         }
     }
+
+    // Leave the identity resolvable for history, while removing an unmeasured
+    // alias from the candidate universe that requires exact isolation evidence.
+    public static void ExcludeDuplicateDynamicBaseline(byte id) =>
+        DuplicateDynamicBaselineIds.TryAdd(id, 0);
+
+    private static bool IsDistinctDynamicBaseline(BaselineQuants baseline) =>
+        !DuplicateDynamicBaselineIds.ContainsKey(baseline.UniqueId);
 
     public static byte GetFirstAvailableDynamicBaselineId()
     {
@@ -492,10 +578,9 @@ public record BaselineQuants(
     {
         var standard = FilterStandardByRole(StandardBaselines.Where(x => x.IsLearningBaseline),
             EnabledStandardLearningBaselineIds);
-        var custom = DynamicCustomBaselines.Where(x => x.IsLearningBaseline);
+        var custom = DynamicCustomBaselines.Where(x => x.IsLearningBaseline && IsDistinctDynamicBaseline(x));
 
-        return standard
-            .Concat(custom)
+        return ApplyDiscoveryFamily(standard.Concat(custom))
             .Where(x => hasUsableImatrix || !x.RequiresImatrix)
             .OrderBy(x => x.UniqueId)
             .ToList();
@@ -508,15 +593,14 @@ public record BaselineQuants(
     {
         var standard = FilterStandardByRole(StandardBaselines.Where(x => x.IsCombinationCarrierCandidate),
             EnabledStandardCombinationCarrierIds);
-        var custom = DynamicCustomBaselines.Where(x => x.IsCombinationCarrierCandidate);
+        var custom = DynamicCustomBaselines.Where(x => x.IsCombinationCarrierCandidate && IsDistinctDynamicBaseline(x));
 
-        var result = standard
-            .Concat(custom)
+        var result = ApplyDiscoveryFamily(standard.Concat(custom))
             .Where(x => hasUsableImatrix || !x.RequiresImatrix)
             .OrderBy(x => x.UniqueId)
             .ToList();
 
-        return result.Count == 0 ? new[] { Q8_0 } : result;
+        return result.Count == 0 ? new[] { DiscoveryAnchor } : result;
     }
 
     public static IReadOnlyList<BaselineQuants> GetGroupCombinationCandidates(bool hasUsableImatrix,
@@ -524,10 +608,9 @@ public record BaselineQuants(
     {
         var standard = FilterStandardByRole(StandardBaselines.Where(x => x.IsExplicitGroupCombinationCandidate),
             EnabledStandardExplicitCandidateIds);
-        var custom = DynamicCustomBaselines.Where(x => x.IsExplicitGroupCombinationCandidate);
+        var custom = DynamicCustomBaselines.Where(x => x.IsExplicitGroupCombinationCandidate && IsDistinctDynamicBaseline(x));
 
-        return standard
-            .Concat(custom)
+        return ApplyDiscoveryFamily(standard.Concat(custom))
             .Where(x => hasUsableImatrix || !x.RequiresImatrix)
             .OrderBy(x => x.ExplicitCandidateSortOrder)
             .ThenBy(x => x.UniqueId)
@@ -552,7 +635,7 @@ public record BaselineQuants(
 
     public const byte TensorConfigNullSlotValue = 0;
 
-    public static BaselineQuants GetDefaultExplicitFallbackBaseline() => Q8_0;
+    public static BaselineQuants GetDefaultExplicitFallbackBaseline() => DiscoveryAnchor;
     public static bool IsNullTensorConfigGroupSlot(byte storedValue) => storedValue == TensorConfigNullSlotValue;
 
     public static byte EncodeTensorConfigGroupSlot(BaselineQuants baseline) =>
@@ -585,7 +668,7 @@ public record BaselineQuants(
 
     public static bool IsNativeExactAlias(byte baselineId)
     {
-        return baselineId == NativeSourceUniqueId ||
+        return baselineId == OriginalGroupId || baselineId == NativeSourceUniqueId ||
                baselineId == BF16_Hybrid.UniqueId ||
                baselineId == F16_Hybrid.UniqueId;
     }
@@ -602,6 +685,7 @@ public record BaselineQuants(
 
     public static byte GetExactOverrideStorageId(TensorWeightScheme scheme)
     {
+        if (scheme == TensorWeightScheme.Original) return OriginalGroupId;
         if (scheme.UniqueId == TensorWeightScheme.BF16.UniqueId)
             return BF16_Hybrid.UniqueId;
 
@@ -619,6 +703,7 @@ public record BaselineQuants(
     {
         return baselineId switch
         {
+            OriginalGroupId => TensorWeightScheme.Original,
             NativeSourceUniqueId => TensorWeightScheme.GetCurrentNativePrecisionScheme(),
             201 => TensorWeightScheme.BF16,
             202 => TensorWeightScheme.F16,
@@ -665,6 +750,7 @@ public record BaselineQuants(
 
     public static BaselineQuants FromId(byte id)
     {
+        if (id == OriginalGroupId) return OriginalGroup;
         if (id == NativeSourceUniqueId)
             return GetNativeQuant();
 

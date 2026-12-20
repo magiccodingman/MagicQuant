@@ -30,16 +30,18 @@ public sealed class AnomalyWorkflowService
     private readonly QuantFidelityComparerService _movement;
     private readonly AnomalyRuleRepository _rules;
     private readonly AnomalyAdjustedPredictionService _adjuster;
+    private readonly ulong _excludedComponentBytes;
     private AnomalySmokeScanDiagnostics? _lastDuckSmokeDiagnostics;
 
     public AnomalyWorkflowService(
         RemainingCombinationStore store,
         HybridBenchmarkRepository repository,
-        QuantizationService quantizationService)
+        QuantizationService quantizationService, ulong excludedComponentBytes = 0)
     {
         _store = store;
         _repository = repository;
         _quantizationService = quantizationService;
+        _excludedComponentBytes = excludedComponentBytes;
         _movement = new QuantFidelityComparerService();
         _rules = new AnomalyRuleRepository(_movement);
         _adjuster = new AnomalyAdjustedPredictionService(store);
@@ -494,7 +496,15 @@ public sealed class AnomalyWorkflowService
             }
 
             ulong savingsBytes = twinRow.PredictedSizeBytes - row.PredictedSizeBytes;
-            double savingsPercent = savingsBytes * 100d / Math.Max(1d, twinRow.PredictedSizeBytes);
+            double? relativeSavings = PredictedSavingsPercent(savingsBytes, twinRow.PredictedSizeBytes, _excludedComponentBytes);
+            if (relativeSavings == null)
+            {
+                skippedSavings++;
+                AddRejectedPreview(rejected, row.Config, twin, movement, row, twinRow, savingsBytes, null,
+                    "PredictedSizeDoesNotExceedFixedComponent", matchedConfirmedPattern, true);
+                continue;
+            }
+            double savingsPercent = relativeSavings.Value;
             if (savingsPercent < Config.AnomalyDetection.MinPredictedSizeSavingsVsTwinPercent)
             {
                 skippedSavings++;
@@ -566,13 +576,13 @@ public sealed class AnomalyWorkflowService
             RejectedPreview = rejected
                 .OrderBy(x => x.SortOrder)
                 .Take(25)
-                .Select(x => x.ToLog())
+                .Select(x => x.ToLog(_excludedComponentBytes))
                 .ToList(),
             ClosestGapFailures = closestGapFailures
                 .OrderBy(x => x.PredictionSpaceGap ?? double.MaxValue)
                 .ThenByDescending(x => x.PredictedSizeSavingsBytes ?? 0UL)
                 .Take(10)
-                .Select(x => x.ToLog())
+                .Select(x => x.ToLog(_excludedComponentBytes))
                 .ToList()
         };
 
@@ -843,7 +853,7 @@ public sealed class AnomalyWorkflowService
                          .OrderBy(x => x.UniqueId))
             {
                 var isolation = HybridQuant.CreateExactBlanket(
-                    BaselineQuants.Q8_0,
+                    BaselineQuants.DiscoveryAnchor,
                     _movement.ActiveGroups,
                     nativeExactScheme);
                 isolation.SetLearnedCandidateOverride(group, baseline);
@@ -1704,26 +1714,61 @@ public sealed class AnomalyWorkflowService
         foreach (var plan in safeProbes)
             WriteContextualProbeConsoleLog(plan);
 
-        var quants = safeProbes
-            .SelectMany(x => new[] { x.ReferenceConfig, x.ProbeConfig })
-            .DistinctBy(TensorConfigIdentity.ToKey)
-            .Select(x => (HybridQuant)x)
-            .ToList();
-
-        AnsiConsole.MarkupLine($"[grey]Validating anomaly probes:[/] unique quant builds/benchmarks=[cyan]{quants.Count:N0}[/] probe plans=[cyan]{safeProbes.Count:N0}[/]");
-        await _quantizationService.ProcessHybridBatchAsync(quants, ct);
+        var configs = safeProbes.SelectMany(x => new[] { x.ReferenceConfig, x.ProbeConfig })
+            .DistinctBy(TensorConfigIdentity.ToKey).ToList();
+        var measured = await _repository.LoadReusableProbesAsync(configs, ct);
+        var missing = configs.Where(x => !measured.ContainsKey(TensorConfigIdentity.ToKey(x))).ToList();
+        AnsiConsole.WriteLine($"Anomaly probes: {safeProbes.Count} plans, {measured.Count} reused, {missing.Count} pending.");
+        if (missing.Count > 0)
+        {
+            await _quantizationService.ProcessHybridBatchAsync(missing.Select(x => (HybridQuant)x).ToList(), ct);
+            foreach (var pair in await _repository.LoadBenchmarkSnapshotsAsync(missing, ct))
+                measured[pair.Key] = pair.Value;
+        }
 
         foreach (var plan in safeProbes)
         {
-            var reference = await _repository.LoadBenchmarkSnapshotAsync(plan.ReferenceConfig, ct);
-            var probe = await _repository.LoadBenchmarkSnapshotAsync(plan.ProbeConfig, ct);
-            var result = ClassifyProbe(plan, reference, probe);
+            var reference = measured.GetValueOrDefault(TensorConfigIdentity.ToKey(plan.ReferenceConfig));
+            var probe = measured.GetValueOrDefault(TensorConfigIdentity.ToKey(plan.ProbeConfig));
+            var result = await ResolveProbeAsync(plan, reference, probe, ct);
             results.Add(result);
 
             WriteProbeOutcome(result);
         }
 
         return results;
+    }
+
+    private sealed record ProbeOutcome(AnomalyProbeClassification Classification,
+        AnomalyRuleDirection Direction, bool Accepted, double Gain, string Failure, string Message);
+
+    private async Task<AnomalyProbeResult> ResolveProbeAsync(AnomalyProbePlan plan,
+        BenchmarkSnapshotRecord? reference, BenchmarkSnapshotRecord? probe, CancellationToken ct)
+    {
+        if (reference?.EvidenceIdentityHash == null || probe?.EvidenceIdentityHash == null)
+            return ClassifyProbe(plan, reference, probe);
+        var key = new
+        {
+            Cache.CurrentTensorGroupProfileFingerprintHash,
+            Config.AnomalyDetection, Config.SynergyDetection,
+            Reference = new { reference.CandidateIdentity, reference.EvidenceIdentityHash, reference.Kld, reference.SizeBytes },
+            Probe = new { probe.CandidateIdentity, probe.EvidenceIdentityHash, probe.Kld, probe.SizeBytes },
+            plan.ProbeType, plan.SeedClass, plan.HypothesisLabel, plan.ProbePriorityClass,
+            Groups = _movement.BuildChangedGroupHash(plan.ProbeGroups)
+        };
+        var outcome = await DerivedEvidenceCache.GetAsync("probe-outcome-v1", key, () =>
+        {
+            var result = ClassifyProbe(plan, reference, probe);
+            return Task.FromResult(new ProbeOutcome(result.Classification, result.RuleDirection, result.Accepted,
+                result.ActualGainVsTwin, result.FailureCode, result.Message));
+        }, ct);
+        return new AnomalyProbeResult
+        {
+            Plan = plan, ReferenceSnapshot = reference, ProbeSnapshot = probe,
+            Classification = outcome.Classification, RuleDirection = outcome.Direction,
+            Accepted = outcome.Accepted, ActualGainVsTwin = outcome.Gain,
+            FailureCode = outcome.Failure, Message = outcome.Message
+        };
     }
 
     private AnomalyProbeResult ClassifyProbe(
@@ -1887,7 +1932,7 @@ public sealed class AnomalyWorkflowService
         IReadOnlyDictionary<string, BenchmarkSnapshotRecord> byKey,
         CancellationToken ct)
     {
-        byte q8 = BaselineQuants.Q8_0.UniqueId;
+        byte q8 = BaselineQuants.DiscoveryAnchor.UniqueId;
         var sparse = BuildSparsePureContext(q8);
         TensorConfig explicitContext;
         try
@@ -2397,6 +2442,14 @@ LIMIT 1;";
         return "leave-one-out";
     }
 
+    internal static double? PredictedSavingsPercent(ulong savingsBytes, ulong twinBytes, ulong excludedComponentBytes)
+    {
+        if (excludedComponentBytes != 0 &&
+            (twinBytes <= excludedComponentBytes || savingsBytes >= twinBytes - excludedComponentBytes))
+            return null;
+        return savingsBytes * 100d / Math.Max(1d, twinBytes - excludedComponentBytes);
+    }
+
     private static double ComputeSmokeScore(double gap, double savingsPercent, int changedGroupCount, ulong? candidateRank, ulong? twinRank)
     {
         double maxGap = Math.Max(Config.AnomalyDetection.MaxPredictionSpaceGapVsTwinKld, Config.SynergyDetection.MaxSmokeGapKld);
@@ -2885,7 +2938,16 @@ LIMIT 1;";
         public string CandidateName => HybridBenchmarkRepository.BuildDisplayName((HybridQuant)Candidate);
         public string TwinName => HybridBenchmarkRepository.BuildDisplayName((HybridQuant)Twin);
 
-        public object ToLog() => new
+        private double? ResolveSmokeScore(ulong excludedComponentBytes)
+        {
+            if (Movement == null || CandidateRow == null || TwinRow == null ||
+                PredictionSpaceGap is not double gap || PredictedSizeSavingsBytes is not ulong savings ||
+                PredictedSavingsPercent(savings, TwinRow.PredictedSizeBytes, excludedComponentBytes) is not double percent)
+                return null;
+            return ComputeSmokeScore(gap, percent, Movement.DowngradeCount, CandidateRow.PredictionRank, TwinRow.PredictionRank);
+        }
+
+        public object ToLog(ulong excludedComponentBytes) => new
         {
             candidate = TensorConfigIdentity.ToKey(Candidate),
             twin = TensorConfigIdentity.ToKey(Twin),
@@ -2893,9 +2955,7 @@ LIMIT 1;";
             twinName = TwinName,
             movement = Movement?.Classification.ToString() ?? "Unknown",
             changedGroups = Movement?.ChangedGroups.Select(g => $"{g.Group.ShortCode}={AnomalyWorkflowService.SafeName(g.CandidateQuantId)}").ToList() ?? new List<string>(),
-            smokeScore = Movement == null || CandidateRow == null || TwinRow == null || !PredictionSpaceGap.HasValue || !PredictedSizeSavingsBytes.HasValue
-                ? (double?)null
-                : AnomalyWorkflowService.ComputeSmokeScore(PredictionSpaceGap.Value, PredictedSizeSavingsBytes.Value * 100d / Math.Max(1d, TwinRow.PredictedSizeBytes), Movement.DowngradeCount, CandidateRow.PredictionRank, TwinRow.PredictionRank),
+            smokeScore = ResolveSmokeScore(excludedComponentBytes),
             predictedCandidateKld = CandidateRow?.BaseRankSafeKld,
             predictedTwinKld = TwinRow?.BaseRankSafeKld,
             predictionSpaceGap = PredictionSpaceGap,

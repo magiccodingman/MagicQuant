@@ -121,6 +121,8 @@ public sealed class TensorWeightScheme
             32,
             isEligibleForBaseline: false);*/
 
+    public static readonly TensorWeightScheme Q4_0 = new(22, false, ["Q4_0"], 32);
+
     public static readonly TensorWeightScheme Q8_0 =
         new(3, false, ["Q8_0"], null);
 
@@ -236,6 +238,10 @@ public sealed class TensorWeightScheme
             32
         );
 
+    // Logical group instruction only. Never registered as a GGML encoding.
+    public static readonly TensorWeightScheme Original =
+        new(BaselineQuants.OriginalGroupId, false, ["ORG"], null, isEligibleForBaseline: false);
+
     public static readonly TensorWeightScheme F16 =
         new(15, false, ["F16", "FLOAT16", "FP16", "HALF"], null, isEligibleForBaseline: false);
 
@@ -270,6 +276,7 @@ public sealed class TensorWeightScheme
     // This is the true registry of everything known.
     public static readonly ImmutableArray<TensorWeightScheme> All =
     [
+        Q4_0,
         NULL,
         BF16,
         F16,

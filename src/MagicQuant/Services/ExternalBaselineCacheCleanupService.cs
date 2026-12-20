@@ -18,6 +18,9 @@ public sealed class ExternalBaselineCacheCleanupService
         string cacheRoot = Path.GetFullPath(Cache.ExternalBaselineCacheDirectory);
         string modelMagicQuantRoot = Path.GetFullPath(Cache.ModelMagicQuantDirectory);
         ValidateCleanupRoot(cacheRoot, modelMagicQuantRoot);
+        if (Config.Current.Source.TensorInventoryDirectory is { Length: > 0 } inventory &&
+            PathSafety.Contains(cacheRoot, inventory))
+            throw new InvalidOperationException("The durable tensor inventory cannot live inside the disposable external baseline cache.");
 
         if (!Directory.Exists(cacheRoot))
             return false;

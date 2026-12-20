@@ -22,14 +22,23 @@ public class LlamaBinaries
         {
             Bench += ".exe"; Ppl += ".exe"; Cli += ".exe";
         }
+
+        string completion = Path.Combine(binDir, "llama-completion" +
+            (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? ".exe" : string.Empty));
+        if (!File.Exists(Cli) && File.Exists(completion))
+            Cli = completion;
     }
 
-    public void Validate()
+    public void Validate() => ValidateRequiredTools(includeCli: true);
+
+    public void ValidateBenchmarkTools() => ValidateRequiredTools(includeCli: false);
+
+    private void ValidateRequiredTools(bool includeCli)
     {
         var missing = new List<string>();
         if (!File.Exists(Bench)) missing.Add(Bench);
         if (!File.Exists(Ppl)) missing.Add(Ppl);
-        if (!File.Exists(Cli)) missing.Add(Cli);
+        if (includeCli && !File.Exists(Cli)) missing.Add(Cli);
 
         if (missing.Any())
             throw new FileNotFoundException($"Missing llama.cpp binaries:\n{string.Join("\n", missing)}");

@@ -1,0 +1,578 @@
+{
+  "version": 1,
+  "phase3_checkpoint": "84fd36a8741a9c03ef5ee3d0c8009371ed3e8ce3",
+  "outcomes": {
+    "production": {
+      "Q8 control": {
+        "exit": 0,
+        "wall": 497,
+        "quantizer": 23,
+        "evaluator": 25,
+        "failed": 0,
+        "denied": 0,
+        "reused_log_count": 0,
+        "measured": 18,
+        "curated": 4,
+        "attempts": 2,
+        "accepted": 2,
+        "best_by_cap": {
+          "850000000": [
+            0.024583,
+            837208608
+          ],
+          "900000000": [
+            0.024583,
+            837208608
+          ],
+          "915000000": [
+            0.012237,
+            914035488
+          ],
+          "1100000000": [
+            0.001902,
+            1069306656
+          ]
+        }
+      },
+      "Q4 control": {
+        "exit": 0,
+        "wall": 521,
+        "quantizer": 20,
+        "evaluator": 24,
+        "failed": 0,
+        "denied": 0,
+        "reused_log_count": 0,
+        "measured": 17,
+        "curated": 2,
+        "attempts": 0,
+        "accepted": 0,
+        "best_by_cap": {
+          "850000000": [
+            0.037787,
+            806058528
+          ],
+          "900000000": [
+            0.037787,
+            806058528
+          ],
+          "915000000": [
+            0.037787,
+            806058528
+          ],
+          "1100000000": [
+            0.001902,
+            1069306656
+          ]
+        }
+      },
+      "Q4 near-miss": {
+        "exit": 0,
+        "wall": 573,
+        "quantizer": 21,
+        "evaluator": 25,
+        "failed": 0,
+        "denied": 0,
+        "reused_log_count": 1,
+        "measured": 18,
+        "curated": 3,
+        "attempts": 1,
+        "accepted": 1,
+        "best_by_cap": {
+          "850000000": [
+            0.037787,
+            806058528
+          ],
+          "900000000": [
+            0.026062,
+            882885408
+          ],
+          "915000000": [
+            0.026062,
+            882885408
+          ],
+          "1100000000": [
+            0.001902,
+            1069306656
+          ]
+        }
+      }
+    },
+    "control_logits_equal_by_domain": {
+      "general": true,
+      "code": true,
+      "math": true
+    },
+    "confirmation_activations": 1,
+    "fresh": [
+      {
+        "name": "Q4 FFN-down rescue",
+        "bytes": 882885408,
+        "kld": [
+          0.025061,
+          0.001417
+        ],
+        "ppl": [
+          16.107473,
+          1.842288
+        ]
+      },
+      {
+        "name": "Q4_K_M stock",
+        "bytes": 806058528,
+        "kld": [
+          0.035868,
+          0.001918
+        ],
+        "ppl": [
+          16.194161,
+          1.847155
+        ]
+      },
+      {
+        "name": "Q8-discovered 837 MB hybrid",
+        "bytes": 837208608,
+        "kld": [
+          0.022817,
+          0.001751
+        ],
+        "ppl": [
+          15.915556,
+          1.808102
+        ]
+      }
+    ],
+    "reference": [
+      {
+        "name": "BF16 master",
+        "bytes": 2006573856,
+        "kld": [
+          0.127087,
+          0.006984
+        ],
+        "ppl": [
+          25.250005,
+          2.844032
+        ],
+        "objective": "Local Q4_0"
+      },
+      {
+        "name": "Q4 FFN-down rescue",
+        "bytes": 882885408,
+        "kld": [
+          0.151177,
+          0.008016
+        ],
+        "ppl": [
+          26.018129,
+          2.938916
+        ],
+        "objective": "Local Q4_0"
+      },
+      {
+        "name": "Q4_K_M stock",
+        "bytes": 806058528,
+        "kld": [
+          0.163257,
+          0.008294
+        ],
+        "ppl": [
+          26.251094,
+          2.954908
+        ],
+        "objective": "Local Q4_0"
+      },
+      {
+        "name": "Q4 FFN-down rescue",
+        "bytes": 882885408,
+        "kld": [
+          0.023457,
+          0.001291
+        ],
+        "ppl": [
+          26.018129,
+          2.938916
+        ],
+        "objective": "BF16 master"
+      },
+      {
+        "name": "Q4_K_M stock",
+        "bytes": 806058528,
+        "kld": [
+          0.033229,
+          0.001596
+        ],
+        "ppl": [
+          26.251094,
+          2.954908
+        ],
+        "objective": "BF16 master"
+      }
+    ],
+    "fresh_corpus_sha256": "64627ae0301362ea407a703b0225c61788c7c7790f67d4c2e29b70bdf1ec6a7e",
+    "official_tokens_match_this_specific_corpus": false,
+    "production_note": "The matched Q4 challenger made 1 interior validation attempts and had 3 curated outputs. The Phase 3 Q4 control made 0 attempts and had 2 curated outputs. The campaign counts every native dispatch. Workstation timing and existing in-run benchmark reuse affect wall time.",
+    "reference_note": "The official Gemma file fails raw tokenizer compatibility. The token stream also differs on the audit corpus."
+  },
+  "decision_trace": [
+    {
+      "rank": 1,
+      "map_id": 0,
+      "bytes": 1069306656,
+      "predicted_kld": 0.0024754384219547745,
+      "line": 0.002475438421954773,
+      "gain": -1.3010426069826053E-18,
+      "decision": "protected anchor"
+    },
+    {
+      "rank": 2,
+      "map_id": 1,
+      "bytes": 1038156576,
+      "predicted_kld": 0.019368767002131658,
+      "line": 0.006653781151748323,
+      "gain": -0.012714985850383335,
+      "decision": "outside covered windows"
+    },
+    {
+      "rank": 3,
+      "map_id": 1,
+      "bytes": 1038156576,
+      "predicted_kld": 0.019368767002131658,
+      "line": 0.006653781151748323,
+      "gain": -0.012714985850383335,
+      "decision": "outside covered windows"
+    },
+    {
+      "rank": 4,
+      "map_id": 2,
+      "bytes": 882885408,
+      "predicted_kld": 0.028453522770561457,
+      "line": 0.027481212604873087,
+      "gain": -0.0009723101656883698,
+      "decision": "below required improvement over predicted line"
+    },
+    {
+      "rank": 5,
+      "map_id": 2,
+      "bytes": 882885408,
+      "predicted_kld": 0.028453522770561457,
+      "line": 0.027481212604873087,
+      "gain": -0.0009723101656883698,
+      "decision": "below required improvement over predicted line"
+    },
+    {
+      "rank": 6,
+      "map_id": 3,
+      "bytes": 961329696,
+      "predicted_kld": 0.029477343512069726,
+      "line": 0.01695902067282568,
+      "gain": -0.012518322839244048,
+      "decision": "below required improvement over predicted line"
+    },
+    {
+      "rank": 7,
+      "map_id": 3,
+      "bytes": 961329696,
+      "predicted_kld": 0.029477343512069726,
+      "line": 0.01695902067282568,
+      "gain": -0.012518322839244048,
+      "decision": "below required improvement over predicted line"
+    },
+    {
+      "rank": 8,
+      "map_id": 4,
+      "bytes": 806058528,
+      "predicted_kld": 0.03778645212595044,
+      "line": 0.03778645212595044,
+      "gain": 0.0,
+      "decision": "protected anchor"
+    },
+    {
+      "rank": 9,
+      "map_id": 4,
+      "bytes": 806058528,
+      "predicted_kld": 0.037830940472730334,
+      "line": 0.03778645212595044,
+      "gain": -0.000044488346779891774,
+      "decision": "below required improvement over predicted line"
+    },
+    {
+      "rank": 10,
+      "map_id": 4,
+      "bytes": 806058528,
+      "predicted_kld": 0.037830940472730334,
+      "line": 0.03778645212595044,
+      "gain": -0.000044488346779891774,
+      "decision": "below required improvement over predicted line"
+    }
+  ],
+  "replays": {
+    "three_axis": {
+      "Q4_K_M": {
+        "local": {
+          "caps": [
+            {
+              "cap": 850000000,
+              "mask": [
+                1,
+                1,
+                0
+              ],
+              "predicted_bytes": 840653088,
+              "predicted_kld": 0.017851000000000002,
+              "actual_bytes": 840653088,
+              "actual_kld": 0.017111
+            },
+            {
+              "cap": 950000000,
+              "mask": [
+                1,
+                1,
+                0
+              ],
+              "predicted_bytes": 840653088,
+              "predicted_kld": 0.017851000000000002,
+              "actual_bytes": 840653088,
+              "actual_kld": 0.017111
+            },
+            {
+              "cap": 1000000000,
+              "mask": [
+                1,
+                1,
+                1
+              ],
+              "predicted_bytes": 995924256,
+              "predicted_kld": 0.010097000000000005,
+              "actual_bytes": 995924256,
+              "actual_kld": 0.008516
+            }
+          ],
+          "mixed_size_mae": 0,
+          "mixed_kld_mae": 0.002160750000000001,
+          "fit_outside_confirmation": true
+        },
+        "transferred": {
+          "caps": [
+            {
+              "cap": 850000000,
+              "mask": [
+                0,
+                0,
+                0
+              ],
+              "predicted_bytes": 806058528,
+              "predicted_kld": 0.035868,
+              "actual_bytes": 806058528,
+              "actual_kld": 0.03827
+            },
+            {
+              "cap": 950000000,
+              "mask": [
+                0,
+                0,
+                0
+              ],
+              "predicted_bytes": 806058528,
+              "predicted_kld": 0.035868,
+              "actual_bytes": 806058528,
+              "actual_kld": 0.03827
+            },
+            {
+              "cap": 1000000000,
+              "mask": [
+                0,
+                0,
+                0
+              ],
+              "predicted_bytes": 806058528,
+              "predicted_kld": 0.035868,
+              "actual_bytes": 806058528,
+              "actual_kld": 0.03827
+            }
+          ],
+          "mixed_size_mae": 0,
+          "mixed_kld_mae": 0.021476249999999995,
+          "fit_outside_confirmation": true
+        }
+      },
+      "Q4_0": {
+        "local": {
+          "caps": [
+            {
+              "cap": 850000000,
+              "mask": [
+                1,
+                1,
+                0
+              ],
+              "predicted_bytes": 781707552,
+              "predicted_kld": 0.10195400000000002,
+              "actual_bytes": 781707552,
+              "actual_kld": 0.087874
+            },
+            {
+              "cap": 950000000,
+              "mask": [
+                1,
+                0,
+                1
+              ],
+              "predicted_bytes": 935361312,
+              "predicted_kld": 0.09116300000000001,
+              "actual_bytes": 935361312,
+              "actual_kld": 0.07505
+            },
+            {
+              "cap": 1000000000,
+              "mask": [
+                1,
+                1,
+                1
+              ],
+              "predicted_bytes": 988735776,
+              "predicted_kld": 0.06904400000000002,
+              "actual_bytes": 988735776,
+              "actual_kld": 0.048265
+            }
+          ],
+          "mixed_size_mae": 0,
+          "mixed_kld_mae": 0.015306500000000015,
+          "fit_outside_confirmation": true
+        },
+        "transferred": {
+          "caps": [
+            {
+              "cap": 850000000,
+              "mask": [
+                0,
+                0,
+                0
+              ],
+              "predicted_bytes": 720425760,
+              "predicted_kld": 0.13398,
+              "actual_bytes": 720425760,
+              "actual_kld": 0.121841
+            },
+            {
+              "cap": 950000000,
+              "mask": [
+                0,
+                0,
+                0
+              ],
+              "predicted_bytes": 720425760,
+              "predicted_kld": 0.13398,
+              "actual_bytes": 720425760,
+              "actual_kld": 0.121841
+            },
+            {
+              "cap": 1000000000,
+              "mask": [
+                0,
+                0,
+                0
+              ],
+              "predicted_bytes": 720425760,
+              "predicted_kld": 0.13398,
+              "actual_bytes": 720425760,
+              "actual_kld": 0.121841
+            }
+          ],
+          "mixed_size_mae": 0,
+          "mixed_kld_mae": 0.06532325,
+          "fit_outside_confirmation": true
+        }
+      }
+    },
+    "stability": {
+      "retrospective_ratio": 0.5,
+      "qualification": {
+        "qwen-production-Qwen3-Phase3-LM-Q4_K_M.gguf.log": {
+          "kld": 0.006032,
+          "reported_se": 0.000996,
+          "needs_confirmation": false
+        },
+        "qwen-production-Qwen3-Phase3-LM-Q5_K.gguf.log": {
+          "kld": 0.003741,
+          "reported_se": 0.000233,
+          "needs_confirmation": false
+        },
+        "qwen-production-Qwen3-Phase3-LM-Q6_K.gguf.log": {
+          "kld": 0.003136,
+          "reported_se": 0.000149,
+          "needs_confirmation": false
+        },
+        "qwen-production-Qwen3-Phase3-LM-Q8_0.gguf.log": {
+          "kld": 0.011879,
+          "reported_se": 0.009041,
+          "needs_confirmation": true
+        },
+        "qwen-production-Qwen3-Phase3-MQ-Q6_K_1.gguf.log": {
+          "kld": 0.002482,
+          "reported_se": 0.000142,
+          "needs_confirmation": false
+        }
+      },
+      "original_and_repeats": {
+        "qwen-production-Qwen3-Phase3-LM-Q8_0.gguf.log": {
+          "Mean    KLD": [
+            0.011879,
+            0.009041
+          ],
+          "Mean PPL(Q)": [
+            16.637354,
+            1.359749
+          ],
+          "Maximum KLD": [
+            18.437363
+          ]
+        },
+        "qwen-q8-phase2-file-replay.log": {
+          "Mean    KLD": [
+            0.002365,
+            0.000178
+          ],
+          "Mean PPL(Q)": [
+            16.542023,
+            1.34869
+          ],
+          "Maximum KLD": [
+            0.260225
+          ]
+        },
+        "qwen-q8-production-repeat.log": {
+          "Mean    KLD": [
+            0.002365,
+            0.000178
+          ],
+          "Mean PPL(Q)": [
+            16.542023,
+            1.34869
+          ],
+          "Maximum KLD": [
+            0.260225
+          ]
+        },
+        "qwen-q8-independent-repeat.log": {
+          "Mean    KLD": [
+            0.002365,
+            0.000178
+          ],
+          "Mean PPL(Q)": [
+            16.542023,
+            1.34869
+          ],
+          "Maximum KLD": [
+            0.260225
+          ]
+        }
+      }
+    }
+  },
+  "reference_token_comparison": {
+    "tokens": 2048,
+    "official_differing_positions": 2022,
+    "first_differing_position": 1,
+    "local_q4_differing_positions": 0
+  }
+}

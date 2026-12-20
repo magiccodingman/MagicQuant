@@ -1,0 +1,33 @@
+{
+  "stage": "single high-fidelity BF16 self-comparison retry after stable startup admission",
+  "outcome": "watchdog stop before scoring",
+  "exit_code": 75,
+  "gpu": "physical GPU 0, PCI 0000:03:00.0",
+  "layers": 4,
+  "context": 256,
+  "startup_window_seconds": 12,
+  "scope_memory_limit_gib": 24,
+  "scope_swap_limit_bytes": 0,
+  "memory_psi_full_stop_percent": 2,
+  "io_psi_full_stop_percent": 5,
+  "started_utc": "2026-12-04T23:02:59.804036+00:00",
+  "stopped_utc": "2026-12-04T23:03:05.806272+00:00",
+  "observed_at_stop": {
+    "disk_free_gib": {
+      "/mnt/world7": 688.16
+    },
+    "available_ram_mib": 68614,
+    "free_swap_mib": 37198,
+    "swapout_pages": 122879064,
+    "memory_full_avg10": 3.47,
+    "io_full_avg10": 0.12,
+    "free_vram_mib": {
+      "0000:03:00.0": 22103,
+      "0000:18:00.0": 8880
+    }
+  },
+  "minimum_sampled_gpu0_free_mib": 22103,
+  "host_swapout_pages_during_window": 3068,
+  "new_weight_or_logit_bytes": 0,
+  "completed_kl_divergence": false
+}

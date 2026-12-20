@@ -275,6 +275,14 @@ The alias `--force-refresh-hardware-probe` is also accepted.
 
 ---
 
+## Same-device concurrency and backend selection
+
+Independent evaluators can also share one device when their combined weight, context, workspace and host allocations fit. Resource admission should reserve capacity for starting processes as well as running ones, and choose one slot when a second does not fit. The current release uses a device receipt for selected-loader concurrency; the general-purpose implementation is being revised to use runtime resource planning instead.
+
+The LFM3 warm 32-map experiment increased throughput from 737.81 to 1,432.46 evaluations/hour with three slots rather than one and matching positional traces. This illustrates aggregate throughput, not a fixed slot count. See [the experiment](../../docs/research/throughput-saturation.md#sustained-warm-production-panel-and-brrr-v12).
+
+Backend choice is another hardware planning decision. ROCm BLAS routing can have different costs depending on matrix shapes and placement. In the LFM3 experiment an alternate route reduced fully offloaded execution from about 8 seconds to 1.13 seconds; the tested Qwen4 route showed no meaningful gain and changed numerical results. Backend selection should be available on compatible hardware, use lightweight measurement where appropriate, and keep reference and candidate identities consistent. Automatic selection is part of the integration work, not a claim about the current release.
+
 ## Failure Behavior
 
 GPU planning is an optimization layer. It should not turn an otherwise valid benchmark into a brittle all-or-nothing operation.

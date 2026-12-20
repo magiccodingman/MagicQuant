@@ -1,0 +1,62 @@
+{
+  "verified_source_bytes": 112810987968,
+  "pairwise_range_verification": true,
+  "physical_gpu_requests": 1,
+  "published_references": 0,
+  "copy_reclaimed_bytes": 112810987968,
+  "world7_free_gib_before": 543.22,
+  "world7_free_gib_after": 648.28,
+  "observed_gpu0_layers": 4,
+  "observed_context_tokens": 256,
+  "exit_code": 75,
+  "watchdog_sha256": "2a10d2982127e4fde7e5dbdd38b1848595e8b931c67d27366416ba6d796cabb5",
+  "evaluator_log_sha256": "45a96c3cce15cb948f8120039a9a6c8be1cd100270985024af6da8ff9a24445b",
+  "stop": {
+    "time": "2026-12-05T05:57:04.615441+00:00",
+    "event": "stopping",
+    "reason": "retry pressure stop",
+    "disk_free_gib": {
+      "/mnt/world7": 543.22,
+      "/": 129.44
+    },
+    "available_ram_mib": 61371,
+    "free_swap_mib": 45644,
+    "swapout_pages": 123650810,
+    "memory_full_avg10": 0.0,
+    "io_full_avg10": 5.22,
+    "free_vram_mib": {
+      "0000:03:00.0": 20834,
+      "0000:18:00.0": 8159
+    },
+    "scope_memory": {
+      "io_full_avg10": 15.7,
+      "io_by_live_process": {
+        "3455800:69651983": {
+          "read_bytes": 0,
+          "write_bytes": 90112
+        },
+        "3456632:69653190": {
+          "read_bytes": 0,
+          "write_bytes": 0
+        },
+        "3456633:69653190": {
+          "read_bytes": 146784256,
+          "write_bytes": 380928
+        },
+        "3456723:69653294": {
+          "read_bytes": 8051290112,
+          "write_bytes": 0
+        }
+      },
+      "memory_current_bytes": 9027977216,
+      "swap_current_bytes": 0,
+      "memory_full_avg10": 0.0,
+      "memory_events": {
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0
+      }
+    }
+  }
+}

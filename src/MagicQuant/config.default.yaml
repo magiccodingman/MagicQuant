@@ -30,6 +30,11 @@ paths:
   model_dir:
 
   # Optional if MagicQuant auto-discovers or bootstraps llama.cpp.
+  # Managed installation defaults to a pinned revision with durable-imatrix support.
+  # Other managed modes: pinned-vanilla, latest-vanilla. Keep blank for managed.
+  # Do not combine with custom llama_root / llama_bin / convert_script paths.
+  llama_runtime:
+
   llama_root:
   llama_bin:
   convert_script:
@@ -42,6 +47,37 @@ paths:
 
   # Folder name created under the current model's MagicQuant directory for durable external/custom GGUF downloads.
   external_baseline_cache_dir_name: ExternalBaselines
+
+discovery:
+  # Temporary precaution: four AMD workstation resets during Bartowski IQ1_M scoring.
+  # Related CUDA numerical issue, not a confirmed ROCm reset cause: https://github.com/ggml-org/llama.cpp/issues/30951
+  disable_one_bit_search: true
+  # Unset keeps Q8_0 and the existing baseline roles.
+  # Set a nominal family or choose a specific built-in baseline.
+  anchor_bit_range:
+  anchor_baseline:
+  # Optional ceiling for other candidate recipes. The anchor itself stays eligible.
+  candidate_max_bit_range:
+  exclude_exact_source_component: false
+  serial_candidate_preparation: false
+  maximum_physical_quantizations:
+  # Bypass persisted candidate score reuse without changing reference or tensor pack identities.
+  force_fresh_candidate_scores: false
+
+source:
+  # Optional prepared GGUF used for construction and evaluation.
+  gguf_path:
+  # Optional durable directory for an in-place exact tensor inventory.
+  tensor_inventory_directory:
+  # Optional exact paired selected/ordinary qualification receipt.
+  selected_graph_qualification_path:
+  # Encode missing calibrated dense variants for an exactly attested graph recipe.
+  calibrated_dense_graph: false
+  fast_tokenizer_directory: true
+  # Match encoded GGUF types. Matched payloads and companion scales are immutable.
+  freeze_formats: []
+  freeze_tensor_names: []
+  expected_frozen_tensor_types: {}
 
 flags:
   # Whether MagicQuant should use an imatrix when supported and configured.
@@ -56,6 +92,8 @@ flags:
   # Whether exact high-precision hybrid aliases (BF16/F16-style explicit overrides)
   # are allowed in hybrid generation logic.
   allow_high_precision_hybrids: false
+  # Let each active group keep exact source tensors, including mixed formats.
+  original_group_candidates: true
 
 learning:
   # Destructive relearn options are intentionally targeted.
@@ -126,6 +164,28 @@ readme:
       - magicquant
 
 hardware:
+  # Optional physical GPU index for benchmark slots. Set the backend's
+  # device visibility in the launch environment for calibration and tools too.
+  benchmark_gpu_index:
+  # Optional stable ROCm GPU-UUID for a single physical benchmark device.
+  benchmark_rocm_device_uuid:
+
+  # Optional llama.cpp lazy placement request for benchmarks and GPU probes.
+  # Set to "on", "off", or "auto" only with a compatible runtime.
+  benchmark_lazy_mode:
+
+  # Optional Linux pacing interposer and cap in MiB/s for standalone benchmarks.
+  # Set both to opt in to verified direct I/O and pageable host weights.
+  benchmark_paced_read_library:
+  benchmark_paced_read_mib:
+  uncap_benchmark_reference_hash_reads: false
+  # Optional multi-file interposer for an independently qualified selected route.
+  benchmark_selected_paced_read_library:
+  require_lazy_component_placement: false
+
+  # Opt-in single-root overlap for ordinary quantized samples.
+  experimental_scratch_overlap: false
+
   # Optional per-GPU usable VRAM limits in GB.
   # Leave empty for automatic/default llama.cpp placement.
   # When provided and a benchmark slot uses multiple GPUs, MagicQuant will pass
@@ -138,6 +198,8 @@ hardware:
   gpu_memory_limits_gb: {}
 
 imatrix:
+  required_existing_path:
+  required_existing_sha256:
   # Optional remote imatrix URL if your flow supports fetching one.
   imatrix_url:
 
@@ -154,6 +216,24 @@ imatrix:
   # Example:
   # dataset_local_file: /data/datasets/imatrix-general-v1-1m.jsonl
   dataset_local_file:
+
+  # Optional native arguments/resource controls for dataset-based imatrix builds.
+  # Not applicable when using imatrix_url. This section is independent of
+  # benchmark execution settings. See docs/configuration.md for all fields.
+  # execution:
+  #   profile: memory_constrained
+  #   context_size: 512
+  #   threads: 4
+  #   batch_size: 128
+  #   micro_batch_size: 64
+  #   gpu_layers: 8
+  #   max_runtime_hours: 72
+
+  # Durable resumable chunk snapshots: opt-in, Linux + managed patched runtime only.
+  # Checkpoint identity binds model, dataset, runtime, execution settings and interval.
+  # checkpoint:
+  #   interval_chunks: 32
+  #   resume: true
 
 # Legacy evolution survivor knobs were removed from YAML.
 # Final hybrid selection is now driven by rank-safe isolation prediction plus candidate_selection.
@@ -192,8 +272,19 @@ isolation_pruning:
   # Minimum meaningful reduction ratio for base-only comparisons.
   minimum_meaningful_base_only_reduction_ratio: 0.01
 
+  # Opt-in bounded local swaps for isolated size/KLD improvements removed only
+  # by the bad-trade heuristic. Global candidate bans remain in force.
+  kld_size_rescue_enabled: false
+  kld_size_rescue_max_candidates_per_group: 1
+  kld_size_rescue_max_context_probes_per_run: 3
+
 
 prediction:
+  # Optional streamed JSONL of the complete scored pool plus fit/context metadata.
+  # This can be large. Scores are pre-anomaly and are not selection-eligibility decisions.
+  # Does not change the production projection or candidate policy.
+  export_candidate_scores: false
+
   # Rank-safe isolation KLD predictor.
   #
   # manual_max_predicted_size_bytes is retained only as an emergency compatibility
@@ -221,6 +312,10 @@ prediction:
   minimum_fit_rows: 12
 
 candidate_selection:
+  conditional_discovery_max_new_requests: null
+  adaptive_restoration_enabled: false
+  adaptive_restoration_max_singles: 3
+  adaptive_restoration_max_pairs: 2
   
   validate_all_anomaly_strict_candidates_after_success: false
   
@@ -234,7 +329,13 @@ candidate_selection:
     - 0.35
     - 0.35
 
+  # Opt-in: extend the last window to the larger anchor, preserving window and
+  # attempt counts. [0.35, 0.35] then covers [0%,35%] and [35%,100%].
+  complete_interior_coverage: false
+
   # Number of predicted winners to keep per interior window.
+  # Experimental. At most one near-miss validation when the ordinary interior queue is empty.
+  interior_near_miss_tolerance: 0.0
   max_candidates_per_interior_window: 1
 
   # If the first predicted candidate fails real validation, try this many fallbacks.
@@ -369,6 +470,8 @@ identity:
   allow_architecture_family_alias_override: false
 
 baselines:
+  # Try a pinned remote GGUF directory before downloading an external donor.
+  prefer_pinned_directory: false
   # ----------------------------------------------------------
   # standard_baselines_mode options
   # ----------------------------------------------------------
@@ -389,8 +492,9 @@ baselines:
   # enabled_standard_learning_baselines: [Q8_0, Q6_K, Q5_K, Q4_K_M]
   enabled_standard_learning_baselines: []
 
-  # Example:
-  # enabled_standard_combination_carriers: [Q8_0, Q6_K, Q5_K]
+  # This list filters existing built-in carrier roles. Q8_0 is currently
+  # the built-in carrier. Custom repositories configure their roles below.
+  # enabled_standard_combination_carriers: [Q8_0]
   enabled_standard_combination_carriers: []
 
   # Example:
